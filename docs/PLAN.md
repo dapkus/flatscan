@@ -141,9 +141,9 @@ Code, written in the cloud session:
 
 - [x] Capture format defined ([CAPTURE_FORMAT.md](CAPTURE_FORMAT.md))
 - [x] Capture app written (`App/`); compiles on CI
-- [ ] `FlattenKit` tier-2 math and analysis tool written, tests pass on Linux
+- [x] `FlattenKit` tier-2 math and analysis tool written, tests pass on Linux
   (`Packages/FlattenKit/`)
-- [ ] CI builds the app and runs the tests on macOS
+- [x] CI builds the app and runs the tests on macOS
 
 On the Mac and phone:
 
