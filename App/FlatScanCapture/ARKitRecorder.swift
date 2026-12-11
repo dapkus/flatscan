@@ -1,0 +1,389 @@
+// ARKit mode: world tracking with scene depth. A burst records every ARFrame's
+// depth, confidence, intrinsics and pose, a small preview of the video frame,
+// and a few high-resolution stills.
+//
+// ARFrames are never kept: the delegate copies the small depth buffers, renders
+// a small preview, and returns. Files are written by CaptureWriter's queue.
+
+import ARKit
+import Foundation
+
+final class ARKitRecorder: NSObject, ARSessionDelegate {
+    static let previewWidth = 640
+    /// A further still is requested whenever this long has passed in a burst.
+    private static let stillInterval: TimeInterval = 0.5
+    private static let previewQuality: CGFloat = 0.9
+    private static let stillQuality: CGFloat = 0.92
+
+    static var isSupported: Bool {
+        ARWorldTrackingConfiguration.isSupported
+            && ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
+    }
+
+    let session = ARSession()
+
+    /// Called on the main queue.
+    var onStatus: ((LiveStatus) -> Void)?
+    /// Called on the main queue with the number of depth frames taken so far.
+    var onProgress: ((Int) -> Void)?
+
+    /// Serial queue for ARSession delegate calls and all burst state.
+    private let queue = DispatchQueue(label: "com.flatscan.capture.arkit", qos: .userInteractive)
+
+    // Touched only on the main thread. session.run and session.pause are
+    // both called there, so they cannot overtake one another.
+    private var runningOnMain = false
+    private var smoothedOnMain = false
+    private var highResolutionFormatOnMain = true
+
+    // Touched only on `queue`.
+    private var useSmoothedDepth = false
+    private var running = false
+    private var videoFormatDescription = ""
+    private var lastStatusTime: TimeInterval = 0
+    private var lastError: String?
+    private var burst: Burst?
+    private var nextBurstID = 0
+
+    private final class Burst {
+        let id: Int
+        let writer: CaptureWriter
+        let duration: TimeInterval
+        let completion: (CaptureResult) -> Void
+        var startTime: TimeInterval?
+        var nextDepthIndex = 0
+        var nextStillIndex = 0
+        var recording = true
+        var stillInFlight = false
+        var lastStillRequest: TimeInterval = 0
+        var finalStillRequested = false
+        var finished = false
+
+        init(id: Int, writer: CaptureWriter, duration: TimeInterval,
+             completion: @escaping (CaptureResult) -> Void) {
+            self.id = id
+            self.writer = writer
+            self.duration = duration
+            self.completion = completion
+        }
+    }
+
+    /// Everything kept from a high-resolution frame. Holds the pixel buffer,
+    /// not the ARFrame.
+    private struct StillPayload {
+        var pixelBuffer: CVPixelBuffer
+        var timestamp: TimeInterval
+        var intrinsics: simd_float3x3
+        var imageResolution: CGSize
+        var transform: simd_float4x4
+        var trackingState: String
+        var exposureDuration: TimeInterval
+    }
+
+    override init() {
+        super.init()
+        session.delegate = self
+        session.delegateQueue = queue
+    }
+
+    // MARK: Session control
+
+    /// Main thread. Also used to apply a changed smoothing toggle.
+    func start(smoothedDepth: Bool) {
+        smoothedOnMain = smoothedDepth
+        highResolutionFormatOnMain = true
+        runOnMain()
+    }
+
+    /// Main thread.
+    func stop() {
+        runningOnMain = false
+        session.pause()
+        queue.async {
+            self.running = false
+            if let burst = self.burst {
+                burst.writer.addWarning("session stopped during the burst")
+                self.finish(burst)
+            }
+        }
+    }
+
+    private func runOnMain() {
+        guard Self.isSupported else {
+            queue.async {
+                self.lastError = "ARKit scene depth is not supported on this device"
+                self.publishStatus(tracking: "-", depthSize: nil, center: nil)
+            }
+            return
+        }
+        let configuration = ARWorldTrackingConfiguration()
+        // Raw depth is what gets recorded. The smoothed variant is only
+        // requested when the toggle is on.
+        configuration.frameSemantics = smoothedOnMain ? [.sceneDepth, .smoothedSceneDepth] : [.sceneDepth]
+        configuration.planeDetection = []
+        configuration.environmentTexturing = .none
+        configuration.isLightEstimationEnabled = false
+        if highResolutionFormatOnMain,
+           let format = ARWorldTrackingConfiguration.recommendedVideoFormatForHighResolutionFrameCapturing {
+            configuration.videoFormat = format
+        }
+        let format = configuration.videoFormat
+        let description = "\(Int(format.imageResolution.width))x\(Int(format.imageResolution.height))@\(format.framesPerSecond)"
+        let smoothed = smoothedOnMain
+        let reset = !runningOnMain
+        runningOnMain = true
+        queue.sync {
+            self.useSmoothedDepth = smoothed
+            self.running = true
+            self.videoFormatDescription = description
+            self.lastError = nil
+        }
+        session.run(configuration, options: reset ? [.resetTracking, .removeExistingAnchors] : [])
+    }
+
+    // MARK: Burst
+
+    /// Records `duration` seconds of frames into `writer`, then calls
+    /// `completion` (on an arbitrary queue) once capture.json is written.
+    func captureBurst(writer: CaptureWriter, duration: TimeInterval,
+                      completion: @escaping (CaptureResult) -> Void) {
+        queue.async {
+            guard self.running, self.burst == nil else {
+                writer.addWarning(self.running ? "a burst was already running" : "ARKit session was not running")
+                writer.finish(completion: completion)
+                return
+            }
+            self.nextBurstID += 1
+            let burst = Burst(id: self.nextBurstID, writer: writer, duration: duration, completion: completion)
+            self.burst = burst
+
+            // If frames stop arriving, do not leave the UI waiting forever.
+            self.queue.asyncAfter(deadline: .now() + duration + 4) {
+                guard !burst.finished else { return }
+                burst.writer.addWarning("burst timed out waiting for frames or stills")
+                self.finish(burst)
+            }
+        }
+    }
+
+    private func finish(_ burst: Burst) {
+        guard !burst.finished else { return }
+        burst.finished = true
+        burst.recording = false
+        if self.burst === burst { self.burst = nil }
+        burst.writer.finish(completion: burst.completion)
+    }
+
+    private func requestStill(for burst: Burst, at time: TimeInterval) {
+        burst.stillInFlight = true
+        burst.lastStillRequest = time
+        session.captureHighResolutionFrame { [weak self] frame, error in
+            guard let self else { return }
+            var payload: StillPayload?
+            if let frame {
+                let camera = frame.camera
+                payload = StillPayload(
+                    pixelBuffer: frame.capturedImage,
+                    timestamp: frame.timestamp,
+                    intrinsics: camera.intrinsics,
+                    imageResolution: camera.imageResolution,
+                    transform: camera.transform,
+                    trackingState: Self.trackingName(camera.trackingState).state,
+                    exposureDuration: camera.exposureDuration)
+            }
+            let errorText = error?.localizedDescription
+            let finalPayload = payload
+            self.queue.async {
+                self.stillArrived(burst, payload: finalPayload, errorText: errorText)
+            }
+        }
+    }
+
+    private func stillArrived(_ burst: Burst, payload: StillPayload?, errorText: String?) {
+        guard !burst.finished else { return }
+        burst.stillInFlight = false
+
+        if let payload {
+            let index = burst.nextStillIndex
+            burst.nextStillIndex += 1
+            let buffer = payload.pixelBuffer
+            var record = StillRecord(
+                index: index,
+                timestamp: payload.timestamp,
+                imageWidth: CVPixelBufferGetWidth(buffer),
+                imageHeight: CVPixelBufferGetHeight(buffer),
+                intrinsics: Geometry.rowMajor(payload.intrinsics),
+                intrinsicsReferenceWidth: Int(payload.imageResolution.width.rounded()),
+                intrinsicsReferenceHeight: Int(payload.imageResolution.height.rounded()),
+                cameraToWorld: Geometry.cameraToWorldRowMajor(arkitTransform: payload.transform))
+            record.trackingState = payload.trackingState
+            record.exposureDuration = payload.exposureDuration
+            let quality = Self.stillQuality
+            burst.writer.addStill(record) {
+                PixelBufferTools.jpegData(buffer, quality: quality)
+            }
+        } else {
+            burst.writer.addWarning("high-resolution still failed: \(errorText ?? "no frame")")
+        }
+
+        guard !burst.recording else { return }
+        if burst.finalStillRequested {
+            finish(burst)
+        } else {
+            burst.finalStillRequested = true
+            requestStill(for: burst, at: burst.lastStillRequest)
+        }
+    }
+
+    // MARK: ARSessionDelegate
+
+    func session(_ session: ARSession, didUpdate frame: ARFrame) {
+        let depthData = useSmoothedDepth ? frame.smoothedSceneDepth : frame.sceneDepth
+        let tracking = Self.trackingName(frame.camera.trackingState)
+
+        if frame.timestamp - lastStatusTime >= 0.2 || frame.timestamp < lastStatusTime {
+            lastStatusTime = frame.timestamp
+            var size: String?
+            var center: Float?
+            if let map = depthData?.depthMap {
+                size = "\(CVPixelBufferGetWidth(map))x\(CVPixelBufferGetHeight(map))"
+                center = PixelBufferTools.centerDepthMeters(map)
+            }
+            publishStatus(tracking: tracking.display, depthSize: size, center: center)
+        }
+
+        guard let burst, burst.recording else { return }
+
+        let start: TimeInterval
+        if let known = burst.startTime {
+            start = known
+        } else {
+            start = frame.timestamp
+            burst.startTime = start
+            requestStill(for: burst, at: start)
+        }
+
+        if let depthData {
+            record(frame: frame, depthData: depthData, tracking: tracking, into: burst)
+        }
+
+        let elapsed = frame.timestamp - start
+        if elapsed >= burst.duration {
+            burst.recording = false
+            if burst.nextDepthIndex == 0 {
+                burst.writer.addWarning("no frame in the burst carried depth")
+            }
+            if !burst.stillInFlight {
+                burst.finalStillRequested = true
+                requestStill(for: burst, at: frame.timestamp)
+            }
+            // Otherwise stillArrived() asks for the final still.
+        } else if !burst.stillInFlight,
+                  frame.timestamp - burst.lastStillRequest >= Self.stillInterval,
+                  burst.duration - elapsed > 0.15 {
+            requestStill(for: burst, at: frame.timestamp)
+        }
+    }
+
+    private func record(frame: ARFrame, depthData: ARDepthData,
+                        tracking: (state: String, reason: String?, display: String),
+                        into burst: Burst) {
+        guard let depth = PixelBufferTools.copyDepthFloat32(depthData.depthMap) else {
+            burst.writer.addWarning("frame at \(frame.timestamp): depth map was not DepthFloat32; skipped")
+            return
+        }
+        var confidence: Data?
+        if let map = depthData.confidenceMap,
+           let copy = PixelBufferTools.copyUInt8(map),
+           copy.width == depth.width, copy.height == depth.height {
+            confidence = copy.data
+        }
+        let previewBuffer = PixelBufferTools.downscaledBGRA(frame.capturedImage, targetWidth: Self.previewWidth)
+
+        let camera = frame.camera
+        let index = burst.nextDepthIndex
+        burst.nextDepthIndex += 1
+        var record = DepthFrameRecord(
+            index: index,
+            timestamp: frame.timestamp,
+            depthWidth: depth.width,
+            depthHeight: depth.height,
+            intrinsics: Geometry.rowMajor(camera.intrinsics),
+            intrinsicsReferenceWidth: Int(camera.imageResolution.width.rounded()),
+            intrinsicsReferenceHeight: Int(camera.imageResolution.height.rounded()),
+            cameraToWorld: Geometry.cameraToWorldRowMajor(arkitTransform: camera.transform),
+            trackingState: tracking.state)
+        record.trackingStateReason = tracking.reason
+        record.exposureDuration = camera.exposureDuration
+
+        var preview: (() -> Data?)?
+        if let previewBuffer {
+            let quality = Self.previewQuality
+            preview = { PixelBufferTools.jpegData(previewBuffer, quality: quality) }
+        }
+        burst.writer.addDepthFrame(record, depth: depth.data, confidence: confidence, preview: preview)
+
+        let count = burst.nextDepthIndex
+        let onProgress = self.onProgress
+        DispatchQueue.main.async { onProgress?(count) }
+    }
+
+    func session(_ session: ARSession, didFailWithError error: Error) {
+        running = false
+        lastError = error.localizedDescription
+        publishStatus(tracking: "-", depthSize: nil, center: nil)
+        if let burst {
+            burst.writer.addWarning("session failed: \(error.localizedDescription)")
+            finish(burst)
+        }
+        DispatchQueue.main.async {
+            // The high-resolution video format is the only optional part of
+            // the configuration; try once more without it.
+            guard self.runningOnMain, self.highResolutionFormatOnMain else { return }
+            self.highResolutionFormatOnMain = false
+            self.runningOnMain = false
+            self.runOnMain()
+        }
+    }
+
+    func sessionWasInterrupted(_ session: ARSession) {
+        if let burst {
+            burst.writer.addWarning("session was interrupted during the burst")
+            finish(burst)
+        }
+    }
+
+    // MARK: Helpers
+
+    private func publishStatus(tracking: String, depthSize: String?, center: Float?) {
+        var status = LiveStatus(source: .arkit)
+        status.running = running
+        status.tracking = tracking
+        status.depthAvailable = depthSize != nil
+        status.depthSize = depthSize ?? "-"
+        status.centerDepthMeters = center
+        status.detail = "video \(videoFormatDescription)" + (useSmoothedDepth ? ", smoothed depth" : ", raw depth")
+        status.message = lastError
+        let onStatus = self.onStatus
+        DispatchQueue.main.async { onStatus?(status) }
+    }
+
+    private static func trackingName(_ state: ARCamera.TrackingState) -> (state: String, reason: String?, display: String) {
+        switch state {
+        case .normal:
+            return ("normal", nil, "normal")
+        case .notAvailable:
+            return ("notAvailable", nil, "notAvailable")
+        case .limited(let reason):
+            let name: String
+            switch reason {
+            case .initializing: name = "initializing"
+            case .excessiveMotion: name = "excessiveMotion"
+            case .insufficientFeatures: name = "insufficientFeatures"
+            case .relocalizing: name = "relocalizing"
+            @unknown default: name = "unknown"
+            }
+            return ("limited", name, "limited (\(name))")
+        }
+    }
+}

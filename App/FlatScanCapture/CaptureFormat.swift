@@ -1,0 +1,410 @@
+// Capture format v1 — see docs/CAPTURE_FORMAT.md.
+//
+// This file is the only place that knows the on-disk layout. It imports
+// Foundation only: no ARKit, no AVFoundation, no simd. Callers hand it plain
+// numbers and bytes that are already in the format's conventions:
+//   - matrices row-major
+//   - cameraToWorld in the format's camera space (+x right, +y down, +z forward)
+//   - depth as tightly packed Float32 little-endian rows, meters, z-depth
+//   - confidence as tightly packed UInt8 rows
+
+import Foundation
+
+enum CaptureSource: String, Codable {
+    case arkit
+    case avfoundation
+}
+
+enum CaptureFormat {
+    static let version = 1
+    static let manifestFileName = "capture.json"
+
+    static func depthFileName(_ index: Int) -> String { String(format: "depth_%04d.bin", index) }
+    static func confidenceFileName(_ index: Int) -> String { String(format: "conf_%04d.bin", index) }
+    static func previewFileName(_ index: Int) -> String { String(format: "preview_%04d.jpg", index) }
+    static func imageFileName(_ index: Int) -> String { String(format: "image_%04d.jpg", index) }
+
+    /// `<label>-<source>-<yyyyMMdd-HHmmss>` (local time).
+    static func folderName(label: String, source: CaptureSource, date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return "\(label)-\(source.rawValue)-\(formatter.string(from: date))"
+    }
+
+    /// `2026-12-11T21:50:00Z`
+    static func isoString(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter.string(from: date)
+    }
+
+    /// Float32 little-endian bytes. For callers that hold floats rather than
+    /// bytes copied straight from a pixel buffer.
+    static func littleEndianData(_ values: [Float]) -> Data {
+        var data = Data(capacity: values.count * 4)
+        for value in values {
+            var bits = value.bitPattern.littleEndian
+            withUnsafeBytes(of: &bits) { data.append(contentsOf: $0) }
+        }
+        return data
+    }
+}
+
+// MARK: - capture.json
+
+struct DepthFrameRecord: Codable {
+    var index: Int
+    var timestamp: Double
+    var depthFile: String
+    var confidenceFile: String?
+    var previewFile: String?
+    var depthWidth: Int
+    var depthHeight: Int
+    /// 3×3 row-major: fx, 0, cx, 0, fy, cy, 0, 0, 1
+    var intrinsics: [Double]
+    var intrinsicsReferenceWidth: Int
+    var intrinsicsReferenceHeight: Int
+    /// 4×4 row-major, format camera space → world. nil when untracked.
+    var cameraToWorld: [Double]?
+    /// "normal", "limited", "notAvailable", or "none" (untracked source).
+    var trackingState: String
+
+    // Extra keys, outside the v1 core. Readers ignore unknown keys.
+    var trackingStateReason: String?
+    var exposureDuration: Double?
+    var depthFiltered: Bool?
+    var depthAccuracy: String?
+    var depthQuality: String?
+
+    init(index: Int,
+         timestamp: Double,
+         depthWidth: Int,
+         depthHeight: Int,
+         intrinsics: [Double],
+         intrinsicsReferenceWidth: Int,
+         intrinsicsReferenceHeight: Int,
+         cameraToWorld: [Double]?,
+         trackingState: String) {
+        self.index = index
+        self.timestamp = timestamp
+        self.depthFile = CaptureFormat.depthFileName(index)
+        self.confidenceFile = nil
+        self.previewFile = nil
+        self.depthWidth = depthWidth
+        self.depthHeight = depthHeight
+        self.intrinsics = intrinsics
+        self.intrinsicsReferenceWidth = intrinsicsReferenceWidth
+        self.intrinsicsReferenceHeight = intrinsicsReferenceHeight
+        self.cameraToWorld = cameraToWorld
+        self.trackingState = trackingState
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(index, forKey: .index)
+        try c.encode(timestamp, forKey: .timestamp)
+        try c.encode(depthFile, forKey: .depthFile)
+        // Core optional keys are written as explicit null, as in the format doc.
+        try c.encode(confidenceFile, forKey: .confidenceFile)
+        try c.encode(previewFile, forKey: .previewFile)
+        try c.encode(depthWidth, forKey: .depthWidth)
+        try c.encode(depthHeight, forKey: .depthHeight)
+        try c.encode(intrinsics, forKey: .intrinsics)
+        try c.encode(intrinsicsReferenceWidth, forKey: .intrinsicsReferenceWidth)
+        try c.encode(intrinsicsReferenceHeight, forKey: .intrinsicsReferenceHeight)
+        try c.encode(cameraToWorld, forKey: .cameraToWorld)
+        try c.encode(trackingState, forKey: .trackingState)
+        try c.encodeIfPresent(trackingStateReason, forKey: .trackingStateReason)
+        try c.encodeIfPresent(exposureDuration, forKey: .exposureDuration)
+        try c.encodeIfPresent(depthFiltered, forKey: .depthFiltered)
+        try c.encodeIfPresent(depthAccuracy, forKey: .depthAccuracy)
+        try c.encodeIfPresent(depthQuality, forKey: .depthQuality)
+    }
+}
+
+struct StillRecord: Codable {
+    var index: Int
+    var timestamp: Double
+    var imageFile: String
+    var imageWidth: Int
+    var imageHeight: Int
+    var intrinsics: [Double]
+    var intrinsicsReferenceWidth: Int
+    var intrinsicsReferenceHeight: Int
+    var cameraToWorld: [Double]?
+    /// Radial lookup table as delivered by AVCameraCalibrationData
+    /// (`lensDistortionLookupTable`), else nil.
+    var lensDistortionLookup: [Float]?
+    /// `[x, y]` in pixels at the intrinsics reference size, else nil.
+    var lensDistortionCenter: [Double]?
+
+    // Extra keys, outside the v1 core.
+    var inverseLensDistortionLookup: [Float]?
+    var trackingState: String?
+    var exposureDuration: Double?
+
+    init(index: Int,
+         timestamp: Double,
+         imageWidth: Int,
+         imageHeight: Int,
+         intrinsics: [Double],
+         intrinsicsReferenceWidth: Int,
+         intrinsicsReferenceHeight: Int,
+         cameraToWorld: [Double]?,
+         lensDistortionLookup: [Float]? = nil,
+         lensDistortionCenter: [Double]? = nil) {
+        self.index = index
+        self.timestamp = timestamp
+        self.imageFile = CaptureFormat.imageFileName(index)
+        self.imageWidth = imageWidth
+        self.imageHeight = imageHeight
+        self.intrinsics = intrinsics
+        self.intrinsicsReferenceWidth = intrinsicsReferenceWidth
+        self.intrinsicsReferenceHeight = intrinsicsReferenceHeight
+        self.cameraToWorld = cameraToWorld
+        self.lensDistortionLookup = lensDistortionLookup
+        self.lensDistortionCenter = lensDistortionCenter
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(index, forKey: .index)
+        try c.encode(timestamp, forKey: .timestamp)
+        try c.encode(imageFile, forKey: .imageFile)
+        try c.encode(imageWidth, forKey: .imageWidth)
+        try c.encode(imageHeight, forKey: .imageHeight)
+        try c.encode(intrinsics, forKey: .intrinsics)
+        try c.encode(intrinsicsReferenceWidth, forKey: .intrinsicsReferenceWidth)
+        try c.encode(intrinsicsReferenceHeight, forKey: .intrinsicsReferenceHeight)
+        try c.encode(cameraToWorld, forKey: .cameraToWorld)
+        try c.encode(lensDistortionLookup, forKey: .lensDistortionLookup)
+        try c.encode(lensDistortionCenter, forKey: .lensDistortionCenter)
+        try c.encodeIfPresent(inverseLensDistortionLookup, forKey: .inverseLensDistortionLookup)
+        try c.encodeIfPresent(trackingState, forKey: .trackingState)
+        try c.encodeIfPresent(exposureDuration, forKey: .exposureDuration)
+    }
+}
+
+/// Extra, non-core block recording how the capture was taken.
+struct CaptureSettingsRecord: Codable {
+    var burstSeconds: Double?
+    var smoothedDepth: Bool?
+    var photoCount: Int?
+    var previewWidth: Int?
+    var videoFormat: String?
+}
+
+struct CaptureManifest: Codable {
+    var formatVersion: Int
+    var source: CaptureSource
+    var label: String
+    var notes: String
+    var createdAt: String
+    var deviceModel: String
+    var systemVersion: String
+    var depthFrames: [DepthFrameRecord]
+    var stills: [StillRecord]
+
+    // Extra keys, outside the v1 core.
+    var settings: CaptureSettingsRecord?
+    var warnings: [String]?
+}
+
+// MARK: - Writer
+
+struct CaptureResult {
+    var name: String
+    var folderURL: URL
+    var depthFrameCount: Int
+    var stillCount: Int
+    var warnings: [String]
+    /// Set when capture.json itself could not be written.
+    var error: String?
+}
+
+enum CaptureWriterError: Error, LocalizedError {
+    case cannotCreateFolder(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .cannotCreateFolder(let reason): return "Cannot create capture folder: \(reason)"
+        }
+    }
+}
+
+/// Writes one capture folder. All file I/O happens on a private serial queue;
+/// every method may be called from any thread and returns at once.
+final class CaptureWriter {
+    let name: String
+    let folderURL: URL
+
+    private let queue = DispatchQueue(label: "com.flatscan.capture.writer", qos: .userInitiated)
+    // Touched only on `queue`.
+    private var manifest: CaptureManifest
+    private var warnings: [String] = []
+    private var finished = false
+
+    init(root: URL,
+         source: CaptureSource,
+         label: String,
+         notes: String,
+         deviceModel: String,
+         systemVersion: String,
+         settings: CaptureSettingsRecord?,
+         now: Date = Date()) throws {
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        } catch {
+            throw CaptureWriterError.cannotCreateFolder(error.localizedDescription)
+        }
+
+        // The folder name has one-second resolution. If it is taken, step the
+        // name forward a second rather than invent a suffix.
+        var stamp = now
+        var candidate = CaptureFormat.folderName(label: label, source: source, date: stamp)
+        var attempts = 0
+        while fm.fileExists(atPath: root.appendingPathComponent(candidate).path) {
+            attempts += 1
+            if attempts > 600 {
+                throw CaptureWriterError.cannotCreateFolder("no free folder name")
+            }
+            stamp = stamp.addingTimeInterval(1)
+            candidate = CaptureFormat.folderName(label: label, source: source, date: stamp)
+        }
+        let folder = root.appendingPathComponent(candidate, isDirectory: true)
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        } catch {
+            throw CaptureWriterError.cannotCreateFolder(error.localizedDescription)
+        }
+
+        self.name = candidate
+        self.folderURL = folder
+        self.manifest = CaptureManifest(
+            formatVersion: CaptureFormat.version,
+            source: source,
+            label: label,
+            notes: notes,
+            createdAt: CaptureFormat.isoString(now),
+            deviceModel: deviceModel,
+            systemVersion: systemVersion,
+            depthFrames: [],
+            stills: [],
+            settings: settings,
+            warnings: nil)
+    }
+
+    /// - Parameters:
+    ///   - depth: `depthWidth × depthHeight` Float32 LE values, rows tightly packed.
+    ///   - confidence: `depthWidth × depthHeight` UInt8 values, or nil.
+    ///   - preview: produces JPEG bytes; runs on the writer queue. nil for none.
+    func addDepthFrame(_ frame: DepthFrameRecord,
+                       depth: Data,
+                       confidence: Data?,
+                       preview: (() -> Data?)?) {
+        queue.async {
+            guard !self.finished else { return }
+            var record = frame
+            let pixels = record.depthWidth * record.depthHeight
+            guard pixels > 0, depth.count == pixels * MemoryLayout<Float32>.size else {
+                self.warnings.append("depth frame \(record.index): \(depth.count) bytes does not match \(record.depthWidth)x\(record.depthHeight); dropped")
+                return
+            }
+            record.depthFile = CaptureFormat.depthFileName(record.index)
+            guard self.write(depth, to: record.depthFile) else { return }
+
+            record.confidenceFile = nil
+            if let confidence {
+                if confidence.count == pixels {
+                    let fileName = CaptureFormat.confidenceFileName(record.index)
+                    if self.write(confidence, to: fileName) {
+                        record.confidenceFile = fileName
+                    }
+                } else {
+                    self.warnings.append("depth frame \(record.index): confidence size mismatch; omitted")
+                }
+            }
+
+            record.previewFile = nil
+            if let preview {
+                if let jpeg = preview() {
+                    let fileName = CaptureFormat.previewFileName(record.index)
+                    if self.write(jpeg, to: fileName) {
+                        record.previewFile = fileName
+                    }
+                } else {
+                    self.warnings.append("depth frame \(record.index): preview could not be encoded; omitted")
+                }
+            }
+            self.manifest.depthFrames.append(record)
+        }
+    }
+
+    /// - Parameter image: produces JPEG bytes in sensor orientation; runs on
+    ///   the writer queue.
+    func addStill(_ still: StillRecord, image: @escaping () -> Data?) {
+        queue.async {
+            guard !self.finished else { return }
+            var record = still
+            record.imageFile = CaptureFormat.imageFileName(record.index)
+            guard let jpeg = image() else {
+                self.warnings.append("still \(record.index): image could not be encoded; dropped")
+                return
+            }
+            guard self.write(jpeg, to: record.imageFile) else { return }
+            self.manifest.stills.append(record)
+        }
+    }
+
+    func addWarning(_ text: String) {
+        queue.async { self.warnings.append(text) }
+    }
+
+    /// Writes capture.json after everything queued so far. `completion` runs
+    /// on the writer queue. Later calls to the writer are ignored.
+    func finish(completion: @escaping (CaptureResult) -> Void) {
+        queue.async {
+            guard !self.finished else { return }
+            self.finished = true
+            self.manifest.depthFrames.sort { $0.index < $1.index }
+            self.manifest.stills.sort { $0.index < $1.index }
+            self.manifest.warnings = self.warnings.isEmpty ? nil : self.warnings
+
+            var failure: String?
+            do {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.prettyPrinted]
+                // Should never trigger; keeps a stray non-finite number from
+                // costing the whole capture.
+                encoder.nonConformingFloatEncodingStrategy = .convertToString(
+                    positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN")
+                let data = try encoder.encode(self.manifest)
+                try data.write(to: self.folderURL.appendingPathComponent(CaptureFormat.manifestFileName),
+                               options: .atomic)
+            } catch {
+                failure = error.localizedDescription
+            }
+            completion(CaptureResult(
+                name: self.name,
+                folderURL: self.folderURL,
+                depthFrameCount: self.manifest.depthFrames.count,
+                stillCount: self.manifest.stills.count,
+                warnings: self.warnings,
+                error: failure))
+        }
+    }
+
+    private func write(_ data: Data, to fileName: String) -> Bool {
+        do {
+            try data.write(to: folderURL.appendingPathComponent(fileName))
+            return true
+        } catch {
+            warnings.append("\(fileName): \(error.localizedDescription)")
+            return false
+        }
+    }
+}
