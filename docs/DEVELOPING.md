@@ -1,0 +1,139 @@
+# Developing FlatScan
+
+## Where things stand
+
+FlatScan is in Phase 0, a feasibility spike: capture real pages on a phone
+and see whether LiDAR can flatten them. The checklist under Phase 0 in
+[PLAN.md](PLAN.md) is the source of truth for progress. Tick it as work lands.
+
+## Repo layout
+
+| Path | Contents |
+|------|----------|
+| `App/` | `FlatScanCapture`, the Phase 0 capture app. `project.yml` defines the Xcode project. |
+| `Packages/FlattenKit/` | Pure Swift package: the math, and a tool that analyses captures. See its [README](../Packages/FlattenKit/README.md). |
+| `docs/` | Spec, plan, and the [capture format](CAPTURE_FORMAT.md). |
+| `.github/` | CI workflow. |
+
+## What you need
+
+- A Mac with Xcode 16 or later.
+- XcodeGen: `brew install xcodegen`.
+- An iPhone with LiDAR (12 Pro or later) on iOS 17 or later.
+- A free Apple account is enough for signing. The app expires after 7 days;
+  reinstall it.
+
+The simulator will not do. It has no camera and no depth sensor.
+
+## Build and run the capture app
+
+The `.xcodeproj` is generated and never committed. To change the project, edit
+`App/project.yml` and generate again.
+
+```bash
+cd App
+xcodegen
+open FlatScanCapture.xcodeproj
+```
+
+In Xcode, select the `FlatScanCapture` target, open Signing & Capabilities,
+and choose your team. Pick your phone as the run destination and press Run.
+Trust the developer certificate on the phone if it asks.
+
+To check that the app compiles, without signing (this is what CI does):
+
+```bash
+cd App
+xcodebuild -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
+  -destination 'generic/platform=iOS' -configuration Debug \
+  CODE_SIGNING_ALLOWED=NO build
+```
+
+[App/README.md](../App/README.md) explains the screen and the two modes.
+
+## Capture a test set
+
+Capture these pages:
+
+- flat
+- tri-fold (a letter folded in thirds)
+- half-fold
+- curled
+- wrinkled
+
+For each, use both modes (ARKit and AVFoundation). Try a few distances around
+30 to 40 cm. Vary the lighting. Put the page label in the label field.
+
+Each capture is a folder under the app's `Documents/Captures/`. Copy the
+folders to the Mac with Finder (select the phone, open the Files tab, drag out
+`Captures`) or with the Files app (On My iPhone, FlatScan Capture, Captures).
+Put them in a top-level `captures/` folder in your clone. Git ignores it.
+
+## Run the tests
+
+On a Mac:
+
+```bash
+cd Packages/FlattenKit
+swift test
+```
+
+On Linux without Swift installed:
+
+```bash
+docker run --rm -v "$PWD/Packages/FlattenKit":/pkg -w /pkg swift:6.0-noble swift test
+```
+
+## Analyse a capture
+
+The analysis tool lives in the FlattenKit package. See
+[Packages/FlattenKit/README.md](../Packages/FlattenKit/README.md) for how to
+run it.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push and pull request. It has three
+jobs:
+
+- `flattenkit-linux` runs `swift test` in the `swift:6.0-noble` container.
+- `flattenkit-macos` runs `swift test` on macOS 15.
+- `capture-app` generates the project with XcodeGen and builds it for iOS
+  without signing.
+
+Fix a red build. Do not skip it.
+
+## Rules of the road
+
+- [CAPTURE_FORMAT.md](CAPTURE_FORMAT.md) is the contract between the app and
+  the analysis tools. Change both sides together and bump `formatVersion`.
+- FlattenKit stays pure Swift. No Apple-only imports in the library, so that it
+  tests on Linux.
+- Never rotate rasters in the capture app. They stay in sensor orientation.
+- Follow the conventions in the format doc: matrices are row-major, camera
+  axes are +x right, +y down, +z forward.
+- Keep the Phase 0 capture code. It becomes the app's developer mode later.
+- Update the checklist in [PLAN.md](PLAN.md) when work lands.
+
+## Working with Claude
+
+Device work belongs in a Claude Code session on the Mac: building, installing,
+pulling captures, and analysing real data. Math and docs can be done in a
+cloud session. It cannot compile iOS code or reach the phone.
+
+A session remembers nothing. Anything not written in the repo is lost.
+
+## Things only the phone can settle
+
+Check these on the first run. Record the answers in the repo.
+
+1. Does depth arrive at the largest photo size in AVFoundation mode? Take an
+   AVFoundation capture and look for `depth_0000.bin`.
+2. Do AVFoundation photos stay in sensor (landscape) orientation, matching the
+   depth map? Compare `imageWidth` and `imageHeight` in `capture.json` with
+   `depthWidth` and `depthHeight`: both should be wider than tall.
+3. Is AVFoundation LiDAR depth z-depth, not ray length? Capture a flat page
+   held square to the phone. Depth should be even across it; ray length would
+   grow toward the edges.
+4. Does ARKit deliver scene depth with the high-resolution video format? The
+   app retries with the default format if it does not. Read `settings.videoFormat`
+   and `warnings` in `capture.json` to see which one ran.

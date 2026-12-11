@@ -7,7 +7,7 @@ throwaway; the recorded data is not.
 
 ## Build and run
 
-You need a Mac with Xcode 15 or later and an iPhone with LiDAR (12 Pro or
+You need a Mac with Xcode 16 or later and an iPhone with LiDAR (12 Pro or
 later, Pro models) on iOS 17 or later. The simulator has no camera or depth
 sensor.
 

@@ -5,5 +5,6 @@ page's shape and flattens it in software.
 
 - [Product spec](docs/SPEC.md)
 - [Build plan](docs/PLAN.md)
+- [Developing](docs/DEVELOPING.md) and the [capture format](docs/CAPTURE_FORMAT.md)
 
-Status: planning. No code yet.
+Status: Phase 0 — feasibility spike.
