@@ -70,6 +70,27 @@ takes the dominant surface near the image centre. Depth alone cannot separate
 a page from the desk it lies on, so for a page on a desk either fill the frame
 with the page or pass `--roi`.
 
+Before measuring anything the tool cleans up three things real captures do:
+
+- ARKit can repeat one depth map on consecutive frames. A frame whose depth
+  bytes equal the previous kept frame's is dropped, and the report says how
+  many were.
+- In an ARKit capture, frames whose `trackingState` is not `normal` keep their
+  per-frame noise figures but stay out of the stack. The report gives the
+  count.
+- If the capture says `settings.smoothedDepth` is true, the report opens with
+  a line saying its noise figures are not valid. `warnings` from the capture
+  are repeated in the report.
+
+One open question for real captures: how the principal point should scale from
+the reference image to the depth map. The format doc scales `cx, cy` by the
+plain size ratio, and that is the default. If ARKit measures the principal
+point with pixel centres at whole numbers, the right depth-map value differs
+by about 0.4 depth pixels (0.8 mm on the page at 35 cm).
+`--pixel-center-offset 0.5` switches to that reading (`0` is the default). Run
+a real capture both ways and keep the one whose flattened photo lines up with
+the creases.
+
 Stills: JPEG is decoded on macOS (ImageIO) and the flattened page is written as
 PNG. On Linux only PPM stills can be read, and the output is PPM; a JPEG still
 is skipped and the report says so. Depth analysis is the same everywhere.

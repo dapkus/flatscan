@@ -32,6 +32,9 @@ public struct AnalysisOptions {
     public var motion = MotionOptions()
     /// Compute the noise-against-frames curve (the slowest part).
     public var computeCurve = true
+    /// Open question for real captures, see `Intrinsics.scaled`. 0 follows the format
+    /// doc literally; 0.5 assumes pixel centres at integer indices in the reference image.
+    public var pixelCenterOffset = 0.0
     public var seed: UInt64 = 1
     public init() {}
 }
@@ -42,6 +45,8 @@ public struct FrameReport: Codable {
     public var index: Int
     public var timestamp: Double
     public var trackingState: String
+    /// False for a frame left out of the stack because tracking was not normal.
+    public var usedInStack: Bool
     public var points: Int
     /// Residual to a single plane through this frame's page points. On a folded page
     /// this is mostly the folds, not noise.
@@ -145,7 +150,19 @@ public struct AnalysisReport: Codable {
     public var source: String
     public var label: String
     public var frameCount: Int
+    /// Frames that went into the stack.
     public var framesUsed: Int
+    /// Frames whose depth bytes equalled the previous kept frame's (ARKit repeats depth
+    /// maps); dropped before anything was measured.
+    public var repeatedFramesDropped: Int
+    /// Frames kept for per-frame noise but left out of the stack: tracking not "normal".
+    public var framesExcludedForTracking: Int
+    /// `settings.smoothedDepth` from the capture, if it said. True means the noise
+    /// figures in this report are not valid.
+    public var smoothedDepth: Bool?
+    /// `warnings` from the capture, verbatim.
+    public var captureWarnings: [String]
+    public var pixelCenterOffset: Double
     public var hasPose: Bool
     public var depthWidth: Int
     public var depthHeight: Int
@@ -177,6 +194,7 @@ public struct AnalysisResult {
     public var corrections: [RigidCorrection]
     public var pivot: Vec3
     public var timestamps: [Double]
+    public var pixelCenterOffset: Double = 0
 
     /// Best available fit: aligned stack, else tracked stack, else the single frame.
     public var finalFit: FoldFitResult? { alignedFit ?? trackedFit ?? singleFrameFit }
@@ -203,7 +221,7 @@ public struct AnalysisResult {
     public func flatten(still: StillRecord, image: RGB8Image, dpi: Double = 150,
                         margin: Double = 0.012) -> (image: RGB8Image, layout: FlattenLayout)? {
         guard let fit = finalFit, let model = worldModel else { return nil }
-        let k = still.intrinsics(forWidth: image.width, height: image.height)
+        let k = still.intrinsics(forWidth: image.width, height: image.height, pixelCenterOffset: pixelCenterOffset)
         let w2c = worldToCamera(for: still)
         let layout = makeFlattenLayout(model: model, bounds: fit.bounds, dpi: dpi, margin: margin,
                                        intrinsics: k, worldToCamera: w2c)
@@ -248,18 +266,55 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
                     depth: (DepthFrameRecord) throws -> [Float],
                     confidence: (DepthFrameRecord) -> [UInt8]? = { _ in nil }) throws -> AnalysisResult {
     let records = Array(manifest.depthFrames.prefix(options.maxFrames ?? Int.max))
-    guard let first = records.first else { throw AnalysisError.noFrames }
+    guard !records.isEmpty else { throw AnalysisError.noFrames }
     var notes: [String] = []
-    let hasPose = records.allSatisfy { $0.cameraToWorld != nil }
-    if !hasPose && records.count > 1 {
+
+    // ARKit can deliver one depth map on several consecutive frames. A repeat is not a
+    // new reading, so it would make stacking look worse than it is. Compare bit patterns
+    // (NaN never equals itself as a number).
+    var kept: [(rec: DepthFrameRecord, depth: [Float])] = []
+    var repeatsDropped = 0
+    for rec in records {
+        let d = try depth(rec)
+        guard d.count == rec.depthWidth * rec.depthHeight else {
+            throw CaptureError.badBinary("\(rec.depthFile): wrong size")
+        }
+        if let last = kept.last, last.depth.count == d.count,
+           !zip(last.depth, d).contains(where: { $0.bitPattern != $1.bitPattern }) {
+            repeatsDropped += 1
+            continue
+        }
+        kept.append((rec, d))
+    }
+    if repeatsDropped > 0 {
+        notes.append("\(repeatsDropped) frame(s) repeated the previous frame's depth map and were dropped.")
+    }
+
+    // With ARKit, a frame whose tracking is not normal has a pose that cannot be
+    // trusted: it still counts for per-frame noise but stays out of the stack.
+    let judgeTracking = manifest.source == "arkit"
+    var stackIdx = kept.indices.filter { !judgeTracking || kept[$0].rec.trackingState == "normal" }
+    let excluded = kept.count - stackIdx.count
+    if excluded > 0 {
+        notes.append("\(excluded) frame(s) with tracking other than normal were left out of the stack.")
+    }
+    if stackIdx.isEmpty {
+        stackIdx = [0]
+        notes.append("No frame has normal tracking: only the first frame is fitted, nothing is stacked.")
+    }
+    let ref = stackIdx[0]
+    let first = kept[ref].rec
+    let hasPose = stackIdx.allSatisfy { kept[$0].rec.cameraToWorld != nil }
+    if !hasPose && stackIdx.count > 1 {
         notes.append("No camera pose in this capture: frames are stacked as if the camera did not move.")
     }
-    let abnormal = records.filter { $0.trackingState != "normal" && $0.trackingState != "none" }.count
-    if abnormal > 0 { notes.append("\(abnormal) frame(s) have a tracking state other than normal.") }
+    if manifest.settings?.smoothedDepth == true {
+        notes.append("Smoothed depth was recorded: the noise figures and the stacking curve are not valid for this capture.")
+    }
 
-    // Page region and page frame from the first frame.
-    let depth0 = try depth(first)
-    let k0 = first.depthIntrinsics
+    // Page region and page frame from the first stacked frame.
+    let depth0 = kept[ref].depth
+    let k0 = first.depthIntrinsics(pixelCenterOffset: options.pixelCenterOffset)
     let pose0 = first.pose ?? .identity
     guard let region = findPageRegion(depth: depth0, confidence: confidence(first), width: first.depthWidth,
                                       height: first.depthHeight, intrinsics: k0, roi: options.roi,
@@ -313,16 +368,17 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
     for _ in 0..<Int((options.edgeMargin / cell).rounded(.up)) { occ = morph(occ, dilate: false) }
 
     // Every frame's page points in page-frame coordinates.
-    var frames: [[Vec3]] = []
+    var allPoints: [[Vec3]] = []
     var frameReports: [FrameReport] = []
     let band = options.region.band
-    for (fi, rec) in records.enumerated() {
-        let d = fi == 0 ? depth0 : try depth(rec)
-        let k = rec.depthIntrinsics
+    let stacked = Set(stackIdx)
+    for (fi, entry) in kept.enumerated() {
+        let rec = entry.rec
+        let d = entry.depth
+        let k = rec.depthIntrinsics(pixelCenterOffset: options.pixelCenterOffset)
         let pose = rec.pose ?? .identity
         let conf = confidence(rec)
         let w = rec.depthWidth, h = rec.depthHeight
-        guard d.count == w * h else { throw CaptureError.badBinary("\(rec.depthFile): wrong size") }
         var pts: [Vec3] = []
         var keep = [Bool](repeating: false, count: w * h)
         for v in 0..<h {
@@ -330,7 +386,7 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
                 let i = v * w + u
                 let dv = d[i]
                 guard isValidDepth(dv) else { continue }
-                if fi == 0 {
+                if fi == ref {
                     guard i < region.mask.count, region.mask[i] else { continue }
                 } else if let c = conf, c.count == w * h, c[i] < options.region.minConfidence {
                     continue
@@ -358,13 +414,14 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
             }
         }
         let pixelNoise = diffs.isEmpty ? 0 : ResidualStats(diffs).madSigma / 1.5.squareRoot()
-        frames.append(pts)
+        allPoints.append(pts)
         frameReports.append(FrameReport(index: rec.index, timestamp: rec.timestamp, trackingState: rec.trackingState,
-                                        points: pts.count, planeRmsMM: mm(planeStats.rms),
+                                        usedInStack: stacked.contains(fi), points: pts.count, planeRmsMM: mm(planeStats.rms),
                                         planeMadSigmaMM: mm(planeStats.madSigma), planeP95MM: mm(planeStats.p95Abs),
                                         pixelNoiseMM: mm(pixelNoise)))
     }
 
+    let frames = stackIdx.map { allPoints[$0] }
     let toward = frame.toLocal(pose0.t)
     let single = fitFoldModel(points: frames[0], toward: toward, options: options.fold)
     var tracked: FoldFitResult?
@@ -406,9 +463,9 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
             return (s / Double(pts.count)).squareRoot()
         }
         for f in 0..<n {
-            frameReports[f].rmsToModelTrackedMM = mm(rms(frames[f]))
+            frameReports[stackIdx[f]].rmsToModelTrackedMM = mm(rms(frames[f]))
             if let af = alignedFrames {
-                frameReports[f].rmsToModelAlignedMM = mm(rms(af[f]))
+                frameReports[stackIdx[f]].rmsToModelAlignedMM = mm(rms(af[f]))
                 // Largest displacement the correction causes at the corners of the grid.
                 let m = corrections[f].matrix(pivot: pivot)
                 let x1 = grid.x0 + Double(grid.nx) * grid.cell, y1 = grid.y0 + Double(grid.ny) * grid.cell
@@ -416,8 +473,8 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
                 for c in [Vec3(grid.x0, grid.y0, 0), Vec3(x1, grid.y0, 0), Vec3(grid.x0, y1, 0), Vec3(x1, y1, 0)] {
                     worst = max(worst, (m.transformPoint(c) - c).length)
                 }
-                frameReports[f].alignShiftMM = mm(worst)
-                frameReports[f].alignRotationDeg = (corrections[f].rotationDeg * 1000).rounded() / 1000
+                frameReports[stackIdx[f]].alignShiftMM = mm(worst)
+                frameReports[stackIdx[f]].alignRotationDeg = (corrections[f].rotationDeg * 1000).rounded() / 1000
             }
         }
     }
@@ -450,7 +507,10 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
 
     let report = AnalysisReport(
         formatVersion: manifest.formatVersion, source: manifest.source, label: manifest.label,
-        frameCount: manifest.depthFrames.count, framesUsed: n, hasPose: hasPose,
+        frameCount: manifest.depthFrames.count, framesUsed: n,
+        repeatedFramesDropped: repeatsDropped, framesExcludedForTracking: excluded,
+        smoothedDepth: manifest.settings?.smoothedDepth, captureWarnings: manifest.warnings,
+        pixelCenterOffset: options.pixelCenterOffset, hasPose: hasPose,
         depthWidth: first.depthWidth, depthHeight: first.depthHeight,
         region: RegionReport(automatic: !region.usedROI, roi: options.roi, pixels: region.count,
                              meanDepthM: (meanDepth * 1e4).rounded() / 1e4,
@@ -474,7 +534,8 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
         notes: notes)
     return AnalysisResult(report: report, pageFrame: frame, singleFrameFit: single, trackedFit: tracked,
                           alignedFit: aligned, corrections: corrections, pivot: pivot,
-                          timestamps: records.map { $0.timestamp })
+                          timestamps: stackIdx.map { kept[$0].rec.timestamp },
+                          pixelCenterOffset: options.pixelCenterOffset)
 }
 
 // MARK: - Plain-text report
@@ -485,8 +546,21 @@ public func renderTextReport(_ r: AnalysisReport) -> String {
     func pad(_ s: String, _ n: Int) -> String { s.count >= n ? s : String(repeating: " ", count: n - s.count) + s }
 
     out.append("FlatScan capture analysis")
+    if r.smoothedDepth == true {
+        out.append("")
+        out.append("  *** SMOOTHED DEPTH: this capture recorded ARKit's smoothed depth. ***")
+        out.append("  *** The noise figures and the stacking curve below are NOT VALID. ***")
+        out.append("")
+    }
     out.append("  label: \(r.label)   source: \(r.source)   format v\(r.formatVersion)")
-    out.append("  depth frames: \(r.framesUsed) used of \(r.frameCount), \(r.depthWidth)x\(r.depthHeight), pose: \(r.hasPose ? "yes" : "no")")
+    out.append("  depth frames: \(r.framesUsed) stacked of \(r.frameCount), \(r.depthWidth)x\(r.depthHeight), pose: \(r.hasPose ? "yes" : "no")")
+    out.append("  repeated depth maps dropped: \(r.repeatedFramesDropped)   left out of the stack for tracking: \(r.framesExcludedForTracking)")
+    if r.pixelCenterOffset != 0 { out.append("  pixel-centre offset: \(f(r.pixelCenterOffset, 1))") }
+    if !r.captureWarnings.isEmpty {
+        out.append("")
+        out.append("Warnings recorded by the capture app")
+        for w in r.captureWarnings { out.append("  - \(w)") }
+    }
     out.append("")
     out.append("Page region (\(r.region.automatic ? "automatic" : "from --roi"))")
     out.append("  \(r.region.pixels) depth pixels at \(f(r.region.meanDepthM * 100, 1)) cm; one pixel covers \(f(r.region.pixelFootprintMM)) mm; grid cell \(f(r.region.cellSizeMM)) mm")

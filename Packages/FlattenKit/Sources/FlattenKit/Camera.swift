@@ -17,9 +17,17 @@ public struct Intrinsics: Equatable {
 
     /// Rescale from the reference raster to another raster covering the same field of
     /// view: fx, cx by the width ratio; fy, cy by the height ratio.
-    public func scaled(fromWidth rw: Double, height rh: Double, toWidth w: Double, height h: Double) -> Intrinsics {
+    ///
+    /// `pixelCenterOffset` is the one switch for an open question about real captures.
+    /// 0 (the default) follows docs/CAPTURE_FORMAT.md literally: cx and cy scale by the
+    /// plain ratio. 0.5 assumes the principal point was measured with pixel centres at
+    /// integer indices, so the raster's corner is at −0.5 and the scaled value is
+    /// (c + 0.5)·ratio − 0.5. The two differ by about 0.4 depth pixels when going from
+    /// 1920 to 256 wide. Pixel indices stay integers either way.
+    public func scaled(fromWidth rw: Double, height rh: Double, toWidth w: Double, height h: Double,
+                       pixelCenterOffset o: Double = 0) -> Intrinsics {
         let sx = w / rw, sy = h / rh
-        return Intrinsics(fx: fx * sx, fy: fy * sy, cx: cx * sx, cy: cy * sy)
+        return Intrinsics(fx: fx * sx, fy: fy * sy, cx: (cx + o) * sx - o, cy: (cy + o) * sy - o)
     }
 
     public func lift(u: Double, v: Double, depth d: Double) -> Vec3 {

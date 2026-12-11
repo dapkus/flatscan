@@ -96,10 +96,13 @@ public struct DepthFrameRecord: Codable, Equatable {
     }
 
     /// Intrinsics scaled to the depth raster.
-    public var depthIntrinsics: Intrinsics {
+    public var depthIntrinsics: Intrinsics { depthIntrinsics(pixelCenterOffset: 0) }
+    /// See `Intrinsics.scaled` for what the offset means.
+    public func depthIntrinsics(pixelCenterOffset: Double) -> Intrinsics {
         Intrinsics(rowMajor: intrinsics)!.scaled(fromWidth: Double(intrinsicsReferenceWidth),
                                                  height: Double(intrinsicsReferenceHeight),
-                                                 toWidth: Double(depthWidth), height: Double(depthHeight))
+                                                 toWidth: Double(depthWidth), height: Double(depthHeight),
+                                                 pixelCenterOffset: pixelCenterOffset)
     }
     public var pose: Mat4? { cameraToWorld.flatMap { Mat4(rowMajor: $0) } }
 }
@@ -175,12 +178,43 @@ public struct StillRecord: Codable, Equatable {
     }
 
     /// Intrinsics scaled to a raster of the given size (normally the image's own size).
-    public func intrinsics(forWidth w: Int, height h: Int) -> Intrinsics {
+    public func intrinsics(forWidth w: Int, height h: Int, pixelCenterOffset: Double = 0) -> Intrinsics {
         Intrinsics(rowMajor: intrinsics)!.scaled(fromWidth: Double(intrinsicsReferenceWidth),
                                                  height: Double(intrinsicsReferenceHeight),
-                                                 toWidth: Double(w), height: Double(h))
+                                                 toWidth: Double(w), height: Double(h),
+                                                 pixelCenterOffset: pixelCenterOffset)
     }
     public var pose: Mat4? { cameraToWorld.flatMap { Mat4(rowMajor: $0) } }
+}
+
+/// Optional `settings` block. Only `smoothedDepth` changes what the analysis may claim;
+/// the rest is carried for the report. Every field may be absent.
+public struct CaptureSettings: Codable, Equatable {
+    public var burstSeconds: Double?
+    /// True when ARKit's temporally smoothed depth was recorded. Noise measured on such
+    /// a capture is not the sensor's noise.
+    public var smoothedDepth: Bool?
+    public var photoCount: Int?
+    public var previewWidth: Int?
+    public var videoFormat: String?
+
+    public init(burstSeconds: Double? = nil, smoothedDepth: Bool? = nil, photoCount: Int? = nil,
+                previewWidth: Int? = nil, videoFormat: String? = nil) {
+        self.burstSeconds = burstSeconds; self.smoothedDepth = smoothedDepth
+        self.photoCount = photoCount; self.previewWidth = previewWidth; self.videoFormat = videoFormat
+    }
+
+    enum CodingKeys: String, CodingKey { case burstSeconds, smoothedDepth, photoCount, previewWidth, videoFormat }
+
+    // Extras must never stop a capture from loading: a field of an unexpected type reads as nil.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        burstSeconds = (try? c.decodeIfPresent(Double.self, forKey: .burstSeconds)) ?? nil
+        smoothedDepth = (try? c.decodeIfPresent(Bool.self, forKey: .smoothedDepth)) ?? nil
+        photoCount = (try? c.decodeIfPresent(Int.self, forKey: .photoCount)) ?? nil
+        previewWidth = (try? c.decodeIfPresent(Int.self, forKey: .previewWidth)) ?? nil
+        videoFormat = (try? c.decodeIfPresent(String.self, forKey: .videoFormat)) ?? nil
+    }
 }
 
 public struct CaptureManifest: Codable, Equatable {
@@ -193,10 +227,15 @@ public struct CaptureManifest: Codable, Equatable {
     public var systemVersion: String
     public var depthFrames: [DepthFrameRecord]
     public var stills: [StillRecord]
+    /// Optional extras (see the doc). Nil / empty when the capture does not have them.
+    public var settings: CaptureSettings?
+    public var warnings: [String]
 
     public init(formatVersion: Int = 1, source: String, label: String, notes: String = "",
                 createdAt: String, deviceModel: String, systemVersion: String,
-                depthFrames: [DepthFrameRecord], stills: [StillRecord]) {
+                depthFrames: [DepthFrameRecord], stills: [StillRecord],
+                settings: CaptureSettings? = nil, warnings: [String] = []) {
+        self.settings = settings; self.warnings = warnings
         self.formatVersion = formatVersion; self.source = source; self.label = label
         self.notes = notes; self.createdAt = createdAt; self.deviceModel = deviceModel
         self.systemVersion = systemVersion; self.depthFrames = depthFrames; self.stills = stills
@@ -204,6 +243,7 @@ public struct CaptureManifest: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case formatVersion, source, label, notes, createdAt, deviceModel, systemVersion, depthFrames, stills
+        case settings, warnings
     }
 
     public init(from decoder: Decoder) throws {
@@ -218,6 +258,23 @@ public struct CaptureManifest: Codable, Equatable {
         systemVersion = try c.decodeIfPresent(String.self, forKey: .systemVersion) ?? ""
         depthFrames = try c.decode([DepthFrameRecord].self, forKey: .depthFrames)
         stills = try c.decodeIfPresent([StillRecord].self, forKey: .stills) ?? []
+        settings = (try? c.decodeIfPresent(CaptureSettings.self, forKey: .settings)) ?? nil
+        warnings = ((try? c.decodeIfPresent([String].self, forKey: .warnings)) ?? nil) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(formatVersion, forKey: .formatVersion)
+        try c.encode(source, forKey: .source)
+        try c.encode(label, forKey: .label)
+        try c.encode(notes, forKey: .notes)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encode(deviceModel, forKey: .deviceModel)
+        try c.encode(systemVersion, forKey: .systemVersion)
+        try c.encode(depthFrames, forKey: .depthFrames)
+        try c.encode(stills, forKey: .stills)
+        try c.encodeIfPresent(settings, forKey: .settings)
+        if !warnings.isEmpty { try c.encode(warnings, forKey: .warnings) }
     }
 
     public static func decode(from data: Data) throws -> CaptureManifest {

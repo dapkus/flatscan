@@ -14,6 +14,9 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --cell-mm x       height-field cell size (default: one depth pixel's footprint)
       --min-confidence c  ignore depth pixels with confidence below c (0, 1 or 2; default 0)
       --no-curve        skip the noise-against-frames curve
+      --pixel-center-offset 0|0.5
+                        how the principal point scales to the depth map: 0 follows the
+                        format doc (default); 0.5 assumes pixel centres at integer indices
 
   flatscan-analyze --synthetic --out dir [options]
       --fold-angles a,b folds in degrees from flat, one per crease; "" or 0 creases = flat
@@ -148,6 +151,10 @@ if let v = int("--max-panels") { options.fold.maxPanels = max(1, v) }
 if let v = double("--cell-mm") { options.cellSize = v / 1000 }
 if let v = int("--min-confidence") { options.region.minConfidence = UInt8(max(0, min(255, v))) }
 if flags["--no-curve"] != nil { options.computeCurve = false }
+if let v = double("--pixel-center-offset") {
+    guard v == 0 || v == 0.5 else { fail("--pixel-center-offset wants 0 or 0.5") }
+    options.pixelCenterOffset = v
+}
 let dpi = double("--dpi") ?? 150
 let outDir = flags["--out"].map { URL(fileURLWithPath: $0) } ?? folder.appendingPathComponent("analysis")
 
