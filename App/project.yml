@@ -22,8 +22,8 @@ targets:
       path: FlatScanCapture/Info.plist
       properties:
         CFBundleDisplayName: FlatScan Capture
-        CFBundleShortVersionString: "0.1"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
         NSCameraUsageDescription: Records camera images and LiDAR depth of paper for offline analysis.
         UIFileSharingEnabled: true
@@ -42,6 +42,7 @@ targets:
         SWIFT_VERSION: "5.0"
         SWIFT_STRICT_CONCURRENCY: minimal
         CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
