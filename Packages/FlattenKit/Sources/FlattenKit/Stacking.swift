@@ -1,0 +1,586 @@
+import Foundation
+
+// Merging a burst of depth frames.
+//
+// All work happens in a page frame (PlaneFrame): x, y across the page's average plane,
+// h off it. Each frame's points are brought there with that frame's reported camera
+// pose. Then:
+//
+//   buildHeightField   grid the plane; per cell, average the heights from all frames
+//                      after rejecting outliers.
+//   fineAlign          tracked pose is only good to millimetres. Nudge each frame by a
+//                      small rigid motion so its points sit on the merged surface
+//                      (point-to-plane ICP against the smoothed height field), rebuild,
+//                      repeat a few times.
+//   checkPageMotion    did the page move during the burst?
+//   stackingCurve      noise against number of frames, with and without fineAlign.
+
+public struct GridSpec: Equatable {
+    public var x0: Double, y0: Double
+    public var cell: Double
+    public var nx: Int, ny: Int
+
+    public init(x0: Double, y0: Double, cell: Double, nx: Int, ny: Int) {
+        self.x0 = x0; self.y0 = y0; self.cell = cell; self.nx = nx; self.ny = ny
+    }
+
+    /// Grid covering the (x, y) extent of `points`, plus `margin` cells all round.
+    public init(covering points: [Vec3], cell: Double, margin: Int = 3) {
+        var xmin = Double.infinity, ymin = Double.infinity, xmax = -Double.infinity, ymax = -Double.infinity
+        for p in points {
+            xmin = min(xmin, p.x); xmax = max(xmax, p.x)
+            ymin = min(ymin, p.y); ymax = max(ymax, p.y)
+        }
+        if points.isEmpty { xmin = 0; xmax = 0; ymin = 0; ymax = 0 }
+        self.cell = cell
+        x0 = xmin - Double(margin) * cell
+        y0 = ymin - Double(margin) * cell
+        nx = Int(((xmax - xmin) / cell).rounded(.up)) + 2 * margin + 1
+        ny = Int(((ymax - ymin) / cell).rounded(.up)) + 2 * margin + 1
+    }
+
+    @inline(__always)
+    public func cellIndex(x: Double, y: Double) -> Int {
+        let fx = (x - x0) / cell, fy = (y - y0) / cell
+        if !(fx >= 0) || !(fy >= 0) { return -1 }
+        let i = Int(fx), j = Int(fy)
+        if i >= nx || j >= ny { return -1 }
+        return j * nx + i
+    }
+    public var center: Vec3 {
+        Vec3(x0 + 0.5 * Double(nx) * cell, y0 + 0.5 * Double(ny) * cell, 0)
+    }
+}
+
+public enum CellCombine {
+    case mean
+    /// Mean after dropping samples more than `clipSigma` standard deviations out (twice).
+    case sigmaClippedMean
+    case median
+}
+
+public struct StackOptions {
+    public var combine = CellCombine.sigmaClippedMean
+    public var clipSigma = 2.5
+    public init() {}
+}
+
+public struct HeightField {
+    public var grid: GridSpec
+    /// Samples kept per cell (0 = empty).
+    public var count: [Int]
+    /// Mean height and mean position of the kept samples. Using the mean position, not
+    /// the cell centre, keeps a tilted panel exactly planar.
+    public var h: [Double]
+    public var x: [Double]
+    public var y: [Double]
+    /// Standard deviation of the kept samples in the cell (0 with fewer than 2).
+    public var sigma: [Double]
+
+    /// One point per non-empty cell, with its sample count as weight.
+    public func points(minCount: Int = 1) -> (points: [Vec3], weights: [Double]) {
+        var pts: [Vec3] = [], w: [Double] = []
+        for i in 0..<count.count where count[i] >= minCount {
+            pts.append(Vec3(x[i], y[i], h[i])); w.append(Double(count[i]))
+        }
+        return (pts, w)
+    }
+
+    /// Median over well-filled cells of the per-cell sample scatter: the noise of one
+    /// reading, including whatever pose error is left.
+    public func medianCellSigma(minCount: Int = 4) -> Double {
+        var s: [Double] = []
+        for i in 0..<count.count where count[i] >= minCount { s.append(sigma[i]) }
+        return s.isEmpty ? 0 : median(s)
+    }
+}
+
+public func buildHeightField(frames: [[Vec3]], grid: GridSpec,
+                             options: StackOptions = StackOptions()) -> HeightField {
+    let nc = grid.nx * grid.ny
+    var start = [Int](repeating: 0, count: nc + 1)
+    for f in frames {
+        for p in f {
+            let c = grid.cellIndex(x: p.x, y: p.y)
+            if c >= 0 { start[c + 1] += 1 }
+        }
+    }
+    for c in 0..<nc { start[c + 1] += start[c] }
+    let total = start[nc]
+    var sx = [Float](repeating: 0, count: total), sy = sx, sh = sx
+    var fill = Array(start[0..<nc])
+    for f in frames {
+        for p in f {
+            let c = grid.cellIndex(x: p.x, y: p.y)
+            if c < 0 { continue }
+            let k = fill[c]
+            sx[k] = Float(p.x); sy[k] = Float(p.y); sh[k] = Float(p.z)
+            fill[c] = k + 1
+        }
+    }
+    var hf = HeightField(grid: grid, count: [Int](repeating: 0, count: nc),
+                         h: [Double](repeating: .nan, count: nc),
+                         x: [Double](repeating: .nan, count: nc),
+                         y: [Double](repeating: .nan, count: nc),
+                         sigma: [Double](repeating: 0, count: nc))
+    var scratch: [Float] = []
+    for c in 0..<nc {
+        let a = start[c], b = start[c + 1]
+        let m = b - a
+        if m == 0 { continue }
+        var lo = -Float.infinity, hi = Float.infinity
+        switch options.combine {
+        case .mean:
+            break
+        case .median:
+            scratch.removeAll(keepingCapacity: true)
+            scratch.append(contentsOf: sh[a..<b])
+            scratch.sort()
+            let med = m % 2 == 1 ? scratch[m / 2] : 0.5 * (scratch[m / 2 - 1] + scratch[m / 2])
+            // Average the middle half around the median: robust, less grainy than the
+            // bare median.
+            if m >= 4 { lo = scratch[m / 4]; hi = scratch[m - 1 - m / 4] } else { lo = med; hi = med }
+        case .sigmaClippedMean:
+            if m >= 4 {
+                for _ in 0..<2 {
+                    var s = 0.0, ss = 0.0
+                    var k = 0
+                    for i in a..<b where sh[i] >= lo && sh[i] <= hi {
+                        let v = Double(sh[i]); s += v; ss += v * v; k += 1
+                    }
+                    if k < 3 { break }
+                    let mean = s / Double(k)
+                    let sd = max(0, ss / Double(k) - mean * mean).squareRoot()
+                    lo = Float(mean - options.clipSigma * sd)
+                    hi = Float(mean + options.clipSigma * sd)
+                }
+            }
+        }
+        var s = 0.0, ss = 0.0, mx = 0.0, my = 0.0
+        var k = 0
+        for i in a..<b where sh[i] >= lo && sh[i] <= hi {
+            let v = Double(sh[i])
+            s += v; ss += v * v; mx += Double(sx[i]); my += Double(sy[i]); k += 1
+        }
+        if k == 0 { continue }
+        let mean = s / Double(k)
+        hf.count[c] = k
+        hf.h[c] = mean
+        hf.x[c] = mx / Double(k)
+        hf.y[c] = my / Double(k)
+        hf.sigma[c] = k >= 2 ? (max(0, ss / Double(k) - mean * mean) * Double(k) / Double(k - 1)).squareRoot() : 0
+    }
+    return hf
+}
+
+/// The height field averaged over a (2r+1)² window, with its gradient. A cell is valid
+/// only if every cell in its window has data, so a tilted plane is reproduced exactly
+/// and nothing is extrapolated past the page edge.
+public struct SmoothSurface {
+    public var grid: GridSpec
+    public var s: [Double]
+    public var gx: [Double]
+    public var gy: [Double]
+
+    public init(_ hf: HeightField, radius: Int) {
+        let g = hf.grid
+        grid = g
+        let nx = g.nx, ny = g.ny
+        // Integral images of height and of validity.
+        var ih = [Double](repeating: 0, count: (nx + 1) * (ny + 1))
+        var iv = [Int32](repeating: 0, count: (nx + 1) * (ny + 1))
+        for j in 0..<ny {
+            var rowH = 0.0
+            var rowV: Int32 = 0
+            for i in 0..<nx {
+                let c = j * nx + i
+                if hf.count[c] > 0 { rowH += hf.h[c]; rowV += 1 }
+                ih[(j + 1) * (nx + 1) + i + 1] = ih[j * (nx + 1) + i + 1] + rowH
+                iv[(j + 1) * (nx + 1) + i + 1] = iv[j * (nx + 1) + i + 1] + rowV
+            }
+        }
+        s = [Double](repeating: .nan, count: nx * ny)
+        gx = s; gy = s
+        let full = Int32((2 * radius + 1) * (2 * radius + 1))
+        if nx > 2 * radius && ny > 2 * radius {
+            for j in radius..<(ny - radius) {
+                for i in radius..<(nx - radius) {
+                    let a = (j - radius) * (nx + 1) + (i - radius)
+                    let b = (j - radius) * (nx + 1) + (i + radius + 1)
+                    let c = (j + radius + 1) * (nx + 1) + (i - radius)
+                    let d = (j + radius + 1) * (nx + 1) + (i + radius + 1)
+                    if iv[d] - iv[b] - iv[c] + iv[a] == full {
+                        s[j * nx + i] = (ih[d] - ih[b] - ih[c] + ih[a]) / Double(full)
+                    }
+                }
+            }
+        }
+        if nx >= 3 && ny >= 3 {
+            for j in 1..<(ny - 1) {
+                for i in 1..<(nx - 1) {
+                    let c = j * nx + i
+                    let l = s[c - 1], r = s[c + 1], u = s[c - nx], d = s[c + nx]
+                    if l.isNaN || r.isNaN || u.isNaN || d.isNaN { continue }
+                    gx[c] = (r - l) / (2 * g.cell)
+                    gy[c] = (d - u) / (2 * g.cell)
+                }
+            }
+        }
+    }
+
+    /// Height and gradient at (x, y) by bilinear interpolation between cell centres.
+    /// Nil outside the valid interior.
+    @inline(__always)
+    public func sample(x: Double, y: Double) -> (h: Double, gx: Double, gy: Double)? {
+        let fx = (x - grid.x0) / grid.cell - 0.5, fy = (y - grid.y0) / grid.cell - 0.5
+        if !(fx >= 0) || !(fy >= 0) { return nil }
+        let i = Int(fx), j = Int(fy)
+        if i + 1 >= grid.nx || j + 1 >= grid.ny { return nil }
+        let c = j * grid.nx + i
+        let c1 = c + 1, c2 = c + grid.nx, c3 = c2 + 1
+        let g0 = gx[c], g1 = gx[c1], g2 = gx[c2], g3 = gx[c3]
+        if g0.isNaN || g1.isNaN || g2.isNaN || g3.isNaN { return nil }
+        let tx = fx - Double(i), ty = fy - Double(j)
+        let w0 = (1 - tx) * (1 - ty), w1 = tx * (1 - ty), w2 = (1 - tx) * ty, w3 = tx * ty
+        let hv: Double = w0 * s[c] + w1 * s[c1] + w2 * s[c2] + w3 * s[c3]
+        let gxv: Double = w0 * g0 + w1 * g1 + w2 * g2 + w3 * g3
+        let gyv: Double = w0 * gy[c] + w1 * gy[c1] + w2 * gy[c2] + w3 * gy[c3]
+        return (hv, gxv, gyv)
+    }
+}
+
+/// Small rigid motion about a pivot: q → R(rotation)·(q − pivot) + pivot + translation.
+public struct RigidCorrection: Equatable {
+    /// Rotation vector, radians.
+    public var rotation: Vec3
+    public var translation: Vec3
+    public init(rotation: Vec3 = .zero, translation: Vec3 = .zero) {
+        self.rotation = rotation; self.translation = translation
+    }
+    public static let identity = RigidCorrection()
+
+    public func apply(_ pts: [Vec3], pivot: Vec3) -> [Vec3] {
+        if self == .identity { return pts }
+        let r = Mat3.rotation(rotation)
+        let shift = pivot + translation
+        return pts.map { r * ($0 - pivot) + shift }
+    }
+    /// As a transform in the same coordinates as the points.
+    public func matrix(pivot: Vec3) -> Mat4 {
+        let r = Mat3.rotation(rotation)
+        return Mat4(r: r, t: pivot + translation - r * pivot)
+    }
+    public var rotationDeg: Double { rotation.length * 180 / Double.pi }
+}
+
+public struct FineAlignOptions {
+    /// Rounds of "rebuild merged surface, re-fit every frame to it".
+    public var iterations = 4
+    /// Window radius, in cells, of the smoothing applied to the merged surface.
+    public var smoothingRadius = 2
+    /// Prior on how wrong tracked pose can be. It mainly pins the directions depth
+    /// cannot see (sliding along a flat panel or along a crease).
+    public var priorTranslationSigma = 0.005
+    public var priorRotationSigmaDeg = 0.5
+    /// Huber threshold, in robust sigmas of the frame's residuals.
+    public var huberK = 2.5
+    /// Use every `stride`-th point of each frame when solving (speed).
+    public var stride = 1
+    /// A direction of motion is corrected only if the depth data constrains it at least
+    /// this fraction as well as it would a fully visible shift. 0.01 corresponds to a
+    /// surface tilted about 6° to that direction.
+    public var minObservability = 0.01
+    public init() {}
+}
+
+public struct FineAlignResult {
+    public var corrections: [RigidCorrection]
+    public var pivot: Vec3
+    /// The input frames with their corrections applied.
+    public var frames: [[Vec3]]
+}
+
+public func fineAlign(frames: [[Vec3]], grid: GridSpec, stack: StackOptions = StackOptions(),
+                      options: FineAlignOptions = FineAlignOptions()) -> FineAlignResult {
+    let pivot = grid.center
+    var corr = [RigidCorrection](repeating: .identity, count: frames.count)
+    var cur = frames
+    guard frames.count >= 3 else { return FineAlignResult(corrections: corr, pivot: pivot, frames: cur) }
+    let pt = 1 / (options.priorTranslationSigma * options.priorTranslationSigma)
+    let prs = options.priorRotationSigmaDeg * Double.pi / 180
+    let pr = 1 / (prs * prs)
+    let step = max(1, options.stride)
+    let reach = max(grid.cell, 0.5 * (Double(grid.nx * grid.nx + grid.ny * grid.ny)).squareRoot() * grid.cell)
+    for _ in 0..<options.iterations {
+        let surf = SmoothSurface(buildHeightField(frames: cur, grid: grid, options: stack),
+                                 radius: options.smoothingRadius)
+        for f in 0..<frames.count {
+            let pts = cur[f]
+            // Robust scale of this frame's residuals.
+            var absr: [Double] = []
+            var i = 0
+            let scaleStep = max(step, pts.count / 4000)
+            while i < pts.count {
+                let q = pts[i]
+                if let sm = surf.sample(x: q.x, y: q.y) {
+                    absr.append(abs(q.z - sm.h) / (1 + sm.gx * sm.gx + sm.gy * sm.gy).squareRoot())
+                }
+                i += scaleStep
+            }
+            guard absr.count >= 50 else { continue }
+            let sigma = max(1e-6, 1.4826 * median(absr))
+            let clip = options.huberK * sigma
+            var a = [Double](repeating: 0, count: 36)
+            var g = [Double](repeating: 0, count: 6)
+            var used = 0
+            i = 0
+            while i < pts.count {
+                let q = pts[i]
+                i += step
+                guard let sm = surf.sample(x: q.x, y: q.y) else { continue }
+                let inv = 1 / (1 + sm.gx * sm.gx + sm.gy * sm.gy).squareRoot()
+                let m = Vec3(-sm.gx * inv, -sm.gy * inv, inv)
+                let e = (q.z - sm.h) * inv
+                let w = abs(e) <= clip ? 1.0 : clip / abs(e)
+                let lever = (q - pivot).cross(m)
+                let j0 = lever.x, j1 = lever.y, j2 = lever.z, j3 = m.x, j4 = m.y, j5 = m.z
+                let we = w * e
+                g[0] -= j0 * we; g[1] -= j1 * we; g[2] -= j2 * we
+                g[3] -= j3 * we; g[4] -= j4 * we; g[5] -= j5 * we
+                a[0] += w * j0 * j0; a[1] += w * j0 * j1; a[2] += w * j0 * j2
+                a[3] += w * j0 * j3; a[4] += w * j0 * j4; a[5] += w * j0 * j5
+                a[7] += w * j1 * j1; a[8] += w * j1 * j2; a[9] += w * j1 * j3
+                a[10] += w * j1 * j4; a[11] += w * j1 * j5
+                a[14] += w * j2 * j2; a[15] += w * j2 * j3; a[16] += w * j2 * j4; a[17] += w * j2 * j5
+                a[21] += w * j3 * j3; a[22] += w * j3 * j4; a[23] += w * j3 * j5
+                a[28] += w * j4 * j4; a[29] += w * j4 * j5
+                a[35] += w * j5 * j5
+                used += 1
+            }
+            guard used >= 50 else { continue }
+            for r in 0..<6 { for c in r..<6 { a[c * 6 + r] = a[r * 6 + c] } }
+            // Work in units where a rotation is measured by the movement it causes at
+            // the page edge, so rotations and translations can be compared.
+            let unit = [1 / reach, 1 / reach, 1 / reach, 1.0, 1.0, 1.0]
+            let s2 = 1 / (sigma * sigma)
+            for r in 0..<6 {
+                for c in 0..<6 { a[r * 6 + c] *= s2 * unit[r] * unit[c] }
+                g[r] *= s2 * unit[r]
+            }
+            // Depth says nothing about some motions (sliding a flat panel in its own
+            // plane, sliding along a crease). In those directions the equations hold
+            // only noise, and solving them would shuffle frames about at random. Keep
+            // the directions that at least `minObservability` of a fully seen
+            // translation's information supports; leave the rest alone.
+            let eig = symmetricEigen(a, n: 6)
+            let floor = options.minObservability * Double(used) * s2
+            let basis = (0..<6).filter { eig.values[$0] >= floor }.map { eig.vectors[$0] }
+            let kdim = basis.count
+            if kdim == 0 { continue }
+            // Prior on the total correction, in the same units.
+            let rv = corr[f].rotation, tv = corr[f].translation
+            let total = [rv.x * reach, rv.y * reach, rv.z * reach, tv.x, tv.y, tv.z]
+            for k in 0..<6 {
+                let prec = k < 3 ? pr / (reach * reach) : pt
+                a[k * 6 + k] += prec
+                g[k] -= prec * total[k]
+            }
+            var ra = [Double](repeating: 0, count: kdim * kdim)
+            var rg = [Double](repeating: 0, count: kdim)
+            for i in 0..<kdim {
+                var av = [Double](repeating: 0, count: 6)
+                for r in 0..<6 { for c in 0..<6 { av[r] += a[r * 6 + c] * basis[i][c] } }
+                for j in 0..<kdim { for r in 0..<6 { ra[j * kdim + i] += basis[j][r] * av[r] } }
+                for r in 0..<6 { rg[i] += basis[i][r] * g[r] }
+            }
+            guard let y = solveLinearSystem(ra, rg, n: kdim) else { continue }
+            var d = [Double](repeating: 0, count: 6)
+            for i in 0..<kdim { for r in 0..<6 { d[r] += basis[i][r] * y[i] } }
+            for r in 0..<6 { d[r] *= unit[r] }
+            corr[f].rotation += Vec3(d[0], d[1], d[2])
+            corr[f].translation += Vec3(d[3], d[4], d[5])
+        }
+        for f in 0..<frames.count { cur[f] = corr[f].apply(frames[f], pivot: pivot) }
+    }
+    return FineAlignResult(corrections: corr, pivot: pivot, frames: cur)
+}
+
+// MARK: - Did the page move?
+
+public struct MotionOptions {
+    /// Residuals are averaged over blocks of this many cells a side.
+    public var blockCells = 8
+    /// The burst is cut into this many consecutive chunks.
+    public var chunks = 4
+    /// Flag a shape change when time-ordered chunks disagree this many times more than
+    /// interleaved chunks do…
+    public var ratioThreshold = 2.0
+    /// …and by at least this much, meters.
+    public var minShapeChange = 0.0003
+    /// Flag a rigid move when the alignment had to shift one chunk of the burst this far
+    /// from the burst average, meters. Depth cannot tell a moved page from a tracking
+    /// jump of the same size; either way the burst is not one consistent view.
+    public var rigidShiftThreshold = 0.0025
+    public init() {}
+}
+
+public struct MotionCheck {
+    /// False when the burst is too short to judge.
+    public var evaluated = false
+    /// RMS disagreement between consecutive chunks of the burst and the whole, meters.
+    public var shapeChange = 0.0
+    /// The same for interleaved chunks: what noise alone produces.
+    public var control = 0.0
+    public var ratio = 1.0
+    /// Largest shift fine alignment applied to a chunk relative to the burst mean, meters.
+    public var rigidShift = 0.0
+    public var shapeMoved = false
+    public var rigidMoved = false
+    public var pageMoved: Bool { shapeMoved || rigidMoved }
+    public init() {}
+}
+
+/// `frames` are the frames after fine alignment (or as tracked, if alignment is off),
+/// in time order. `corrections` are what fine alignment applied.
+public func checkPageMotion(frames: [[Vec3]], corrections: [RigidCorrection], pivot: Vec3,
+                            grid: GridSpec, stack: StackOptions = StackOptions(),
+                            smoothingRadius: Int = 2,
+                            options: MotionOptions = MotionOptions()) -> MotionCheck {
+    var out = MotionCheck()
+    let nf = frames.count
+    let chunks = options.chunks
+    guard nf >= 2 * chunks else { return out }
+    out.evaluated = true
+
+    // Shape: block-averaged residuals per frame against the merged surface.
+    let surf = SmoothSurface(buildHeightField(frames: frames, grid: grid, options: stack), radius: smoothingRadius)
+    let bc = max(1, options.blockCells)
+    let bnx = (grid.nx + bc - 1) / bc, bny = (grid.ny + bc - 1) / bc
+    let nb = bnx * bny
+    var sum = [Double](repeating: 0, count: nf * nb)
+    var cnt = [Int](repeating: 0, count: nf * nb)
+    for f in 0..<nf {
+        for q in frames[f] {
+            guard let sm = surf.sample(x: q.x, y: q.y) else { continue }
+            let i = Int((q.x - grid.x0) / grid.cell) / bc, j = Int((q.y - grid.y0) / grid.cell) / bc
+            let b = f * nb + j * bnx + i
+            sum[b] += q.z - sm.h; cnt[b] += 1
+        }
+    }
+    func disagreement(_ chunkOf: (Int) -> Int) -> Double {
+        var acc = 0.0
+        var terms = 0
+        var cs = [Double](repeating: 0, count: chunks), cn = [Int](repeating: 0, count: chunks)
+        for b in 0..<nb {
+            for c in 0..<chunks { cs[c] = 0; cn[c] = 0 }
+            var ts = 0.0
+            var tn = 0
+            for f in 0..<nf {
+                let c = chunkOf(f)
+                cs[c] += sum[f * nb + b]; cn[c] += cnt[f * nb + b]
+                ts += sum[f * nb + b]; tn += cnt[f * nb + b]
+            }
+            guard tn >= 40 * chunks else { continue }
+            let mean = ts / Double(tn)
+            for c in 0..<chunks where cn[c] >= 20 {
+                let d = cs[c] / Double(cn[c]) - mean
+                acc += d * d; terms += 1
+            }
+        }
+        return terms > 0 ? (acc / Double(terms)).squareRoot() : 0
+    }
+    out.shapeChange = disagreement { min(chunks - 1, $0 * chunks / nf) }
+    out.control = disagreement { $0 % chunks }
+    out.ratio = out.control > 0 ? out.shapeChange / out.control : 1
+    out.shapeMoved = out.ratio > options.ratioThreshold && out.shapeChange > options.minShapeChange
+
+    // Rigid: how far alignment moved each chunk's corner points, relative to the mean.
+    if corrections.count == nf {
+        let x1 = grid.x0 + Double(grid.nx) * grid.cell, y1 = grid.y0 + Double(grid.ny) * grid.cell
+        let corners = [Vec3(grid.x0, grid.y0, 0), Vec3(x1, grid.y0, 0), Vec3(grid.x0, y1, 0), Vec3(x1, y1, 0)]
+        var chunkSum = [Vec3](repeating: .zero, count: chunks * 4)
+        var chunkN = [Int](repeating: 0, count: chunks)
+        var totalSum = [Vec3](repeating: .zero, count: 4)
+        for f in 0..<nf {
+            let c = min(chunks - 1, f * chunks / nf)
+            let m = corrections[f].matrix(pivot: pivot)
+            chunkN[c] += 1
+            for k in 0..<4 {
+                let d = m.transformPoint(corners[k]) - corners[k]
+                chunkSum[c * 4 + k] += d; totalSum[k] += d
+            }
+        }
+        var worst = 0.0
+        for c in 0..<chunks where chunkN[c] > 0 {
+            for k in 0..<4 {
+                worst = max(worst, (chunkSum[c * 4 + k] / Double(chunkN[c]) - totalSum[k] / Double(nf)).length)
+            }
+        }
+        out.rigidShift = worst
+        out.rigidMoved = worst > options.rigidShiftThreshold
+    }
+    return out
+}
+
+// MARK: - Noise against number of frames
+
+public struct StackCurveEntry {
+    public var frames: Int
+    public var cells: Int
+    /// Residual of the stacked cells to a model fitted to that same stack, meters,
+    /// weighted by samples per cell. This is the number that should fall as 1/√N.
+    public var cellRMS: Double
+    public var cellMadSigma: Double
+    /// Residual of the individual depth samples to that model, meters: one reading's
+    /// noise plus whatever misalignment is left.
+    public var sampleRMS: Double
+    public var sampleMadSigma: Double
+    public var panels: Int
+}
+
+/// Stacks the first N frames for each N in `counts` and reports the residual to a fold
+/// model with `panels` panels fitted to that stack. With `align`, each subset is fine-
+/// aligned on its own, as it would be if only N frames had been captured.
+public func stackingCurve(frames: [[Vec3]], grid: GridSpec, counts: [Int], panels: Int, align: Bool,
+                          toward: Vec3? = nil, cellFactor: Int = 2, stack: StackOptions = StackOptions(),
+                          alignOptions: FineAlignOptions = FineAlignOptions(),
+                          fold: FoldFitOptions = FoldFitOptions()) -> [StackCurveEntry] {
+    var out: [StackCurveEntry] = []
+    var foldOptions = fold
+    foldOptions.forcePanels = panels
+    // Measure on cells `cellFactor` times wider than the stacking grid. At one sample
+    // per cell a single frame leaves many cells empty, and "noise per filled cell" then
+    // stops meaning the same thing from one N to the next.
+    let f = max(1, cellFactor)
+    let coarse = GridSpec(x0: grid.x0, y0: grid.y0, cell: grid.cell * Double(f),
+                          nx: (grid.nx + f - 1) / f, ny: (grid.ny + f - 1) / f)
+    for n in counts where n >= 1 && n <= frames.count {
+        var subset = Array(frames[0..<n])
+        if align { subset = fineAlign(frames: subset, grid: grid, stack: stack, options: alignOptions).frames }
+        let hf = buildHeightField(frames: subset, grid: coarse, options: stack)
+        let cells = hf.points(minCount: max(1, n / 4))
+        guard let fit = fitFoldModel(points: cells.points, weights: cells.weights, toward: toward,
+                                     options: foldOptions) else { continue }
+        var samples: [Double] = []
+        var total = 0
+        for f in subset { total += f.count }
+        let step = max(1, total / 60000)
+        var k = 0
+        for f in subset {
+            while k < f.count { samples.append(fit.model.unfold(f[k]).height); k += step }
+            k -= f.count
+        }
+        let st = ResidualStats(samples)
+        // Weight each cell by its sample count, as the fit does. Unweighted, the few
+        // cells that caught a single reading would dominate and hide the 1/√N law.
+        var sw = 0.0, swr = 0.0
+        for (p, w) in zip(cells.points, cells.weights) {
+            let e = fit.model.unfold(p).height
+            sw += w; swr += w * e * e
+        }
+        out.append(StackCurveEntry(frames: n, cells: cells.points.count, cellRMS: (swr / max(sw, 1e-300)).squareRoot(),
+                                   cellMadSigma: fit.residuals.madSigma, sampleRMS: st.rms,
+                                   sampleMadSigma: st.madSigma, panels: fit.panelCount))
+    }
+    return out
+}

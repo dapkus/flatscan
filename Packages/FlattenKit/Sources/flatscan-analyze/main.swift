@@ -1,0 +1,188 @@
+import Foundation
+import FlattenKit
+
+let usage = """
+flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
+
+  flatscan-analyze <capture-folder> [options]
+      --roi x,y,w,h     page rectangle in depth pixels of the first frame (default: automatic)
+      --out dir         where to write report.json, report.txt and the flattened page
+                        (default: <capture-folder>/analysis)
+      --max-frames n    use only the first n depth frames
+      --max-panels n    most panels the tier-2 fit may use (default 4)
+      --dpi n           resolution of the flattened page (default 150)
+      --cell-mm x       height-field cell size (default: one depth pixel's footprint)
+      --min-confidence c  ignore depth pixels with confidence below c (0, 1 or 2; default 0)
+      --no-curve        skip the noise-against-frames curve
+
+  flatscan-analyze --synthetic --out dir [options]
+      --fold-angles a,b folds in degrees from flat, one per crease; "" or 0 creases = flat
+                        (default 30,-30: a letter in thirds)
+      --frames n        depth frames (default 60)
+      --noise-mm x      depth noise sigma per frame (default 3)
+      --corr-px r       blur radius of the noise in pixels, 0 = independent (default 0)
+      --distance-cm d   camera distance (default 35)      --tilt deg   camera tilt (default 10)
+      --shake-mm x      hand shake translation sigma (default 2)
+      --shake-deg x     hand shake rotation sigma (default 0.3)
+      --pose-error-mm x --pose-error-deg x   tracking error per frame (default 0)
+      --dropout p       fraction of depth pixels lost (default 0)
+      --background-cm d flat surface this far behind the sheet (default none)
+      --move-at k       the page moves at frame k: --move-lift-mm x and/or --move-fold-deg x
+      --still WxH       still size (default 2016x1512)    --seed s
+
+  flatscan-analyze --sweep [--quick]
+      print accuracy tables over synthetic conditions (slow; build with -c release)
+"""
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write(Data(("error: " + message + "\n").utf8))
+    exit(1)
+}
+
+// MARK: argument parsing
+
+var positional: [String] = []
+var flags: [String: String] = [:]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--help", "-h"]
+do {
+    var args = Array(CommandLine.arguments.dropFirst())
+    while !args.isEmpty {
+        let a = args.removeFirst()
+        if a.hasPrefix("--") || a == "-h" {
+            if booleanFlags.contains(a) { flags[a] = "1" }
+            else if args.isEmpty { fail("\(a) needs a value") }
+            else { flags[a] = args.removeFirst() }
+        } else {
+            positional.append(a)
+        }
+    }
+}
+func double(_ name: String) -> Double? {
+    guard let s = flags[name] else { return nil }
+    guard let v = Double(s) else { fail("\(name): '\(s)' is not a number") }
+    return v
+}
+func int(_ name: String) -> Int? {
+    guard let s = flags[name] else { return nil }
+    guard let v = Int(s) else { fail("\(name): '\(s)' is not a whole number") }
+    return v
+}
+
+if flags["--help"] != nil || flags["-h"] != nil || (positional.isEmpty && flags.isEmpty) {
+    print(usage)
+    exit(0)
+}
+
+// MARK: synthetic capture
+
+func syntheticConfig() -> SyntheticConfig {
+    var cfg = SyntheticConfig()
+    if let s = flags["--fold-angles"] {
+        let parts = s.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let angles = parts.map { p -> Double in
+            guard let v = Double(p) else { fail("--fold-angles: '\(p)' is not a number") }
+            return v
+        }
+        cfg.sheet = .letter(foldAnglesDeg: angles)
+    }
+    if let v = int("--frames") { cfg.frameCount = max(1, v) }
+    cfg.noiseSigma = (double("--noise-mm") ?? 3) / 1000
+    if let v = int("--corr-px") { cfg.noiseCorrelationRadius = v }
+    if let v = double("--distance-cm") { cfg.distance = v / 100 }
+    if let v = double("--tilt") { cfg.tiltDeg = v }
+    if let v = double("--shake-mm") { cfg.shakeTranslationSigma = v / 1000 }
+    if let v = double("--shake-deg") { cfg.shakeRotationSigmaDeg = v }
+    if let v = double("--pose-error-mm") { cfg.poseErrorTranslationSigma = v / 1000 }
+    if let v = double("--pose-error-deg") { cfg.poseErrorRotationSigmaDeg = v }
+    if let v = double("--dropout") { cfg.dropoutRate = v }
+    if let v = double("--background-cm") { cfg.backgroundDistance = v / 100 }
+    if let v = int("--move-at") { cfg.moveAtFrame = v }
+    if let v = double("--move-lift-mm") { cfg.moveLift = v / 1000 }
+    if let v = double("--move-fold-deg") { cfg.moveFoldDeltaDeg = v }
+    if let v = int("--seed") { cfg.seed = UInt64(max(0, v)) }
+    cfg.stillWidth = 2016; cfg.stillHeight = 1512
+    if let s = flags["--still"] {
+        let p = s.lowercased().split(separator: "x").compactMap { Int($0) }
+        guard p.count == 2, p[0] > 0, p[1] > 0 else { fail("--still wants WxH, e.g. 2016x1512") }
+        cfg.stillWidth = p[0]; cfg.stillHeight = p[1]
+    }
+    return cfg
+}
+
+if flags["--synthetic"] != nil {
+    guard let out = flags["--out"] else { fail("--synthetic needs --out dir") }
+    let cfg = syntheticConfig()
+    let cap = makeSyntheticCapture(cfg)
+    let folder = URL(fileURLWithPath: out)
+    do {
+        if ImageFiles.canDecodeJPEG {
+            try cap.write(to: folder, stillFileName: "image_0000.jpg", encodeStill: { ImageFiles.jpegData($0) })
+        } else {
+            try cap.write(to: folder)
+        }
+    } catch { fail("could not write \(out): \(error)") }
+    print("Wrote synthetic capture to \(folder.path)")
+    print("  \(cfg.frameCount) depth frames \(cfg.depthWidth)x\(cfg.depthHeight), noise \(cfg.noiseSigma * 1000) mm, folds \(cfg.sheet.foldAnglesDeg) deg")
+    print("  true crease positions across the page: \(cfg.sheet.creasePositions.map { String(format: "%.1f mm", $0 * 1000) })")
+    print("Analyze it with: flatscan-analyze \(folder.path)")
+    exit(0)
+}
+
+if flags["--sweep"] != nil {
+    runSweep(quick: flags["--quick"] != nil)
+    exit(0)
+}
+
+// MARK: analysis of a capture folder
+
+guard positional.count == 1 else { fail("expected one capture folder\n\n" + usage) }
+let folder = URL(fileURLWithPath: positional[0])
+var options = AnalysisOptions()
+if let s = flags["--roi"] {
+    let p = s.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+    guard p.count == 4, p[2] > 0, p[3] > 0 else { fail("--roi wants x,y,w,h in depth pixels") }
+    options.roi = PixelRect(x: p[0], y: p[1], width: p[2], height: p[3])
+}
+if let v = int("--max-frames") { options.maxFrames = max(1, v) }
+if let v = int("--max-panels") { options.fold.maxPanels = max(1, v) }
+if let v = double("--cell-mm") { options.cellSize = v / 1000 }
+if let v = int("--min-confidence") { options.region.minConfidence = UInt8(max(0, min(255, v))) }
+if flags["--no-curve"] != nil { options.computeCurve = false }
+let dpi = double("--dpi") ?? 150
+let outDir = flags["--out"].map { URL(fileURLWithPath: $0) } ?? folder.appendingPathComponent("analysis")
+
+do {
+    let capture = try Capture(folder: folder)
+    var result = try analyzeCapture(capture, options: options)
+
+    try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+    if let still = capture.manifest.stills.first {
+        let url = folder.appendingPathComponent(still.imageFile)
+        if result.finalFit == nil {
+            result.report.still.note = "Not flattened: no surface fit."
+        } else if let image = ImageFiles.load(url) {
+            if let flat = result.flatten(still: still, image: image, dpi: dpi) {
+                let name = "flattened." + ImageFiles.outputExtension
+                try ImageFiles.save(flat.image, to: outDir.appendingPathComponent(name))
+                result.report.still.flattened = true
+                result.report.still.outputFile = name
+                result.report.still.note = "Flattened \(still.imageFile) to \(name), \(flat.image.width)x\(flat.image.height) at \(Int(dpi)) DPI. Lens distortion is not corrected."
+            }
+        } else if !FileManager.default.fileExists(atPath: url.path) {
+            result.report.still.note = "Not flattened: \(still.imageFile) is missing."
+        } else if !ImageFiles.canDecodeJPEG {
+            result.report.still.note = "Not flattened: this platform cannot decode \(still.imageFile) (only PPM here; run on macOS for JPEG)."
+        } else {
+            result.report.still.note = "Not flattened: could not decode \(still.imageFile)."
+        }
+    }
+    let text = renderTextReport(result.report)
+    let enc = JSONEncoder()
+    enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+    try enc.encode(result.report).write(to: outDir.appendingPathComponent("report.json"))
+    try Data(text.utf8).write(to: outDir.appendingPathComponent("report.txt"))
+    print(text)
+    print("Wrote \(outDir.appendingPathComponent("report.json").path)")
+} catch {
+    fail("\(error)")
+}

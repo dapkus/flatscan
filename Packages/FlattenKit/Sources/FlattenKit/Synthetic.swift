@@ -1,0 +1,486 @@
+import Foundation
+
+// A virtual folded sheet seen by a virtual LiDAR phone. Used by the tests and by
+// `flatscan-analyze --synthetic`. World coordinates are the sheet's own: x across the
+// creases, y along them, z up toward the camera, origin at the sheet's centre.
+
+public struct SheetSpec: Equatable {
+    /// Paper length across the creases, meters (US Letter long side by default).
+    public var length = 0.2794
+    /// Paper width along the creases, meters.
+    public var width = 0.2159
+    /// Crease positions, meters of paper from the s = 0 edge, ascending.
+    public var creasePositions: [Double] = []
+    /// Signed fold at each crease, degrees from flat. Positive folds toward the camera
+    /// side (+z): a valley as the camera sees it.
+    public var foldAnglesDeg: [Double] = []
+
+    public init() {}
+    /// US Letter folded into equal panels, one fold angle per crease.
+    public static func letter(foldAnglesDeg: [Double]) -> SheetSpec {
+        var s = SheetSpec()
+        let n = foldAnglesDeg.count + 1
+        s.creasePositions = (1..<n).map { s.length * Double($0) / Double(n) }
+        s.foldAnglesDeg = foldAnglesDeg
+        return s
+    }
+}
+
+public struct FoldedSheet {
+    public let spec: SheetSpec
+    public let offset: Vec3
+    /// Profile vertices in the x–z plane and the paper distance s at each.
+    public let px: [Double]
+    public let pz: [Double]
+    public let ps: [Double]
+    private let ux: [Double]
+    private let uz: [Double]
+
+    public init(_ spec: SheetSpec, offset: Vec3 = .zero) {
+        precondition(spec.creasePositions.count == spec.foldAnglesDeg.count)
+        self.spec = spec
+        self.offset = offset
+        let s = [0.0] + spec.creasePositions + [spec.length]
+        var x = [0.0], z = [0.0]
+        var heading = 0.0
+        for k in 0..<(s.count - 1) {
+            let ds = s[k + 1] - s[k]
+            x.append(x[k] + ds * cos(heading)); z.append(z[k] + ds * sin(heading))
+            if k < spec.foldAnglesDeg.count { heading += spec.foldAnglesDeg[k] * Double.pi / 180 }
+        }
+        // Level the sheet (both ends at the same height) and centre it.
+        let tilt = atan2(z[z.count - 1], x[x.count - 1])
+        let c = cos(-tilt), sn = sin(-tilt)
+        var rx = [Double](), rz = [Double]()
+        for k in 0..<x.count { rx.append(x[k] * c - z[k] * sn); rz.append(x[k] * sn + z[k] * c) }
+        let mid = 0.5 * (rx[0] + rx[rx.count - 1])
+        px = rx.map { $0 - mid }
+        pz = rz
+        ps = s
+        var ux = [Double](), uz = [Double]()
+        for k in 0..<(s.count - 1) {
+            let len = s[k + 1] - s[k]
+            ux.append((rx[k + 1] - rx[k]) / len); uz.append((rz[k + 1] - rz[k]) / len)
+        }
+        self.ux = ux; self.uz = uz
+    }
+
+    public var panelCount: Int { ps.count - 1 }
+
+    /// World point at paper coordinates (s across the creases, t along them).
+    public func point(s: Double, t: Double) -> Vec3 {
+        var k = 0
+        while k < panelCount - 1 && s >= ps[k + 1] { k += 1 }
+        let ds = s - ps[k]
+        return Vec3(px[k] + ds * ux[k], t - 0.5 * spec.width, pz[k] + ds * uz[k]) + offset
+    }
+
+    /// First hit of a ray with the sheet.
+    @inline(__always)
+    public func intersect(origin: Vec3, direction v: Vec3) -> (lambda: Double, s: Double, t: Double)? {
+        let q = origin - offset
+        var bestL = Double.infinity, bestS = 0.0, bestT = 0.0
+        for k in 0..<panelCount {
+            let det = ux[k] * v.z - uz[k] * v.x
+            if abs(det) < 1e-14 { continue }
+            let ea = px[k] - q.x, eb = pz[k] - q.z
+            let lambda = (ux[k] * eb - uz[k] * ea) / det
+            if lambda <= 0 || lambda >= bestL { continue }
+            let mu = (v.x * eb - v.z * ea) / det
+            if mu < 0 || mu > ps[k + 1] - ps[k] { continue }
+            let y = q.y + lambda * v.y
+            if abs(y) > 0.5 * spec.width { continue }
+            bestL = lambda; bestS = ps[k] + mu; bestT = y + 0.5 * spec.width
+        }
+        return bestL.isFinite ? (bestL, bestS, bestT) : nil
+    }
+
+    /// End points of each true crease line in world coordinates.
+    public var creaseLines: [(Vec3, Vec3)] {
+        spec.creasePositions.map { (point(s: $0, t: 0), point(s: $0, t: spec.width)) }
+    }
+}
+
+/// What is printed on the sheet: a 10 mm grid plus rows of dashes standing in for text.
+/// Text rows run along the creases, as lines of a letter folded in thirds do.
+public enum SheetPattern {
+    public static let gridSpacing = 0.010
+    public static let lineHalfWidth = 0.0008
+
+    /// Ink density 0…1 at paper coordinates.
+    public static func ink(s: Double, t: Double) -> Double {
+        let g = gridSpacing
+        let ds = abs(s - (s / g).rounded() * g), dt = abs(t - (t / g).rounded() * g)
+        var ink = max(0, 1 - min(ds, dt) / lineHalfWidth)
+        // "Text": dashes centred between grid lines, running along t.
+        let row = (s / g).rounded(.down)
+        let off = abs(s - (row + 0.5) * g)
+        if off < 0.0009 {
+            let word = Int((t / 0.004).rounded(.down))
+            var hsh = UInt64(bitPattern: Int64(word &* 7919 &+ Int(row) &* 104_729))
+            hsh = (hsh ^ (hsh >> 13)) &* 0x9E37_79B9_7F4A_7C15
+            if (hsh >> 40) % 4 != 0 { ink = max(ink, 0.8 * (1 - off / 0.0009)) }
+        }
+        return ink
+    }
+}
+
+public struct SyntheticConfig {
+    public var sheet = SheetSpec.letter(foldAnglesDeg: [30, -30])
+    // Camera, in the capture format's terms.
+    public var referenceWidth = 1920
+    public var referenceHeight = 1440
+    public var fx = 1450.0
+    public var fy = 1450.0
+    public var cx = 960.0
+    public var cy = 720.0
+    public var depthWidth = 256
+    public var depthHeight = 192
+    /// Camera distance from the sheet centre, meters.
+    public var distance = 0.35
+    /// Tilt of the viewing direction away from straight-down, and the compass direction
+    /// of that tilt in the sheet plane, degrees.
+    public var tiltDeg = 10.0
+    public var tiltAzimuthDeg = 35.0
+    /// Rotation of the image about the viewing direction. 0 puts the long side of the
+    /// sheet along image x.
+    public var rollDeg = 4.0
+    /// Flat surface this far behind the sheet centre (a desk), or nil for empty space
+    /// (depth 0 = no reading).
+    public var backgroundDistance: Double? = nil
+
+    // Burst.
+    public var frameCount = 60
+    public var framesPerSecond = 60.0
+    /// Hand shake: per-frame camera jitter around the nominal pose.
+    public var shakeTranslationSigma = 0.002
+    public var shakeRotationSigmaDeg = 0.3
+    /// Tracking error: the pose written to capture.json differs from the true pose by
+    /// this much (independent per frame) plus a steady drift.
+    public var poseErrorTranslationSigma = 0.0
+    public var poseErrorRotationSigmaDeg = 0.0
+    public var poseDriftPerFrame = Vec3.zero
+
+    // Depth noise.
+    public var noiseSigma = 0.003
+    /// 0 = independent per pixel. Larger values blur the noise field over about this
+    /// many pixels (then rescale to `noiseSigma`), mimicking a depth map upsampled from
+    /// a sparse dot pattern.
+    public var noiseCorrelationRadius = 0
+    /// Depth error that is the same in every frame: offset plus a part proportional to
+    /// distance from 0.35 m.
+    public var biasOffset = 0.0
+    public var biasPerMeter = 0.0
+    public var dropoutRate = 0.0
+
+    // The page moving during the burst.
+    /// From this frame on the sheet is lifted by `moveLift` and each fold opens by
+    /// `moveFoldDeltaDeg`. Nil: the page holds still.
+    public var moveAtFrame: Int? = nil
+    public var moveLift = 0.0
+    public var moveFoldDeltaDeg = 0.0
+
+    // Still photo.
+    public var stillWidth = 1008
+    public var stillHeight = 756
+    /// The depth frame whose pose the still shares; nil for no still.
+    public var stillFrame: Int? = 0
+
+    public var seed: UInt64 = 1
+    public init() {}
+}
+
+public struct SyntheticCapture {
+    public var config: SyntheticConfig
+    public var manifest: CaptureManifest
+    public var depthMaps: [[Float]]
+    /// Where the camera really was (capture.json holds the reported pose).
+    public var truePoses: [Mat4]
+    public var reportedPoses: [Mat4]
+    public var still: RGB8Image?
+    public var stillTruePose: Mat4?
+    public var stillIntrinsics: Intrinsics?
+    /// The sheet as it was at the start of the burst.
+    public var sheet: FoldedSheet
+
+    public var depthIntrinsics: Intrinsics { manifest.depthFrames[0].depthIntrinsics }
+
+    /// Writes a capture folder in the documented format. The still is written as PPM
+    /// unless `encodeStill` supplies another encoding (e.g. JPEG on Apple platforms)
+    /// under `stillFileName`.
+    public func write(to folder: URL, stillFileName: String = "image_0000.ppm",
+                      encodeStill: ((RGB8Image) -> Data?)? = nil) throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var m = manifest
+        for (i, f) in m.depthFrames.enumerated() {
+            try writeDepthFile(depthMaps[i], to: folder.appendingPathComponent(f.depthFile))
+        }
+        if let img = still, !m.stills.isEmpty {
+            if let encoded = encodeStill?(img) {
+                m.stills[0].imageFile = stillFileName
+                try encoded.write(to: folder.appendingPathComponent(stillFileName))
+            } else {
+                m.stills[0].imageFile = "image_0000.ppm"
+                try img.ppmData().write(to: folder.appendingPathComponent("image_0000.ppm"))
+            }
+        }
+        try m.encoded().write(to: folder.appendingPathComponent("capture.json"))
+    }
+}
+
+/// Camera-to-world for a camera at `eye` looking at `target`, image x following
+/// `rightHint` as nearly as it can.
+public func lookAt(eye: Vec3, target: Vec3, rightHint: Vec3) -> Mat4 {
+    let z = (target - eye).normalized
+    let y = z.cross(rightHint).normalized
+    let x = y.cross(z)
+    return Mat4(r: Mat3(columns: x, y, z), t: eye)
+}
+
+/// Noise-free z-depth map of the sheet (and optional background plane at z = −distance).
+public func renderDepth(sheet: FoldedSheet, cameraToWorld pose: Mat4, intrinsics k: Intrinsics,
+                        width: Int, height: Int, backgroundDistance: Double? = nil) -> [Float] {
+    var out = [Float](repeating: 0, count: width * height)
+    for v in 0..<height {
+        for u in 0..<width {
+            let dir = pose.r * k.ray(u: Double(u), v: Double(v))
+            if let hit = sheet.intersect(origin: pose.t, direction: dir) {
+                out[v * width + u] = Float(hit.lambda)
+            } else if let bd = backgroundDistance, dir.z < -1e-9 {
+                let l = (-bd - pose.t.z) / dir.z
+                if l > 0 { out[v * width + u] = Float(l) }
+            }
+        }
+    }
+    return out
+}
+
+/// Photo of the printed sheet on a grey background.
+public func renderPhoto(sheet: FoldedSheet, cameraToWorld pose: Mat4, intrinsics k: Intrinsics,
+                        width: Int, height: Int) -> RGB8Image {
+    var img = RGB8Image(width: width, height: height, fill: (96, 96, 100))
+    img.pixels.withUnsafeMutableBufferPointer { dst in
+        for v in 0..<height {
+            for u in 0..<width {
+                let dir = pose.r * k.ray(u: Double(u), v: Double(v))
+                guard let hit = sheet.intersect(origin: pose.t, direction: dir) else { continue }
+                let ink = SheetPattern.ink(s: hit.s, t: hit.t)
+                let lum = UInt8(max(0, min(255, (238 - 208 * ink).rounded())))
+                let i = (v * width + u) * 3
+                dst[i] = lum; dst[i + 1] = lum; dst[i + 2] = lum
+            }
+        }
+    }
+    return img
+}
+
+public func makeSyntheticCapture(_ cfg: SyntheticConfig) -> SyntheticCapture {
+    var rng = SeededRNG(seed: cfg.seed)
+    let sheet = FoldedSheet(cfg.sheet)
+    var movedSpec = cfg.sheet
+    movedSpec.foldAnglesDeg = movedSpec.foldAnglesDeg.map { $0 - ($0 >= 0 ? 1 : -1) * cfg.moveFoldDeltaDeg }
+    let movedSheet = FoldedSheet(movedSpec, offset: Vec3(0, 0, cfg.moveLift))
+
+    let ref = Intrinsics(fx: cfg.fx, fy: cfg.fy, cx: cfg.cx, cy: cfg.cy)
+    let kd = ref.scaled(fromWidth: Double(cfg.referenceWidth), height: Double(cfg.referenceHeight),
+                        toWidth: Double(cfg.depthWidth), height: Double(cfg.depthHeight))
+    let rad = Double.pi / 180
+    let az = cfg.tiltAzimuthDeg * rad
+    let eyeDir = Mat3.rotation(axis: Vec3(cos(az), sin(az), 0), angle: cfg.tiltDeg * rad) * Vec3(0, 0, 1)
+    let nominal = lookAt(eye: eyeDir * cfg.distance, target: .zero,
+                         rightHint: Vec3(cos(cfg.rollDeg * rad), sin(cfg.rollDeg * rad), 0))
+
+    func gaussVec(_ sigma: Double) -> Vec3 {
+        Vec3(rng.gaussian() * sigma, rng.gaussian() * sigma, rng.gaussian() * sigma)
+    }
+
+    var truePoses: [Mat4] = [], reported: [Mat4] = [], maps: [[Float]] = [], records: [DepthFrameRecord] = []
+    let n = cfg.depthWidth * cfg.depthHeight
+    for i in 0..<cfg.frameCount {
+        let shakeR = Mat3.rotation(gaussVec(cfg.shakeRotationSigmaDeg * rad))
+        let truePose = Mat4(r: nominal.r * shakeR, t: nominal.t + gaussVec(cfg.shakeTranslationSigma))
+        let errR = Mat3.rotation(gaussVec(cfg.poseErrorRotationSigmaDeg * rad))
+        let rep = Mat4(r: truePose.r * errR,
+                       t: truePose.t + gaussVec(cfg.poseErrorTranslationSigma) + cfg.poseDriftPerFrame * Double(i))
+        let moved = cfg.moveAtFrame.map { i >= $0 } ?? false
+        var depth = renderDepth(sheet: moved ? movedSheet : sheet, cameraToWorld: truePose, intrinsics: kd,
+                                width: cfg.depthWidth, height: cfg.depthHeight,
+                                backgroundDistance: cfg.backgroundDistance)
+        // Noise field.
+        var noise = [Double](repeating: 0, count: n)
+        for j in 0..<n { noise[j] = rng.gaussian() }
+        if cfg.noiseCorrelationRadius > 0 {
+            noise = boxBlur(noise, width: cfg.depthWidth, height: cfg.depthHeight, radius: cfg.noiseCorrelationRadius)
+            noise = boxBlur(noise, width: cfg.depthWidth, height: cfg.depthHeight, radius: cfg.noiseCorrelationRadius)
+            var ss = 0.0
+            for j in 0..<n { ss += noise[j] * noise[j] }
+            let scale = 1 / max(1e-12, (ss / Double(n)).squareRoot())
+            for j in 0..<n { noise[j] *= scale }
+        }
+        for j in 0..<n where depth[j] > 0 {
+            if cfg.dropoutRate > 0 && rng.uniform() < cfg.dropoutRate { depth[j] = 0; continue }
+            let d = Double(depth[j])
+            depth[j] = Float(d + noise[j] * cfg.noiseSigma + cfg.biasOffset + cfg.biasPerMeter * (d - 0.35))
+        }
+        truePoses.append(truePose); reported.append(rep); maps.append(depth)
+        records.append(DepthFrameRecord(
+            index: i, timestamp: 1000 + Double(i) / cfg.framesPerSecond,
+            depthFile: String(format: "depth_%04d.bin", i), confidenceFile: nil, previewFile: nil,
+            depthWidth: cfg.depthWidth, depthHeight: cfg.depthHeight, intrinsics: ref.rowMajor,
+            intrinsicsReferenceWidth: cfg.referenceWidth, intrinsicsReferenceHeight: cfg.referenceHeight,
+            cameraToWorld: rep.rowMajor, trackingState: "normal"))
+    }
+
+    var still: RGB8Image?
+    var stills: [StillRecord] = []
+    var stillPose: Mat4?
+    var stillK: Intrinsics?
+    if let sf = cfg.stillFrame, sf < cfg.frameCount {
+        let ks = ref.scaled(fromWidth: Double(cfg.referenceWidth), height: Double(cfg.referenceHeight),
+                            toWidth: Double(cfg.stillWidth), height: Double(cfg.stillHeight))
+        let moved = cfg.moveAtFrame.map { sf >= $0 } ?? false
+        still = renderPhoto(sheet: moved ? movedSheet : sheet, cameraToWorld: truePoses[sf], intrinsics: ks,
+                            width: cfg.stillWidth, height: cfg.stillHeight)
+        stillPose = truePoses[sf]
+        stillK = ks
+        stills.append(StillRecord(index: 0, timestamp: records[sf].timestamp, imageFile: "image_0000.ppm",
+                                  imageWidth: cfg.stillWidth, imageHeight: cfg.stillHeight,
+                                  intrinsics: ks.rowMajor, intrinsicsReferenceWidth: cfg.stillWidth,
+                                  intrinsicsReferenceHeight: cfg.stillHeight,
+                                  cameraToWorld: reported[sf].rowMajor))
+    }
+    let manifest = CaptureManifest(source: "arkit", label: "synthetic",
+                                   notes: "Generated by FlattenKit; not a real capture.",
+                                   createdAt: "2026-01-01T00:00:00Z", deviceModel: "synthetic",
+                                   systemVersion: "0", depthFrames: records, stills: stills)
+    return SyntheticCapture(config: cfg, manifest: manifest, depthMaps: maps, truePoses: truePoses,
+                            reportedPoses: reported, still: still, stillTruePose: stillPose,
+                            stillIntrinsics: stillK, sheet: sheet)
+}
+
+func boxBlur(_ src: [Double], width: Int, height: Int, radius: Int) -> [Double] {
+    var tmp = [Double](repeating: 0, count: src.count)
+    var out = tmp
+    let norm = 1 / Double(2 * radius + 1)
+    for v in 0..<height {
+        var acc = 0.0
+        for u in -radius...radius { acc += src[v * width + min(width - 1, max(0, u))] }
+        for u in 0..<width {
+            tmp[v * width + u] = acc * norm
+            acc += src[v * width + min(width - 1, u + radius + 1)] - src[v * width + max(0, u - radius)]
+        }
+    }
+    for u in 0..<width {
+        var acc = 0.0
+        for v in -radius...radius { acc += tmp[min(height - 1, max(0, v)) * width + u] }
+        for v in 0..<height {
+            out[v * width + u] = acc * norm
+            acc += tmp[min(height - 1, v + radius + 1) * width + u] - tmp[max(0, v - radius) * width + u]
+        }
+    }
+    return out
+}
+
+// MARK: - Scoring a fit against the known sheet
+
+public struct TruthComparison {
+    public var panelCountCorrect = false
+    /// Per true crease: largest distance from its two ends to the nearest fitted crease
+    /// line, meters. Empty if the panel count is wrong.
+    public var creasePositionErrors: [Double] = []
+    /// Per true crease: fitted minus true fold angle, degrees.
+    public var foldAngleErrorsDeg: [Double] = []
+    /// Per panel between two creases: fitted minus true width, meters. Unlike the crease
+    /// positions this does not depend on where the tracker thinks the world origin is.
+    public var panelWidthErrors: [Double] = []
+    /// Largest departure from straight of a printed line after flattening, meters
+    /// (geometric: photo ray → fitted surface → unfold). Nil without a still.
+    public var lineStraightness: Double?
+    /// Largest relative error in the flattened length of those lines.
+    public var lengthError: Double?
+    public init() {}
+
+    public var maxCreaseError: Double { creasePositionErrors.max() ?? 0 }
+    public var maxAngleErrorDeg: Double { foldAngleErrorsDeg.map { abs($0) }.max() ?? 0 }
+    public var maxPanelWidthError: Double { panelWidthErrors.map { abs($0) }.max() ?? 0 }
+}
+
+/// Distance from `p` to the infinite line through `a` with unit direction `d`.
+public func distanceToLine(_ p: Vec3, point a: Vec3, direction d: Vec3) -> Double {
+    let q = p - a
+    return (q - d * q.dot(d)).length
+}
+
+/// Largest perpendicular departure of 2D points from their total-least-squares line.
+public func maxDeviationFromLine(_ pts: [Vec2]) -> Double {
+    guard pts.count >= 3 else { return 0 }
+    var mx = 0.0, my = 0.0
+    for p in pts { mx += p.x; my += p.y }
+    mx /= Double(pts.count); my /= Double(pts.count)
+    var sxx = 0.0, sxy = 0.0, syy = 0.0
+    for p in pts { sxx += (p.x - mx) * (p.x - mx); sxy += (p.x - mx) * (p.y - my); syy += (p.y - my) * (p.y - my) }
+    let ang = 0.5 * atan2(2 * sxy, sxx - syy)
+    let nx = -sin(ang), ny = cos(ang)
+    var worst = 0.0
+    for p in pts { worst = max(worst, abs((p.x - mx) * nx + (p.y - my) * ny)) }
+    return worst
+}
+
+/// Compares a fit (in world coordinates) with the sheet that generated the data.
+/// `stillPoseUsed` is the pose the pipeline believes the still was taken from;
+/// `stillPoseTrue` is where it really was.
+public func compareWithTruth(fit: FoldFitResult, sheet: FoldedSheet,
+                             stillPoseTrue: Mat4? = nil, stillPoseUsed: Mat4? = nil) -> TruthComparison {
+    var out = TruthComparison()
+    let lines = sheet.creaseLines
+    out.panelCountCorrect = fit.creases.count == lines.count
+    if out.panelCountCorrect {
+        for (i, line) in lines.enumerated() {
+            let mid = (line.0 + line.1) * 0.5
+            guard let c = fit.creases.min(by: {
+                distanceToLine(mid, point: $0.midpoint, direction: $0.direction)
+                    < distanceToLine(mid, point: $1.midpoint, direction: $1.direction)
+            }) else { continue }
+            out.creasePositionErrors.append(max(distanceToLine(line.0, point: c.midpoint, direction: c.direction),
+                                                distanceToLine(line.1, point: c.midpoint, direction: c.direction)))
+            out.foldAngleErrorsDeg.append(c.foldAngleDeg - sheet.spec.foldAnglesDeg[i])
+        }
+    }
+    if out.panelCountCorrect && lines.count >= 2 {
+        let fitted = fit.creases.map { $0.flatS }.sorted()
+        let truth = sheet.spec.creasePositions
+        for i in 0..<(lines.count - 1) {
+            out.panelWidthErrors.append((fitted[i + 1] - fitted[i]) - (truth[i + 1] - truth[i]))
+        }
+    }
+    if let pt = stillPoseTrue, let pu = stillPoseUsed {
+        let inv = pt.inverseRigid
+        var worst = 0.0, worstLen = 0.0
+        let fr = [0.1, 0.3, 0.5, 0.7, 0.9]
+        let samples = 60
+        for family in 0..<2 {
+            for f in fr {
+                var flat: [Vec2] = []
+                for j in 0...samples {
+                    let u = 0.03 + 0.94 * Double(j) / Double(samples)
+                    let p = family == 0
+                        ? sheet.point(s: u * sheet.spec.length, t: f * sheet.spec.width)
+                        : sheet.point(s: f * sheet.spec.length, t: u * sheet.spec.width)
+                    let cam = inv.transformPoint(p)
+                    let ray = Vec3(cam.x / cam.z, cam.y / cam.z, 1)
+                    guard let hit = fit.model.intersect(rayOrigin: pu.t, direction: pu.r * ray) else { continue }
+                    flat.append(Vec2(hit.s, hit.t))
+                }
+                guard flat.count == samples + 1 else { worst = .infinity; continue }
+                worst = max(worst, maxDeviationFromLine(flat))
+                let a = flat[0], b = flat[samples]
+                let len = ((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)).squareRoot()
+                let trueLen = 0.94 * (family == 0 ? sheet.spec.length : sheet.spec.width)
+                worstLen = max(worstLen, abs(len - trueLen) / trueLen)
+            }
+        }
+        out.lineStraightness = worst
+        out.lengthError = worstLen
+    }
+    return out
+}

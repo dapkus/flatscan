@@ -23,22 +23,32 @@ public struct ResidualStats: Equatable {
         self.p99Abs = p99Abs; self.maxAbs = maxAbs
     }
 
-    public init(_ values: [Double]) {
+    /// Mean, RMS and maximum use every value. The median-based figures use at most
+    /// `maxOrderSample` evenly spaced values, which is plenty for a percentile and keeps
+    /// large sets cheap.
+    public init(_ values: [Double], maxOrderSample: Int = 4096) {
         guard !values.isEmpty else { self = .empty; return }
         let n = values.count
-        var sum = 0.0, sq = 0.0
-        for v in values { sum += v; sq += v * v }
-        let sorted = values.sorted()
-        let med = percentile(sortedValues: sorted, 0.5)
-        let absDev = values.map { abs($0 - med) }.sorted()
-        let absVals = values.map { abs($0) }.sorted()
+        var sum = 0.0, sq = 0.0, top = 0.0
+        for v in values { sum += v; sq += v * v; top = max(top, abs(v)) }
+        var sample: [Double]
+        if n > maxOrderSample {
+            let step = Double(n) / Double(maxOrderSample)
+            sample = (0..<maxOrderSample).map { values[min(n - 1, Int(Double($0) * step))] }
+        } else {
+            sample = values
+        }
+        sample.sort()
+        let med = percentile(sortedValues: sample, 0.5)
+        let absDev = sample.map { abs($0 - med) }.sorted()
+        let absVals = sample.map { abs($0) }.sorted()
         self.init(count: n, mean: sum / Double(n), rms: (sq / Double(n)).squareRoot(),
                   madSigma: 1.4826 * percentile(sortedValues: absDev, 0.5),
                   medianAbs: percentile(sortedValues: absVals, 0.5),
                   p90Abs: percentile(sortedValues: absVals, 0.9),
                   p95Abs: percentile(sortedValues: absVals, 0.95),
                   p99Abs: percentile(sortedValues: absVals, 0.99),
-                  maxAbs: absVals[n - 1])
+                  maxAbs: top)
     }
 }
 

@@ -166,6 +166,52 @@ public func symmetricEigen(_ m: Mat3) -> (values: [Double], vectors: [Vec3]) {
             order.map { Vec3(v[0][$0], v[1][$0], v[2][$0]).normalized })
 }
 
+/// Eigen-decomposition of a symmetric n×n matrix (row-major) by cyclic Jacobi
+/// rotations. Eigenvalues ascending; `vectors[i]` is the unit eigenvector of `values[i]`.
+public func symmetricEigen(_ matrix: [Double], n: Int) -> (values: [Double], vectors: [[Double]]) {
+    precondition(matrix.count == n * n)
+    var a = matrix
+    var v = [Double](repeating: 0, count: n * n)
+    for i in 0..<n { v[i * n + i] = 1 }
+    var scale = 0.0
+    for x in a { scale += abs(x) }
+    if scale > 0 && n > 1 {
+        for _ in 0..<100 {
+            var off = 0.0
+            for p in 0..<n { for q in (p + 1)..<n { off += a[p * n + q] * a[p * n + q] } }
+            if off <= 1e-30 * scale * scale { break }
+            for p in 0..<(n - 1) {
+                for q in (p + 1)..<n {
+                    let apq = a[p * n + q]
+                    if abs(apq) <= 1e-300 { continue }
+                    let theta = (a[q * n + q] - a[p * n + p]) / (2 * apq)
+                    let t = (theta >= 0 ? 1.0 : -1.0) / (abs(theta) + (theta * theta + 1).squareRoot())
+                    let c = 1 / (t * t + 1).squareRoot()
+                    let s = t * c
+                    for k in 0..<n {
+                        let akp = a[k * n + p], akq = a[k * n + q]
+                        a[k * n + p] = c * akp - s * akq
+                        a[k * n + q] = s * akp + c * akq
+                    }
+                    for k in 0..<n {
+                        let apk = a[p * n + k], aqk = a[q * n + k]
+                        a[p * n + k] = c * apk - s * aqk
+                        a[q * n + k] = s * apk + c * aqk
+                    }
+                    for k in 0..<n {
+                        let vkp = v[k * n + p], vkq = v[k * n + q]
+                        v[k * n + p] = c * vkp - s * vkq
+                        v[k * n + q] = s * vkp + c * vkq
+                    }
+                }
+            }
+        }
+    }
+    let order = (0..<n).sorted { a[$0 * n + $0] < a[$1 * n + $1] }
+    return (order.map { a[$0 * n + $0] },
+            order.map { col in (0..<n).map { v[$0 * n + col] } })
+}
+
 /// Solves the dense n×n system `a·x = b` (row-major `a`) by Gaussian elimination with
 /// partial pivoting. Returns nil if the matrix is singular to working precision.
 public func solveLinearSystem(_ a: [Double], _ b: [Double], n: Int) -> [Double]? {
