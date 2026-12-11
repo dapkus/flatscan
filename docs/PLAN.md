@@ -95,6 +95,24 @@ Steps 2–5 run on the GPU (Metal) once the CPU version is correct.
   with fine alignment. Compare the stacked result with one AVFoundation shot.
 - Prototype tier-2 flattening on the captured data.
 
+#### Progress
+
+Code, written in the cloud session:
+
+- [ ] Capture format defined ([CAPTURE_FORMAT.md](CAPTURE_FORMAT.md))
+- [ ] Capture app written (`App/`)
+- [ ] `FlattenKit` tier-2 math and analysis tool written, tests pass on Linux
+  (`Packages/FlattenKit/`)
+- [ ] CI builds the app and runs the tests on macOS
+
+On the Mac and phone:
+
+- [ ] Capture app builds and runs on a LiDAR iPhone
+- [ ] Test set captured (flat, tri-fold, half-fold, curled, wrinkled)
+- [ ] Noise and stacking measured; capture source chosen
+- [ ] Tri-fold flattened from real data
+- [ ] Go or no-go decided
+
 **Exit test:** a tri-fold letter comes out with straight text lines across
 both folds. If it passes, proceed. If it fails, fall back to one of:
 (a) a longer, deliberate sweep over the page, merged the same way;
