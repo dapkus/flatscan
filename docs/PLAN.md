@@ -99,8 +99,8 @@ Steps 2–5 run on the GPU (Metal) once the CPU version is correct.
 
 Code, written in the cloud session:
 
-- [ ] Capture format defined ([CAPTURE_FORMAT.md](CAPTURE_FORMAT.md))
-- [ ] Capture app written (`App/`)
+- [x] Capture format defined ([CAPTURE_FORMAT.md](CAPTURE_FORMAT.md))
+- [x] Capture app written (`App/`); compiles on CI
 - [ ] `FlattenKit` tier-2 math and analysis tool written, tests pass on Linux
   (`Packages/FlattenKit/`)
 - [ ] CI builds the app and runs the tests on macOS
