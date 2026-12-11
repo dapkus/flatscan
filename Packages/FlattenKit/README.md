@@ -96,7 +96,81 @@ conditions. It takes several minutes.
 
 ## What the synthetic runs say
 
-SYNTHETIC_FINDINGS
+These come from `flatscan-analyze --sweep`: a US Letter sheet 35 cm from a
+256×192 depth camera, 2 mm and 0.3° of hand shake, eight random seeds per row.
+They say what the method does if LiDAR noise looks like the model. Only real
+captures say what LiDAR noise looks like.
+
+Two kinds of noise are modelled. *Independent* noise differs at every pixel.
+*Correlated* noise is the same noise blurred over about 12 pixels (2 cm on the
+page), as if the depth map were filled in from sparse dots, which is how the
+sensor works. Both are independent from one frame to the next.
+
+**Letter in thirds, folds of 30°.** Crease error is the largest distance
+between a true crease line and the fitted one. Line error is how far a printed
+straight line departs from straight after flattening. Median / worst of eight.
+
+| Depth noise | Frames | Crease error (mm) | Fold angle error (°) | Line error (mm) |
+|---|---|---|---|---|
+| 2 mm independent | 1 | 0.26 / 0.47 | 0.10 / 0.13 | 0.04 / 0.05 |
+| 2 mm independent | 60 | 0.07 / 0.09 | 0.01 / 0.02 | 0.01 / 0.01 |
+| 5 mm independent | 1 | 0.70 / 1.32 | 0.25 / 0.39 | 0.10 / 0.14 |
+| 5 mm independent | 60 | 0.24 / 0.27 | 0.04 / 0.06 | 0.03 / 0.04 |
+| 2 mm correlated | 1 | 2.7 / 6.4 | 1.0 / 2.2 | 0.46 / 0.65 |
+| 2 mm correlated | 60 | 0.52 / 0.94 | 0.15 / 0.31 | 0.18 / 0.30 |
+| 5 mm correlated | 1 | 7.1 / 14.9 | 2.3 / 5.5 | 1.20 / 1.58 |
+| 5 mm correlated | 60 | 1.30 / 2.51 | 0.34 / 0.83 | 0.45 / 0.71 |
+
+All 64 runs found three panels.
+
+- The size of the noise matters less than whether neighbouring pixels share
+  it. A page covers about 17,000 depth pixels. If each errs on its own, one
+  frame already places creases to a millimetre at 5 mm noise. If they err
+  together, one frame holds only a few hundred independent readings and is
+  good to about a centimetre.
+- Stacking 60 frames cuts crease error by three to five times and fold-angle
+  error by six or more. The noise of the stacked surface itself falls by
+  nearly the full √60 ≈ 7.7 that independent frames allow.
+
+**Tracking error** (3 mm noise, 60 frames; pose error is per frame).
+
+| Pose error | One reading's scatter, tracked → aligned (mm) | Fold angle error, tracked → aligned (°) | Line error, tracked → aligned (mm) |
+|---|---|---|---|
+| none | 2.81 → 2.80 | 0.02 → 0.02 | 0.01 → 0.02 |
+| 1 mm, 0.1° | 2.98 → 2.80 | 0.03 → 0.02 | 0.23 → 0.03 |
+| 3 mm, 0.3° | 4.11 → 2.80 | 0.23 → 0.03 | 0.70 → 0.06 |
+| 6 mm, 0.6° | 6.55 → 2.80 | 0.89 → 0.04 | 1.22 → 0.10 |
+
+- Tracking error hurts less than expected. Averaging shifted copies of a flat
+  panel still gives a flat panel, so the fitted panels barely change. What
+  suffers is the creases, which get rounded, and the match between the model
+  and the photo: flattened lines bend by about a fifth of the pose error.
+- Fine alignment removes nearly all of it. At 6 mm of pose error the stack as
+  tracked found the wrong panel count in one run of eight; aligned, none.
+- Crease positions in world coordinates still move by the average tracking
+  error (0.6 mm at 3 mm). Panel widths, which do not depend on where the
+  tracker puts the origin, stay within 0.2 mm.
+- In one run with only four frames and correlated noise, fine alignment made
+  the stack slightly worse, not better. It needs a real burst to work with.
+
+**Shallow folds.** One crease across the middle of the page. Runs out of eight
+that found exactly two panels, one frame | 60 frames. Relief is how far the
+crease stands off the line joining the page ends.
+
+| Fold | 2° | 3° | 5° | 8° | 12° | 20° |
+|---|---|---|---|---|---|---|
+| Relief | 1.2 mm | 1.8 mm | 3.0 mm | 4.9 mm | 7.3 mm | 12.3 mm |
+| 2 mm independent | 8 \| 8 | 8 \| 8 | 8 \| 8 | 8 \| 8 | 8 \| 8 | 8 \| 8 |
+| 5 mm independent | 8 \| 8 | 8 \| 8 | 8 \| 8 | 8 \| 8 | 8 \| 8 | 8 \| 8 |
+| 2 mm correlated | 2 \| 8 | 5 \| 8 | 8 \| 8 | 8 \| 8 | 8 \| 8 | 8 \| 8 |
+| 5 mm correlated | 0 \| 7 | 0 \| 7 | 2 \| 7 | 5 \| 7 | 8 \| 7 | 8 \| 7 |
+
+- Folds under 1.5° are ignored by design (`minFoldAngleDeg`).
+- With correlated 5 mm noise a single frame misses folds with less than about
+  7 mm of relief. Sixty frames find folds down to about 1 mm.
+- The 7 in the last row is one seed in which the stack added a false shallow
+  crease (1.7° in the 20° case) beside the real one. A flat sheet was reported as one panel in all 64
+  runs.
 
 ## Limits to keep in mind
 
