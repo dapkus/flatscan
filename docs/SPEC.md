@@ -133,6 +133,20 @@ reading.
 - Shortcuts actions, widgets, Action button launch.
 - Dropbox, OneDrive, email-to-self presets.
 
+## Developer mode
+
+A switch in Settings, off by default. When on:
+
+- Each capture also keeps its raw burst — every depth frame, phone position
+  and photo — in the [capture format](CAPTURE_FORMAT.md).
+- A page can be exported as a test case: the raw burst, the flattened result,
+  and a note on what went wrong.
+- An overlay shows the fitted surface, crease lines and depth noise on the
+  page.
+
+A scan that flattens badly is the most useful thing the app can produce. This
+mode turns it into a test the next version must pass.
+
 ## Output quality targets
 
 - Resolution: at least 200 DPI equivalent on a US Letter page; 300 DPI target.

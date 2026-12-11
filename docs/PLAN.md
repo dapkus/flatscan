@@ -127,6 +127,9 @@ both folds. If it passes, proceed. If it fails, fall back to one of:
 - Background flattening queue; page strip; rescan, delete, reorder.
 - Enhancement modes and lighting cleanup.
 - Manual edge adjustment.
+- Developer mode: keep raw bursts, export a page as a test case, debug
+  overlay. Built from the Phase 0 capture code, which is therefore kept, not
+  thrown away.
 - Document library and on-disk format.
 - Export PDF, JPEG, PNG. Save to local, iCloud Drive, Files picker. Share
   sheet.
@@ -161,7 +164,8 @@ Until then the app is for personal use, installed from Xcode.
 
 - **Math:** synthetic folded and curved sheets with known answers. Assert
   flatness and stretch error.
-- **Real captures:** the Phase 0 test set becomes a regression suite. Each
+- **Real captures:** the Phase 0 test set becomes a regression suite, and
+  developer mode adds to it whenever a scan goes wrong. Each
   change to the pipeline is scored against it: text-line straightness, and
   characters recognized correctly.
 - **App:** UI tests for the capture → rescan → export loop.
