@@ -1,0 +1,296 @@
+import Foundation
+
+// Model of one capture folder, matching docs/CAPTURE_FORMAT.md (formatVersion 1).
+// Unknown keys are ignored. Fields that the doc allows to be null are optional and are
+// written back as explicit nulls.
+
+public enum CaptureError: Error, CustomStringConvertible {
+    case missingManifest(String)
+    case badManifest(String)
+    case badBinary(String)
+
+    public var description: String {
+        switch self {
+        case .missingManifest(let s): return "capture.json not found: \(s)"
+        case .badManifest(let s): return "capture.json is not valid: \(s)"
+        case .badBinary(let s): return "bad binary file: \(s)"
+        }
+    }
+}
+
+/// Reads an integer that a writer may have emitted as `1920` or `1920.0`.
+private func decodeFlexibleInt<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) throws -> Int {
+    if let i = try? c.decode(Int.self, forKey: key) { return i }
+    return Int(try c.decode(Double.self, forKey: key).rounded())
+}
+
+public struct DepthFrameRecord: Codable, Equatable {
+    public var index: Int
+    public var timestamp: Double
+    public var depthFile: String
+    public var confidenceFile: String?
+    public var previewFile: String?
+    public var depthWidth: Int
+    public var depthHeight: Int
+    /// Row-major 3×3, in pixels at the reference size.
+    public var intrinsics: [Double]
+    public var intrinsicsReferenceWidth: Int
+    public var intrinsicsReferenceHeight: Int
+    /// Row-major 4×4 (translation at 3, 7, 11), or nil when the source does not track.
+    public var cameraToWorld: [Double]?
+    public var trackingState: String
+
+    public init(index: Int, timestamp: Double, depthFile: String, confidenceFile: String? = nil,
+                previewFile: String? = nil, depthWidth: Int, depthHeight: Int, intrinsics: [Double],
+                intrinsicsReferenceWidth: Int, intrinsicsReferenceHeight: Int,
+                cameraToWorld: [Double]?, trackingState: String) {
+        self.index = index; self.timestamp = timestamp; self.depthFile = depthFile
+        self.confidenceFile = confidenceFile; self.previewFile = previewFile
+        self.depthWidth = depthWidth; self.depthHeight = depthHeight; self.intrinsics = intrinsics
+        self.intrinsicsReferenceWidth = intrinsicsReferenceWidth
+        self.intrinsicsReferenceHeight = intrinsicsReferenceHeight
+        self.cameraToWorld = cameraToWorld; self.trackingState = trackingState
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case index, timestamp, depthFile, confidenceFile, previewFile, depthWidth, depthHeight
+        case intrinsics, intrinsicsReferenceWidth, intrinsicsReferenceHeight, cameraToWorld, trackingState
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        index = try c.decode(Int.self, forKey: .index)
+        timestamp = try c.decode(Double.self, forKey: .timestamp)
+        depthFile = try c.decode(String.self, forKey: .depthFile)
+        confidenceFile = try c.decodeIfPresent(String.self, forKey: .confidenceFile)
+        previewFile = try c.decodeIfPresent(String.self, forKey: .previewFile)
+        depthWidth = try c.decode(Int.self, forKey: .depthWidth)
+        depthHeight = try c.decode(Int.self, forKey: .depthHeight)
+        intrinsics = try c.decode([Double].self, forKey: .intrinsics)
+        intrinsicsReferenceWidth = try decodeFlexibleInt(c, .intrinsicsReferenceWidth)
+        intrinsicsReferenceHeight = try decodeFlexibleInt(c, .intrinsicsReferenceHeight)
+        cameraToWorld = try c.decodeIfPresent([Double].self, forKey: .cameraToWorld)
+        trackingState = try c.decodeIfPresent(String.self, forKey: .trackingState) ?? "none"
+        guard intrinsics.count == 9 else {
+            throw CaptureError.badManifest("depth frame \(index): intrinsics needs 9 numbers, has \(intrinsics.count)")
+        }
+        if let m = cameraToWorld, m.count != 16 {
+            throw CaptureError.badManifest("depth frame \(index): cameraToWorld needs 16 numbers, has \(m.count)")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(index, forKey: .index)
+        try c.encode(timestamp, forKey: .timestamp)
+        try c.encode(depthFile, forKey: .depthFile)
+        try c.encode(confidenceFile, forKey: .confidenceFile)   // explicit null when absent
+        try c.encode(previewFile, forKey: .previewFile)
+        try c.encode(depthWidth, forKey: .depthWidth)
+        try c.encode(depthHeight, forKey: .depthHeight)
+        try c.encode(intrinsics, forKey: .intrinsics)
+        try c.encode(intrinsicsReferenceWidth, forKey: .intrinsicsReferenceWidth)
+        try c.encode(intrinsicsReferenceHeight, forKey: .intrinsicsReferenceHeight)
+        try c.encode(cameraToWorld, forKey: .cameraToWorld)
+        try c.encode(trackingState, forKey: .trackingState)
+    }
+
+    /// Intrinsics scaled to the depth raster.
+    public var depthIntrinsics: Intrinsics {
+        Intrinsics(rowMajor: intrinsics)!.scaled(fromWidth: Double(intrinsicsReferenceWidth),
+                                                 height: Double(intrinsicsReferenceHeight),
+                                                 toWidth: Double(depthWidth), height: Double(depthHeight))
+    }
+    public var pose: Mat4? { cameraToWorld.flatMap { Mat4(rowMajor: $0) } }
+}
+
+public struct StillRecord: Codable, Equatable {
+    public var index: Int
+    public var timestamp: Double
+    public var imageFile: String
+    public var imageWidth: Int
+    public var imageHeight: Int
+    public var intrinsics: [Double]
+    public var intrinsicsReferenceWidth: Int
+    public var intrinsicsReferenceHeight: Int
+    public var cameraToWorld: [Double]?
+    /// AVFoundation calibration data when present. The doc does not fix the element
+    /// layout; we keep a flat list of numbers and tolerate anything else as nil.
+    public var lensDistortionLookup: [Double]?
+    public var lensDistortionCenter: [Double]?
+
+    public init(index: Int, timestamp: Double, imageFile: String, imageWidth: Int, imageHeight: Int,
+                intrinsics: [Double], intrinsicsReferenceWidth: Int, intrinsicsReferenceHeight: Int,
+                cameraToWorld: [Double]?, lensDistortionLookup: [Double]? = nil,
+                lensDistortionCenter: [Double]? = nil) {
+        self.index = index; self.timestamp = timestamp; self.imageFile = imageFile
+        self.imageWidth = imageWidth; self.imageHeight = imageHeight; self.intrinsics = intrinsics
+        self.intrinsicsReferenceWidth = intrinsicsReferenceWidth
+        self.intrinsicsReferenceHeight = intrinsicsReferenceHeight
+        self.cameraToWorld = cameraToWorld
+        self.lensDistortionLookup = lensDistortionLookup
+        self.lensDistortionCenter = lensDistortionCenter
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case index, timestamp, imageFile, imageWidth, imageHeight, intrinsics
+        case intrinsicsReferenceWidth, intrinsicsReferenceHeight, cameraToWorld
+        case lensDistortionLookup, lensDistortionCenter
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        index = try c.decode(Int.self, forKey: .index)
+        timestamp = try c.decode(Double.self, forKey: .timestamp)
+        imageFile = try c.decode(String.self, forKey: .imageFile)
+        imageWidth = try c.decode(Int.self, forKey: .imageWidth)
+        imageHeight = try c.decode(Int.self, forKey: .imageHeight)
+        intrinsics = try c.decode([Double].self, forKey: .intrinsics)
+        intrinsicsReferenceWidth = try decodeFlexibleInt(c, .intrinsicsReferenceWidth)
+        intrinsicsReferenceHeight = try decodeFlexibleInt(c, .intrinsicsReferenceHeight)
+        cameraToWorld = try c.decodeIfPresent([Double].self, forKey: .cameraToWorld)
+        lensDistortionLookup = (try? c.decodeIfPresent([Double].self, forKey: .lensDistortionLookup)) ?? nil
+        lensDistortionCenter = (try? c.decodeIfPresent([Double].self, forKey: .lensDistortionCenter)) ?? nil
+        guard intrinsics.count == 9 else {
+            throw CaptureError.badManifest("still \(index): intrinsics needs 9 numbers, has \(intrinsics.count)")
+        }
+        if let m = cameraToWorld, m.count != 16 {
+            throw CaptureError.badManifest("still \(index): cameraToWorld needs 16 numbers, has \(m.count)")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(index, forKey: .index)
+        try c.encode(timestamp, forKey: .timestamp)
+        try c.encode(imageFile, forKey: .imageFile)
+        try c.encode(imageWidth, forKey: .imageWidth)
+        try c.encode(imageHeight, forKey: .imageHeight)
+        try c.encode(intrinsics, forKey: .intrinsics)
+        try c.encode(intrinsicsReferenceWidth, forKey: .intrinsicsReferenceWidth)
+        try c.encode(intrinsicsReferenceHeight, forKey: .intrinsicsReferenceHeight)
+        try c.encode(cameraToWorld, forKey: .cameraToWorld)
+        try c.encode(lensDistortionLookup, forKey: .lensDistortionLookup)
+        try c.encode(lensDistortionCenter, forKey: .lensDistortionCenter)
+    }
+
+    /// Intrinsics scaled to a raster of the given size (normally the image's own size).
+    public func intrinsics(forWidth w: Int, height h: Int) -> Intrinsics {
+        Intrinsics(rowMajor: intrinsics)!.scaled(fromWidth: Double(intrinsicsReferenceWidth),
+                                                 height: Double(intrinsicsReferenceHeight),
+                                                 toWidth: Double(w), height: Double(h))
+    }
+    public var pose: Mat4? { cameraToWorld.flatMap { Mat4(rowMajor: $0) } }
+}
+
+public struct CaptureManifest: Codable, Equatable {
+    public var formatVersion: Int
+    public var source: String
+    public var label: String
+    public var notes: String
+    public var createdAt: String
+    public var deviceModel: String
+    public var systemVersion: String
+    public var depthFrames: [DepthFrameRecord]
+    public var stills: [StillRecord]
+
+    public init(formatVersion: Int = 1, source: String, label: String, notes: String = "",
+                createdAt: String, deviceModel: String, systemVersion: String,
+                depthFrames: [DepthFrameRecord], stills: [StillRecord]) {
+        self.formatVersion = formatVersion; self.source = source; self.label = label
+        self.notes = notes; self.createdAt = createdAt; self.deviceModel = deviceModel
+        self.systemVersion = systemVersion; self.depthFrames = depthFrames; self.stills = stills
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case formatVersion, source, label, notes, createdAt, deviceModel, systemVersion, depthFrames, stills
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        formatVersion = try c.decode(Int.self, forKey: .formatVersion)
+        source = try c.decode(String.self, forKey: .source)
+        // Descriptive fields: tolerate absence, they do not affect the math.
+        label = try c.decodeIfPresent(String.self, forKey: .label) ?? ""
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
+        deviceModel = try c.decodeIfPresent(String.self, forKey: .deviceModel) ?? ""
+        systemVersion = try c.decodeIfPresent(String.self, forKey: .systemVersion) ?? ""
+        depthFrames = try c.decode([DepthFrameRecord].self, forKey: .depthFrames)
+        stills = try c.decodeIfPresent([StillRecord].self, forKey: .stills) ?? []
+    }
+
+    public static func decode(from data: Data) throws -> CaptureManifest {
+        do { return try JSONDecoder().decode(CaptureManifest.self, from: data) }
+        catch let e as CaptureError { throw e }
+        catch { throw CaptureError.badManifest("\(error)") }
+    }
+
+    public func encoded() throws -> Data {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try enc.encode(self)
+    }
+}
+
+/// A capture folder on disk.
+public struct Capture {
+    public let folder: URL
+    public let manifest: CaptureManifest
+
+    public init(folder: URL) throws {
+        self.folder = folder
+        let url = folder.appendingPathComponent("capture.json")
+        guard let data = try? Data(contentsOf: url) else {
+            throw CaptureError.missingManifest(url.path)
+        }
+        manifest = try CaptureManifest.decode(from: data)
+    }
+
+    public func depthMap(_ frame: DepthFrameRecord) throws -> [Float] {
+        try readDepthFile(folder.appendingPathComponent(frame.depthFile),
+                          width: frame.depthWidth, height: frame.depthHeight)
+    }
+
+    /// Nil when the frame has no confidence file or it cannot be read.
+    public func confidenceMap(_ frame: DepthFrameRecord) -> [UInt8]? {
+        guard let name = frame.confidenceFile,
+              let data = try? Data(contentsOf: folder.appendingPathComponent(name)),
+              data.count == frame.depthWidth * frame.depthHeight else { return nil }
+        return [UInt8](data)
+    }
+}
+
+/// Reads `width × height` little-endian Float32 values, row-major, no header.
+public func readDepthFile(_ url: URL, width: Int, height: Int) throws -> [Float] {
+    guard let data = try? Data(contentsOf: url) else {
+        throw CaptureError.badBinary("cannot read \(url.path)")
+    }
+    let n = width * height
+    guard data.count == n * 4 else {
+        throw CaptureError.badBinary("\(url.lastPathComponent): expected \(n * 4) bytes for \(width)x\(height), found \(data.count)")
+    }
+    var out = [Float](repeating: 0, count: n)
+    data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+        for i in 0..<n {
+            let b0 = UInt32(raw[i * 4]), b1 = UInt32(raw[i * 4 + 1])
+            let b2 = UInt32(raw[i * 4 + 2]), b3 = UInt32(raw[i * 4 + 3])
+            out[i] = Float(bitPattern: b0 | (b1 << 8) | (b2 << 16) | (b3 << 24))
+        }
+    }
+    return out
+}
+
+public func writeDepthFile(_ depth: [Float], to url: URL) throws {
+    var data = Data(count: depth.count * 4)
+    data.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) in
+        for i in 0..<depth.count {
+            let bits = depth[i].bitPattern
+            raw[i * 4] = UInt8(bits & 0xFF)
+            raw[i * 4 + 1] = UInt8((bits >> 8) & 0xFF)
+            raw[i * 4 + 2] = UInt8((bits >> 16) & 0xFF)
+            raw[i * 4 + 3] = UInt8((bits >> 24) & 0xFF)
+        }
+    }
+    try data.write(to: url)
+}
