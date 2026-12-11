@@ -417,9 +417,11 @@ public struct MotionOptions {
     public var ratioThreshold = 2.0
     /// …and by at least this much, meters.
     public var minShapeChange = 0.0003
-    /// Flag a rigid move when the alignment had to shift one chunk of the burst this far
-    /// from the burst average, meters. Depth cannot tell a moved page from a tracking
-    /// jump of the same size; either way the burst is not one consistent view.
+    /// Flag a rigid move when the alignment had to shift one consecutive chunk of the
+    /// burst this far from the burst average, meters, and `ratioThreshold` times further
+    /// than it shifted interleaved chunks (frame-to-frame jitter moves both alike; a move
+    /// in time moves only the first). Depth cannot tell a moved page from a tracking jump
+    /// or drift of the same size; either way the burst is not one consistent view.
     public var rigidShiftThreshold = 0.0025
     public init() {}
 }
@@ -432,8 +434,10 @@ public struct MotionCheck {
     /// The same for interleaved chunks: what noise alone produces.
     public var control = 0.0
     public var ratio = 1.0
-    /// Largest shift fine alignment applied to a chunk relative to the burst mean, meters.
+    /// Largest shift fine alignment applied to a consecutive chunk relative to the burst
+    /// mean, meters; and the same for interleaved chunks.
     public var rigidShift = 0.0
+    public var rigidControl = 0.0
     public var shapeMoved = false
     public var rigidMoved = false
     public var pageMoved: Bool { shapeMoved || rigidMoved }
@@ -498,26 +502,35 @@ public func checkPageMotion(frames: [[Vec3]], corrections: [RigidCorrection], pi
     if corrections.count == nf {
         let x1 = grid.x0 + Double(grid.nx) * grid.cell, y1 = grid.y0 + Double(grid.ny) * grid.cell
         let corners = [Vec3(grid.x0, grid.y0, 0), Vec3(x1, grid.y0, 0), Vec3(grid.x0, y1, 0), Vec3(x1, y1, 0)]
-        var chunkSum = [Vec3](repeating: .zero, count: chunks * 4)
-        var chunkN = [Int](repeating: 0, count: chunks)
         var totalSum = [Vec3](repeating: .zero, count: 4)
+        var moves = [Vec3](repeating: .zero, count: nf * 4)
         for f in 0..<nf {
-            let c = min(chunks - 1, f * chunks / nf)
             let m = corrections[f].matrix(pivot: pivot)
-            chunkN[c] += 1
             for k in 0..<4 {
                 let d = m.transformPoint(corners[k]) - corners[k]
-                chunkSum[c * 4 + k] += d; totalSum[k] += d
+                moves[f * 4 + k] = d; totalSum[k] += d
             }
         }
-        var worst = 0.0
-        for c in 0..<chunks where chunkN[c] > 0 {
-            for k in 0..<4 {
-                worst = max(worst, (chunkSum[c * 4 + k] / Double(chunkN[c]) - totalSum[k] / Double(nf)).length)
+        func worstChunkShift(_ chunkOf: (Int) -> Int) -> Double {
+            var chunkSum = [Vec3](repeating: .zero, count: chunks * 4)
+            var chunkN = [Int](repeating: 0, count: chunks)
+            for f in 0..<nf {
+                let c = chunkOf(f)
+                chunkN[c] += 1
+                for k in 0..<4 { chunkSum[c * 4 + k] += moves[f * 4 + k] }
             }
+            var worst = 0.0
+            for c in 0..<chunks where chunkN[c] > 0 {
+                for k in 0..<4 {
+                    worst = max(worst, (chunkSum[c * 4 + k] / Double(chunkN[c]) - totalSum[k] / Double(nf)).length)
+                }
+            }
+            return worst
         }
-        out.rigidShift = worst
-        out.rigidMoved = worst > options.rigidShiftThreshold
+        out.rigidShift = worstChunkShift { min(chunks - 1, $0 * chunks / nf) }
+        out.rigidControl = worstChunkShift { $0 % chunks }
+        out.rigidMoved = out.rigidShift > options.rigidShiftThreshold
+            && out.rigidShift > options.ratioThreshold * out.rigidControl
     }
     return out
 }

@@ -121,6 +121,7 @@ public struct MotionReport: Codable {
     public var controlMM: Double
     public var ratio: Double
     public var rigidShiftMM: Double
+    public var rigidControlMM: Double
 }
 
 public struct RegionReport: Codable {
@@ -465,7 +466,8 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
         motion: motion.map {
             MotionReport(evaluated: $0.evaluated, pageMoved: $0.pageMoved, shapeMoved: $0.shapeMoved,
                          rigidMoved: $0.rigidMoved, shapeChangeMM: mm($0.shapeChange), controlMM: mm($0.control),
-                         ratio: ($0.ratio * 100).rounded() / 100, rigidShiftMM: mm($0.rigidShift))
+                         ratio: ($0.ratio * 100).rounded() / 100, rigidShiftMM: mm($0.rigidShift),
+                         rigidControlMM: mm($0.rigidControl))
         },
         still: StillReport(present: !manifest.stills.isEmpty, flattened: false, outputFile: nil,
                            note: manifest.stills.isEmpty ? "No still in this capture." : "Not flattened."),
@@ -538,7 +540,7 @@ public func renderTextReport(_ r: AnalysisReport) -> String {
         if m.evaluated {
             out.append("  page moved: \(m.pageMoved ? "YES" : "no")")
             out.append("  shape change between parts of the burst: \(f(m.shapeChangeMM)) mm against \(f(m.controlMM)) mm from noise alone (ratio \(f(m.ratio, 1)))\(m.shapeMoved ? "  <-- flagged" : "")")
-            out.append("  rigid shift absorbed by alignment: \(f(m.rigidShiftMM)) mm\(m.rigidMoved ? "  <-- flagged" : "")")
+            out.append("  rigid shift absorbed by alignment: \(f(m.rigidShiftMM)) mm between parts of the burst against \(f(m.rigidControlMM)) mm from frame-to-frame jitter\(m.rigidMoved ? "  <-- flagged" : "")")
         } else {
             out.append("  burst too short to judge")
         }
