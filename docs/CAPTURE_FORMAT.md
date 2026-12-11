@@ -92,4 +92,25 @@ API delivers them). The app never rotates them.
   capture.
 - `lensDistortionLookup` and `lensDistortionCenter` are filled when the source
   provides them (AVFoundation calibration data), else `null`.
+- `trackingState` is `"normal"`, `"limited"`, `"notAvailable"` or `"none"`.
+- `lensDistortionLookup` is a flat array of radial magnification values, as
+  AVFoundation gives them. `lensDistortionCenter` is `[x, y]` in pixels at the
+  intrinsics reference size.
+- A still's intrinsics reference size may differ from its `imageWidth` and
+  `imageHeight`. Always apply the scaling rule.
+- ARKit may repeat one depth map across consecutive frames. The app records
+  every frame; readers that count independent readings must drop repeats.
+- The folder timestamp is local time. `createdAt` is UTC.
 - Unknown keys must be ignored by readers.
+
+## Optional extras
+
+The app also writes these. Readers may use them but must not need them.
+
+- Top level: `settings` (`burstSeconds`, `smoothedDepth`, `photoCount`,
+  `previewWidth`, `videoFormat`) and `warnings` (list of strings).
+  `settings.smoothedDepth` true means ARKit's smoothed depth was recorded;
+  noise measurements from such a capture are not valid.
+- Depth frame: `trackingStateReason`, `exposureDuration`, `depthFiltered`,
+  `depthAccuracy`, `depthQuality`.
+- Still: `inverseLensDistortionLookup`, `trackingState`, `exposureDuration`.
