@@ -30,6 +30,9 @@ stretch, so the unrolled shape is the true page.
 ## Non-goals (for now)
 
 - Android, iPad-first layouts, Mac.
+- Phones without LiDAR.
+- App Store release and polish, until flattening is proven. Personal use
+  first.
 - Bound books (two-page spreads, gutter shadows). Possible later.
 - Accounts, sync servers, or any backend of our own.
 - Torn or crumpled paper reconstructed to perfection. We improve it; we do not
@@ -37,10 +40,8 @@ stretch, so the unrolled shape is the true page.
 
 ## Devices
 
-- **Required for flattening:** iPhone or iPad with LiDAR (Pro models, 12 Pro
-  onward).
-- **Without LiDAR:** the app still scans, using ordinary four-corner
-  correction. It says so plainly.
+- **Required:** iPhone with LiDAR (Pro models, 12 Pro onward). Phones
+  without it are not supported; other apps serve them.
 - **OS:** iOS 17 or later.
 
 ## Page shapes we handle
@@ -70,11 +71,32 @@ Tiers 1–2 ship first. Tier 3 next. Tier 4 is the stretch goal.
 
 Flattening runs in the background. Capture never waits on it.
 
+## Handheld capture
+
+Nobody holds a phone perfectly still, and the app should not ask them to.
+During each capture it records a short burst — about half a second of photos
+and depth readings — and tracks how the phone moved between them. It then
+lines the readings up and stacks them.
+
+Think of surveying a hill. One rough measurement tells you little. Fifty rough
+measurements, each taken from a slightly different spot and plotted on the same
+map, give a clean contour. Hand shake stops being a fault and becomes useful:
+each reading samples the page at slightly different points, filling the gaps
+between the sensor's coarse dots.
+
+The same burst lets the app pick the sharpest photo, or merge several, so a
+small tremor does not blur the text.
+
+The page itself must hold still for that half second. If it springs or
+slides, the app detects the mismatch and falls back to the best single
+reading.
+
 ## Features
 
 ### v1 — the basics
 
 - LiDAR capture and flattening, tiers 1–2.
+- Motion-tracked burst capture: stacked depth, sharpest photo.
 - Multipage documents with a page strip.
 - Rescan, delete, reorder pages.
 - Auto-capture and manual shutter.
@@ -141,8 +163,12 @@ content. Network use is limited to the storage service the user chooses.
    main risk. The plan tests it first.
 2. **How close can the phone get?** LiDAR needs some distance; a sharp photo
    wants to be close. The sweet spot is likely 30–40 cm.
-3. **Free, paid, or personal use only?** Affects Google Drive verification and
-   App Store work.
-4. **Google Drive: is the Files picker enough for v1?** It costs nothing to
-   build. Direct sign-in adds auto-upload but needs a Google Cloud project and
-   review.
+3. **How much does stacking help?** In theory noise falls with the square
+   root of the number of readings. In practice tracking error sets a floor.
+
+## Decided
+
+- Personal use first. Polish and App Store work wait until flattening is
+  proven.
+- Google Drive in v1 goes through the Files picker. Direct sign-in is v2.
+- LiDAR is required. No fallback for other phones.

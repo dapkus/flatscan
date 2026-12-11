@@ -27,10 +27,36 @@ checked without a phone in hand, and on CI.
 
 ### Capture source
 
-Use AVFoundation's LiDAR Depth Camera, not ARKit. It delivers a full-resolution
-photo with a matched depth map (up to 768×576) in one shot. ARKit's depth is
-coarser (256×192) and its photos are harder to get at full quality. ARKit stays
-in reserve if we later need to sweep the phone and merge several views.
+Two candidates. Phase 0 tries both and picks one.
+
+| | ARKit | AVFoundation LiDAR Depth Camera |
+|---|---|---|
+| Phone motion tracking | Built in, every frame | None |
+| Depth per frame | 256×192 | Up to 768×576 with a photo |
+| Photo | High-resolution stills on request | Full quality, one shot |
+| Suits | Stacking a burst | One clean shot |
+
+ARKit is the likely winner. Its depth is coarser per frame, but it reports
+where the phone was for every frame, and that is what stacking needs. Sixty
+coarse readings, well aligned, should beat one finer reading.
+
+### Stacking a burst
+
+1. **Record.** About half a second: depth and pose at 60 per second, plus a
+   few high-resolution stills.
+2. **Align, coarse.** ARKit's pose places each depth frame in a shared 3D
+   space.
+3. **Align, fine.** ARKit's tracking is good to a few millimeters, which is
+   the same size as the folds we want to see. So nudge each frame to fit the
+   others, using the page itself as the reference — its outline and printed
+   detail in the image, its shape in depth.
+4. **Merge.** Combine the aligned points into one surface, discarding
+   outliers. Hand shake spreads the samples, so the merged cloud is both
+   cleaner and denser than any single frame.
+5. **Check.** If frames disagree after alignment, the page moved. Use the
+   best single frame instead.
+6. **Photo.** Choose the sharpest still. Merging several stills for lower
+   noise is a later refinement.
 
 ### Flattening pipeline
 
@@ -59,22 +85,26 @@ Steps 2–5 run on the GPU (Metal) once the CPU version is correct.
 
 *Goal: learn whether LiDAR can do this. Throwaway code is fine.*
 
-- Bare app that saves a photo, its depth map, and calibration to disk.
+- Bare app that records bursts to disk two ways: ARKit (depth, pose, stills)
+  and AVFoundation (photo with depth), each with calibration.
 - Capture a test set: flat page, tri-fold letter, half-fold, curled page,
   wrinkled page. Several distances and lighting conditions.
 - Offline, measure: how large is depth noise against fold height? How well do
   fitted planes match the true fold angles?
+- Measure stacking: noise against number of frames, with ARKit pose alone and
+  with fine alignment. Compare the stacked result with one AVFoundation shot.
 - Prototype tier-2 flattening on the captured data.
 
 **Exit test:** a tri-fold letter comes out with straight text lines across
 both folds. If it passes, proceed. If it fails, fall back to one of:
-(a) sweep the phone and merge many depth frames;
+(a) a longer, deliberate sweep over the page, merged the same way;
 (b) lean on the photo — text lines and page edges — with depth as a guide;
 (c) a learned dewarping model with depth as an extra input.
 
 ### Phase 1 — Core scanner (v1)
 
 - `FlattenKit` tiers 1–2, with synthetic-page tests.
+- Burst capture and stacking, using whichever source Phase 0 chose.
 - Capture screen: live outline, steadiness cue, auto-capture, shutter.
 - Background flattening queue; page strip; rescan, delete, reorder.
 - Enhancement modes and lighting cleanup.
@@ -82,7 +112,6 @@ both folds. If it passes, proceed. If it fails, fall back to one of:
 - Document library and on-disk format.
 - Export PDF, JPEG, PNG. Save to local, iCloud Drive, Files picker. Share
   sheet.
-- Non-LiDAR fallback path.
 
 **Exit test:** scan a ten-page stack of folded mail and save it as one PDF to
 iCloud Drive in under a minute.
@@ -103,7 +132,9 @@ iCloud Drive in under a minute.
 - The rest of the v3 list in the spec, ordered by how often you reach for
   each. Decide the order after living with v2.
 
-### Phase 4 — Ship
+### Phase 4 — Ship (only if we decide to release)
+
+Until then the app is for personal use, installed from Xcode.
 
 - Accessibility pass, localization hooks, App Store assets, privacy labels.
 - TestFlight round with other people's mail.
@@ -127,7 +158,9 @@ and tested anywhere Swift runs.
 
 | Risk | Likelihood | Response |
 |------|-----------|----------|
-| Depth too coarse or noisy for shallow folds | Medium | Phase 0 measures it; three fallbacks listed above |
+| Depth too coarse or noisy for shallow folds | Medium | Stacking is the first answer; Phase 0 measures it; fallbacks listed above |
+| Tracking error blurs the stack | Medium | Fine alignment against the page; measured in Phase 0 |
+| Page moves during the burst | Medium | Detect disagreement, use best single frame |
 | Minimum LiDAR range forces a distant, softer photo | Medium | Use the 48 MP sensor; test the range in Phase 0 |
 | Glossy paper confuses LiDAR | Low–medium | Detect bad depth, fall back to four-corner |
 | Tier 4 flattening is slow | Medium | Coarse mesh first, Metal later |
@@ -135,5 +168,5 @@ and tested anywhere Swift runs.
 
 ## Next step
 
-Phase 0. It needs about a day of capture work on a LiDAR iPhone and settles
-the main question.
+Phase 0. It needs a LiDAR iPhone and a pile of folded mail, and settles the
+main question.
