@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  flattenkit-linux:
+    runs-on: ubuntu-latest
+    container: swift:6.0-noble
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift test
+        working-directory: Packages/FlattenKit
+        run: swift test
+
+  flattenkit-macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: swift test
+        working-directory: Packages/FlattenKit
+        run: swift test
+
+  capture-app:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: App
+        run: xcodegen generate
+      - name: Build (iOS, no signing)
+        working-directory: App
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          if command -v xcbeautify >/dev/null 2>&1; then
+            FORMATTER=xcbeautify
+          else
+            FORMATTER=cat
+          fi
+          xcodebuild -project FlatScanCapture.xcodeproj -scheme FlatScanCapture -destination 'generic/platform=iOS' -configuration Debug CODE_SIGNING_ALLOWED=NO build | "$FORMATTER"
