@@ -1,0 +1,148 @@
+# FlatScan — Product Spec
+
+## Purpose
+
+Scan paper that will not lie flat. Point the phone, tap, turn the page.
+The app measures the page's shape with LiDAR and irons it out in software.
+
+**First user:** someone opening mail. Letters come folded in thirds and spring
+back up. Today you flatten them by hand or accept a warped scan.
+
+## How it works, in one picture
+
+A folded letter is a tent, not a tabletop. A normal scanner app assumes a
+tabletop: it finds four corners and stretches the photo to a rectangle. The
+folds stay bent, and text near them curves.
+
+FlatScan instead builds a small 3D model of the page, then unrolls it — the way
+you would peel a label off a bottle and press it flat. Paper bends but does not
+stretch, so the unrolled shape is the true page.
+
+## Goals
+
+1. Flat, readable output from folded and curled pages.
+2. Fast: about two seconds per page, hands mostly off the screen.
+3. Easy rescan of any page.
+4. Save anywhere: on device, iCloud Drive, Google Drive.
+5. Save in several formats.
+6. Grow toward parity with leading scanner apps.
+
+## Non-goals (for now)
+
+- Android, iPad-first layouts, Mac.
+- Bound books (two-page spreads, gutter shadows). Possible later.
+- Accounts, sync servers, or any backend of our own.
+- Torn or crumpled paper reconstructed to perfection. We improve it; we do not
+  promise to fix it.
+
+## Devices
+
+- **Required for flattening:** iPhone or iPad with LiDAR (Pro models, 12 Pro
+  onward).
+- **Without LiDAR:** the app still scans, using ordinary four-corner
+  correction. It says so plainly.
+- **OS:** iOS 17 or later.
+
+## Page shapes we handle
+
+| Tier | Shape | Example | Method |
+|------|-------|---------|--------|
+| 1 | Flat, tilted | Page on a desk | Four-corner correction |
+| 2 | Creased into flat panels | Letter folded in thirds | Fit a plane per panel, unfold at the creases |
+| 3 | Smoothly curved | Curled receipt, rolled page | Fit a curved surface, unroll it |
+| 4 | Irregular | Wrinkled, bent corners, mixed folds | Fit a fine mesh, flatten it with minimal stretch |
+
+Tiers 1–2 ship first. Tier 3 next. Tier 4 is the stretch goal.
+
+## Core flow
+
+1. **Open** — camera is live at once. No menu first.
+2. **Frame** — the page outline appears over the live view. A cue shows when
+   the page is found, in range, and steady.
+3. **Capture** — tap the shutter, or let auto-capture fire when steady.
+4. **Check** — the flattened page flashes up briefly as a thumbnail. No
+   blocking review screen.
+5. **Next page** — keep shooting. A page strip along the bottom shows what you
+   have.
+6. **Rescan** — tap a thumbnail, tap Retake. The new capture replaces that
+   page in place.
+7. **Finish** — name the document, pick format and destination, save.
+
+Flattening runs in the background. Capture never waits on it.
+
+## Features
+
+### v1 — the basics
+
+- LiDAR capture and flattening, tiers 1–2.
+- Multipage documents with a page strip.
+- Rescan, delete, reorder pages.
+- Auto-capture and manual shutter.
+- Manual edge adjustment when detection misses.
+- Enhancement modes: color, grayscale, black-and-white, original photo.
+- Shadow and uneven-lighting cleanup.
+- Export as PDF, JPEG, PNG.
+- Save to on-device storage, iCloud Drive, or any provider in the Files
+  picker (which already includes Google Drive if its app is installed).
+- Share sheet.
+- Document library: list, rename, delete, reopen and add pages.
+
+### v2 — harder paper, better files
+
+- Tier 3 flattening (curved pages).
+- Text recognition; searchable PDF.
+- Export as HEIC, TIFF, plain text.
+- Direct Google Drive sign-in with a default folder and auto-upload.
+- Default destination and naming rules ("Scan 2026-12-11").
+- Rotate, crop, and re-enhance after capture.
+- Flattened/original toggle per page, so a bad unroll never costs you a scan.
+
+### v3 — parity with leading apps
+
+- Tier 4 flattening (irregular pages).
+- Auto-detect page orientation and blank pages.
+- Signatures and simple markup.
+- Merge and split documents; import photos and PDFs.
+- PDF password protection.
+- Folders, tags, full-text search of the library.
+- Batch mode for stacks; glare warnings.
+- ID card, receipt, and business-card modes.
+- Export as Word document and Markdown.
+- Shortcuts actions, widgets, Action button launch.
+- Dropbox, OneDrive, email-to-self presets.
+
+## Output quality targets
+
+- Resolution: at least 200 DPI equivalent on a US Letter page; 300 DPI target.
+- Straightness: text lines within 1° of level and visibly straight across
+  folds.
+- Size: page proportions within 2% of the real sheet. LiDAR gives true scale,
+  so we can label a page as Letter or A4 without guessing.
+- Speed: capture under 0.5 s; flattened result within 2 s on the oldest
+  supported device.
+
+## Storage
+
+Each document is a folder: original photos, depth data, flattened pages, and a
+small metadata file. Originals are kept so pages can be re-flattened as the
+method improves. A setting lets the user discard originals to save space.
+
+Exports are plain files. Nothing is locked inside the app.
+
+## Privacy
+
+All processing happens on the device. No analytics that include document
+content. Network use is limited to the storage service the user chooses.
+
+## Open questions
+
+1. **Does LiDAR see a letter fold well enough?** The depth sensor is coarse
+   (a few hundred points across) and noisy at the millimeter scale. This is the
+   main risk. The plan tests it first.
+2. **How close can the phone get?** LiDAR needs some distance; a sharp photo
+   wants to be close. The sweet spot is likely 30–40 cm.
+3. **Free, paid, or personal use only?** Affects Google Drive verification and
+   App Store work.
+4. **Google Drive: is the Files picker enough for v1?** It costs nothing to
+   build. Direct sign-in adds auto-upload but needs a Google Cloud project and
+   review.
