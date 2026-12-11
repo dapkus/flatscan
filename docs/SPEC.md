@@ -58,7 +58,9 @@ Tiers 1–2 ship first. Tier 3 next. Tier 4 is the stretch goal.
 ## Core flow
 
 1. **Open** — camera is live at once. No menu first.
-2. **Frame** — the page outline appears over the live view. A cue shows when
+2. **Frame** — the page outline appears over the live view, found from the
+   photo and the depth together, so it holds on a white desk and ignores
+   fingers and shadows. A cue shows when
    the page is found, in range, and steady.
 3. **Capture** — tap the shutter, or let auto-capture fire when steady.
 4. **Check** — the flattened page flashes up briefly as a thumbnail. No

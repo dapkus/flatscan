@@ -150,7 +150,8 @@ final class FoldFitTests: XCTestCase {
     //
     // Letter in thirds, folds of 30° from flat, camera at 35 cm. "Crease error" is the
     // largest distance between a true crease line and the fitted one over the width of
-    // the page. Tolerances are about 2× what these seeds actually give (see messages).
+    // the page. Each test prints what its seed gives; the bounds sit above the worst of
+    // eight seeds in `flatscan-analyze --sweep`, so they describe the method, not one draw.
 
     /// With noise that is independent from pixel to pixel, one frame is already enough:
     /// ~17 000 page pixels average 5 mm of noise down to well under a millimetre.

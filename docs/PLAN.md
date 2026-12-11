@@ -60,8 +60,8 @@ coarse readings, well aligned, should beat one finer reading.
 
 ### Flattening pipeline
 
-1. **Find the page.** Vision's document detector gives the outline in the
-   photo. Depth confirms it: the page is the surface nearest the camera.
+1. **Find the page.** Use the photo and the depth together; see
+   [Finding the edges](#finding-the-edges).
 2. **Lift to 3D.** Turn each depth pixel inside the outline into a point in
    space, using the camera's calibration.
 3. **Fit a surface.** Depth is noisy, so fit rather than trust each point.
@@ -78,6 +78,46 @@ coarse readings, well aligned, should beat one finer reading.
 6. **Enhance.** Even out lighting, whiten the paper, sharpen text.
 
 Steps 2–5 run on the GPU (Metal) once the CPU version is correct.
+
+### Finding the edges
+
+Neither sensor is enough alone.
+
+| | Photo | LiDAR |
+|---|---|---|
+| Sharpness | Fine: a fraction of a millimeter | Coarse: about 1.5 mm per dot at 35 cm, and blurred at edges |
+| White page on a white desk | Fails | Works, if the page lifts off the desk |
+| Shadows, print, clutter | Mislead it | Ignores them |
+| Flat page on a flat desk | Works, given contrast | Fails: paper has no height |
+| Fingers on the page | Hard to tell from the page | Easy: they stand above it |
+
+So each does what it is good at:
+
+1. **Depth finds the page roughly.** The page is the surface near the middle
+   of the view. Its border is where depth steps down to the desk or the
+   surface changes direction. This gives a band a few dots wide that must
+   contain the true edge.
+2. **The photo finds the edge exactly.** Search only inside that band for the
+   strongest line. The band keeps the search from locking onto a shadow, a
+   printed box, or the desk's edge.
+3. **The flat shape checks both.** A folded page has a bent outline in the
+   photo, so a four-corner detector is the wrong tool. But unrolled, the page
+   must be a rectangle, and LiDAR gives its true size, so it should match a
+   standard sheet. Fit the rectangle in the flat page, not in the photo. If
+   the unrolled outline is not a rectangle, the surface fit is wrong; fix the
+   surface and try again.
+4. **Kinks mark creases.** Where the outline bends in the photo, a crease
+   meets the edge. This locates creases more sharply than depth can.
+5. **Stack.** Edge evidence from every frame in the burst is combined, as
+   depth is.
+
+When one sensor has nothing to say, the other carries on: photo alone for a
+flat page on a contrasting desk, depth alone for a lifted page with no
+contrast. When both fail, the user drags the corners.
+
+Phase 0 records what this needs — depth, a preview image per depth frame, and
+full stills — so the test set can be used to try it. Phase 0's own analysis
+uses a simpler depth-only region, which is enough to measure noise and folds.
 
 ## Phases
 
@@ -126,6 +166,7 @@ both folds. If it passes, proceed. If it fails, fall back to one of:
 - Capture screen: live outline, steadiness cue, auto-capture, shutter.
 - Background flattening queue; page strip; rescan, delete, reorder.
 - Enhancement modes and lighting cleanup.
+- Edge finding from photo and depth together.
 - Manual edge adjustment.
 - Developer mode: keep raw bursts, export a page as a test case, debug
   overlay. Built from the Phase 0 capture code, which is therefore kept, not
