@@ -14,6 +14,12 @@ struct CaptureInfo: Identifiable, Hashable {
     var id: String { name }
 }
 
+/// A capture whose flattened result is to be shown.
+struct FlattenTarget: Identifiable {
+    let folder: URL
+    var id: String { folder.path }
+}
+
 enum CaptureLibrary {
     /// `Documents/Captures/` — visible in the Files app and in Finder.
     static var capturesRoot: URL {

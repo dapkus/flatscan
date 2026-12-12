@@ -37,6 +37,7 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --background-cm d flat surface this far behind the sheet (default none)
       --move-at k       the page moves at frame k: --move-lift-mm x and/or --move-fold-deg x
       --still WxH       still size (default 2016x1512)    --seed s
+      --depth WxH       depth map size (default 256x192)
 
   flatscan-analyze --sweep [--quick]
       print accuracy tables over synthetic conditions (slow; build with -c release)
@@ -109,6 +110,11 @@ func syntheticConfig() -> SyntheticConfig {
     if let v = double("--move-fold-deg") { cfg.moveFoldDeltaDeg = v }
     if let v = int("--seed") { cfg.seed = UInt64(max(0, v)) }
     cfg.stillWidth = 2016; cfg.stillHeight = 1512
+    if let s = flags["--depth"] {
+        let p = s.lowercased().split(separator: "x").compactMap { Int($0) }
+        guard p.count == 2, p[0] > 0, p[1] > 0 else { fail("--depth wants WxH, e.g. 768x576") }
+        cfg.depthWidth = p[0]; cfg.depthHeight = p[1]
+    }
     if let s = flags["--still"] {
         let p = s.lowercased().split(separator: "x").compactMap { Int($0) }
         guard p.count == 2, p[0] > 0, p[1] > 0 else { fail("--still wants WxH, e.g. 2016x1512") }

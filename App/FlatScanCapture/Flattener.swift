@@ -130,7 +130,7 @@ enum Flattener {
     private static func flattenNow(captureFolder: URL,
                                    state: FlattenRunState,
                                    progress: @escaping (String) -> Void) throws -> FlattenReport {
-        try autoreleasepool {
+        return try autoreleasepool { () throws -> FlattenReport in
             let capture = try FlattenKit.Capture(folder: captureFolder)
             // The first photo. Choosing the sharpest would mean decoding them all.
             guard let still = capture.manifest.stills.first else {

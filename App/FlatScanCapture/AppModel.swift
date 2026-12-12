@@ -55,6 +55,23 @@ final class AppModel: ObservableObject {
     @Published private(set) var copyStatus: String?
     @Published private(set) var copyStatusIsError = false
 
+    /// Run the flattener on each capture as soon as it is written.
+    @Published var flattenAfterCapture: Bool {
+        didSet { UserDefaults.standard.set(flattenAfterCapture, forKey: AppModel.flattenAfterCaptureKey) }
+    }
+    /// "Flattening… <stage>" while it runs, then the outcome.
+    @Published private(set) var flattenStatus: String?
+    @Published private(set) var flattenStatusIsError = false
+    /// Folder name of the capture being flattened, if any.
+    @Published private(set) var flatteningName: String?
+    /// Goes up each time a flattening ends, so an open result screen reloads.
+    @Published private(set) var flattenGeneration = 0
+    /// Set when a capture has just been flattened: the main screen shows its result.
+    @Published var presentedFlatten: FlattenTarget?
+
+    private static let flattenAfterCaptureKey = "flattenAfterCapture"
+    private var flattenPending = 0
+
     let arkit = ARKitRecorder()
     let avf = AVFRecorder()
 
@@ -65,6 +82,7 @@ final class AppModel: ObservableObject {
     private var active = false
 
     init() {
+        flattenAfterCapture = (UserDefaults.standard.object(forKey: AppModel.flattenAfterCaptureKey) as? Bool) ?? true
         if !arkitSupported && avfSupported {
             mode = .avfoundation
         }
@@ -207,11 +225,63 @@ final class AppModel: ObservableObject {
         captureError = problems.isEmpty ? nil : problems.joined(separator: "; ")
         refreshCaptures()
         // capture.json is on disk by now. The local capture stays either way.
-        if result.error == nil, copyFolderURL != nil {
+        guard result.error == nil else {
+            copyStatus = nil
+            return
+        }
+        if flattenAfterCapture, result.depthFrameCount > 0, result.stillCount > 0 {
+            // Flatten first, so that the zip holds the results too. The copy
+            // follows whether or not flattening worked.
+            copyStatus = nil
+            let folder = result.folderURL
+            flatten(captureFolder: folder, copyAfter: true) { [weak self] succeeded in
+                if succeeded { self?.presentedFlatten = FlattenTarget(folder: folder) }
+            }
+        } else if copyFolderURL != nil {
             copyToFolder(captureFolder: result.folderURL)
         } else {
             copyStatus = nil
         }
+    }
+
+    // MARK: Flatten
+
+    var isFlattening: Bool { flatteningName != nil }
+
+    /// Flattens a capture in the background and saves the results into its
+    /// folder. `completion` runs on the main queue with whether it worked.
+    func flatten(captureFolder: URL, copyAfter: Bool, completion: ((Bool) -> Void)? = nil) {
+        let name = captureFolder.lastPathComponent
+        flattenPending += 1
+        flatteningName = name
+        flattenStatus = "Flattening…"
+        flattenStatusIsError = false
+        Flattener.run(captureFolder: captureFolder, progress: { [weak self] stage in
+            guard let self, self.flatteningName == name else { return }
+            self.flattenStatus = "Flattening… \(stage)"
+        }, completion: { [weak self] result in
+            guard let self else { return }
+            self.flattenPending -= 1
+            if self.flattenPending <= 0 {
+                self.flattenPending = 0
+                self.flatteningName = nil
+            }
+            var succeeded = false
+            switch result {
+            case .success:
+                succeeded = true
+                self.flattenStatus = "Flattened \(name)"
+                self.flattenStatusIsError = false
+            case .failure(let error):
+                self.flattenStatus = "Flattening \(name) failed: \(error.localizedDescription)"
+                self.flattenStatusIsError = true
+            }
+            self.flattenGeneration += 1
+            if copyAfter, self.copyFolderURL != nil {
+                self.copyToFolder(captureFolder: captureFolder)
+            }
+            completion?(succeeded)
+        })
     }
 
     // MARK: Copy to a chosen folder

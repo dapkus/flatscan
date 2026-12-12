@@ -50,6 +50,10 @@ xcodebuild -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
   CODE_SIGNING_ALLOWED=NO build
 ```
 
+The app depends on the local FlattenKit package (`Packages/FlattenKit`),
+declared under `packages` in `App/project.yml`, and runs it on each capture.
+A change to FlattenKit's public names can break the app build.
+
 [App/README.md](../App/README.md) explains the screen and the two modes.
 
 ## Send a build to TestFlight

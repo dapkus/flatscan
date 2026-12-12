@@ -22,7 +22,9 @@ Read `docs/SPEC.md`, `docs/PLAN.md` and `docs/CAPTURE_FORMAT.md` first.
 | `Stacking.swift` | Merges a burst into a height field, fine-aligns frames, checks for page motion, noise-against-frames curve |
 | `Image.swift`, `Flatten.swift` | RGB image, bilinear sampling, PPM, and the flatten-to-image resampler |
 | `Synthetic.swift` | A virtual folded sheet and LiDAR phone, with known answers |
+| `Pipeline.swift` | Steps shared by the report and the app path: load, judge the pose, find the page, bring frames into the page frame |
 | `Analysis.swift` | The whole measurement for one capture, and the report |
+| `FlattenCapture.swift` | `flattenCapture`, the lean path the phone app runs: one capture and one photo in; the flattened picture, the single-plane picture, numbers and warnings out |
 
 `Sources/flatscan-analyze` — the command-line tool.
 
@@ -130,6 +132,17 @@ PNG. On Linux only PPM stills can be read, and the output is PPM; a JPEG still
 is skipped and the report says so. Depth analysis is the same everywhere.
 
 Run `flatscan-analyze --help` for the remaining options.
+
+## Run what the app runs
+
+```
+swift run -c release flatscan-analyze <capture-folder> --lean [--out dir]
+```
+
+This calls `flattenCapture` and writes the flattened picture, the single-plane
+picture and `flatten.json`, and prints the time per stage. On Linux a JPEG photo
+cannot be decoded, so a gradient of the same size stands in; that is enough for
+timing.
 
 ## Make a synthetic capture
 

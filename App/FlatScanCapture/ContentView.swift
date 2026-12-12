@@ -30,6 +30,10 @@ struct ContentView: View {
             CapturesView()
                 .environmentObject(model)
         }
+        .sheet(item: $model.presentedFlatten) { target in
+            FlattenResultView(captureFolder: target.folder)
+                .environmentObject(model)
+        }
         .fileImporter(isPresented: $choosingCopyFolder,
                       allowedContentTypes: [.folder],
                       allowsMultipleSelection: false) { result in
@@ -132,6 +136,11 @@ struct ContentView: View {
             }
             if let error = model.captureError {
                 Text(error).foregroundStyle(.orange)
+            }
+            if let flattenStatus = model.flattenStatus {
+                Text(flattenStatus)
+                    .foregroundStyle(model.flattenStatusIsError ? Color.red : Color.white)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let copyStatus = model.copyStatus {
                 Text(copyStatus)
@@ -276,6 +285,8 @@ struct ContentView: View {
                 }
             }
 
+            Toggle("Flatten after capture", isOn: $model.flattenAfterCapture)
+
             copyFolderRow
         }
         .font(.callout)
@@ -324,6 +335,7 @@ struct CapturesView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var sharedZip: SharedZip?
     @State private var preparingShare: String?
+    @State private var openedFlatten: FlattenTarget?
 
     var body: some View {
         NavigationStack {
@@ -333,6 +345,13 @@ struct CapturesView: View {
                         Text(copyStatus)
                             .font(.caption)
                             .foregroundStyle(model.copyStatusIsError ? Color.red : Color.secondary)
+                    }
+                }
+                if let flattenStatus = model.flattenStatus {
+                    Section {
+                        Text(flattenStatus)
+                            .font(.caption)
+                            .foregroundStyle(model.flattenStatusIsError ? Color.red : Color.secondary)
                     }
                 }
                 Section {
@@ -346,6 +365,20 @@ struct CapturesView: View {
                                     .foregroundStyle(capture.complete ? Color.secondary : Color.orange)
                             }
                             Spacer()
+                            Button {
+                                openFlattened(capture)
+                            } label: {
+                                if model.flatteningName == capture.name {
+                                    ProgressView()
+                                } else {
+                                    Image(systemName: Flattener.hasResult(in: capture.url)
+                                          ? "doc.text.magnifyingglass" : "wand.and.stars")
+                                }
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(!capture.complete || (capture.stillCount ?? 0) == 0
+                                      || (capture.depthFrameCount ?? 0) == 0 || model.isFlattening)
+                            .accessibilityLabel(Flattener.hasResult(in: capture.url) ? "Show flattened" : "Flatten")
                             if let folderName = model.copyFolderName {
                                 Button {
                                     model.copyToFolder(captureFolder: capture.url)
@@ -374,7 +407,7 @@ struct CapturesView: View {
                         doomed.forEach { model.delete($0) }
                     }
                 } footer: {
-                    Text("Captures are in the Files app under On My iPhone › FlatScan Capture › Captures, and in Finder when the phone is connected to a Mac.")
+                    Text("The wand flattens a capture and shows the result; once that is done the button opens the result, where Redo runs it again. Captures are in the Files app under On My iPhone › FlatScan Capture › Captures, and in Finder when the phone is connected to a Mac.")
                 }
             }
             .overlay {
@@ -393,6 +426,10 @@ struct CapturesView: View {
             .sheet(item: $sharedZip) { zip in
                 ActivityView(items: [zip.url])
             }
+            .sheet(item: $openedFlatten) { target in
+                FlattenResultView(captureFolder: target.folder)
+                    .environmentObject(model)
+            }
         }
     }
 
@@ -408,6 +445,18 @@ struct CapturesView: View {
             case .failure(let error):
                 model.reportCopyFailure("Share failed: \(error.localizedDescription)")
             }
+        }
+    }
+
+    /// Opens the saved result, or flattens the capture first when there is none.
+    private func openFlattened(_ capture: CaptureInfo) {
+        let target = FlattenTarget(folder: capture.url)
+        if Flattener.hasResult(in: capture.url) {
+            openedFlatten = target
+            return
+        }
+        model.flatten(captureFolder: capture.url, copyAfter: false) { succeeded in
+            if succeeded { openedFlatten = target }
         }
     }
 

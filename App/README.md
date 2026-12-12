@@ -46,6 +46,52 @@ works. Orange means too far, over 20 in (50 cm).
 
 Only one of the two camera sessions runs at a time.
 
+## Flattening on the phone
+
+The app runs the FlattenKit package (`Packages/FlattenKit`) on each capture
+when it is written. While it runs, the status text over the preview says
+"Flattening…" and the stage. Then a result screen opens. *Flatten after
+capture*, on by default, turns this off.
+
+The result screen flips between three pictures of the first photo:
+
+- **Flattened** has the folds found in the depth data unrolled.
+- **Plain** is corrected as one flat plane, which is what an ordinary scanner
+  app does.
+- **Photo** is as taken.
+
+Pinch to zoom, drag to move, double-tap to zoom in or out. The zoom stays when
+you switch pictures, so you can compare one spot. Where Flattened and Plain
+look the same, the depth added nothing.
+
+Under the picture are the numbers in words (panels, fold angles, distance,
+readings stacked, fit error, time), warnings in red, and the limits that
+apply. Read the warnings before trusting the picture.
+
+The results are saved in the capture folder as `flattened.jpg`, `plain.jpg`
+and `flatten.json`, and go into the zip that is copied or shared. The two
+pictures are saved turned a quarter turn clockwise from the sensor, so a page
+shot with the phone upright is upright in the file. The turn button on the
+result screen turns the view only. The capture's own files are not changed.
+
+In the **Captures** list, the wand flattens an older capture and opens the
+result. Once a capture has a result the button opens it, and **Redo** on the
+result screen runs it again.
+
+Limits of this first version:
+
+- The page is found from depth alone. A page lying on a desk cannot be told
+  from the desk, so the picture takes in what surrounds the page. Hold the
+  page up, or fill the view with it.
+- Folds are straight and parallel, four panels at most. Curl and wrinkles are
+  not unrolled. Lens distortion is not corrected.
+- The picture is squared to the folds found. If no real fold is found it may
+  come out at a slant.
+- Only the first photo is used. The app assumes the phone was upright.
+- Flattening takes a second or two in a release build (TestFlight). A debug
+  build run from Xcode is about ten times slower. After 60 s it is given up;
+  the capture is still copied.
+
 ## Checks made on each capture
 
 Each capture gets an optional top-level `stats` block in `capture.json`:
