@@ -2,6 +2,7 @@
 // phone: see S3Settings.swift.
 
 import SwiftUI
+import UIKit
 
 struct S3SettingsView: View {
     @EnvironmentObject private var model: AppModel
@@ -22,6 +23,11 @@ struct S3SettingsView: View {
             Form {
                 Section {
                     Toggle("Upload after each capture", isOn: $enabled)
+                }
+                Section {
+                    Button("Paste settings") { paste() }
+                } footer: {
+                    Text("Fills in everything below from one line copied on your Mac (flatscan-s3:bucket:region:key ID:secret), then clears the clipboard.")
                 }
                 Section {
                     TextField("Bucket", text: $bucket)
@@ -90,6 +96,25 @@ struct S3SettingsView: View {
             secretKey = ""
         }
         return stored
+    }
+
+    /// Fills the form from the one-line form of the settings on the clipboard.
+    private func paste() {
+        guard let text = UIPasteboard.general.string,
+              let parsed = S3Settings.parseOneLine(text) else {
+            message = "The clipboard does not hold a flatscan-s3 line."
+            messageIsError = true
+            return
+        }
+        enabled = parsed.settings.enabled
+        bucket = parsed.settings.bucket
+        region = parsed.settings.region
+        accessKeyId = parsed.settings.accessKeyId
+        secretKey = parsed.secretKey
+        // The line holds the secret key: do not leave it where other apps can read it.
+        UIPasteboard.general.string = ""
+        message = "Filled in. Press Test upload."
+        messageIsError = false
     }
 
     private func test() {

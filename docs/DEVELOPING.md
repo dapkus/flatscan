@@ -111,6 +111,10 @@ console.
   **Set up…** next to *Upload captures to S3*, fill in the bucket, region,
   access key ID and secret access key, press **Test upload**, and switch
   uploading on. The secret key is kept in the phone's Keychain.
+  To skip the typing, copy one line on a Mac signed in to the same Apple
+  account, `flatscan-s3:<bucket>:<region>:<access key ID>:<secret access key>`,
+  and tap **Paste settings** on the phone: the clipboard carries it across,
+  the form is filled in, and the app clears the clipboard.
 - The reader's key goes into the analysis environment and nowhere else.
 - Never put either key, the bucket name or the account number in the repo, in
   an issue or in a chat. The repo is public.

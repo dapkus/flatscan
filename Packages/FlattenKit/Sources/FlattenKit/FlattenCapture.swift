@@ -522,6 +522,20 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         fit = fitFoldModel(points: cells.points, toward: toward, options: opt.fold)
     }
     guard let fit = fit else { throw FlattenError.noFit }
+    if ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil {
+        let m = fit.model
+        var bins: [Int: [Double]] = [:]
+        for p in cells.points {
+            let q = p - m.origin
+            bins[Int((q.dot(m.profileAxis) / 0.005).rounded(.down)), default: []].append(q.dot(m.normalAxis))
+        }
+        let line = bins.keys.sorted().map { k -> String in
+            let v = bins[k]!.sorted()
+            return String(format: "%d:%.1f", k * 5, v[v.count / 2] * 1000)
+        }.joined(separator: " ")
+        edgeLog.append("DBG profile mm (across folds : height): " + line)
+        edgeLog.append("DBG model knots: " + zip(m.alphas, m.betas).map { String(format: "%.0f:%.1f", $0 * 1000, $1 * 1000) }.joined(separator: " "))
+    }
     let mode: FlattenPoseMode = n == 1 ? .singleFrame : (poseFree ? .poseFree : .tracked)
     if mode == .poseFree && !selection.poseImplausible {
         notes.append("This capture has no motion tracking: the depth readings were lined up by their own shape.")

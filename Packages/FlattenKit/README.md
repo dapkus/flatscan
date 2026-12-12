@@ -286,3 +286,10 @@ crease stands off the line joining the page ends.
   page-motion check cannot flag them.
 - The ImageIO code path (JPEG in, PNG out) is not compiled on Linux, so the
   Linux test run does not cover it.
+
+## Looking into an outline
+
+Set `FLATSCAN_EDGE_VERBOSE=1` when running `flatscan-analyze --lean --edge-debug`
+to print more of the search: every line candidate per side, the twelve best
+outlines with the lines they use, and the measured height profile across the
+folds beside the fitted one.

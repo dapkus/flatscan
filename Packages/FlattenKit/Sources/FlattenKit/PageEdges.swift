@@ -755,6 +755,11 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             groups[g] = keep
         }
         if wantDebug { debugLines = groups.map { $0.map { ($0.nx, $0.ny, $0.rho, $0.tMin, $0.offset) } } }
+        if ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil {
+            for g in 0..<4 {
+                result.log.append("  DBG group \(g): " + groups[g].map { String(format: "%.0f(%d/%d)", $0.rho, $0.cumStraight.last ?? 0, $0.offset.count) }.joined(separator: " "))
+            }
+        }
         guard groups.allSatisfy({ !$0.isEmpty }) else {
             result.log.append("no line on at least one side of the centre")
             return nil
@@ -874,7 +879,9 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             }
             var same = 0, differs = 0, outerSeen = 0
             var paperBySide = [Int](repeating: 0, count: 4), seenBySide = [Int](repeating: 0, count: 4)
+            var samplesBySide = [Int](repeating: 0, count: 4)
             for i in inner.indices {
+                samplesBySide[sideOf[i]] += 1
                 if dist(inner[i], m) < 0.22 * unit { same += 1 }
                 if let o = outer[i] {
                     outerSeen += 1
@@ -925,7 +932,9 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     cov[s] = max(cov[s], 0.75)
                     continue
                 }
-                let paper = seenBySide[s] > 0 ? Double(paperBySide[s]) / Double(seenBySide[s]) : 1
+                // Where the outside is off the photo (a page that reaches the rim of the
+                // picture) nothing is known about it: that part is not held against the side.
+                let paper = samplesBySide[s] > 0 ? Double(paperBySide[s]) / Double(samplesBySide[s]) : 1
                 cov[s] *= 1 - 0.6 * paper
                 paperBeyond[s] = paper >= 0.7
             }
@@ -1058,10 +1067,14 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         for s in scored {
             let isNew = shown.allSatisfy { o in (0..<4).contains { abs(o.corners[$0].x - s.corners[$0].x) + abs(o.corners[$0].y - s.corners[$0].y) > 30 * scale } }
             if isNew { shown.append(s) }
-            if shown.count == 3 { break }
+            if shown.count == (ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil ? 12 : 3) { break }
         }
         for (rank, s) in shown.enumerated() {
             result.log.append(String(format: "  #%d score %.3f: ", rank + 1, s.score) + describe(s))
+            if ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil {
+                let l = [A0[s.quad.a0], A1[s.quad.a1], B0[s.quad.b0], B1[s.quad.b1]]
+                result.log.append(String(format: "     DBG rho %.0f %.0f %.0f %.0f", l[0].rho, l[1].rho, l[2].rho, l[3].rho))
+            }
         }
 
         // Straighten each side to the edge pixels it followed, then take the corners again.

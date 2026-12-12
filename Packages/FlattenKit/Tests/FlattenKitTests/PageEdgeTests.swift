@@ -136,6 +136,23 @@ final class PageEdgeTests: XCTestCase {
         try assertPageFound(cap, try flatten(cap), name: "desk, three folds")
     }
 
+    /// A page with one side a few millimetres inside the rim of the photo is still
+    /// outlined at its true corners. (This passes with or without the rule that what is
+    /// off the photo is not held against a side; that rule is checked on the real capture
+    /// trifold-arkit-20261211-201413 in the private captures repository.)
+    func testPageWithASideAtTheRimOfThePhoto() throws {
+        var cfg = config(folds: [], scene: .desk(), tilt: 5, distance: 0.33)
+        cfg.rollDeg = 1
+        cfg.cx = 960 - 321        // the page's left side a few millimetres inside the frame
+        let cap = makeSyntheticCapture(cfg)
+        let truth = try XCTUnwrap(cap.trueCornersInStill)
+        let nearest = truth.map { $0.x }.min() ?? 0
+        XCTAssertGreaterThan(nearest, 2, "the page must be whole in the photo")
+        XCTAssertLessThan(nearest, 20, "the page's side must be near the rim, pixels")
+        let r = try flatten(cap)
+        try assertPageFound(cap, r, name: "desk, side at the rim")
+    }
+
     func testPageOnACrowdedBoardIsOutlined() throws {
         // Twelve other sheets on the board, some partly behind the page.
         let flat = makeSyntheticCapture(config(folds: [], scene: .board(), tilt: 10))

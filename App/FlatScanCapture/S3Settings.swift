@@ -56,6 +56,25 @@ struct S3Settings: Equatable {
         return copy
     }
 
+    /// All four values as one line of text, so that they can be copied on a Mac and
+    /// pasted on the phone in one go:
+    ///
+    ///     flatscan-s3:<bucket>:<region>:<access key ID>:<secret access key>
+    ///
+    /// Returns nil if the text is not such a line.
+    static func parseOneLine(_ text: String) -> (settings: S3Settings, secretKey: String)? {
+        let parts = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 5, parts[0] == "flatscan-s3",
+              parts[1...].allSatisfy({ !$0.isEmpty && !$0.contains(" ") }) else { return nil }
+        var settings = S3Settings()
+        settings.enabled = true
+        settings.bucket = parts[1]
+        settings.region = parts[2]
+        settings.accessKeyId = parts[3]
+        return (settings.tidied, parts[4])
+    }
+
     /// What an upload needs, or nil if a field or the secret key is missing.
     /// Does not look at `enabled`.
     func config() -> S3Config? {
