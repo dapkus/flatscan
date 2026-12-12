@@ -7,6 +7,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingCaptures = false
     @State private var choosingCopyFolder = false
+    @State private var showingS3Settings = false
 
     var body: some View {
         Group {
@@ -34,6 +35,10 @@ struct ContentView: View {
             FlattenResultView(captureFolder: target.folder)
                 .environmentObject(model)
         }
+        .sheet(isPresented: $showingS3Settings) {
+            S3SettingsView()
+                .environmentObject(model)
+        }
         .fileImporter(isPresented: $choosingCopyFolder,
                       allowedContentTypes: [.folder],
                       allowsMultipleSelection: false) { result in
@@ -58,6 +63,16 @@ struct ContentView: View {
             if model.copyFolderURL != nil {
                 Button("Clear") { model.clearCopyFolder() }
             }
+        }
+        .buttonStyle(.borderless)
+    }
+
+    /// "Upload captures to S3: On" with a button that opens the form.
+    private var s3Row: some View {
+        HStack {
+            Text("Upload captures to S3: \(model.s3Summary)")
+            Spacer()
+            Button("Set up…") { showingS3Settings = true }
         }
         .buttonStyle(.borderless)
     }
@@ -145,6 +160,11 @@ struct ContentView: View {
             if let copyStatus = model.copyStatus {
                 Text(copyStatus)
                     .foregroundStyle(model.copyStatusIsError ? Color.red : Color.green)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let uploadStatus = model.uploadStatus {
+                Text(uploadStatus)
+                    .foregroundStyle(model.uploadStatusIsError ? Color.red : Color.green)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -288,6 +308,8 @@ struct ContentView: View {
             Toggle("Flatten after capture", isOn: $model.flattenAfterCapture)
 
             copyFolderRow
+
+            s3Row
         }
         .font(.callout)
     }
@@ -345,6 +367,13 @@ struct CapturesView: View {
                         Text(copyStatus)
                             .font(.caption)
                             .foregroundStyle(model.copyStatusIsError ? Color.red : Color.secondary)
+                    }
+                }
+                if let uploadStatus = model.uploadStatus {
+                    Section {
+                        Text(uploadStatus)
+                            .font(.caption)
+                            .foregroundStyle(model.uploadStatusIsError ? Color.red : Color.secondary)
                     }
                 }
                 if let flattenStatus = model.flattenStatus {

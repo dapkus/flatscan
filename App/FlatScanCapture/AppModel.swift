@@ -55,6 +55,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var copyStatus: String?
     @Published private(set) var copyStatusIsError = false
 
+    /// Upload of each capture's zip to S3. The secret key is in the Keychain.
+    @Published private(set) var s3Settings = S3Settings.load()
+    @Published private(set) var s3HasSecretKey = S3Keychain.hasSecretKey
+    /// Outcome of the latest upload, for the status area.
+    @Published private(set) var uploadStatus: String?
+    @Published private(set) var uploadStatusIsError = false
+
     /// Run the flattener on each capture as soon as it is written.
     @Published var flattenAfterCapture: Bool {
         didSet { UserDefaults.standard.set(flattenAfterCapture, forKey: AppModel.flattenAfterCaptureKey) }
@@ -225,22 +232,20 @@ final class AppModel: ObservableObject {
         captureError = problems.isEmpty ? nil : problems.joined(separator: "; ")
         refreshCaptures()
         // capture.json is on disk by now. The local capture stays either way.
+        copyStatus = nil
+        uploadStatus = nil
         guard result.error == nil else {
-            copyStatus = nil
             return
         }
         if flattenAfterCapture, result.depthFrameCount > 0, result.stillCount > 0 {
             // Flatten first, so that the zip holds the results too. The copy
-            // follows whether or not flattening worked.
-            copyStatus = nil
+            // and the upload follow whether or not flattening worked.
             let folder = result.folderURL
             flatten(captureFolder: folder, copyAfter: true) { [weak self] succeeded in
                 if succeeded { self?.presentedFlatten = FlattenTarget(folder: folder) }
             }
-        } else if copyFolderURL != nil {
-            copyToFolder(captureFolder: result.folderURL)
         } else {
-            copyStatus = nil
+            deliver(captureFolder: result.folderURL)
         }
     }
 
@@ -277,8 +282,8 @@ final class AppModel: ObservableObject {
                 self.flattenStatusIsError = true
             }
             self.flattenGeneration += 1
-            if copyAfter, self.copyFolderURL != nil {
-                self.copyToFolder(captureFolder: captureFolder)
+            if copyAfter {
+                self.deliver(captureFolder: captureFolder)
             }
             completion?(succeeded)
         })
@@ -321,15 +326,106 @@ final class AppModel: ObservableObject {
         copyStatus = "Copying \(captureFolder.lastPathComponent) to \(folderName)…"
         copyStatusIsError = false
         CaptureExporter.copyZip(of: captureFolder, to: destination) { [weak self] result in
+            self?.copyFinished(result, folderName: folderName)
+        }
+    }
+
+    private func copyFinished(_ result: Result<CaptureExportOutcome, Error>, folderName: String) {
+        switch result {
+        case .success(let outcome):
+            let megabytes = Double(outcome.byteCount) / 1_048_576
+            copyStatus = String(format: "Copied to %@: %@ (%.1f MB)",
+                                folderName, outcome.zipName, megabytes)
+            copyStatusIsError = false
+        case .failure(let error):
+            reportCopyFailure("Copy failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// After a capture: makes one zip, copies it to the chosen folder and
+    /// uploads it to S3, whichever of the two are set up. A failure of one
+    /// does not affect the other.
+    private func deliver(captureFolder: URL) {
+        let destination = copyFolderURL
+        let s3 = s3Settings.enabled ? s3Settings.config() : nil
+        guard destination != nil || s3 != nil else { return }
+        let name = captureFolder.lastPathComponent
+        let folderName = destination?.lastPathComponent ?? ""
+        if destination != nil {
+            copyStatus = "Copying \(name) to \(folderName)…"
+            copyStatusIsError = false
+        }
+        if s3 != nil {
+            uploadStatus = "Uploading \(name) to S3…"
+            uploadStatusIsError = false
+        }
+        CaptureExporter.deliverZip(of: captureFolder, copyTo: destination, uploadTo: s3,
+                                   copied: { [weak self] result in
+            self?.copyFinished(result, folderName: folderName)
+        }, uploaded: { [weak self] result in
             guard let self else { return }
             switch result {
             case .success(let outcome):
                 let megabytes = Double(outcome.byteCount) / 1_048_576
-                self.copyStatus = String(format: "Copied to %@: %@ (%.1f MB)",
-                                         folderName, outcome.zipName, megabytes)
-                self.copyStatusIsError = false
+                self.uploadStatus = String(format: "Uploaded to S3 (%.1f MB)", megabytes)
+                self.uploadStatusIsError = false
             case .failure(let error):
-                self.reportCopyFailure("Copy failed: \(error.localizedDescription)")
+                self.uploadStatus = "Upload failed: \(error.localizedDescription)"
+                self.uploadStatusIsError = true
+            }
+        })
+    }
+
+    // MARK: Upload to S3
+
+    /// "On", "Off" or "Not set", for the settings row.
+    var s3Summary: String {
+        guard !s3Settings.bucket.isEmpty, !s3Settings.accessKeyId.isEmpty, s3HasSecretKey else {
+            return "Not set"
+        }
+        return s3Settings.enabled ? "On" : "Off"
+    }
+
+    /// Stores the settings. An empty `secretKey` keeps the stored one.
+    /// Returns false if the Keychain refused the key.
+    @discardableResult
+    func saveS3(_ settings: S3Settings, secretKey: String) -> Bool {
+        let tidy = settings.tidied
+        tidy.save()
+        s3Settings = tidy
+        var stored = true
+        let secret = secretKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !secret.isEmpty {
+            stored = S3Keychain.save(secret)
+        }
+        s3HasSecretKey = S3Keychain.hasSecretKey
+        return stored
+    }
+
+    func clearS3() {
+        S3Settings.clear()
+        s3Settings = S3Settings()
+        s3HasSecretKey = false
+        uploadStatus = nil
+    }
+
+    /// Uploads a tiny text object, `captures/test-<time>.txt`, with the stored
+    /// settings, whether or not uploading is on. `completion` runs on the
+    /// main queue with what to show and whether it is an error.
+    func testS3Upload(completion: @escaping (String, Bool) -> Void) {
+        guard let config = s3Settings.config() else {
+            completion("Fill in all four fields first.", true)
+            return
+        }
+        let key = "captures/test-\(SigV4.timestamp(Date())).txt"
+        S3Uploader.upload(data: Data("FlatScan test upload\n".utf8),
+                          key: key,
+                          contentType: "text/plain",
+                          config: config) { error in
+            if let error {
+                completion("Test failed: \(error.localizedDescription)", true)
+            } else {
+                completion("Test upload worked: \(key)", false)
             }
         }
     }

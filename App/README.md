@@ -137,6 +137,19 @@ way. **Clear** stops the copying.
 In the **Captures** list, the folder button next to a capture copies it to
 the chosen folder again.
 
+### Uploading each capture to S3
+
+Tap **Set up…** next to *Upload captures to S3* and fill in the bucket, the
+region, and the uploader's access key ID and secret access key. **Test
+upload** sends a tiny text file and says whether it worked. With *Upload after
+each capture* on, each capture's zip is also uploaded to the bucket, as
+`captures/<capture folder name>.zip`. The status text over the preview says
+whether the upload worked. A failed upload does not affect the capture or the
+copy. **Clear** removes the settings and the key from the phone.
+
+The settings stay on the phone; the secret key is in the Keychain. How to make
+the bucket is in [docs/DEVELOPING.md](../docs/DEVELOPING.md#uploading-captures-to-s3).
+
 The picker also offers other storage providers, but some of them (Google
 Drive, for example) may not let you choose a folder.
 

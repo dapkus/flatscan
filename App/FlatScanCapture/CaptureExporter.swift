@@ -1,6 +1,7 @@
 // Zips a capture folder and copies the zip to a folder the user chose with
 // the system folder picker (for example one in iCloud Drive). The choice is
 // remembered as a bookmark in UserDefaults; no entitlement is involved.
+// The same zip can also be uploaded to S3; see S3Uploader.swift.
 
 import Foundation
 
@@ -120,38 +121,82 @@ enum CaptureExporter {
         return (attributes?[.size] as? NSNumber)?.int64Value ?? 0
     }
 
-    // MARK: Copy to the chosen folder
+    // MARK: Copy to the chosen folder, upload to S3
 
     /// Zips the capture and writes the zip into `destinationFolder`, replacing
     /// a file of the same name. `completion` runs on the main queue.
     static func copyZip(of captureFolder: URL,
                         to destinationFolder: URL,
                         completion: @escaping (Result<CaptureExportOutcome, Error>) -> Void) {
+        deliverZip(of: captureFolder, copyTo: destinationFolder, uploadTo: nil,
+                   copied: completion, uploaded: { _ in })
+    }
+
+    /// Zips the capture once, then writes the zip into `destinationFolder`
+    /// and uploads it to S3 as `captures/<zip name>`, each only if given.
+    /// `copied` and `uploaded` run on the main queue, each only if its
+    /// destination was given. The two do not depend on each other.
+    static func deliverZip(of captureFolder: URL,
+                           copyTo destinationFolder: URL?,
+                           uploadTo s3: S3Config?,
+                           copied: @escaping (Result<CaptureExportOutcome, Error>) -> Void,
+                           uploaded: @escaping (Result<CaptureExportOutcome, Error>) -> Void) {
         queue.async {
-            let result: Result<CaptureExportOutcome, Error>
+            let fm = FileManager.default
+            let workFolder = fm.temporaryDirectory
+                .appendingPathComponent("FlatScanExport", isDirectory: true)
+                .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            let zipURL: URL
             do {
-                result = .success(try copyZipNow(of: captureFolder, to: destinationFolder))
+                zipURL = try makeZip(of: captureFolder, in: workFolder)
             } catch {
-                result = .failure(error)
+                try? fm.removeItem(at: workFolder)
+                DispatchQueue.main.async {
+                    if destinationFolder != nil { copied(.failure(error)) }
+                    if s3 != nil { uploaded(.failure(error)) }
+                }
+                return
             }
-            DispatchQueue.main.async { completion(result) }
+            let outcome = CaptureExportOutcome(zipName: zipURL.lastPathComponent,
+                                               byteCount: fileSize(zipURL))
+
+            if let destinationFolder {
+                let result: Result<CaptureExportOutcome, Error>
+                do {
+                    try write(zipURL, into: destinationFolder)
+                    result = .success(outcome)
+                } catch {
+                    result = .failure(error)
+                }
+                DispatchQueue.main.async { copied(result) }
+            }
+
+            guard let s3 else {
+                try? fm.removeItem(at: workFolder)
+                return
+            }
+            // The zip has to stay until the upload ends.
+            S3Uploader.upload(file: zipURL,
+                              key: "captures/" + outcome.zipName,
+                              contentType: "application/zip",
+                              config: s3) { error in
+                try? fm.removeItem(at: workFolder)
+                if let error {
+                    uploaded(.failure(error))
+                } else {
+                    uploaded(.success(outcome))
+                }
+            }
         }
     }
 
-    private static func copyZipNow(of captureFolder: URL,
-                                   to destinationFolder: URL) throws -> CaptureExportOutcome {
+    /// Writes the zip into the chosen folder, replacing a file of the same name.
+    private static func write(_ zipURL: URL, into destinationFolder: URL) throws {
         let fm = FileManager.default
         let accessing = destinationFolder.startAccessingSecurityScopedResource()
         defer {
             if accessing { destinationFolder.stopAccessingSecurityScopedResource() }
         }
-
-        let workFolder = fm.temporaryDirectory
-            .appendingPathComponent("FlatScanExport", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        defer { try? fm.removeItem(at: workFolder) }
-        let zipURL = try makeZip(of: captureFolder, in: workFolder)
-        let byteCount = fileSize(zipURL)
 
         let destinationURL = destinationFolder.appendingPathComponent(zipURL.lastPathComponent)
         var coordinationError: NSError?
@@ -180,7 +225,6 @@ enum CaptureExporter {
         guard written else {
             throw CaptureExportError.notWritten
         }
-        return CaptureExportOutcome(zipName: zipURL.lastPathComponent, byteCount: byteCount)
     }
 
     // MARK: Share

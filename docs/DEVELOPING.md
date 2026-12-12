@@ -13,6 +13,7 @@ and see whether LiDAR can flatten them. The checklist under Phase 0 in
 | `App/` | `FlatScanCapture`, the Phase 0 capture app. `project.yml` defines the Xcode project. |
 | `Packages/FlattenKit/` | Pure Swift package: the math, and a tool that analyses captures. See its [README](../Packages/FlattenKit/README.md). |
 | `docs/` | Spec, plan, and the [capture format](CAPTURE_FORMAT.md). |
+| `infra/` | CloudFormation template for the bucket that test captures are uploaded to. |
 | `.github/` | CI workflow. |
 
 ## What you need
@@ -84,6 +85,43 @@ Each capture is a folder under the app's `Documents/Captures/`. Copy the
 folders to the Mac with Finder (select the phone, open the Files tab, drag out
 `Captures`) or with the Files app (On My iPhone, FlatScan Capture, Captures).
 Put them in a top-level `captures/` folder in your clone. Git ignores it.
+
+## Uploading captures to S3
+
+The app can also upload each capture's zip to an S3 bucket, so that captures
+reach the analysis environment without a Mac in between.
+
+`infra/capture-bucket.yaml` is a CloudFormation template. It makes:
+
+- a private bucket, HTTPS only, whose objects are deleted after 7 days;
+- an uploader user that can only add objects under `captures/`. It cannot
+  read, list or delete;
+- a reader user that can only list the bucket and read `captures/`.
+
+```bash
+aws cloudformation deploy --template-file infra/capture-bucket.yaml \
+  --stack-name flatscan-captures --capabilities CAPABILITY_IAM
+```
+
+The stack's outputs give the bucket name, the region and the two user names.
+The template makes no access keys. Create one for each user in the IAM
+console.
+
+- The uploader's key goes into the app on the phone and nowhere else: tap
+  **Set up…** next to *Upload captures to S3*, fill in the bucket, region,
+  access key ID and secret access key, press **Test upload**, and switch
+  uploading on. The secret key is kept in the phone's Keychain.
+- The reader's key goes into the analysis environment and nowhere else.
+- Never put either key, the bucket name or the account number in the repo, in
+  an issue or in a chat. The repo is public.
+
+Each capture is uploaded as `captures/<capture folder name>.zip`, the same zip
+that is copied to the chosen folder. Uploads are deleted after 7 days, so
+download what you want to keep. To change that, set the template's
+`ExpiryDays` parameter.
+
+The app signs the upload itself (AWS Signature Version 4, in
+`App/FlatScanCapture/S3Uploader.swift`); there is no AWS SDK in the app.
 
 ## Run the tests
 

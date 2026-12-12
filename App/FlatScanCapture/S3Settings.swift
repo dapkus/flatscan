@@ -1,0 +1,110 @@
+// Where the S3 upload settings live, on this phone only: bucket, region and
+// access key ID in UserDefaults, the secret access key in the Keychain. None
+// of it is written to a capture, a zip or a log.
+
+import Foundation
+import Security
+
+struct S3Settings: Equatable {
+    static let defaultRegion = "us-east-1"
+
+    var enabled = false
+    var bucket = ""
+    var region = S3Settings.defaultRegion
+    var accessKeyId = ""
+
+    private static let enabledKey = "s3UploadEnabled"
+    private static let bucketKey = "s3Bucket"
+    private static let regionKey = "s3Region"
+    private static let accessKeyIdKey = "s3AccessKeyId"
+
+    static func load() -> S3Settings {
+        let defaults = UserDefaults.standard
+        var settings = S3Settings()
+        settings.enabled = defaults.bool(forKey: enabledKey)
+        settings.bucket = defaults.string(forKey: bucketKey) ?? ""
+        settings.region = defaults.string(forKey: regionKey) ?? defaultRegion
+        settings.accessKeyId = defaults.string(forKey: accessKeyIdKey) ?? ""
+        return settings
+    }
+
+    func save() {
+        let defaults = UserDefaults.standard
+        defaults.set(enabled, forKey: S3Settings.enabledKey)
+        defaults.set(bucket, forKey: S3Settings.bucketKey)
+        defaults.set(region, forKey: S3Settings.regionKey)
+        defaults.set(accessKeyId, forKey: S3Settings.accessKeyIdKey)
+    }
+
+    static func clear() {
+        let defaults = UserDefaults.standard
+        for key in [enabledKey, bucketKey, regionKey, accessKeyIdKey] {
+            defaults.removeObject(forKey: key)
+        }
+        S3Keychain.clear()
+    }
+
+    /// The same settings without stray spaces; bucket and region in lower case.
+    var tidied: S3Settings {
+        var copy = self
+        copy.bucket = bucket.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        copy.region = region.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if copy.region.isEmpty {
+            copy.region = S3Settings.defaultRegion
+        }
+        copy.accessKeyId = accessKeyId.trimmingCharacters(in: .whitespacesAndNewlines)
+        return copy
+    }
+
+    /// What an upload needs, or nil if a field or the secret key is missing.
+    /// Does not look at `enabled`.
+    func config() -> S3Config? {
+        guard !bucket.isEmpty, !region.isEmpty, !accessKeyId.isEmpty,
+              let secretKey = S3Keychain.load(), !secretKey.isEmpty else {
+            return nil
+        }
+        return S3Config(bucket: bucket, region: region, accessKeyId: accessKeyId, secretKey: secretKey)
+    }
+}
+
+/// The secret access key: one generic password, readable after the first
+/// unlock, never copied to another device or a backup of one.
+enum S3Keychain {
+    private static let service = "flatscan.capture.s3"
+    private static let account = "secretAccessKey"
+
+    private static var itemQuery: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account]
+    }
+
+    /// Replaces the stored key. Returns false if the Keychain refused.
+    static func save(_ secretKey: String) -> Bool {
+        clear()
+        var query = itemQuery
+        query[kSecValueData as String] = Data(secretKey.utf8)
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func load() -> String? {
+        var query = itemQuery
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else {
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static var hasSecretKey: Bool {
+        load() != nil
+    }
+
+    static func clear() {
+        SecItemDelete(itemQuery as CFDictionary)
+    }
+}
