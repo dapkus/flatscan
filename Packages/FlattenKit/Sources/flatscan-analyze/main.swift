@@ -5,7 +5,8 @@ let usage = """
 flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
 
   flatscan-analyze <capture-folder> [options]
-      --roi x,y,w,h     page rectangle in depth pixels of the first frame (default: automatic)
+      --roi x,y,w,h     page rectangle in depth pixels of the first frame (default: automatic).
+                        With --lean it is taken as the page: the edges are not looked for.
       --out dir         where to write report.json, report.txt and the flattened page
                         (default: <capture-folder>/analysis)
       --max-frames n    use only the first n depth frames
@@ -22,6 +23,12 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         time per stage. --still-index n picks the photo (default: the first).
                         Where the photo cannot be decoded (JPEG on Linux) a blank gradient
                         of its size stands in, which is enough for timing.
+      --no-edges        with --lean: do not look for the page's edges in the photo; use
+                        everything near the page's depth, as before edge finding
+      --edge-debug file with --lean: also write the picture the edges were looked for in
+                        (the photo as seen from straight above the page's plane), with the line candidates in
+                        colour and the outline chosen in green, or red when not trusted;
+                        prints what the search saw. PPM on Linux, PNG on macOS.
 
   flatscan-analyze --synthetic --out dir [options]
       --fold-angles a,b folds in degrees from flat, one per crease; "" or 0 creases = flat
@@ -38,6 +45,9 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --move-at k       the page moves at frame k: --move-lift-mm x and/or --move-fold-deg x
       --still WxH       still size (default 2016x1512)    --seed s
       --depth WxH       depth map size (default 256x192)
+      --scene name      what the sheet lies on: desk, board (a notice board with other
+                        sheets), empty-desk or empty-board (no page at all); default none
+      --others n        other sheets in the scene     --standoff-mm x   gap behind the sheet
 
   flatscan-analyze --sweep [--quick]
       print accuracy tables over synthetic conditions (slow; build with -c release)
@@ -52,7 +62,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--no-edges", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -109,6 +119,17 @@ func syntheticConfig() -> SyntheticConfig {
     if let v = double("--move-lift-mm") { cfg.moveLift = v / 1000 }
     if let v = double("--move-fold-deg") { cfg.moveFoldDeltaDeg = v }
     if let v = int("--seed") { cfg.seed = UInt64(max(0, v)) }
+    if let name = flags["--scene"] {
+        switch name {
+        case "desk": cfg.scene = .desk()
+        case "board": cfg.scene = .board()
+        case "empty-desk": cfg.scene = .desk(); cfg.scene?.pagePresent = false
+        case "empty-board": cfg.scene = .board(); cfg.scene?.pagePresent = false
+        default: fail("--scene wants desk, board, empty-desk or empty-board")
+        }
+        if let v = int("--others") { cfg.scene?.otherSheets = max(0, v) }
+        if let v = double("--standoff-mm") { cfg.scene?.standoff = v / 1000 }
+    }
     cfg.stillWidth = 2016; cfg.stillHeight = 1512
     if let s = flags["--depth"] {
         let p = s.lowercased().split(separator: "x").compactMap { Int($0) }
@@ -198,6 +219,8 @@ if flags["--lean"] != nil {
         var fo = FlattenOptions()
         fo.dpi = dpi
         fo.analysis = options
+        if flags["--no-edges"] != nil { fo.findEdges = false }
+        fo.wantEdgeDebug = flags["--edge-debug"] != nil
         let r = try flattenCapture(folder: folder, still: image!, stillIndex: index, options: fo,
                                    progress: { print("  ... \($0)") })
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
@@ -207,7 +230,21 @@ if flags["--lean"] != nil {
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         try enc.encode(r.summary).write(to: outDir.appendingPathComponent("flatten.json"))
         let s = r.summary, t = s.timings
+        if let path = flags["--edge-debug"] {
+            for line in r.edgeLog { print("  edges: \(line)") }
+            if let d = r.edgeDebug {
+                try ImageFiles.save(d, to: URL(fileURLWithPath: path))
+                print("  edges: wrote \(path)")
+            } else {
+                print("  edges: no debug picture (edges were not looked for)")
+            }
+        }
         print(s.plainWords)
+        if s.pageFound == true, let c = s.pageCorners {
+            print("  page: \(s.pageWidthMM ?? 0) x \(s.pageHeightMM ?? 0) mm" + (s.paperSize.map { " (\($0))" } ?? "")
+                  + ", confidence \(s.pageConfidence ?? 0); corners in the photo: "
+                  + c.map { String(format: "(%.0f, %.0f)", $0[0], $0[1]) }.joined(separator: " "))
+        }
         print("  mode: \(s.poseMode.rawValue); photo placed by \(s.stillPoseTracked ? "its tracked pose" : "the nearest depth reading")")
         print("  flattened \(s.widthPixels)x\(s.heightPixels) px, \(s.widthMM) x \(s.heightMM) mm at \(Int(s.dpi)) DPI"
               + (s.plainWidthPixels.map { "; plain \($0)x\(s.plainHeightPixels ?? 0) px" } ?? ""))
@@ -215,6 +252,7 @@ if flags["--lean"] != nil {
         for c in s.creases { print("  crease at \(c.positionMM) mm, fold \(c.foldAngleDeg) deg") }
         print(String(format: "  seconds: load %.3f, region %.3f, points %.3f, align %.3f, fit %.3f, flatten %.3f, plain %.3f; total %.3f (photo decode or synthesis, not counted: %.3f)",
                      t.load, t.region, t.points, t.align, t.fit, t.flatten, t.plain, t.total, decodeTime))
+        if let e = t.edges { print(String(format: "  of which edge finding: %.3f", e)) }
         for w in s.warnings { print("  warning: \(w)") }
         for n in s.notes { print("  note: \(n)") }
         print("Wrote \(outDir.path)")

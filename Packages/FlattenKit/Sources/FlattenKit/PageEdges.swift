@@ -1,0 +1,1502 @@
+import Foundation
+
+// Finding the page's edges from the photo and the depth together.
+//
+// Depth alone takes in everything near the page's depth: the desk a page lies on, the
+// board a flyer is pinned to. The photo shows where the paper ends. So:
+//
+//   1. The depth gives one plane near the middle of the view (PageRegion.swift).
+//   2. The photo is redrawn as seen from straight above that plane, at a coarse metric
+//      scale (1 pixel per millimetre by default): `rectifyPhoto`. Each point is put
+//      where the depth map says the surface is, not where its ray meets the plane. A
+//      flat page is then a true rectangle of its real size, and a folded page with
+//      parallel creases is a true rectangle too, only shorter across the folds.
+//   3. In that picture (`findPageOutline`): colour gradients → edge pixels → straight
+//      line candidates in two perpendicular families (Hough) → every choice of four
+//      lines that encloses the centre is scored. The score rewards edge pixels along the
+//      four sides, one paper colour just inside all round, another colour just outside,
+//      a step down in depth across a side, a common paper size, and size. It counts
+//      against a side with the page's own paper colour beyond it and no depth step (a
+//      printed line), and throws out an outline with a cliff in height inside it (two
+//      things, not one sheet).
+//   4. The depth pixels inside the outline are the page. The fold model is fitted to
+//      those only.
+//   5. With the fold model fitted, each side is looked for again in the unfolded page,
+//      in the full photo, in a narrow band (`refinePageInFlat`). The outline is then
+//      checked: is it a rectangle, does the sheet fit the depth inside it, and does the
+//      page go on beyond a side (`sideThePageRunsPast`)? If not sure, it is dropped.
+//
+// A page that is wavy rather than folded has sides that wander. Each candidate line may
+// therefore follow the edge pixels a little to either side, changing its offset slowly
+// (`tracePath`); straight sides are tried first. Kinks are not used to find creases.
+//
+// Depth confirms a side (a step down outside it), and stands in for the photo where
+// white paper lies over white paper, but it never places a side: at 256×192 it is far
+// too coarse. Depth also vetoes (a step up outside a side, a cliff inside the outline).
+
+public struct PageEdgeOptions {
+    /// Scale of the picture the edges are looked for in, pixels per millimetre of paper.
+    public var pixelsPerMM = 1.0
+    /// Shortest and longest side a page may have, meters.
+    public var minSide = 0.07
+    public var maxSide = 0.45
+    /// The page is accepted when its confidence (0…1) reaches this.
+    public var minConfidence = 0.5
+    /// Depth points nearer than this to the outline found are left out of the fit, meters.
+    public var shrink = 0.004
+    /// Paper shown beyond the page's edges in the pictures, meters.
+    public var cropMargin = 0.004
+    /// Line candidates kept on each of the four sides.
+    public var candidatesPerSide = 28
+    /// How far a side may wander from its straight line (a folded page), meters.
+    public var kinkTolerance = 0.008
+    /// Depth readings within this of the page's plane lift the photo before the search
+    /// (so a folded page's outline comes out straight) and count as page inside the
+    /// outline, meters.
+    public var reliefBand = 0.10
+    /// A page size is named when both sides are within this of it, meters.
+    public var paperSizeTolerance = 0.004
+    public init() {}
+}
+
+/// Common paper sizes, short side first, meters.
+public let standardPaperSizes: [(name: String, short: Double, long: Double)] = [
+    ("Letter", 0.2159, 0.2794), ("A4", 0.210, 0.297), ("Legal", 0.2159, 0.3556),
+    ("A5", 0.148, 0.210), ("Half Letter", 0.1397, 0.2159), ("A3", 0.297, 0.420),
+    ("Tabloid", 0.2794, 0.4318), ("A6", 0.105, 0.148), ("5×7 in", 0.127, 0.1778),
+    ("4×6 in", 0.1016, 0.1524),
+]
+
+/// The standard size nearest to a page of the given sides, if both are within `tolerance`.
+public func nearestPaperSize(_ a: Double, _ b: Double, tolerance: Double) -> String? {
+    let s = min(a, b), l = max(a, b)
+    var best: String?
+    var bestErr = tolerance
+    for p in standardPaperSizes {
+        let e = max(abs(p.short - s), abs(p.long - l))
+        if e <= bestErr { bestErr = e; best = p.name }
+    }
+    return best
+}
+
+// MARK: - The photo on the plane
+
+/// A photo resampled at a metric scale as if seen from straight above a plane, far away
+/// (an orthophoto). Where the depth map shows the surface standing off the plane, each
+/// point is put where it is, not where the camera's ray through it meets the plane. That
+/// matters for a folded page: seen this way its outline is a true rectangle (shortened
+/// across the folds), where on the plane alone its sides bend at every crease.
+/// Plane coordinates (x, y) are meters from where the middle of the photo meets the
+/// plane; x runs to the photo's right and y down it.
+struct RectifiedPhoto {
+    var width: Int
+    var height: Int
+    var pixelsPerMeter: Double
+    /// Plane coordinates of pixel (0, 0).
+    var x0: Double
+    var y0: Double
+    /// World position of plane point (0, 0) and the world directions of x and y.
+    var origin: Vec3
+    var ex: Vec3
+    var ey: Vec3
+    /// Unit normal, toward the camera.
+    var normal: Vec3
+    /// Where the photo was taken from, world.
+    var eye: Vec3
+    /// Red, green, blue per pixel, 0…255.
+    var rgb: [Float]
+    var valid: [Bool]
+    /// Height of the surface above the plane, smoothed, on a grid of `reliefCell` pixels
+    /// (empty for a picture made on the plane alone).
+    var relief: [Float] = []
+    var reliefCell = 1
+    var reliefNX = 0
+    var reliefNY = 0
+
+    func pixel(_ p: Vec2) -> Vec2 { Vec2((p.x - x0) * pixelsPerMeter, (p.y - y0) * pixelsPerMeter) }
+    func plane(px: Double, py: Double) -> Vec2 { Vec2(x0 + px / pixelsPerMeter, y0 + py / pixelsPerMeter) }
+    /// Height of the surface above the plane at a pixel, meters.
+    func lift(px: Double, py: Double) -> Double {
+        guard reliefNX > 1, reliefNY > 1 else { return 0 }
+        let c = Double(reliefCell)
+        let gx = max(0, min(Double(reliefNX - 1) - 1e-6, px / c - 0.5)), gy = max(0, min(Double(reliefNY - 1) - 1e-6, py / c - 0.5))
+        let i = Int(gx), j = Int(gy)
+        let fx = Float(gx - Double(i)), fy = Float(gy - Double(j))
+        let a = relief[j * reliefNX + i], b = relief[j * reliefNX + i + 1]
+        let d = relief[(j + 1) * reliefNX + i], e = relief[(j + 1) * reliefNX + i + 1]
+        return Double((a * (1 - fx) + b * fx) * (1 - fy) + (d * (1 - fx) + e * fx) * fy)
+    }
+    /// The point of the surface shown at plane position `p`.
+    func world(_ p: Vec2) -> Vec3 {
+        let pix = pixel(p)
+        return origin + ex * p.x + ey * p.y + normal * lift(px: pix.x, py: pix.y)
+    }
+    /// Pixel under a world point (looking straight down on the plane).
+    func pixel(under p: Vec3) -> Vec2 {
+        let q = p - origin
+        return pixel(Vec2(q.dot(ex), q.dot(ey)))
+    }
+}
+
+/// The image made smaller by a whole factor, each output pixel the mean of a block.
+func boxDownsample(_ image: RGB8Image, factor f: Int) -> RGB8Image {
+    guard f > 1 else { return image }
+    let w = image.width / f, h = image.height / f
+    guard w > 0, h > 0 else { return image }
+    var out = RGB8Image(width: w, height: h)
+    let srcW = image.width
+    let half = UInt32(f * f / 2), div = UInt32(f * f)
+    image.pixels.withUnsafeBufferPointer { src in
+        out.pixels.withUnsafeMutableBufferPointer { dst in
+            var acc = [UInt32](repeating: 0, count: w * 3)
+            acc.withUnsafeMutableBufferPointer { a in
+                for y in 0..<h {
+                    for i in 0..<(w * 3) { a[i] = 0 }
+                    for dy in 0..<f {
+                        var p = ((y * f + dy) * srcW) * 3
+                        for x in 0..<w {
+                            var r: UInt32 = 0, g: UInt32 = 0, b: UInt32 = 0
+                            for _ in 0..<f {
+                                r += UInt32(src[p]); g += UInt32(src[p + 1]); b += UInt32(src[p + 2])
+                                p += 3
+                            }
+                            a[x * 3] += r; a[x * 3 + 1] += g; a[x * 3 + 2] += b
+                        }
+                    }
+                    let o = y * w * 3
+                    for i in 0..<(w * 3) { dst[o + i] = UInt8((a[i] + half) / div) }
+                }
+            }
+        }
+    }
+    return out
+}
+
+/// One depth reading, for lifting the rectified photo off the plane.
+struct DepthReading {
+    var depth: [Float]
+    var width: Int
+    var height: Int
+    var intrinsics: Intrinsics
+    var cameraToWorld: Mat4
+    /// Readings further than this from the plane are left out, meters.
+    var band: Double
+}
+
+/// Resamples `still` over `plane` (world coordinates), and lays `depth` over the same
+/// picture. Nil when the camera does not look at the plane, or the photo is too coarse
+/// for the scale asked for.
+/// `shrunk` keeps the photo made smaller between calls (it is the slow part).
+func rectifyPhoto(still: RGB8Image, intrinsics k: Intrinsics, worldToCamera w2c: Mat4, plane: Plane,
+                  pixelsPerMM: Double, depth: DepthReading?,
+                  shrunk: inout (factor: Int, image: RGB8Image)?) -> (photo: RectifiedPhoto, heights: HeightMap?)? {
+    let c2w = w2c.inverseRigid
+    let eye = c2w.t
+    var n = plane.normal
+    if (eye - (eye - n * plane.signedDistance(eye))).dot(n) < 0 { n = -n }
+    let height = abs(plane.signedDistance(eye))
+    guard height > 0.02 else { return nil }
+    func hit(u: Double, v: Double) -> Vec3? {
+        let dir = c2w.r * k.ray(u: u, v: v)
+        let denom = dir.dot(n)
+        guard denom < -0.05 else { return nil }
+        return eye + dir * (-height / denom)
+    }
+    let W = Double(still.width - 1), H = Double(still.height - 1)
+    guard let origin = hit(u: W / 2, v: H / 2) else { return nil }
+    let camX = c2w.r * Vec3(1, 0, 0), camY = c2w.r * Vec3(0, 1, 0)
+    let exRaw = camX - n * camX.dot(n)
+    guard exRaw.length > 1e-6 else { return nil }
+    let ex = exRaw.normalized
+    var ey = n.cross(ex).normalized
+    if ey.dot(camY) < 0 { ey = -ey }
+    let dist = (origin - eye).length
+    // The photo must resolve the scale: no point looking for edges in a thumbnail.
+    let photoPerMM = k.fx / dist / 1000
+    guard photoPerMM >= 0.8 * pixelsPerMM else { return nil }
+
+    var xMin = Double.infinity, xMax = -Double.infinity, yMin = Double.infinity, yMax = -Double.infinity
+    let limit = 0.6
+    for (fu, fv) in [(0.0, 0.0), (0.5, 0.0), (1.0, 0.0), (1.0, 0.5), (1.0, 1.0), (0.5, 1.0), (0.0, 1.0), (0.0, 0.5)] {
+        if let p = hit(u: fu * W, v: fv * H) {
+            let q = p - origin
+            let x = max(-limit, min(limit, q.dot(ex))), y = max(-limit, min(limit, q.dot(ey)))
+            xMin = min(xMin, x); xMax = max(xMax, x); yMin = min(yMin, y); yMax = max(yMax, y)
+        } else {
+            // The ray misses the plane: that side runs to the limit.
+            let sx = fu < 0.5 ? -limit : (fu > 0.5 ? limit : 0), sy = fv < 0.5 ? -limit : (fv > 0.5 ? limit : 0)
+            xMin = min(xMin, sx); xMax = max(xMax, sx); yMin = min(yMin, sy); yMax = max(yMax, sy)
+        }
+    }
+    let ppm = pixelsPerMM * 1000
+    let w = Int(((xMax - xMin) * ppm).rounded(.up)) + 1, h = Int(((yMax - yMin) * ppm).rounded(.up)) + 1
+    guard w >= 40, h >= 40, w * h <= 4_000_000 else { return nil }
+
+    // Shrink the photo first so that each sample averages the pixels it stands for.
+    let f = max(1, Int(photoPerMM / (pixelsPerMM * 1.5)))
+    if shrunk?.factor != f { shrunk = (f, boxDownsample(still, factor: f)) }
+    let small = shrunk!.image
+    let fo = Double(f - 1) / 2, fs = 1 / Double(f)
+
+    var out = RectifiedPhoto(width: w, height: h, pixelsPerMeter: ppm, x0: xMin, y0: yMin, origin: origin,
+                             ex: ex, ey: ey, normal: n, eye: eye,
+                             rgb: [Float](repeating: 0, count: w * h * 3), valid: [Bool](repeating: false, count: w * h))
+    var heights: HeightMap?
+    if let d = depth {
+        let hm = makeHeightMap(rect: out, reading: d)
+        out.relief = hm.smooth; out.reliefCell = hm.cell; out.reliefNX = hm.nx; out.reliefNY = hm.ny
+        heights = hm
+    }
+    let lifted = !out.relief.isEmpty
+    // World → camera of a plane point is affine in (x, y, height): work it out once.
+    let o = w2c.transformPoint(origin + ex * xMin + ey * yMin)
+    let dx = w2c.transformDirection(ex) / ppm, dy = w2c.transformDirection(ey) / ppm
+    let dn = w2c.transformDirection(n)
+    let frame = out
+    out.rgb.withUnsafeMutableBufferPointer { rgb in
+        out.valid.withUnsafeMutableBufferPointer { valid in
+            for j in 0..<h {
+                let row = o + dy * Double(j)
+                for i in 0..<w {
+                    var cam = row + dx * Double(i)
+                    if lifted { cam = cam + dn * frame.lift(px: Double(i), py: Double(j)) }
+                    guard cam.z > 1e-6 else { continue }
+                    let u = (k.fx * cam.x / cam.z + k.cx - fo) * fs, v = (k.fy * cam.y / cam.z + k.cy - fo) * fs
+                    guard let c = small.sample(x: u, y: v) else { continue }
+                    let q = (j * w + i) * 3
+                    rgb[q] = Float(c.0); rgb[q + 1] = Float(c.1); rgb[q + 2] = Float(c.2)
+                    valid[j * w + i] = true
+                }
+            }
+        }
+    }
+    return (out, heights)
+}
+
+// MARK: - Depth, laid over the same picture
+
+/// Height above the plane as the depth map has it, on a coarse grid over the rectified
+/// photo, and where each depth pixel falls in that picture.
+struct HeightMap {
+    var cell: Int
+    var nx: Int
+    var ny: Int
+    var mean: [Float]     // NaN where no depth pixel landed
+    /// The same with holes filled from their neighbours and smoothed; 0 far from any reading.
+    var smooth: [Float]
+    /// Rectified-photo pixel coordinates of each depth pixel (NaN for no reading).
+    var px: [Float]
+    var py: [Float]
+    /// Height of each depth pixel above the plane (NaN for no reading).
+    var above: [Float]
+
+    func height(x: Double, y: Double) -> Double? {
+        let i = Int(x) / cell, j = Int(y) / cell
+        guard x >= 0, y >= 0, i < nx, j < ny else { return nil }
+        let v = mean[j * nx + i]
+        return v.isNaN ? nil : Double(v)
+    }
+}
+
+func makeHeightMap(rect: RectifiedPhoto, reading: DepthReading) -> HeightMap {
+    let width = reading.width, height = reading.height, k = reading.intrinsics, pose = reading.cameraToWorld
+    // One depth pixel covers about distance / fx meters; the grid is a little coarser.
+    let dist = (rect.origin - rect.eye).length
+    let footprint = dist / k.fx * rect.pixelsPerMeter
+    let cell = max(2, Int((footprint * 1.5).rounded(.up)))
+    let nx = rect.width / cell + 1, ny = rect.height / cell + 1
+    var sum = [Float](repeating: 0, count: nx * ny)
+    var cnt = [Float](repeating: 0, count: nx * ny)
+    var px = [Float](repeating: .nan, count: width * height), py = px, above = px
+    for v in 0..<height {
+        for u in 0..<width {
+            let d = reading.depth[v * width + u]
+            guard isValidDepth(d) else { continue }
+            let p = pose.transformPoint(k.lift(u: Double(u), v: Double(v), depth: Double(d)))
+            let pix = rect.pixel(under: p)
+            px[v * width + u] = Float(pix.x); py[v * width + u] = Float(pix.y)
+            let hgt = (p - rect.origin).dot(rect.normal)
+            above[v * width + u] = Float(hgt)
+            guard abs(hgt) <= reading.band, pix.x >= 0, pix.y >= 0 else { continue }
+            let i = Int(pix.x) / cell, j = Int(pix.y) / cell
+            guard i < nx, j < ny else { continue }
+            sum[j * nx + i] += Float(hgt); cnt[j * nx + i] += 1
+        }
+    }
+    var mean = [Float](repeating: .nan, count: nx * ny)
+    for i in 0..<(nx * ny) where cnt[i] > 0 { mean[i] = sum[i] / cnt[i] }
+
+    // Fill holes outward from the readings, a cell at a time, so that the rim of a page
+    // with nothing measured beyond it is still lifted with the page.
+    var filled = mean
+    for _ in 0..<8 {
+        var next = filled
+        var changed = false
+        for j in 0..<ny {
+            for i in 0..<nx where filled[j * nx + i].isNaN {
+                var s: Float = 0, c: Float = 0
+                for (di, dj) in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
+                    let a = i + di, b = j + dj
+                    guard a >= 0, b >= 0, a < nx, b < ny else { continue }
+                    let v = filled[b * nx + a]
+                    if !v.isNaN { s += v; c += 1 }
+                }
+                if c > 0 { next[j * nx + i] = s / c; changed = true }
+            }
+        }
+        filled = next
+        if !changed { break }
+    }
+    for i in filled.indices where filled[i].isNaN { filled[i] = 0 }
+    // Smooth: depth noise would otherwise shake the photo about. Cells much higher or
+    // lower than the one being smoothed are left out, so that a page standing off what
+    // is behind it keeps its step.
+    let gate: Float = 0.008
+    for _ in 0..<2 {
+        var next = filled
+        for j in 0..<ny {
+            for i in 0..<nx {
+                let centre = filled[j * nx + i]
+                var s: Float = 0, c: Float = 0
+                for dj in -2...2 {
+                    let b = j + dj
+                    guard b >= 0, b < ny else { continue }
+                    for di in -2...2 {
+                        let a = i + di
+                        guard a >= 0, a < nx else { continue }
+                        let v = filled[b * nx + a]
+                        if abs(v - centre) <= gate { s += v; c += 1 }
+                    }
+                }
+                next[j * nx + i] = s / c
+            }
+        }
+        filled = next
+    }
+    // At a step the nearer surface hides the further one, and its edge is what the photo
+    // shows there: let the higher side win for a cell around, then round the corner off.
+    for pass in 0..<2 {
+        var next = filled
+        for j in 0..<ny {
+            for i in 0..<nx {
+                var top = -Float.infinity, s: Float = 0, c: Float = 0
+                for dj in -1...1 {
+                    let b = j + dj
+                    guard b >= 0, b < ny else { continue }
+                    for di in -1...1 {
+                        let a = i + di
+                        guard a >= 0, a < nx else { continue }
+                        let v = filled[b * nx + a]
+                        top = max(top, v); s += v; c += 1
+                    }
+                }
+                next[j * nx + i] = pass == 0 ? top : s / c
+            }
+        }
+        filled = next
+    }
+    return HeightMap(cell: cell, nx: nx, ny: ny, mean: mean, smooth: filled, px: px, py: py, above: above)
+}
+
+// MARK: - The page as first found, on the plane
+
+/// The page outline found in the rectified photo.
+struct CoarsePage {
+    /// Corners in rectified-photo pixels, going round: the corner between sides 0 and 2,
+    /// 2 and 1, 1 and 3, 3 and 0.
+    var cornersPixel: [Vec2]
+    /// The same in plane coordinates (meters) and in the world.
+    var cornersPlane: [Vec2]
+    var cornersWorld: [Vec3]
+    /// 0…1.
+    var confidence: Double
+    /// Share of each side's length that has edge pixels: sides 0 and 1 are opposite each
+    /// other, as are 2 and 3.
+    var coverage: [Double]
+    /// Sides across which the depth steps down going outward.
+    var depthConfirmed: Int
+    var score: Double
+}
+
+struct PageSearch {
+    var page: CoarsePage?
+    /// The best outline seen, whether or not it was accepted.
+    var best: CoarsePage?
+    var debug: RGB8Image?
+    var log: [String] = []
+}
+
+private struct LineCandidate {
+    var family: Int
+    var nx: Double, ny: Double
+    var rho: Double
+    var votes: Float
+    var tMin = 0
+    /// Offset of the traced path from the line at each step along it, pixels.
+    var offset: [Int8] = []
+    /// Number of covered steps before each step (one longer than `offset`): along the
+    /// traced path, and along the straight line itself.
+    var cum: [Int32] = []
+    var cumStraight: [Int32] = []
+    /// Colour a few pixels to the +normal and −normal side of the path at each step.
+    var plus: [Float] = []
+    var minus: [Float] = []
+
+    func point(t: Double, offset o: Double = 0) -> Vec2 {
+        Vec2((rho + o) * nx - t * ny, (rho + o) * ny + t * nx)
+    }
+}
+
+@inline(__always) private func angleDiff180(_ a: Double, _ b: Double) -> Double {
+    var d = (a - b).truncatingRemainder(dividingBy: Double.pi)
+    if d > Double.pi / 2 { d -= Double.pi } else if d <= -Double.pi / 2 { d += Double.pi }
+    return d
+}
+
+/// Looks for the page in the rectified photo. `heights` is optional depth evidence.
+func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdgeOptions,
+                     wantDebug: Bool) -> PageSearch {
+    var result = PageSearch()
+    let w = rect.width, h = rect.height, n = w * h
+    let scale = rect.pixelsPerMeter / 1000        // pixels per millimetre
+    let centre = rect.pixel(Vec2(0, 0))
+    let cx = centre.x, cy = centre.y
+
+    // Usable pixels: valid, and not next to the rim of the photo.
+    var ok = rect.valid
+    for _ in 0..<2 {
+        var next = ok
+        for y in 0..<h {
+            for x in 0..<w where ok[y * w + x] {
+                if x == 0 || y == 0 || x == w - 1 || y == h - 1
+                    || !ok[y * w + x - 1] || !ok[y * w + x + 1] || !ok[(y - 1) * w + x] || !ok[(y + 1) * w + x] {
+                    next[y * w + x] = false
+                }
+            }
+        }
+        ok = next
+    }
+
+    // Blur a little (3×3), then colour gradients (Sobel on each channel, joined as the
+    // largest eigenvector of their structure tensor: Di Zenzo).
+    var blur = [Float](repeating: 0, count: n * 3)
+    rect.rgb.withUnsafeBufferPointer { src in
+        blur.withUnsafeMutableBufferPointer { dst in
+            for y in 1..<(h - 1) {
+                for x in 1..<(w - 1) {
+                    let i = (y * w + x) * 3
+                    for c in 0..<3 {
+                        let up = i - w * 3 + c, here = i + c, down = i + w * 3 + c
+                        let a: Float = src[up - 3] + src[up + 3] + src[down - 3] + src[down + 3]
+                        let b: Float = src[up] + src[down] + src[here - 3] + src[here + 3]
+                        dst[here] = (a + 2 * b + 4 * src[here]) / 16
+                    }
+                }
+            }
+        }
+    }
+    var mag = [Float](repeating: 0, count: n)
+    var ang = [Float](repeating: 0, count: n)
+    blur.withUnsafeBufferPointer { b in
+        for y in 2..<(h - 2) {
+            for x in 2..<(w - 2) where ok[y * w + x] {
+                let i = (y * w + x) * 3
+                var gxx: Float = 0, gyy: Float = 0, gxy: Float = 0
+                for c in 0..<3 {
+                    let up = i - w * 3 + c, here = i + c, down = i + w * 3 + c
+                    let tl: Float = b[up - 3], tc: Float = b[up], tr: Float = b[up + 3]
+                    let ml: Float = b[here - 3], mr: Float = b[here + 3]
+                    let bl: Float = b[down - 3], bc: Float = b[down], br: Float = b[down + 3]
+                    let right: Float = tr + 2 * mr + br, left: Float = tl + 2 * ml + bl
+                    let lower: Float = bl + 2 * bc + br, upper: Float = tl + 2 * tc + tr
+                    let gx: Float = (right - left) / 8
+                    let gy: Float = (lower - upper) / 8
+                    gxx += gx * gx; gyy += gy * gy; gxy += gx * gy
+                }
+                let d = ((gxx - gyy) * (gxx - gyy) + 4 * gxy * gxy).squareRoot()
+                mag[y * w + x] = (0.5 * (gxx + gyy + d)).squareRoot()
+                ang[y * w + x] = 0.5 * atan2(2 * gxy, gxx - gyy)
+            }
+        }
+    }
+    // Threshold from the picture itself: a multiple of the median gradient.
+    var sampleMags: [Float] = []
+    var i = 0
+    while i < n { if ok[i] { sampleMags.append(mag[i]) }; i += 7 }
+    guard sampleMags.count > 200 else { result.log.append("too little of the photo falls on the plane"); return result }
+    sampleMags.sort()
+    let medianMag = sampleMags[sampleMags.count / 2]
+    let threshold = max(1.5, 2.0 * medianMag)
+
+    // Edge pixels: gradient above the threshold and largest along its own direction.
+    var edgeAngle = [Float](repeating: .nan, count: n)
+    var edges: [(x: Int, y: Int, a: Double)] = []
+    for y in 2..<(h - 2) {
+        for x in 2..<(w - 2) {
+            let m = mag[y * w + x]
+            guard m >= threshold else { continue }
+            let a = ang[y * w + x]
+            let dx = Int((cos(a)).rounded()), dy = Int((sin(a)).rounded())
+            guard m >= mag[(y + dy) * w + x + dx], m > mag[(y - dy) * w + x - dx] else { continue }
+            edgeAngle[y * w + x] = a
+            edges.append((x, y, Double(a)))
+        }
+    }
+    result.log.append("rectified \(w)x\(h) at \(scale) px/mm; \(edges.count) edge pixels; gradient threshold \(threshold)")
+    guard edges.count >= 100 else { result.log.append("hardly any edges in the photo"); return result }
+
+    // The page's direction: the commonest edge direction, taken modulo a quarter turn
+    // and counted more near the centre.
+    let rad = Double.pi / 180
+    var hist = [Double](repeating: 0, count: 180)
+    let sigma = 100 * scale
+    for e in edges {
+        let d2 = (Double(e.x) - cx) * (Double(e.x) - cx) + (Double(e.y) - cy) * (Double(e.y) - cy)
+        var a = e.a.truncatingRemainder(dividingBy: Double.pi / 2)
+        if a < 0 { a += Double.pi / 2 }
+        hist[min(179, Int(a / rad * 2))] += exp(-d2 / (2 * sigma * sigma)) + 0.15
+    }
+    var bestBin = 0
+    var bestVal = -1.0
+    for b in 0..<180 {
+        var s = 0.0
+        for d in -3...3 { s += hist[(b + d + 180) % 180] }
+        if s > bestVal { bestVal = s; bestBin = b }
+    }
+    var num = 0.0, den = 0.0
+    for d in -4...4 { let v = hist[(bestBin + d + 180) % 180]; num += v * Double(d); den += v }
+    var theta0 = (Double(bestBin) + 0.5 + (den > 0 ? num / den : 0)) / 2 * rad
+    if theta0 > Double.pi / 4 { theta0 -= Double.pi / 2 }
+
+    // Hough transform, two families of lines: normals near theta0 and a quarter turn on.
+    let spread = 8.0, stepDeg = 0.5
+    let nAngles = Int(2 * spread / stepDeg) + 1
+    let diag = Int((Double(w * w + h * h)).squareRoot().rounded(.up)) + 2
+    let nRho = 2 * diag + 1
+    var acc = [Float](repeating: 0, count: 2 * nAngles * nRho)
+    var cosT = [Double](repeating: 0, count: 2 * nAngles), sinT = cosT
+    for f in 0..<2 {
+        for j in 0..<nAngles {
+            let a = theta0 + Double(f) * Double.pi / 2 + (Double(j) * stepDeg - spread) * rad
+            cosT[f * nAngles + j] = cos(a); sinT[f * nAngles + j] = sin(a)
+        }
+    }
+    let voteTol = 10.0
+    for e in edges {
+        let x = Double(e.x) - cx, y = Double(e.y) - cy
+        for f in 0..<2 {
+            let diff = angleDiff180(e.a, theta0 + Double(f) * Double.pi / 2) / rad
+            guard abs(diff) <= spread + voteTol else { continue }
+            let j0 = max(0, Int(((diff - voteTol + spread) / stepDeg).rounded(.up)))
+            let j1 = min(nAngles - 1, Int(((diff + voteTol + spread) / stepDeg).rounded(.down)))
+            guard j0 <= j1 else { continue }
+            for j in j0...j1 {
+                let q = f * nAngles + j
+                let r = Int((x * cosT[q] + y * sinT[q]).rounded()) + diag
+                acc[q * nRho + r] += 1
+            }
+        }
+    }
+    // Peaks, strongest first; near-duplicates of a stronger line are dropped.
+    struct Peak { var v: Float; var q: Int; var r: Int }
+    var peaks: [Peak] = []
+    let minVotes = Float(max(12, 20 * scale))
+    for q in 0..<(2 * nAngles) {
+        let base = q * nRho
+        for r in 2..<(nRho - 2) {
+            let v = acc[base + r - 1] + acc[base + r] + acc[base + r + 1]
+            guard v >= minVotes, acc[base + r] >= acc[base + r - 1], acc[base + r] >= acc[base + r + 1] else { continue }
+            peaks.append(Peak(v: v, q: q, r: r))
+        }
+    }
+    peaks.sort { $0.v > $1.v }
+    let minHalf = 12 * scale
+    var groups = [[LineCandidate]](repeating: [], count: 4)
+    let span = 60 * scale
+    for p in peaks {
+        let f = p.q / nAngles
+        let rho = Double(p.r - diag)
+        guard abs(rho) >= minHalf else { continue }
+        let g = f * 2 + (rho > 0 ? 1 : 0)
+        guard groups[g].count < options.candidatesPerSide else { continue }
+        let cand = LineCandidate(family: f, nx: cosT[p.q], ny: sinT[p.q], rho: rho, votes: p.v)
+        let a = cand.point(t: -span), b = cand.point(t: span)
+        var duplicate = false
+        for o in groups[g] {
+            if abs(a.x * o.nx + a.y * o.ny - o.rho) < 4.5 && abs(b.x * o.nx + b.y * o.ny - o.rho) < 4.5 { duplicate = true; break }
+        }
+        if !duplicate { groups[g].append(cand) }
+    }
+    result.log.append(String(format: "page direction %.1f°; line candidates %d/%d/%d/%d", theta0 / rad,
+                             groups[0].count, groups[1].count, groups[2].count, groups[3].count))
+
+    let candidates = groups
+    var debugLines: [[(Double, Double, Double, Int, [Int8])]] = []
+    /// One search over the line candidates. `reach` is how far, in pixels, a side may
+    /// wander from its line; `maxAngle` how far a corner may be from square, degrees.
+    func attempt(reach: Int, maxAngle: Double) -> CoarsePage? {
+        var groups = candidates
+        // Trace each candidate: follow the edge pixels near the line, and note the colours
+        // on either side.
+        // Real paper is never quite straight: an edge within this of the line is on it.
+        let wave = min(reach, max(1, Int((2 * scale).rounded())))
+        func tracePath(_ c: inout LineCandidate) {
+            var tMin = Int.max, tMax = Int.min
+            for t in -diag...diag {
+                let p = c.point(t: Double(t))
+                let x = Int((p.x + cx).rounded()), y = Int((p.y + cy).rounded())
+                if x >= 2 && y >= 2 && x < w - 2 && y < h - 2 { tMin = min(tMin, t); tMax = max(tMax, t) }
+            }
+            guard tMin <= tMax else { return }
+            let len = tMax - tMin + 1
+            let no = 2 * reach + 1
+            let lineAngle = atan2(c.ny, c.nx)
+            // hit[t][o]: an edge pixel of the right direction at offset o − reach.
+            var hit = [Bool](repeating: false, count: len * (no + 2))
+            for ti in 0..<len {
+                for oi in 0..<(no + 2) {
+                    let p = c.point(t: Double(tMin + ti), offset: Double(oi - reach - 1))
+                    let x = Int((p.x + cx).rounded()), y = Int((p.y + cy).rounded())
+                    guard x >= 0, y >= 0, x < w, y < h else { continue }
+                    let a = edgeAngle[y * w + x]
+                    if !a.isNaN && abs(angleDiff180(Double(a), lineAngle)) < 0.35 { hit[ti * (no + 2) + oi] = true }
+                }
+            }
+            @inline(__always) func covered(_ ti: Int, _ oi: Int) -> Bool {
+                let b = ti * (no + 2) + oi
+                return hit[b] || hit[b + 1] || hit[b + 2]
+            }
+            // Blocks of a few steps share one offset; the offset may change by one pixel
+            // from block to block, at a price. Best path by dynamic programming.
+            let block = 5
+            let nb = (len + block - 1) / block
+            var best = [Float](repeating: 0, count: nb * no)
+            var from = [Int8](repeating: 0, count: nb * no)
+            let shiftCost: Float = 1.5
+            for b in 0..<nb {
+                for oi in 0..<no {
+                    var reward: Float = 0
+                    for ti in (b * block)..<min(len, (b + 1) * block) where covered(ti, oi) { reward += 1 }
+                    reward -= 0.04 * Float(abs(oi - reach))
+                    if b > 0 {
+                        var top = best[(b - 1) * no + oi]
+                        var arg: Int8 = 0
+                        if oi > 0, best[(b - 1) * no + oi - 1] - shiftCost > top { top = best[(b - 1) * no + oi - 1] - shiftCost; arg = -1 }
+                        if oi < no - 1, best[(b - 1) * no + oi + 1] - shiftCost > top { top = best[(b - 1) * no + oi + 1] - shiftCost; arg = 1 }
+                        reward += top
+                        from[b * no + oi] = arg
+                    }
+                    best[b * no + oi] = reward
+                }
+            }
+            var oi = reach
+            var top = -Float.infinity
+            for o in 0..<no where best[(nb - 1) * no + o] > top { top = best[(nb - 1) * no + o]; oi = o }
+            var blockOffset = [Int](repeating: 0, count: nb)
+            var b = nb - 1
+            while b >= 0 {
+                blockOffset[b] = oi
+                oi += Int(from[b * no + oi])
+                b -= 1
+            }
+            c.tMin = tMin
+            c.offset = [Int8](repeating: 0, count: len)
+            c.cum = [Int32](repeating: 0, count: len + 1)
+            c.cumStraight = [Int32](repeating: 0, count: len + 1)
+            c.plus = [Float](repeating: .nan, count: len * 3)
+            c.minus = [Float](repeating: .nan, count: len * 3)
+            let inset = [max(3.0, 4 * scale), max(4.0, 6.5 * scale)]
+            for ti in 0..<len {
+                let o = blockOffset[ti / block]
+                c.offset[ti] = Int8(o - reach)
+                c.cum[ti + 1] = c.cum[ti] + (covered(ti, o) ? 1 : 0)
+                var onLine = false
+                for q in max(0, reach - wave)...min(no - 1, reach + wave) where covered(ti, q) { onLine = true; break }
+                c.cumStraight[ti + 1] = c.cumStraight[ti] + (onLine ? 1 : 0)
+                for side in 0..<2 {
+                    var s: (Float, Float, Float) = (0, 0, 0)
+                    var good = true
+                    for d in inset {
+                        let p = c.point(t: Double(tMin + ti), offset: Double(o - reach) + (side == 0 ? d : -d))
+                        let x = Int((p.x + cx).rounded()), y = Int((p.y + cy).rounded())
+                        guard x >= 0, y >= 0, x < w, y < h, rect.valid[y * w + x] else { good = false; break }
+                        let q = (y * w + x) * 3
+                        s.0 += rect.rgb[q]; s.1 += rect.rgb[q + 1]; s.2 += rect.rgb[q + 2]
+                    }
+                    guard good else { continue }
+                    let k = Float(inset.count)
+                    if side == 0 { c.plus[ti * 3] = s.0 / k; c.plus[ti * 3 + 1] = s.1 / k; c.plus[ti * 3 + 2] = s.2 / k }
+                    else { c.minus[ti * 3] = s.0 / k; c.minus[ti * 3 + 1] = s.1 / k; c.minus[ti * 3 + 2] = s.2 / k }
+                }
+            }
+        }
+        for g in 0..<4 { for q in groups[g].indices { tracePath(&groups[g][q]) } }
+        for g in 0..<4 { groups[g].removeAll { $0.offset.isEmpty } }
+        // Two candidates that ended up following the same edge pixels are one edge: keep the
+        // one that covers more.
+        func samePath(_ a: LineCandidate, as b: LineCandidate) -> Bool {
+            var on = 0, total = 0
+            var ti = 0
+            while ti < a.offset.count {
+                defer { ti += 6 }
+                guard a.cum[ti + 1] > a.cum[ti] else { continue }
+                total += 1
+                let p = a.point(t: Double(a.tMin + ti), offset: Double(a.offset[ti]))
+                let tb = Int((-p.x * b.ny + p.y * b.nx).rounded()) - b.tMin
+                guard tb >= 0, tb < b.offset.count else { continue }
+                if abs(p.x * b.nx + p.y * b.ny - b.rho - Double(b.offset[tb])) <= 1.6 { on += 1 }
+            }
+            return total > 0 && Double(on) >= 0.7 * Double(total)
+        }
+        for g in 0..<4 {
+            let byCover = groups[g].sorted { ($0.cumStraight.last ?? 0) > ($1.cumStraight.last ?? 0) }
+            var keep: [LineCandidate] = []
+            for c in byCover where !keep.contains(where: { samePath(c, as: $0) }) { keep.append(c) }
+            groups[g] = keep
+        }
+        if wantDebug { debugLines = groups.map { $0.map { ($0.nx, $0.ny, $0.rho, $0.tMin, $0.offset) } } }
+        guard groups.allSatisfy({ !$0.isEmpty }) else {
+            result.log.append("no line on at least one side of the centre")
+            return nil
+        }
+
+        // Every choice of one line per side.
+        func intersect(_ a: LineCandidate, _ b: LineCandidate) -> Vec2? {
+            let det = a.nx * b.ny - a.ny * b.nx
+            guard abs(det) > 0.2 else { return nil }
+            return Vec2((a.rho * b.ny - b.rho * a.ny) / det, (b.rho * a.nx - a.rho * b.nx) / det)
+        }
+        @inline(__always) func along(_ l: LineCandidate, _ p: Vec2) -> Double { -p.x * l.ny + p.y * l.nx }
+        let cornerSkip = Int((4 * scale).rounded())
+        let kinkWeight = 0.85
+        /// Share of the side between t0 and t1 on line `l` that has edge pixels.
+        func coverage(_ l: LineCandidate, _ ta: Double, _ tb: Double) -> Double {
+            let lo = Int(min(ta, tb).rounded()) + cornerSkip, hi = Int(max(ta, tb).rounded()) - cornerSkip
+            guard hi > lo else { return 0 }
+            let a = max(lo, l.tMin) - l.tMin, b = min(hi, l.tMin + l.offset.count - 1) - l.tMin
+            guard b > a else { return 0 }
+            // A straight side counts in full. A side that has to be followed round kinks (a
+            // folded page) counts for less, so that a flat page gets straight sides.
+            let straight = Double(l.cumStraight[b + 1] - l.cumStraight[a]), path = Double(l.cum[b + 1] - l.cum[a])
+            return max(straight, kinkWeight * path) / Double(hi - lo + 1)
+        }
+        let minPx = options.minSide * rect.pixelsPerMeter, maxPx = options.maxSide * rect.pixelsPerMeter
+        struct Quad { var a0: Int; var a1: Int; var b0: Int; var b1: Int; var quick: Double; var cov: [Double] }
+        var quads: [Quad] = []
+        let A0 = groups[0], A1 = groups[1], B0 = groups[2], B1 = groups[3]
+        // Corner tables: every family-0 line against every family-1 line.
+        func corners(_ a: [LineCandidate], _ b: [LineCandidate]) -> [Vec2?] {
+            var out: [Vec2?] = []
+            for la in a { for lb in b { out.append(intersect(la, lb)) } }
+            return out
+        }
+        let c00 = corners(A0, B0), c10 = corners(A1, B0), c01 = corners(A0, B1), c11 = corners(A1, B1)
+        for ia0 in A0.indices {
+            for ia1 in A1.indices {
+                for ib0 in B0.indices {
+                    guard let p00 = c00[ia0 * B0.count + ib0], let p10 = c10[ia1 * B0.count + ib0] else { continue }
+                    let lenB0 = abs(along(B0[ib0], p10) - along(B0[ib0], p00))
+                    guard lenB0 >= minPx, lenB0 <= maxPx else { continue }
+                    let covB0 = coverage(B0[ib0], along(B0[ib0], p00), along(B0[ib0], p10))
+                    for ib1 in B1.indices {
+                        guard let p01 = c01[ia0 * B1.count + ib1], let p11 = c11[ia1 * B1.count + ib1] else { continue }
+                        let lenA0 = abs(along(A0[ia0], p01) - along(A0[ia0], p00))
+                        let lenA1 = abs(along(A1[ia1], p11) - along(A1[ia1], p10))
+                        let lenB1 = abs(along(B1[ib1], p11) - along(B1[ib1], p01))
+                        guard lenA0 >= minPx, lenA0 <= maxPx, lenA1 >= minPx, lenA1 <= maxPx,
+                              lenB1 >= minPx, lenB1 <= maxPx else { continue }
+                        let cov = [coverage(A0[ia0], along(A0[ia0], p00), along(A0[ia0], p01)),
+                                   coverage(A1[ia1], along(A1[ia1], p10), along(A1[ia1], p11)),
+                                   covB0,
+                                   coverage(B1[ib1], along(B1[ib1], p01), along(B1[ib1], p11))]
+                        let quick = 0.5 * (cov[0] + cov[1] + cov[2] + cov[3]) / 4 + 0.5 * cov.min()!
+                        guard quick > 0.25 else { continue }
+                        quads.append(Quad(a0: ia0, a1: ia1, b0: ib0, b1: ib1, quick: quick, cov: cov))
+                    }
+                }
+            }
+        }
+        guard !quads.isEmpty else { result.log.append("no four lines make a page-sized outline"); return nil }
+        let combos = quads.count
+        quads.sort { $0.quick > $1.quick }
+        if quads.count > 3000 { quads.removeSubrange(3000...) }
+
+        // Full score of the most promising.
+        struct Scored { var quad: Quad; var score: Double; var corners: [Vec2]; var area: Double; var depthOK: Int
+                        var numbers: [Double] }
+        func colour(_ l: LineCandidate, _ ti: Int, inside: Bool) -> (Float, Float, Float)? {
+            // The centre is on the +normal side of a line with negative rho.
+            let plusIsInside = l.rho < 0
+            let src = (inside == plusIsInside) ? l.plus : l.minus
+            let v = src[ti * 3]
+            return v.isNaN ? nil : (v, src[ti * 3 + 1], src[ti * 3 + 2])
+        }
+        var inner: [(Float, Float, Float)] = [], outer: [(Float, Float, Float)?] = []
+        var sideOf: [Int] = []
+        var channel = [[Float]](repeating: [], count: 3)
+        func score(_ q: Quad) -> Scored? {
+            let lines = [A0[q.a0], A1[q.a1], B0[q.b0], B1[q.b1]]
+            guard let p00 = intersect(lines[0], lines[2]), let p10 = intersect(lines[1], lines[2]),
+                  let p11 = intersect(lines[1], lines[3]), let p01 = intersect(lines[0], lines[3]) else { return nil }
+            let ends: [(Vec2, Vec2)] = [(p00, p01), (p10, p11), (p00, p10), (p01, p11)]
+            // Colours just inside and just outside, every few pixels along each side.
+            inner.removeAll(keepingCapacity: true); outer.removeAll(keepingCapacity: true)
+            sideOf.removeAll(keepingCapacity: true)
+            for s in 0..<4 {
+                let l = lines[s]
+                let ta = along(l, ends[s].0), tb = along(l, ends[s].1)
+                var t = Int(min(ta, tb).rounded()) + cornerSkip + 2
+                let hi = Int(max(ta, tb).rounded()) - cornerSkip - 2
+                while t <= hi {
+                    let ti = t - l.tMin
+                    if ti >= 0, ti < l.offset.count, let ci = colour(l, ti, inside: true) {
+                        inner.append(ci); outer.append(colour(l, ti, inside: false)); sideOf.append(s)
+                    }
+                    t += 5
+                }
+            }
+            guard inner.count >= 12 else { return nil }
+            // The paper's colour: the median of the inside colours (of a sample of them).
+            let stride = max(1, inner.count / 64)
+            for c in 0..<3 { channel[c].removeAll(keepingCapacity: true) }
+            var qi = 0
+            while qi < inner.count {
+                channel[0].append(inner[qi].0); channel[1].append(inner[qi].1); channel[2].append(inner[qi].2)
+                qi += stride
+            }
+            for c in 0..<3 { channel[c].sort() }
+            let half = channel[0].count / 2
+            let m = (channel[0][half], channel[1][half], channel[2][half])
+            let lum = 0.299 * m.0 + 0.587 * m.1 + 0.114 * m.2
+            let unit = max(50, lum)
+            func dist(_ a: (Float, Float, Float), _ b: (Float, Float, Float)) -> Float {
+                max(abs(a.0 - b.0), abs(a.1 - b.1), abs(a.2 - b.2))
+            }
+            var same = 0, differs = 0, outerSeen = 0
+            var paperBySide = [Int](repeating: 0, count: 4), seenBySide = [Int](repeating: 0, count: 4)
+            for i in inner.indices {
+                if dist(inner[i], m) < 0.22 * unit { same += 1 }
+                if let o = outer[i] {
+                    outerSeen += 1
+                    seenBySide[sideOf[i]] += 1
+                    if dist(o, m) > 0.16 * unit { differs += 1 } else { paperBySide[sideOf[i]] += 1 }
+                }
+            }
+            let cIn = Double(same) / Double(inner.count)
+            let cOut = outerSeen > 0 ? Double(differs) / Double(outerSeen) : 0
+            // Depth: a page stands at or above what is around it.
+            var confirmed = 0, against = 0
+            var stepDown = [Bool](repeating: false, count: 4)
+            if let hm = heights {
+                let d = max(6.0, 9 * scale)
+                for s in 0..<4 {
+                    let l = lines[s]
+                    let sign = l.rho < 0 ? 1.0 : -1.0     // toward the inside
+                    let ta = along(l, ends[s].0), tb = along(l, ends[s].1)
+                    var steps: [Double] = []
+                    var t = min(ta, tb) + 2 * d
+                    var total = 0
+                    while t <= max(ta, tb) - 2 * d {
+                        total += 1
+                        // Two heights on each side, carried to the line: a step shows, the
+                        // slope of a panel folded up or down beyond a crease does not.
+                        let pin = l.point(t: t, offset: sign * d), pout = l.point(t: t, offset: -sign * d)
+                        let pin2 = l.point(t: t, offset: sign * 2 * d), pout2 = l.point(t: t, offset: -sign * 2 * d)
+                        if let hi = hm.height(x: pin.x + cx, y: pin.y + cy), let ho = hm.height(x: pout.x + cx, y: pout.y + cy),
+                           let hi2 = hm.height(x: pin2.x + cx, y: pin2.y + cy), let ho2 = hm.height(x: pout2.x + cx, y: pout2.y + cy) {
+                            steps.append((2 * hi - hi2) - (2 * ho - ho2))
+                        }
+                        t += Double(hm.cell)
+                    }
+                    guard total > 0, steps.count * 2 >= total else { continue }
+                    let step = median(steps)
+                    if step > 0.003 { confirmed += 1; stepDown[s] = true } else if step < -0.005 { against += 1 }
+                }
+            }
+            // A side with the page's own paper colour beyond it is poor evidence of an edge,
+            // even with edge pixels all along it: it may be a crease, a printed rule, or a
+            // box on the page. Discount each side by how much of its outside looks like paper.
+            var cov = q.cov
+            var paperBeyond = [Bool](repeating: false, count: 4)
+            for s in 0..<4 {
+                if stepDown[s] {
+                    // Depth steps down across this side: an edge, even where the photo
+                    // cannot show it (white paper over white paper).
+                    cov[s] = max(cov[s], 0.75)
+                    continue
+                }
+                let paper = seenBySide[s] > 0 ? Double(paperBySide[s]) / Double(seenBySide[s]) : 1
+                cov[s] *= 1 - 0.6 * paper
+                paperBeyond[s] = paper >= 0.7
+            }
+            let edge = 0.5 * (cov[0] + cov[1] + cov[2] + cov[3]) / 4 + 0.5 * cov.min()!
+
+            // Shape: corners near right angles, opposite sides near equal.
+            func sub(_ a: Vec2, _ b: Vec2) -> Vec2 { Vec2(a.x - b.x, a.y - b.y) }
+            func len(_ a: Vec2) -> Double { (a.x * a.x + a.y * a.y).squareRoot() }
+            let ring = [p00, p10, p11, p01]
+            var worstAngle = 0.0
+            for i in 0..<4 {
+                let u = sub(ring[(i + 1) % 4], ring[i]), v = sub(ring[(i + 3) % 4], ring[i])
+                let c = (u.x * v.x + u.y * v.y) / max(1e-9, len(u) * len(v))
+                worstAngle = max(worstAngle, abs(acos(max(-1, min(1, c))) / rad - 90))
+            }
+            guard worstAngle <= maxAngle else { return nil }
+            let sideA = 0.5 * (len(sub(p01, p00)) + len(sub(p11, p10))) / rect.pixelsPerMeter
+            let sideB = 0.5 * (len(sub(p10, p00)) + len(sub(p11, p01))) / rect.pixelsPerMeter
+            let area = sideA * sideB
+            let paper = nearestPaperSize(sideA, sideB, tolerance: 0.007) != nil
+
+            // Paper of the page's own colour all along the outside of a side, and no step
+            // down in depth there: most likely a line on the page, not its edge.
+            let unproven = paperBeyond.filter { $0 }.count
+            // A side whose edge runs on well past the corner belongs to something longer
+            // than this outline: a larger page, a frame, a column of print.
+            var runsOn = 0
+            let beyond = Int((15 * scale).rounded())
+            for s in 0..<4 {
+                let l = lines[s]
+                let ta = along(l, ends[s].0), tb = along(l, ends[s].1)
+                let lo = Int(min(ta, tb).rounded()), hi = Int(max(ta, tb).rounded())
+                for (a, b) in [(lo - cornerSkip - beyond, lo - cornerSkip), (hi + cornerSkip, hi + cornerSkip + beyond)] {
+                    let ia = a - l.tMin, ib = b - l.tMin
+                    guard ia >= 0, ib < l.offset.count else { continue }
+                    if Double(l.cum[ib + 1] - l.cum[ia]) >= 0.75 * Double(ib - ia + 1) { runsOn += 1 }
+                }
+            }
+            var total = 0.55 * edge + 0.15 * cIn + 0.20 * cOut
+            total -= 0.01 * Double(runsOn)
+            total -= 0.12 * Double(unproven)
+            // The rim of a page is mostly one colour, its paper's. An outline whose rim is
+            // many colours is likely pieced together from the sides of several things.
+            total -= 0.4 * max(0, 0.5 - cIn)
+            total += 0.025 * Double(confirmed) - 0.06 * Double(against)
+            total += paper ? 0.02 : 0
+            total += 0.06 * min(1, area.squareRoot() / 0.25)
+            total -= 0.025 * max(0, worstAngle - 1.5)
+            return Scored(quad: q, score: total, corners: ring, area: area, depthOK: confirmed,
+                          numbers: [edge, cIn, cOut, Double(confirmed), Double(against), worstAngle, sideA * 1000, sideB * 1000,
+                                    paper ? 1 : 0] + cov + [Double(runsOn)])
+        }
+        func describe(_ s: Scored) -> String {
+            let v = s.numbers, c = s.quad.cov
+            return String(format: "edge %.2f (sides %.2f %.2f %.2f %.2f, after paper-outside discount %.2f %.2f %.2f %.2f) inside-same %.2f outside-differs %.2f depth +%d −%d angle %.1f° size %.0f×%.0f mm%@, %d side ends run on",
+                          v[0], c[0], c[1], c[2], c[3], v[9], v[10], v[11], v[12], v[1], v[2], Int(v[3]), Int(v[4]), v[5], v[6], v[7],
+                          v[8] > 0 ? " (paper size)" : "", Int(v[13]))
+        }
+        var scored: [Scored] = []
+        for q in quads { if let s = score(q) { scored.append(s) } }
+        guard !scored.isEmpty else { result.log.append("no outline has four right angles"); return nil }
+        scored.sort { $0.score > $1.score }
+        // One sheet has no cliffs in it. An outline with a long step in height inside it
+        // takes in more than one thing (a page and the sheet behind its edge, say).
+        func cliffCells(_ q: Scored) -> Int {
+            guard let hm = heights else { return 0 }
+            let inset = 6 * scale
+            var sides: [(Double, Double, Double)] = []
+            var mx = 0.0, my = 0.0
+            for p in q.corners { mx += p.x / 4; my += p.y / 4 }
+            var x0 = Double.infinity, x1 = -Double.infinity, y0 = Double.infinity, y1 = -Double.infinity
+            for i in 0..<4 {
+                let a = q.corners[i], b = q.corners[(i + 1) % 4]
+                var nx = -(b.y - a.y), ny = b.x - a.x
+                let len = max(1e-9, (nx * nx + ny * ny).squareRoot())
+                nx /= len; ny /= len
+                if nx * (mx - a.x) + ny * (my - a.y) < 0 { nx = -nx; ny = -ny }
+                sides.append((nx, ny, nx * a.x + ny * a.y + inset))
+                x0 = min(x0, a.x + cx); x1 = max(x1, a.x + cx); y0 = min(y0, a.y + cy); y1 = max(y1, a.y + cy)
+            }
+            let c = Double(hm.cell)
+            let i0 = max(0, Int(x0 / c)), i1 = min(hm.nx - 2, Int(x1 / c)), j0 = max(0, Int(y0 / c)), j1 = min(hm.ny - 2, Int(y1 / c))
+            guard i0 <= i1, j0 <= j1 else { return 0 }
+            var count = 0
+            for j in j0...j1 {
+                for i in i0...i1 {
+                    let x = (Double(i) + 0.5) * c - cx, y = (Double(j) + 0.5) * c - cy
+                    var inside = true
+                    for sd in sides where sd.0 * x + sd.1 * y < sd.2 { inside = false; break }
+                    guard inside else { continue }
+                    let h = hm.smooth[j * hm.nx + i]
+                    if abs(hm.smooth[j * hm.nx + i + 1] - h) > 0.006 || abs(hm.smooth[(j + 1) * hm.nx + i] - h) > 0.006 { count += 1 }
+                }
+            }
+            return count
+        }
+        var skipped = 0
+        while skipped < 12, scored.count > 1, cliffCells(scored[0]) >= 10 {
+            if skipped == 0 { result.log.append("  the best outline has a step in height inside it: more than one thing. Trying the next.") }
+            scored.removeFirst()
+            skipped += 1
+        }
+        if cliffCells(scored[0]) >= 10 { result.log.append("  every likely outline has a step in height inside it"); return nil }
+        var pick = scored[0]
+        // An outline that is a larger one cut short at a line across the page (a rule, a
+        // grid line, a crease) can score a shade higher than the whole page. Where the
+        // larger one shares the other three sides, is nearly as good overall, and its own
+        // fourth side is the better edge, the larger one is the page.
+        for _ in 0..<3 {
+            var better: Scored?
+            for s in scored {
+                guard s.score >= pick.score - 0.03 else { break }
+                let a = [pick.quad.a0, pick.quad.a1, pick.quad.b0, pick.quad.b1]
+                let b = [s.quad.a0, s.quad.a1, s.quad.b0, s.quad.b1]
+                let differing = (0..<4).filter { a[$0] != b[$0] }
+                guard differing.count == 1, s.area > pick.area * 1.08 else { continue }
+                guard cliffCells(s) < 10 else { continue }
+                let side = differing[0]
+                // …and its rim is as much one colour as the shorter one's (two sheets side
+                // by side are not).
+                guard s.numbers[9 + side] >= pick.numbers[9 + side], s.numbers[1] >= pick.numbers[1] - 0.05 else { continue }
+                if s.area > (better?.area ?? 0) { better = s }
+            }
+            guard let b = better else { break }
+            result.log.append(String(format: "  the first choice looks cut short; taking the longer outline (score %.3f, not %.3f)", b.score, pick.score))
+            pick = b
+        }
+        // For the log: the best few outlines that are really different from each other.
+        var shown: [Scored] = []
+        for s in scored {
+            let isNew = shown.allSatisfy { o in (0..<4).contains { abs(o.corners[$0].x - s.corners[$0].x) + abs(o.corners[$0].y - s.corners[$0].y) > 30 * scale } }
+            if isNew { shown.append(s) }
+            if shown.count == 3 { break }
+        }
+        for (rank, s) in shown.enumerated() {
+            result.log.append(String(format: "  #%d score %.3f: ", rank + 1, s.score) + describe(s))
+        }
+
+        // Straighten each side to the edge pixels it followed, then take the corners again.
+        var lines = [A0[pick.quad.a0], A1[pick.quad.a1], B0[pick.quad.b0], B1[pick.quad.b1]]
+        let ends: [(Vec2, Vec2)] = [(pick.corners[0], pick.corners[3]), (pick.corners[1], pick.corners[2]),
+                                    (pick.corners[0], pick.corners[1]), (pick.corners[3], pick.corners[2])]
+        for s in 0..<4 {
+            let l = lines[s]
+            let ta = along(l, ends[s].0), tb = along(l, ends[s].1)
+            var pts: [Vec2] = []
+            var t = Int(min(ta, tb).rounded()) + cornerSkip
+            while t <= Int(max(ta, tb).rounded()) - cornerSkip {
+                let ti = t - l.tMin
+                if ti >= 0, ti < l.offset.count, l.cum[ti + 1] > l.cum[ti] {
+                    pts.append(l.point(t: Double(t), offset: Double(l.offset[ti])))
+                }
+                t += 1
+            }
+            guard pts.count >= 20 else { continue }
+            // Mostly on the line already? Then the rest are other things the path strayed
+            // to. Only a kinked side uses every point.
+            let near = pts.filter { abs($0.x * l.nx + $0.y * l.ny - l.rho) <= Double(wave) + 0.5 }
+            if Double(near.count) >= 0.6 * Double(pts.count) { pts = near }
+            var mx = 0.0, my = 0.0
+            for p in pts { mx += p.x; my += p.y }
+            mx /= Double(pts.count); my /= Double(pts.count)
+            var sxx = 0.0, sxy = 0.0, syy = 0.0
+            for p in pts { sxx += (p.x - mx) * (p.x - mx); sxy += (p.x - mx) * (p.y - my); syy += (p.y - my) * (p.y - my) }
+            let dirAngle = 0.5 * atan2(2 * sxy, sxx - syy)
+            var nx = -sin(dirAngle), ny = cos(dirAngle)
+            if nx * l.nx + ny * l.ny < 0 { nx = -nx; ny = -ny }
+            guard nx * l.nx + ny * l.ny > 0.97 else { continue }
+            lines[s].nx = nx; lines[s].ny = ny; lines[s].rho = mx * nx + my * ny
+        }
+        var ring = pick.corners
+        if let p00 = intersect(lines[0], lines[2]), let p10 = intersect(lines[1], lines[2]),
+           let p11 = intersect(lines[1], lines[3]), let p01 = intersect(lines[0], lines[3]) {
+            ring = [p00, p10, p11, p01]
+        }
+        let pixels = ring.map { Vec2($0.x + cx, $0.y + cy) }
+        let planeCorners = pixels.map { rect.plane(px: $0.x, py: $0.y) }
+        // Confidence: how far the score is above what clutter reaches.
+        let confidence = max(0, min(1, (pick.score - 0.50) / 0.30))
+        let page = CoarsePage(cornersPixel: pixels, cornersPlane: planeCorners, cornersWorld: planeCorners.map { rect.world($0) },
+                              confidence: (confidence * 100).rounded() / 100, coverage: pick.quad.cov,
+                              depthConfirmed: pick.depthOK, score: pick.score)
+        return page
+    }
+
+    // Straight sides first: that is a flat page, and in clutter the stricter search is the
+    // safer one. Only if that finds nothing sure are the sides allowed to kink, as a
+    // folded page's do in this picture.
+    let waveReach = max(1, Int((2 * scale).rounded()))
+    let kinkReach = max(waveReach, Int((options.kinkTolerance * rect.pixelsPerMeter).rounded()))
+    result.log.append("straight sides:")
+    var page = attempt(reach: waveReach, maxAngle: 4)
+    var lines = debugLines
+    if (page?.confidence ?? 0) < options.minConfidence && kinkReach > waveReach {
+        result.log.append("sides that may kink (a folded page):")
+        if let kinked = attempt(reach: kinkReach, maxAngle: 9), kinked.confidence > (page?.confidence ?? 0) {
+            page = kinked
+            lines = debugLines
+        }
+    }
+    if wantDebug { result.debug = debugPicture(rect: rect, groups: lines) }
+    guard let page = page else { return result }
+    result.best = page
+    if page.confidence >= options.minConfidence { result.page = page }
+    if result.debug != nil {
+        drawPolygon(&result.debug!, page.cornersPixel.map { Vec2($0.x * debugScale, $0.y * debugScale) },
+                    colour: result.page != nil ? (40, 255, 60) : (255, 60, 60), thickness: 3)
+    }
+    return result
+}
+
+/// Depth pixels that lie inside the outline (seen from straight above the plane), `shrink` pixels clear of
+/// its sides.
+func depthMask(inside corners: [Vec2], heights: HeightMap, shrink: Double) -> [Bool] {
+    var out = [Bool](repeating: false, count: heights.px.count)
+    // Inward normals of the four sides.
+    var sides: [(nx: Double, ny: Double, c: Double)] = []
+    var mx = 0.0, my = 0.0
+    for p in corners { mx += p.x / 4; my += p.y / 4 }
+    for i in 0..<4 {
+        let a = corners[i], b = corners[(i + 1) % 4]
+        var nx = -(b.y - a.y), ny = b.x - a.x
+        let len = max(1e-9, (nx * nx + ny * ny).squareRoot())
+        nx /= len; ny /= len
+        if nx * (mx - a.x) + ny * (my - a.y) < 0 { nx = -nx; ny = -ny }
+        sides.append((nx, ny, nx * a.x + ny * a.y))
+    }
+    for i in out.indices {
+        let x = Double(heights.px[i]), y = Double(heights.py[i])
+        guard !x.isNaN else { continue }
+        var inside = true
+        for s in sides where s.nx * x + s.ny * y - s.c < shrink { inside = false; break }
+        out[i] = inside
+    }
+    return out
+}
+
+// MARK: - Debug picture
+
+private let debugScale = 2.0
+
+private func debugPicture(rect: RectifiedPhoto,
+                          groups: [[(Double, Double, Double, Int, [Int8])]]) -> RGB8Image {
+    let s = Int(debugScale)
+    var img = RGB8Image(width: rect.width * s, height: rect.height * s, fill: (40, 40, 40))
+    for y in 0..<(rect.height * s) {
+        for x in 0..<(rect.width * s) {
+            let i = (y / s) * rect.width + x / s
+            guard rect.valid[i] else { continue }
+            img.setPixel(x, y, (UInt8(max(0, min(255, rect.rgb[i * 3]))), UInt8(max(0, min(255, rect.rgb[i * 3 + 1]))),
+                                UInt8(max(0, min(255, rect.rgb[i * 3 + 2])))))
+        }
+    }
+    let c = rect.pixel(Vec2(0, 0))
+    let colours: [(UInt8, UInt8, UInt8)] = [(60, 140, 255), (0, 220, 255), (255, 160, 40), (255, 90, 200)]
+    for (g, lines) in groups.enumerated() {
+        for l in lines {
+            // The traced path, one dot per step.
+            for (ti, o) in l.4.enumerated() {
+                let t = Double(l.3 + ti)
+                let x = ((l.2 + Double(o)) * l.0 - t * l.1 + c.x) * debugScale
+                let y = ((l.2 + Double(o)) * l.1 + t * l.0 + c.y) * debugScale
+                let xi = Int(x.rounded()), yi = Int(y.rounded())
+                if xi >= 0, yi >= 0, xi < img.width, yi < img.height { img.setPixel(xi, yi, colours[g]) }
+            }
+        }
+    }
+    // The centre the page must enclose.
+    drawSegment(&img, Vec2(c.x * debugScale - 8, c.y * debugScale), Vec2(c.x * debugScale + 8, c.y * debugScale), (255, 0, 0), 1)
+    drawSegment(&img, Vec2(c.x * debugScale, c.y * debugScale - 8), Vec2(c.x * debugScale, c.y * debugScale + 8), (255, 0, 0), 1)
+    return img
+}
+
+func drawSegment(_ img: inout RGB8Image, _ a: Vec2, _ b: Vec2, _ colour: (UInt8, UInt8, UInt8), _ thickness: Int) {
+    let steps = max(1, Int(max(abs(b.x - a.x), abs(b.y - a.y)).rounded(.up)))
+    guard steps < 100_000 else { return }
+    let r = (thickness - 1) / 2
+    for i in 0...steps {
+        let f = Double(i) / Double(steps)
+        let x = Int((a.x + (b.x - a.x) * f).rounded()), y = Int((a.y + (b.y - a.y) * f).rounded())
+        for dy in -r...(thickness - 1 - r) {
+            for dx in -r...(thickness - 1 - r) {
+                let xx = x + dx, yy = y + dy
+                if xx >= 0, yy >= 0, xx < img.width, yy < img.height { img.setPixel(xx, yy, colour) }
+            }
+        }
+    }
+}
+
+func drawPolygon(_ img: inout RGB8Image, _ pts: [Vec2], colour: (UInt8, UInt8, UInt8), thickness: Int) {
+    for i in pts.indices { drawSegment(&img, pts[i], pts[(i + 1) % pts.count], colour, thickness) }
+}
+
+// MARK: - The page in the unfolded sheet
+
+/// The page outline in the flat coordinates of a fold model.
+struct FlatPage {
+    /// Corners (s, t), in the order of `CoarsePage.cornersPixel`.
+    var corners: [Vec2]
+    /// Turn of the page's sides against the model's s axis, radians, within ±45°.
+    var rotation: Double
+    /// The page's box in coordinates turned by `rotation` (see `FlattenLayout.rotation`).
+    var bounds: FlatBounds
+    /// Lengths of the two pairs of sides: those running along s′, and those along t′.
+    var lengthAlongS: Double
+    var lengthAlongT: Double
+    /// Sides found again in the unfolded sheet (0…4).
+    var refinedSides: Int
+    /// Largest departure of a corner from a right angle, degrees.
+    var worstAngleDeg: Double
+    /// Largest difference between opposite sides, as a fraction of their length.
+    var sideMismatch: Double
+}
+
+/// Step 5: looks for each side again in the unfolded sheet, where it is straight, in a
+/// narrow band about where the first search put it. The photo is read at full detail.
+func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RGB8Image, intrinsics k: Intrinsics,
+                      worldToCamera w2c: Mat4, log: inout [String]) -> FlatPage {
+    // Where each corner is on the sheet: follow its ray from the camera to the model.
+    var flat: [Vec2] = coarse.cornersWorld.map { c in
+        if let hit = model.intersect(rayOrigin: eye, direction: c - eye) { return Vec2(hit.s, hit.t) }
+        let u = model.unfold(c)
+        return Vec2(u.s, u.t)
+    }
+    var mid = Vec2(0, 0)
+    for p in flat { mid.x += p.x / 4; mid.y += p.y / 4 }
+
+    // Read the photo at about 4 pixels per millimetre: finer adds noise, not detail.
+    let centreCam = w2c.transformPoint(model.surfacePoint(s: mid.x, t: mid.y))
+    let photoPerMM = k.fx / max(0.05, centreCam.z) / 1000
+    let f = max(1, Int(photoPerMM / 4))
+    let small = boxDownsample(still, factor: f)
+    let fo = Double(f - 1) / 2, fs = 1 / Double(f)
+    func colour(_ s: Double, _ t: Double) -> (Double, Double, Double)? {
+        guard let uv = k.project(w2c.transformPoint(model.surfacePoint(s: s, t: t))) else { return nil }
+        return small.sample(x: (uv.x - fo) * fs, y: (uv.y - fo) * fs)
+    }
+
+    struct Line { var px: Double; var py: Double; var dx: Double; var dy: Double }
+    var lines: [Line] = []
+    var refined = 0
+    // How far to look: the first search placed each side to a millimetre or two, folded
+    // page or flat. A wider band would only take in lines printed near the edge. A folded
+    // page's sides may be turned a little more, where the fold fit is a little off.
+    var folding = 0.0
+    for j in 1..<max(1, model.panelCount) { folding += abs(model.foldAngleDeg(crease: j)) }
+    let reach = 0.004
+    let maxTurnDeg = min(3.0, 1.0 + 0.07 * folding)
+    let du = 0.001, dv = 0.00025
+    let nv = Int((2 * reach / dv).rounded()) + 1
+    for i in 0..<4 {
+        let a = flat[i], b = flat[(i + 1) % 4]
+        let len = ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot()
+        guard len > 0.02 else { lines.append(Line(px: a.x, py: a.y, dx: 1, dy: 0)); continue }
+        let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
+        // Normal pointing out of the page.
+        var nx = -uy, ny = ux
+        if nx * (mid.x - a.x) + ny * (mid.y - a.y) > 0 { nx = -nx; ny = -ny }
+        var line = Line(px: a.x, py: a.y, dx: ux, dy: uy)
+        defer { lines.append(line) }
+        let skip = max(0.008, 0.05 * len)
+        let nu = Int(((len - 2 * skip) / du).rounded(.down))
+        guard nu >= 30 else { continue }
+        // Edge points: across each cut through the side, where the colour changes most.
+        var pts: [(u: Int, v: Int)] = []
+        var cutsSeen = 0
+        var profile = [(Double, Double, Double)?](repeating: nil, count: nv)
+        var g = [Double](repeating: 0, count: nv)
+        for iu in 0..<nu {
+            let along = skip + (Double(iu) + 0.5) * du
+            let bx = a.x + ux * along, by = a.y + uy * along
+            var seen = 0
+            for iv in 0..<nv {
+                let off = -reach + Double(iv) * dv
+                profile[iv] = colour(bx + nx * off, by + ny * off)
+                if profile[iv] != nil { seen += 1 }
+            }
+            guard seen == nv else { continue }
+            cutsSeen += 1
+            var top = 0.0
+            for iv in 0..<nv {
+                g[iv] = 0
+                guard iv >= 3, iv < nv - 3, let p = profile[iv - 3], let q = profile[iv + 3] else { continue }
+                g[iv] = abs(p.0 - q.0) + abs(p.1 - q.1) + abs(p.2 - q.2)
+                top = max(top, g[iv])
+            }
+            let floor = max(18, 0.5 * top)
+            for iv in 3..<(nv - 3) where g[iv] >= floor && g[iv] >= g[iv - 1] && g[iv] > g[iv + 1]
+                && g[iv] >= g[iv - 2] && g[iv] >= g[iv + 2] {
+                pts.append((iu, iv))
+            }
+        }
+        guard cutsSeen >= 30, pts.count >= 15 else { continue }
+        // The straight line with the most edge points: offset and slope, by voting.
+        let maxSlope = tan(maxTurnDeg * Double.pi / 180) * du / dv   // v steps per u step
+        let nk = max(3, 2 * Int((maxSlope * Double(nu)).rounded(.up)) + 1)
+        let uc = Double(nu) / 2
+        var acc = [Float](repeating: 0, count: nk * nv)
+        for p in pts {
+            for ik in 0..<nk {
+                let slope = -maxSlope + 2 * maxSlope * Double(ik) / Double(nk - 1)
+                let v0 = Int((Double(p.v) - slope * (Double(p.u) - uc)).rounded())
+                guard v0 >= 0, v0 < nv else { continue }
+                acc[ik * nv + v0] += 1
+            }
+        }
+        var bestScore = 0.0, bestK = 0, bestV = 0, bestCount = 0.0
+        for ik in 0..<nk {
+            for iv in 1..<(nv - 1) {
+                let count = Double(acc[ik * nv + iv - 1] + acc[ik * nv + iv] + acc[ik * nv + iv + 1])
+                let offMM = abs(-reach + Double(iv) * dv) * 1000
+                let sc = count * (1 - 0.03 * offMM)
+                if sc > bestScore { bestScore = sc; bestK = ik; bestV = iv; bestCount = count }
+            }
+        }
+        guard bestCount >= 0.55 * Double(cutsSeen) else { continue }
+        // Polish: least squares through the points near that line.
+        let slope0 = -maxSlope + 2 * maxSlope * Double(bestK) / Double(nk - 1)
+        var su = 0.0, sv = 0.0, suu = 0.0, suv = 0.0, cnt = 0.0
+        for p in pts {
+            let pred = Double(bestV) + slope0 * (Double(p.u) - uc)
+            guard abs(Double(p.v) - pred) <= 2.5 else { continue }
+            let uu = Double(p.u) - uc
+            su += uu; sv += Double(p.v); suu += uu * uu; suv += uu * Double(p.v); cnt += 1
+        }
+        let det = cnt * suu - su * su
+        guard cnt >= 10, abs(det) > 1e-9 else { continue }
+        let slope = (cnt * suv - su * sv) / det
+        let v0 = (sv - slope * su) / cnt
+        let off = -reach + v0 * dv
+        let along = skip + (uc + 0.5) * du
+        let tilt = slope * dv / du
+        line.px = a.x + ux * along + nx * off
+        line.py = a.y + uy * along + ny * off
+        let dl = (1 + tilt * tilt).squareRoot()
+        line.dx = (ux + nx * tilt) / dl; line.dy = (uy + ny * tilt) / dl
+        refined += 1
+        log.append(String(format: "  side %d: moved %.1f mm, turned %.2f°, %d of %d cuts agree", i, off * 1000,
+                          atan(tilt) * 180 / Double.pi, Int(bestCount), cutsSeen))
+    }
+    // Corners again: corner i is where side i−1 meets side i.
+    if refined > 0 {
+        var out = flat
+        var good = true
+        for i in 0..<4 {
+            let l1 = lines[(i + 3) % 4], l2 = lines[i]
+            let det = l1.dx * l2.dy - l1.dy * l2.dx
+            guard abs(det) > 0.3 else { good = false; break }
+            let t = ((l2.px - l1.px) * l2.dy - (l2.py - l1.py) * l2.dx) / det
+            out[i] = Vec2(l1.px + l1.dx * t, l1.py + l1.dy * t)
+        }
+        if good { flat = out }
+    }
+    return flatPage(corners: flat, refinedSides: refined)
+}
+
+/// Measures a four-cornered outline in flat coordinates: its turn, box and squareness.
+func flatPage(corners flat: [Vec2], refinedSides: Int) -> FlatPage {
+    func side(_ i: Int) -> Vec2 { Vec2(flat[(i + 1) % 4].x - flat[i].x, flat[(i + 1) % 4].y - flat[i].y) }
+    func len(_ v: Vec2) -> Double { (v.x * v.x + v.y * v.y).squareRoot() }
+    // Direction modulo a quarter turn: average the angles times four.
+    var sx = 0.0, sy = 0.0
+    for i in 0..<4 {
+        let v = side(i)
+        let a = atan2(v.y, v.x) * 4
+        sx += cos(a) * len(v); sy += sin(a) * len(v)
+    }
+    let rotation = atan2(sy, sx) / 4        // within ±45°
+    let c = cos(rotation), sn = sin(rotation)
+    var b = FlatBounds(sMin: .infinity, sMax: -.infinity, tMin: .infinity, tMax: -.infinity)
+    for p in flat {
+        let s = p.x * c + p.y * sn, t = -p.x * sn + p.y * c
+        b.sMin = min(b.sMin, s); b.sMax = max(b.sMax, s); b.tMin = min(b.tMin, t); b.tMax = max(b.tMax, t)
+    }
+    var alongS: [Double] = [], alongT: [Double] = []
+    var worst = 0.0
+    for i in 0..<4 {
+        let v = side(i), u = side((i + 1) % 4)
+        let cosA = (v.x * u.x + v.y * u.y) / max(1e-12, len(v) * len(u))
+        worst = max(worst, abs(acos(max(-1, min(1, cosA))) * 180 / Double.pi - 90))
+        if abs(v.x * c + v.y * sn) >= abs(-v.x * sn + v.y * c) { alongS.append(len(v)) } else { alongT.append(len(v)) }
+    }
+    func mean(_ v: [Double]) -> Double { v.isEmpty ? 0 : v.reduce(0, +) / Double(v.count) }
+    func mismatch(_ v: [Double]) -> Double { v.count == 2 ? abs(v[0] - v[1]) / max(1e-9, mean(v)) : 1 }
+    return FlatPage(corners: flat, rotation: rotation, bounds: b, lengthAlongS: mean(alongS), lengthAlongT: mean(alongT),
+                    refinedSides: refinedSides, worstAngleDeg: worst,
+                    sideMismatch: max(mismatch(alongS), mismatch(alongT)))
+}
+
+/// A check on the outline once the sheet is fitted: does the page go on beyond one of
+/// its sides? It does when the depth readings just outside that side lie on the sheet's
+/// own surface carried on, and the photo there looks as much like the paper as it does
+/// just inside. Then the side is likely a line printed on the page (or a crease), and
+/// the page's true edge was not seen. Returns such a side's index, or nil.
+func sideThePageRunsPast(page: FlatPage, model: FoldModel, depth: DepthReading, still: RGB8Image,
+                         intrinsics k: Intrinsics, worldToCamera w2c: Mat4, log: inout [String]) -> Int? {
+    let c = page.corners
+    guard c.count == 4 else { return nil }
+    var mid = Vec2(0, 0)
+    for p in c { mid.x += p.x / 4; mid.y += p.y / 4 }
+    struct Side { var ax: Double; var ay: Double; var ux: Double; var uy: Double; var nx: Double; var ny: Double; var len: Double }
+    var sides: [Side] = []
+    for i in 0..<4 {
+        let a = c[i], b = c[(i + 1) % 4]
+        let len = max(1e-9, ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot())
+        let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
+        var nx = -uy, ny = ux
+        if nx * (mid.x - a.x) + ny * (mid.y - a.y) > 0 { nx = -nx; ny = -ny }     // outward
+        sides.append(Side(ax: a.x, ay: a.y, ux: ux, uy: uy, nx: nx, ny: ny, len: len))
+    }
+    // Every depth reading near the sheet: where it is on the sheet, and its colour.
+    struct Sample { var side: Int; var outside: Bool; var height: Double; var colour: (Double, Double, Double) }
+    var samples: [Sample] = []
+    var inner: [(Double, Double, Double)] = []
+    let near = 0.006, far = 0.030
+    for v in 0..<depth.height {
+        for u in 0..<depth.width {
+            let d = depth.depth[v * depth.width + u]
+            guard isValidDepth(d) else { continue }
+            let p = depth.cameraToWorld.transformPoint(depth.intrinsics.lift(u: Double(u), v: Double(v), depth: Double(d)))
+            let f = model.unfold(p)
+            guard abs(f.height) < 0.05 else { continue }
+            // Signed distance outside each side; the reading belongs to the side it is furthest outside of.
+            var worst = -Double.infinity, which = 0, along = 0.0
+            for (i, sd) in sides.enumerated() {
+                let o = (f.s - sd.ax) * sd.nx + (f.t - sd.ay) * sd.ny
+                if o > worst { worst = o; which = i; along = (f.s - sd.ax) * sd.ux + (f.t - sd.ay) * sd.uy }
+            }
+            guard let uv = k.project(w2c.transformPoint(p)), let col = still.sample(x: uv.x, y: uv.y) else { continue }
+            if worst < -far {
+                if (u + v) % 3 == 0 { inner.append(col) }
+                continue
+            }
+            let sd = sides[which]
+            guard along > 0.12 * sd.len, along < 0.88 * sd.len else { continue }
+            if worst >= near && worst <= far {
+                samples.append(Sample(side: which, outside: true, height: f.height, colour: col))
+            } else if worst <= -near {
+                // Just inside: nearest side by the same measure.
+                samples.append(Sample(side: which, outside: false, height: f.height, colour: col))
+            }
+        }
+    }
+    guard inner.count >= 30 else { return nil }
+    func med(_ v: [Double]) -> Double { let s = v.sorted(); return s[s.count / 2] }
+    let paper = (med(inner.map { $0.0 }), med(inner.map { $0.1 }), med(inner.map { $0.2 }))
+    let unit = max(50, 0.299 * paper.0 + 0.587 * paper.1 + 0.114 * paper.2)
+    func isPaper(_ a: (Double, Double, Double)) -> Bool {
+        max(abs(a.0 - paper.0), abs(a.1 - paper.1), abs(a.2 - paper.2)) < 0.16 * unit
+    }
+    var found: Int?
+    for i in 0..<4 {
+        var outN = 0, outPaper = 0, inN = 0, inPaper = 0
+        var heights: [Double] = []
+        for s in samples where s.side == i {
+            if s.outside {
+                outN += 1
+                heights.append(s.height)
+                if isPaper(s.colour) { outPaper += 1 }
+            } else {
+                inN += 1
+                if isPaper(s.colour) { inPaper += 1 }
+            }
+        }
+        guard outN >= 30, inN >= 30 else { continue }
+        // The middle height, so that depth noise does not hide a surface that carries on.
+        let off = med(heights)
+        let po = Double(outPaper) / Double(outN), pi = Double(inPaper) / Double(inN)
+        log.append(String(format: "  beyond side %d: depth %.1f mm off the sheet carried on; paper colour %.0f%% outside, %.0f%% inside",
+                          i, off * 1000, po * 100, pi * 100))
+        if abs(off) <= 0.002 && po >= 0.4 && po >= pi - 0.25 && found == nil { found = i }
+    }
+    return found
+}

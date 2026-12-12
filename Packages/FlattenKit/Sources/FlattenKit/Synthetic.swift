@@ -187,6 +187,9 @@ public struct SyntheticConfig {
     public var stillFrame: Int? = 0
 
     public var seed: UInt64 = 1
+    /// What the sheet lies on or hangs in front of. Nil: nothing (a grey photo background
+    /// and no depth there, or the bare plane of `backgroundDistance`).
+    public var scene: SyntheticScene? = nil
     public init() {}
 }
 
@@ -204,6 +207,25 @@ public struct SyntheticCapture {
     public var sheet: FoldedSheet
 
     public var depthIntrinsics: Intrinsics { manifest.depthFrames[0].depthIntrinsics }
+
+    /// Where the sheet's four corners truly are in the still photo, pixels, going round:
+    /// (s, t) = (0, 0), (length, 0), (length, width), (0, width).
+    public var trueCornersInStill: [Vec2]? {
+        guard let pose = stillTruePose, let k = stillIntrinsics else { return nil }
+        let w2c = pose.inverseRigid
+        let l = sheet.spec.length, w = sheet.spec.width
+        var out: [Vec2] = []
+        for (a, b) in [(0.0, 0.0), (l, 0.0), (l, w), (0.0, w)] {
+            guard let uv = k.project(w2c.transformPoint(sheet.point(s: a, t: b))) else { return nil }
+            out.append(Vec2(uv.x, uv.y))
+        }
+        return out
+    }
+    /// Meters of paper one still-photo pixel covers at the sheet's middle.
+    public var stillMetersPerPixel: Double? {
+        guard let pose = stillTruePose, let k = stillIntrinsics else { return nil }
+        return pose.inverseRigid.transformPoint(sheet.point(s: sheet.spec.length / 2, t: sheet.spec.width / 2)).z / k.fx
+    }
 
     /// Writes a capture folder in the documented format. The still is written as PPM
     /// unless `encodeStill` supplies another encoding (e.g. JPEG on Apple platforms)
@@ -239,12 +261,13 @@ public func lookAt(eye: Vec3, target: Vec3, rightHint: Vec3) -> Mat4 {
 
 /// Noise-free z-depth map of the sheet (and optional background plane at z = −distance).
 public func renderDepth(sheet: FoldedSheet, cameraToWorld pose: Mat4, intrinsics k: Intrinsics,
-                        width: Int, height: Int, backgroundDistance: Double? = nil) -> [Float] {
+                        width: Int, height: Int, backgroundDistance: Double? = nil,
+                        sheetPresent: Bool = true) -> [Float] {
     var out = [Float](repeating: 0, count: width * height)
     for v in 0..<height {
         for u in 0..<width {
             let dir = pose.r * k.ray(u: Double(u), v: Double(v))
-            if let hit = sheet.intersect(origin: pose.t, direction: dir) {
+            if sheetPresent, let hit = sheet.intersect(origin: pose.t, direction: dir) {
                 out[v * width + u] = Float(hit.lambda)
             } else if let bd = backgroundDistance, dir.z < -1e-9 {
                 let l = (-bd - pose.t.z) / dir.z
@@ -274,9 +297,161 @@ public func renderPhoto(sheet: FoldedSheet, cameraToWorld pose: Mat4, intrinsics
     return img
 }
 
+// MARK: - Scenes: a page on a desk, a page on a notice board
+
+/// What the sheet lies on (a desk) or hangs in front of (a notice board), for testing
+/// page edge finding. The surface is a plane under the sheet's lowest point.
+public struct SyntheticScene {
+    public enum Kind { case desk, board }
+    public var kind = Kind.desk
+    /// Gap between the sheet's lowest point and the surface, meters. A flat sheet on a
+    /// desk has none; a flyer pinned over others stands a few millimetres off.
+    public var standoff = 0.0
+    /// Other rectangles on the surface: sheets of paper of several colours with print
+    /// on them, at slight angles, some partly behind the page.
+    public var otherSheets = 0
+    /// False: the surface and the other sheets, and no page at all.
+    public var pagePresent = true
+    /// White border around the print, meters.
+    public var printMargin = 0.012
+    /// Paper colour, 0…255.
+    public var paper: (Double, Double, Double) = (228, 226, 220)
+    /// Panels tilted from the light come out darker or lighter, as a folded page's do.
+    public var shading = true
+    public init() {}
+
+    public static func desk(otherSheets: Int = 2) -> SyntheticScene {
+        var s = SyntheticScene(); s.kind = .desk; s.otherSheets = otherSheets; return s
+    }
+    public static func board(otherSheets: Int = 12, standoff: Double = 0.006) -> SyntheticScene {
+        var s = SyntheticScene(); s.kind = .board; s.otherSheets = otherSheets; s.standoff = standoff; return s
+    }
+}
+
+/// Smooth noise in 0…1 from a hash of the lattice points around (x, y).
+private func valueNoise(_ x: Double, _ y: Double, seed: UInt64) -> Double {
+    func h(_ i: Int, _ j: Int) -> Double {
+        var v = UInt64(bitPattern: Int64(i &* 73_856_093 ^ j &* 19_349_663)) &+ seed &* 0x9E37_79B9_7F4A_7C15
+        v = (v ^ (v >> 31)) &* 0xBF58_476D_1CE4_E5B9
+        v = (v ^ (v >> 29)) &* 0x94D0_49BB_1331_11EB
+        return Double((v >> 40) & 0xFFFF) / 65535
+    }
+    let fx = x.rounded(.down), fy = y.rounded(.down)
+    let i = Int(fx), j = Int(fy)
+    var ax = x - fx, ay = y - fy
+    ax = ax * ax * (3 - 2 * ax); ay = ay * ay * (3 - 2 * ay)
+    return (h(i, j) * (1 - ax) + h(i + 1, j) * ax) * (1 - ay) + (h(i, j + 1) * (1 - ax) + h(i + 1, j + 1) * ax) * ay
+}
+
+/// One of the other sheets on the surface.
+private struct OtherSheet {
+    var cx: Double, cy: Double, halfW: Double, halfH: Double, cosA: Double, sinA: Double
+    var colour: (Double, Double, Double)
+    var ink: (Double, Double, Double)
+    var rowSpacing: Double
+}
+
+private func otherSheets(for scene: SyntheticScene, seed: UInt64) -> [OtherSheet] {
+    var rng = SeededRNG(seed: seed &* 2_654_435_761 &+ 17)
+    let colours: [(Double, Double, Double)] = [(232, 230, 224), (236, 204, 60), (226, 150, 170), (120, 160, 210),
+                                               (70, 60, 110), (232, 230, 224), (150, 200, 140), (40, 40, 44)]
+    var out: [OtherSheet] = []
+    for _ in 0..<scene.otherSheets {
+        let c = colours[Int(rng.uniform() * Double(colours.count)) % colours.count]
+        let lum = 0.3 * c.0 + 0.6 * c.1 + 0.1 * c.2
+        let angle = (rng.uniform() - 0.5) * 14 * Double.pi / 180
+        var cx = (rng.uniform() - 0.5) * 0.62, cy = (rng.uniform() - 0.5) * 0.48
+        // A desk keeps its other things off the middle, where the page lies.
+        if scene.kind == .desk {
+            let side = rng.uniform() < 0.5 ? -1.0 : 1.0
+            cx = side * (0.17 + rng.uniform() * 0.12)
+        }
+        out.append(OtherSheet(cx: cx, cy: cy,
+                              halfW: 0.035 + rng.uniform() * 0.08, halfH: 0.035 + rng.uniform() * 0.08,
+                              cosA: cos(angle), sinA: sin(angle), colour: c,
+                              ink: lum > 120 ? (40, 40, 50) : (235, 235, 225),
+                              rowSpacing: 0.006 + rng.uniform() * 0.012))
+    }
+    return out
+}
+
+/// Photo of the sheet in its scene.
+public func renderScenePhoto(sheet: FoldedSheet, scene: SyntheticScene, surfaceZ: Double, seed: UInt64,
+                             cameraToWorld pose: Mat4, intrinsics k: Intrinsics, width: Int, height: Int) -> RGB8Image {
+    var img = RGB8Image(width: width, height: height, fill: (20, 20, 22))
+    let others = otherSheets(for: scene, seed: seed)
+    let light = Vec3(0.25, 0.18, 1).normalized
+    // Brightness of each panel, 1 for one lying flat.
+    var panelLight = [Double](repeating: 1, count: sheet.panelCount)
+    if scene.shading {
+        for j in 0..<sheet.panelCount {
+            let len = sheet.ps[j + 1] - sheet.ps[j]
+            let ux = (sheet.px[j + 1] - sheet.px[j]) / len, uz = (sheet.pz[j + 1] - sheet.pz[j]) / len
+            let n = Vec3(-uz, 0, ux)
+            panelLight[j] = max(0.55, min(1.12, n.dot(light) / light.z))
+        }
+    }
+    func surface(_ x: Double, _ y: Double) -> (Double, Double, Double) {
+        // The topmost other sheet, if any.
+        for o in others.reversed() {
+            let dx = x - o.cx, dy = y - o.cy
+            let a = dx * o.cosA + dy * o.sinA, b = -dx * o.sinA + dy * o.cosA
+            guard abs(a) <= o.halfW, abs(b) <= o.halfH else { continue }
+            // Rows of print, clear of a margin.
+            if abs(a) < o.halfW - 0.008, abs(b) < o.halfH - 0.008 {
+                let row = (b / o.rowSpacing).rounded()
+                if abs(b - row * o.rowSpacing) < 0.0009, valueNoise(a * 180, row * 7.3, seed: seed) > 0.3 { return o.ink }
+            }
+            return o.colour
+        }
+        switch scene.kind {
+        case .desk:
+            // Wood: long grain along x, darker streaks.
+            let grain = valueNoise(x * 14, y * 420, seed: seed), streak = valueNoise(x * 5, y * 60, seed: seed &+ 5)
+            let f = 0.78 + 0.22 * grain - 0.18 * max(0, streak - 0.6)
+            return (150 * f, 112 * f, 72 * f)
+        case .board:
+            // Cork: fine speckle.
+            let a = valueNoise(x * 700, y * 700, seed: seed), b = valueNoise(x * 90, y * 90, seed: seed &+ 9)
+            let f = 0.74 + 0.2 * a + 0.12 * b
+            return (176 * f, 136 * f, 92 * f)
+        }
+    }
+    let m = scene.printMargin, len = sheet.spec.length, wid = sheet.spec.width
+    img.pixels.withUnsafeMutableBufferPointer { dst in
+        for v in 0..<height {
+            for u in 0..<width {
+                let dir = pose.r * k.ray(u: Double(u), v: Double(v))
+                var c: (Double, Double, Double)
+                if scene.pagePresent, let hit = sheet.intersect(origin: pose.t, direction: dir) {
+                    let printed = hit.s >= m && hit.s <= len - m && hit.t >= m && hit.t <= wid - m
+                    let ink = printed ? SheetPattern.ink(s: hit.s, t: hit.t) : 0
+                    var j = 0
+                    while j < sheet.panelCount - 1 && hit.s >= sheet.ps[j + 1] { j += 1 }
+                    let f = panelLight[j] * (1 - 0.87 * ink)
+                    c = (scene.paper.0 * f, scene.paper.1 * f, scene.paper.2 * f)
+                } else if dir.z < -1e-9 {
+                    let l = (surfaceZ - pose.t.z) / dir.z
+                    guard l > 0 else { continue }
+                    c = surface(pose.t.x + l * dir.x, pose.t.y + l * dir.y)
+                } else { continue }
+                let i = (v * width + u) * 3
+                dst[i] = UInt8(max(0, min(255, c.0.rounded())))
+                dst[i + 1] = UInt8(max(0, min(255, c.1.rounded())))
+                dst[i + 2] = UInt8(max(0, min(255, c.2.rounded())))
+            }
+        }
+    }
+    return img
+}
+
 public func makeSyntheticCapture(_ cfg: SyntheticConfig) -> SyntheticCapture {
     var rng = SeededRNG(seed: cfg.seed)
     let sheet = FoldedSheet(cfg.sheet)
+    // A scene puts its surface under the sheet's lowest point.
+    let surfaceZ = cfg.scene.map { (sheet.pz.min() ?? 0) - $0.standoff }
+    let backgroundDistance = surfaceZ.map { -$0 } ?? cfg.backgroundDistance
+    let sheetPresent = cfg.scene?.pagePresent ?? true
     var movedSpec = cfg.sheet
     movedSpec.foldAnglesDeg = movedSpec.foldAnglesDeg.map { $0 - ($0 >= 0 ? 1 : -1) * cfg.moveFoldDeltaDeg }
     let movedSheet = FoldedSheet(movedSpec, offset: Vec3(0, 0, cfg.moveLift))
@@ -305,7 +480,7 @@ public func makeSyntheticCapture(_ cfg: SyntheticConfig) -> SyntheticCapture {
         let moved = cfg.moveAtFrame.map { i >= $0 } ?? false
         var depth = renderDepth(sheet: moved ? movedSheet : sheet, cameraToWorld: truePose, intrinsics: kd,
                                 width: cfg.depthWidth, height: cfg.depthHeight,
-                                backgroundDistance: cfg.backgroundDistance)
+                                backgroundDistance: backgroundDistance, sheetPresent: sheetPresent)
         // Noise field.
         var noise = [Double](repeating: 0, count: n)
         for j in 0..<n { noise[j] = rng.gaussian() }
@@ -339,8 +514,14 @@ public func makeSyntheticCapture(_ cfg: SyntheticConfig) -> SyntheticCapture {
         let ks = ref.scaled(fromWidth: Double(cfg.referenceWidth), height: Double(cfg.referenceHeight),
                             toWidth: Double(cfg.stillWidth), height: Double(cfg.stillHeight))
         let moved = cfg.moveAtFrame.map { sf >= $0 } ?? false
-        still = renderPhoto(sheet: moved ? movedSheet : sheet, cameraToWorld: truePoses[sf], intrinsics: ks,
-                            width: cfg.stillWidth, height: cfg.stillHeight)
+        if let scene = cfg.scene, let z = surfaceZ {
+            still = renderScenePhoto(sheet: moved ? movedSheet : sheet, scene: scene, surfaceZ: z, seed: cfg.seed,
+                                     cameraToWorld: truePoses[sf], intrinsics: ks,
+                                     width: cfg.stillWidth, height: cfg.stillHeight)
+        } else {
+            still = renderPhoto(sheet: moved ? movedSheet : sheet, cameraToWorld: truePoses[sf], intrinsics: ks,
+                                width: cfg.stillWidth, height: cfg.stillHeight)
+        }
         stillPose = truePoses[sf]
         stillK = ks
         stills.append(StillRecord(index: 0, timestamp: records[sf].timestamp, imageFile: "image_0000.ppm",

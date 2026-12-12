@@ -120,6 +120,43 @@ Phase 0 records what this needs — depth, a preview image per depth frame, and
 full stills — so the test set can be used to try it. Phase 0's own analysis
 uses a simpler depth-only region, which is enough to measure noise and folds.
 
+**Built so far** (`PageEdges.swift`, used by `flattenCapture`):
+
+- Depth gives the plane near the middle of the view. The photo is redrawn as
+  seen from straight above that plane, 1 pixel per millimeter, with each point
+  put where the depth map says the surface is. Seen this way a folded page is
+  still a rectangle, only shorter across the folds. So the four sides can be
+  looked for as straight lines before any fold is fitted.
+- The outline is the best four lines around the center. Sides are scored by
+  edge pixels along them, one paper color inside, another outside. Depth
+  confirms a side where it steps down, and stands in for the photo where white
+  paper lies over white paper. Depth never places a side.
+- The fold model is fitted to the depth readings inside the outline only. Each
+  side is then found again in the unrolled page, in the full photo.
+- The outline is dropped, and the old depth-only region used with a warning,
+  when it is not a rectangle once unrolled, when the depth inside it does not
+  fit one folded sheet, or when the page seems to go on beyond a side.
+- Both pictures are cropped to the page. `flatten.json` gives the page's size,
+  the paper size if it is close to a common one, a confidence, and the corners
+  in the photo.
+
+On synthetic pages on a desk or a crowded notice board, flat or with one to
+three folds, the corners come out within 1 mm. On the four notice-board
+captures of 2026-12-11, three flyers are outlined and one falls back.
+
+**Not built yet:**
+
+- Kinks in the outline are not used to locate creases (item 4).
+- Edge evidence is not stacked over the burst (item 5). One photo and one
+  depth reading are used.
+- An edge that is white on white with no depth step is not found. If the page
+  has strong printed lines the search falls back; it does not guess.
+- A page overlapped by other sheets, or a wavy page, often falls back.
+- A page that is not a rectangle (a torn corner, tear-off tabs) gets the
+  rectangle around it.
+- Lens distortion is not corrected.
+- The user cannot yet drag the corners when the search fails.
+
 ### Shadows and shading
 
 Two different things darken a page, and they need different cures.

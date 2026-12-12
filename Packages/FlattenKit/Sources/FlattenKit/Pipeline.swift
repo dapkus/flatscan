@@ -93,15 +93,17 @@ struct PageSetup {
     var refPlane: Plane?
 }
 
+/// `region`, when given, is used as the page region instead of looking for one (the
+/// lean path passes the depth region cut down to the outline found in the photo).
 func setUpPage(reference: LoadedFrame, confidence: [UInt8]?, poseFree: Bool,
-               options: AnalysisOptions) throws -> PageSetup {
+               options: AnalysisOptions, region given: PageRegion? = nil) throws -> PageSetup {
     let first = reference.rec
     let depth0 = reference.depth
     let k0 = first.depthIntrinsics(pixelCenterOffset: options.pixelCenterOffset)
     let pose0 = poseFree ? Mat4.identity : (first.pose ?? .identity)
-    guard let region = findPageRegion(depth: depth0, confidence: confidence, width: first.depthWidth,
-                                      height: first.depthHeight, intrinsics: k0, roi: options.roi,
-                                      options: options.region, seed: options.seed) else {
+    guard let region = given ?? findPageRegion(depth: depth0, confidence: confidence, width: first.depthWidth,
+                                               height: first.depthHeight, intrinsics: k0, roi: options.roi,
+                                               options: options.region, seed: options.seed) else {
         throw AnalysisError.noPage("no dominant surface near the image centre"
                                    + (options.roi == nil ? "; try --roi" : " inside the given rectangle"))
     }

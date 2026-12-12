@@ -52,6 +52,18 @@ public struct FlattenOptions {
     public var background: (UInt8, UInt8, UInt8) = (112, 112, 112)
     /// Also make the single-plane picture.
     public var makePlain = true
+    /// Look for the page's edges in the photo, fit the folds to the page only and crop
+    /// the pictures to it. When no outline is found with confidence the whole depth
+    /// region is used, as without this, and a warning says so. A rectangle given in
+    /// `analysis.roi` turns edge finding off: the rectangle is taken as the page.
+    public var findEdges = true
+    public var edges = PageEdgeOptions()
+    /// Also return the picture the edges were looked for in, with the line candidates
+    /// and the outline drawn on it (`FlattenResult.edgeDebug`).
+    public var wantEdgeDebug = false
+    /// Set on the second pass, after an outline was found and then did not hold up: the
+    /// whole depth region is used and the warning says the edges were not found.
+    var edgeSearchFailed = false
     /// Settings of the shared steps. `computeCurve` is ignored: the lean path never
     /// computes the stacking curve.
     public var analysis = AnalysisOptions()
@@ -70,6 +82,9 @@ public struct FlattenTimings: Codable, Equatable {
     public var align = 0.0
     /// Merging, the fold fit, the single-plane fit and the page-motion check.
     public var fit = 0.0
+    /// Looking for the page's edges in the photo (part of `region` and `fit`, which
+    /// include it). Nil when edges were not looked for.
+    public var edges: Double? = nil
     /// Resampling the photo with the fold model.
     public var flatten = 0.0
     /// Resampling the photo with the single plane.
@@ -121,6 +136,25 @@ public struct FlattenSummary: Codable, Equatable {
     /// Standing limits of the method that apply to this picture.
     public var notes: [String]
 
+    // Edge finding. All optional: files written before it existed still decode.
+    /// True when the page's outline was found and the pictures are cropped to it. False
+    /// when it was looked for and not found. Nil when it was not looked for.
+    public var pageFound: Bool? = nil
+    /// The page's size as it lies in the saved picture: across, then down.
+    public var pageWidthMM: Double? = nil
+    public var pageHeightMM: Double? = nil
+    /// 0…1. How sure the outline is.
+    public var pageConfidence: Double? = nil
+    /// "Letter", "A4", … when both sides are within a few millimetres of one.
+    public var paperSize: String? = nil
+    /// The page's four corners in the photo, as [x, y] in pixels of the still as stored
+    /// (sensor orientation, never turned). They go clockwise as seen in the saved
+    /// picture, starting from its top-left corner.
+    public var pageCorners: [[Double]]? = nil
+    /// The outline to draw on the photo: the corners plus the points where creases cross
+    /// the sides, in the same order and units. A folded page's sides bend at those points.
+    public var pageOutline: [[Double]]? = nil
+
     /// The summary of the same pictures after `RGB8Image.rotatedClockwise()`: widths and
     /// heights change places.
     public func turnedClockwise() -> FlattenSummary {
@@ -129,11 +163,18 @@ public struct FlattenSummary: Codable, Equatable {
         s.widthPixels = heightPixels; s.heightPixels = widthPixels
         s.widthMM = heightMM; s.heightMM = widthMM
         s.plainWidthPixels = plainHeightPixels; s.plainHeightPixels = plainWidthPixels
+        s.pageWidthMM = pageHeightMM; s.pageHeightMM = pageWidthMM
+        // The corner now at the top left was at the bottom left.
+        if let c = pageCorners, c.count == 4 { s.pageCorners = [c[3], c[0], c[1], c[2]] }
+        if let o = pageOutline, let c = pageCorners, c.count == 4, let start = o.firstIndex(of: c[3]) {
+            s.pageOutline = Array(o[start...] + o[..<start])
+        }
         return s
     }
 
     /// One line for the screen: "3 panels; folds of 28° and 31°; page 14 in (35 cm)
-    /// away; 27 readings stacked; fit error 1.2 mm; took 3.4 s".
+    /// away; 27 readings stacked; fit error 1.2 mm; page edges found, 216 × 279 mm
+    /// (Letter); took 3.4 s".
     public var plainWords: String {
         var parts: [String] = []
         parts.append(panelCount == 1 ? "1 panel (no fold found)" : "\(panelCount) panels")
@@ -148,6 +189,11 @@ public struct FlattenSummary: Codable, Equatable {
         }
         parts.append(framesUsed == 1 ? "1 reading, not stacked" : "\(framesUsed) readings stacked")
         parts.append(String(format: "fit error %.1f mm", residualRmsMM))
+        if pageFound == true, let w = pageWidthMM, let h = pageHeightMM {
+            parts.append(String(format: "page edges found, %.0f × %.0f mm", w, h) + (paperSize.map { " (\($0))" } ?? ""))
+        } else if pageFound == false {
+            parts.append("page edges not found")
+        }
         parts.append(String(format: "took %.1f s", timings.total))
         return parts.joined(separator: "; ")
     }
@@ -168,6 +214,13 @@ public struct FlattenResult {
     public var model: FoldModel
     public var plainModel: FoldModel?
     public var worldToCamera: Mat4
+
+    /// The picture the edges were looked for in (the photo laid on the page's plane, two
+    /// pixels per millimetre as drawn), with the line candidates in colour and the
+    /// outline chosen in green, or in red when it was not trusted. Nil unless asked for.
+    public var edgeDebug: RGB8Image? = nil
+    /// What the edge search saw, for a developer.
+    public var edgeLog: [String] = []
 }
 
 /// Flattens one still of a capture folder. `still` is the decoded photo in sensor
@@ -257,16 +310,111 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
 
     // MARK: region
     progress?("finding the page")
+    let k = still.intrinsics(forWidth: image.width, height: image.height, pixelCenterOffset: opt.pixelCenterOffset)
+    var coarsePage: CoarsePage?
+    var pageLookedFor = false
+    var cutRegion: PageRegion?
+    var edgeDebug: RGB8Image?
+    var edgeLog: [String] = []
+    var edgeTime = 0.0
+    if options.edgeSearchFailed { pageLookedFor = true }
+    if options.findEdges && !options.edgeSearchFailed && opt.roi == nil {
+        // The photo's place for now: its own pose, or the reference reading's. Fine
+        // alignment moves it by a millimetre or two later, which the outline can stand.
+        let refRec = kept[ref].rec
+        let k0 = refRec.depthIntrinsics(pixelCenterOffset: opt.pixelCenterOffset)
+        let pose0 = poseFree ? Mat4.identity : (refRec.pose ?? .identity)
+        let stillPose0 = borrowStillPose ? pose0 : (still.pose ?? pose0)
+        if let region0 = findPageRegion(depth: kept[ref].depth, confidence: confidence(refRec), width: refRec.depthWidth,
+                                        height: refRec.depthHeight, intrinsics: k0, roi: nil,
+                                        options: opt.region, seed: opt.seed) {
+            // The region's plane is in the reference camera's space.
+            let n = pose0.transformDirection(region0.plane.normal)
+            let onPlane = pose0.transformPoint(region0.plane.normal * (-region0.plane.d))
+            // Two rounds at most. The first plane is fitted to the middle of the view, which
+            // may hold more than the page (a frame beside it, the wall behind it). Once an
+            // outline is found, the plane of the depth readings inside it is the page's own,
+            // and if that differs the search is run again on it.
+            var plane = Plane(normal: n, point: onPlane)
+            var best: (search: PageSearch, rect: RectifiedPhoto, heights: HeightMap)?
+            var shrunk: (factor: Int, image: RGB8Image)?
+            for round in 0..<2 {
+                let reading = DepthReading(depth: kept[ref].depth, width: refRec.depthWidth, height: refRec.depthHeight,
+                                           intrinsics: k0, cameraToWorld: pose0, band: options.edges.reliefBand)
+                guard let made = rectifyPhoto(still: image, intrinsics: k, worldToCamera: stillPose0.inverseRigid,
+                                              plane: plane, pixelsPerMM: options.edges.pixelsPerMM, depth: reading,
+                                              shrunk: &shrunk), let heights = made.heights else {
+                    if round == 0 { notes.append("The photo is too small to look for the page's edges in it.") }
+                    break
+                }
+                let rect = made.photo
+                pageLookedFor = true
+                var search = findPageOutline(rect: rect, heights: heights, options: options.edges,
+                                             wantDebug: options.wantEdgeDebug)
+                edgeLog.append(round == 0 ? "on the plane of the middle of the view:" : "again, on the plane of the outline found:")
+                edgeLog += search.log
+                search.log = []
+                if let b = best, (search.best?.confidence ?? 0) < (b.search.best?.confidence ?? 0) {
+                    edgeLog.append("the second search was no better; the first stands")
+                    break
+                }
+                best = (search, rect, heights)
+                guard round == 0, let found = search.best, found.confidence >= 0.3 else { break }
+                // The page's own plane.
+                let inside = depthMask(inside: found.cornersPixel, heights: heights,
+                                       shrink: options.edges.shrink * rect.pixelsPerMeter)
+                var pts: [Vec3] = []
+                let dw = refRec.depthWidth
+                for i in inside.indices where inside[i] && region0.mask[i] {
+                    pts.append(pose0.transformPoint(k0.lift(u: Double(i % dw), v: Double(i / dw), depth: Double(kept[ref].depth[i]))))
+                }
+                guard pts.count >= 200, let own = fitPlane(pts) else { break }
+                let tilt = acos(min(1, abs(own.normal.dot(plane.normal)))) * 180 / Double.pi
+                let shift = abs(own.signedDistance(rect.origin))
+                edgeLog.append(String(format: "the outline's own plane is tilted %.1f° and %.1f mm off", tilt, shift * 1000))
+                guard tilt > 1.0 || shift > 0.003 else { break }
+                plane = own
+            }
+            if let b = best {
+                edgeDebug = b.search.debug
+                if let found = b.search.page {
+                    // The depth region, cut down to the outline.
+                    let inside = depthMask(inside: found.cornersPixel, heights: b.heights,
+                                           shrink: options.edges.shrink * b.rect.pixelsPerMeter)
+                    var cut = region0
+                    cut.count = 0
+                    let band = Float(options.edges.reliefBand)
+                    for i in cut.mask.indices {
+                        // Inside the outline a folded page may stand further off the plane
+                        // than the depth-only region allows.
+                        cut.mask[i] = inside[i] && (cut.mask[i] || abs(b.heights.above[i]) <= band)
+                        if cut.mask[i] { cut.count += 1 }
+                    }
+                    if cut.count >= 200 {
+                        coarsePage = found
+                        cutRegion = cut
+                    } else {
+                        edgeLog.append("the outline holds too few depth readings (\(cut.count)); not used")
+                    }
+                }
+            }
+        }
+        edgeTime = now() - mark
+    }
     let page: PageSetup
     do {
         page = try setUpPage(reference: kept[ref], confidence: confidence(kept[ref].rec), poseFree: poseFree,
-                             options: opt)
+                             options: opt, region: cutRegion)
     } catch AnalysisError.noPage {
         throw FlattenError.noPage(opt.roi == nil ? "no surface near the middle of the view"
                                                  : "no surface inside the given rectangle")
     }
-    if !page.region.usedROI {
-        notes.append("The page region comes from depth alone, with no edge finding. A page lying on a desk cannot be told from the desk, so the picture may take in the desk around it.")
+    if coarsePage == nil && !page.region.usedROI {
+        if pageLookedFor {
+            warnings.append("The page's edges were not found in the photo. The picture shows everything near the page, not the page alone, and folds may be found where the page ends.")
+        } else {
+            notes.append("The page region comes from depth alone, with no edge finding. A page lying on a desk cannot be told from the desk, so the picture may take in the desk around it.")
+        }
         if regionTouchesBorder(page.region) {
             notes.append("The region reaches the edge of the depth image: it is probably more than the page, or the page is cut off.")
         }
@@ -382,7 +530,59 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                    dt * 1000))
         }
     }
-    let k = still.intrinsics(forWidth: image.width, height: image.height, pixelCenterOffset: opt.pixelCenterOffset)
+    // The page in the unfolded sheet: each side found again where it is straight.
+    var flatPage: FlatPage?
+    var pageConfidence: Double?
+    if let cp = coarsePage {
+        let t = now()
+        let fp = refinePageInFlat(coarse: cp, eye: w2c.inverseRigid.t, model: model, still: image, intrinsics: k,
+                                  worldToCamera: w2c, log: &edgeLog)
+        flatPage = fp
+        edgeTime += now() - t
+        // An outline that is not a rectangle once unfolded is doubtful: either a side is
+        // wrong or the surface is.
+        var conf = cp.confidence
+        if fp.worstAngleDeg > 3.5 || fp.sideMismatch > 0.04 {
+            conf *= 0.8
+            warnings.append(String(format: "The page outline is not a clean rectangle once unfolded (corners off square by up to %.0f°). An edge may be wrong.",
+                                   fp.worstAngleDeg))
+        }
+        // Depth inside the outline that the folded sheet does not explain: the outline
+        // probably takes in something beside the page, at another height.
+        if fit.residuals.rms > 0.004 {
+            conf *= 0.4
+            warnings.append(String(format: "The surface inside the outline is not one folded sheet (fit error %.0f mm). The outline may take in more than the page.",
+                                   fit.residuals.rms * 1000))
+        }
+        // The page going on beyond a side: that side is a line on the page, not its edge.
+        let refRec = kept[ref].rec
+        let reading = DepthReading(depth: kept[ref].depth, width: refRec.depthWidth, height: refRec.depthHeight,
+                                   intrinsics: refRec.depthIntrinsics(pixelCenterOffset: opt.pixelCenterOffset),
+                                   cameraToWorld: poseFree ? Mat4.identity : (refRec.pose ?? .identity),
+                                   band: options.edges.reliefBand)
+        let t2 = now()
+        if sideThePageRunsPast(page: fp, model: model, depth: reading, still: image, intrinsics: k,
+                               worldToCamera: w2c, log: &edgeLog) != nil {
+            conf *= 0.4
+            warnings.append("The page seems to go on beyond the outline found. The outline may have stopped at a line printed on the page.")
+        }
+        edgeTime += now() - t2
+        pageConfidence = (conf * 100).rounded() / 100
+        if conf < options.edges.minConfidence {
+            // Not sure enough to crop to it. Start again on the whole depth region.
+            let spent = now() - start
+            var again = options
+            again.edgeSearchFailed = true
+            var result = try flattenCapture(manifest: manifest, still: image, stillIndex: stillIndex, options: again,
+                                            progress: progress, startedAt: nil, depth: depth, confidence: confidence)
+            result.edgeDebug = edgeDebug
+            result.edgeLog = edgeLog + [String(format: "the outline did not hold up once the page was unfolded (confidence %.2f); not used", conf)]
+            result.summary.timings.region = ((result.summary.timings.region + spent) * 1000).rounded() / 1000
+            result.summary.timings.total = ((result.summary.timings.total + spent) * 1000).rounded() / 1000
+            result.summary.timings.edges = (spent * 1000).rounded() / 1000
+            return result
+        }
+    }
     let plane = options.makePlain
         ? singlePlaneModel(points: cells.points, weights: cells.weights, like: fit.model, toward: toward) : nil
     timings.fit = lap()
@@ -390,15 +590,20 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     // MARK: flatten
     progress?("flattening the photo")
     var dpi = options.dpi
-    var layout = makeFlattenLayout(model: model, bounds: fit.bounds, dpi: dpi, margin: options.margin,
-                                   intrinsics: k, worldToCamera: w2c)
+    // With the page found the picture is the page and a little more, turned so its sides
+    // run along the picture's. Otherwise it is the fitted region and a wider margin.
+    let shown = flatPage?.bounds ?? fit.bounds
+    let margin = flatPage != nil ? options.edges.cropMargin : options.margin
+    let turn = flatPage?.rotation ?? 0
+    var layout = makeFlattenLayout(model: model, bounds: shown, dpi: dpi, margin: margin,
+                                   intrinsics: k, worldToCamera: w2c, rotation: turn)
     if layout.width * layout.height > options.maxOutputPixels {
         dpi = (dpi * (Double(options.maxOutputPixels) / Double(layout.width * layout.height)).squareRoot()).rounded(.down)
         dpi = max(10, dpi)
-        layout = makeFlattenLayout(model: model, bounds: fit.bounds, dpi: dpi, margin: options.margin,
-                                   intrinsics: k, worldToCamera: w2c)
+        layout = makeFlattenLayout(model: model, bounds: shown, dpi: dpi, margin: margin,
+                                   intrinsics: k, worldToCamera: w2c, rotation: turn)
         notes.append(String(format: "The region is large (%.0f × %.0f cm), so the picture was made at %.0f DPI instead of %.0f.",
-                            fit.bounds.length * 100, fit.bounds.width * 100, dpi, options.dpi))
+                            shown.length * 100, shown.width * 100, dpi, options.dpi))
     }
     let flattened = flattenImage(model: model, layout: layout, still: image, intrinsics: k, worldToCamera: w2c,
                                  background: options.background)
@@ -411,10 +616,11 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     if let p = plane {
         progress?("making the plain version")
         let pm = p.model.transformed(by: l2w)
-        let b = FlatBounds(sMin: fit.bounds.sMin - options.margin, sMax: fit.bounds.sMax + options.margin,
-                           tMin: fit.bounds.tMin - options.margin, tMax: fit.bounds.tMax + options.margin)
-        let pb = sameViewBounds(of: b, on: model, onto: pm, cameraToWorld: w2c.inverseRigid)
-        let pl = makeFlattenLayout(model: pm, bounds: pb, dpi: dpi, margin: 0, intrinsics: k, worldToCamera: w2c)
+        let b = FlatBounds(sMin: shown.sMin - margin, sMax: shown.sMax + margin,
+                           tMin: shown.tMin - margin, tMax: shown.tMax + margin)
+        let same = sameViewBounds(of: b, rotation: turn, on: model, onto: pm, cameraToWorld: w2c.inverseRigid)
+        let pl = makeFlattenLayout(model: pm, bounds: same.bounds, dpi: dpi, margin: 0, intrinsics: k,
+                                   worldToCamera: w2c, rotation: same.rotation)
         plainImage = flattenImage(model: pm, layout: pl, still: image, intrinsics: k, worldToCamera: w2c,
                                   background: options.background)
         plainLayout = pl
@@ -423,12 +629,67 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     timings.plain = lap()
     timings.total = now() - start
 
+    // MARK: the page, for the summary
+    var pageWidthMM: Double?, pageHeightMM: Double?, paperSize: String?
+    var pageCorners: [[Double]]?, pageOutline: [[Double]]?
+    if let fp = flatPage {
+        let across = layout.sAlongX ? fp.lengthAlongS : fp.lengthAlongT
+        let down = layout.sAlongX ? fp.lengthAlongT : fp.lengthAlongS
+        pageWidthMM = (across * 1e4).rounded() / 10
+        pageHeightMM = (down * 1e4).rounded() / 10
+        paperSize = nearestPaperSize(across, down, tolerance: options.edges.paperSizeTolerance)
+        if fp.refinedSides < 4 {
+            notes.append("\(4 - fp.refinedSides) of the page's 4 edges could not be sharpened in the unfolded picture and are placed roughly.")
+        }
+        // Corners clockwise as the picture shows them, from its top-left.
+        var ring = fp.corners
+        let px = ring.map { layout.pixel(s: $0.x, t: $0.y) }
+        var area = 0.0
+        for i in 0..<4 { area += px[i].x * px[(i + 1) % 4].y - px[(i + 1) % 4].x * px[i].y }
+        if area < 0 { ring.reverse() }
+        let pr = ring.map { layout.pixel(s: $0.x, t: $0.y) }
+        let first = (0..<4).min { pr[$0].x + pr[$0].y < pr[$1].x + pr[$1].y } ?? 0
+        ring = Array(ring[first...] + ring[..<first])
+        func inPhoto(_ p: Vec2) -> [Double]? {
+            guard let uv = k.project(w2c.transformPoint(model.surfacePoint(s: p.x, t: p.y))) else { return nil }
+            return [(uv.x * 10).rounded() / 10, (uv.y * 10).rounded() / 10]
+        }
+        var corners: [[Double]] = [], outline: [[Double]] = []
+        for i in 0..<4 {
+            let a = ring[i], b = ring[(i + 1) % 4]
+            guard let pa = inPhoto(a) else { continue }
+            corners.append(pa); outline.append(pa)
+            // Where creases cross this side.
+            var cuts: [Double] = []
+            for j in 1..<max(1, model.panelCount) {
+                let s = model.arc[j]
+                if (a.x - s) * (b.x - s) < 0 { cuts.append((s - a.x) / (b.x - a.x)) }
+            }
+            for f in cuts.sorted() {
+                if let p = inPhoto(Vec2(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f)) { outline.append(p) }
+            }
+        }
+        if corners.count == 4 { pageCorners = corners; pageOutline = outline }
+    }
+    if pageLookedFor { timings.edges = edgeTime }
+
     notes.append("Folds are modelled as straight and parallel, four panels at most. Curl and wrinkles are not unrolled, and lens distortion is not corrected.")
 
     func r3(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
     timings.load = r3(timings.load); timings.region = r3(timings.region); timings.points = r3(timings.points)
     timings.align = r3(timings.align); timings.fit = r3(timings.fit); timings.flatten = r3(timings.flatten)
     timings.plain = r3(timings.plain); timings.total = r3(timings.total)
+    timings.edges = timings.edges.map(r3)
+    // Crease positions count from the page's edge when it was found, else from the edge
+    // of the fitted region. The page may be turned a little against the creases, so
+    // measure where each crease crosses the page's middle.
+    let cosTurn = cos(turn), sinTurn = sin(turn)
+    func creasePosition(_ flatS: Double) -> Double {
+        guard flatPage != nil else { return flatS - fit.bounds.sMin }
+        let tMid = 0.5 * (shown.tMin + shown.tMax)
+        // s = s′·cos − t′·sin on the crease, at t′ = tMid.
+        return (flatS + tMid * sinTurn) / max(0.5, cosTurn) - shown.sMin
+    }
     let summary = FlattenSummary(
         stillIndex: still.index, stillFile: still.imageFile, dpi: dpi,
         widthPixels: layout.width, heightPixels: layout.height,
@@ -437,7 +698,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         plainWidthPixels: plainLayout?.width, plainHeightPixels: plainLayout?.height,
         panelCount: fit.panelCount,
         creases: fit.creases.map {
-            FlattenCrease(positionMM: r3(($0.flatS - fit.bounds.sMin) * 1000),
+            FlattenCrease(positionMM: r3(creasePosition($0.flatS) * 1000),
                           foldAngleDeg: ($0.foldAngleDeg * 100).rounded() / 100)
         },
         residualRmsMM: r3(fit.residuals.rms * 1000),
@@ -445,9 +706,13 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         poseMode: mode, stillPoseTracked: !borrowStillPose,
         framesUsed: n, frameCount: manifest.depthFrames.count,
         medianPageDistanceM: verdict.map { ($0.medianDistance * 1e4).rounded() / 1e4 },
-        timings: timings, warnings: warnings, notes: notes)
+        timings: timings, warnings: warnings, notes: notes,
+        pageFound: pageLookedFor ? (pageCorners != nil) : nil,
+        pageWidthMM: pageWidthMM, pageHeightMM: pageHeightMM, pageConfidence: pageConfidence,
+        paperSize: paperSize, pageCorners: pageCorners, pageOutline: pageOutline)
     return FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,
-                         summary: summary, model: model, plainModel: plainModel, worldToCamera: w2c)
+                         summary: summary, model: model, plainModel: plainModel, worldToCamera: w2c,
+                         edgeDebug: edgeDebug, edgeLog: edgeLog)
 }
 
 /// True when a good part of the frame's border belongs to the region: the surface found
@@ -503,27 +768,39 @@ func singlePlaneModel(points: [Vec3], weights: [Double]?, like model: FoldModel,
 
 /// The part of `plane` that the camera sees through the outline of `bounds` on `model`:
 /// the outline is followed along the camera's rays onto the plane and boxed there. Both
-/// pictures then show the same part of the photo.
-func sameViewBounds(of bounds: FlatBounds, on model: FoldModel, onto plane: FoldModel,
-                    cameraToWorld: Mat4) -> FlatBounds {
+/// pictures then show the same part of the photo. `bounds` is in coordinates turned by
+/// `rotation` (see `FlattenLayout.rotation`); the result comes with the turn that keeps
+/// the plane's picture the same way round.
+func sameViewBounds(of bounds: FlatBounds, rotation: Double = 0, on model: FoldModel, onto plane: FoldModel,
+                    cameraToWorld: Mat4) -> (bounds: FlatBounds, rotation: Double) {
+    let eye = cameraToWorld.t
+    let c = cos(rotation), sn = sin(rotation)
+    /// Turned coordinates on the model → plain coordinates on the plane.
+    func onPlane(_ s: Double, _ t: Double) -> (s: Double, t: Double) {
+        let p = model.surfacePoint(s: s * c - t * sn, t: s * sn + t * c)
+        if let hit = plane.intersect(rayOrigin: eye, direction: p - eye) { return (hit.s, hit.t) }
+        let u = plane.unfold(p)
+        return (u.s, u.t)
+    }
+    // The plane's turn: where the model's turned s axis points once on the plane.
+    var turn = 0.0
+    if rotation != 0 {
+        let sc = 0.5 * (bounds.sMin + bounds.sMax), tc = 0.5 * (bounds.tMin + bounds.tMax)
+        let a = onPlane(sc - 0.02, tc), b = onPlane(sc + 0.02, tc)
+        turn = atan2(b.t - a.t, b.s - a.s)
+    }
+    let pc = cos(turn), ps = sin(turn)
     var sMin = Double.infinity, sMax = -Double.infinity, tMin = Double.infinity, tMax = -Double.infinity
     let steps = 24
-    let eye = cameraToWorld.t
     func add(_ s: Double, _ t: Double) {
-        let p = model.surfacePoint(s: s, t: t)
-        let f: (s: Double, t: Double)
-        if let hit = plane.intersect(rayOrigin: eye, direction: p - eye) {
-            f = (hit.s, hit.t)
-        } else {
-            let u = plane.unfold(p)
-            f = (u.s, u.t)
-        }
-        sMin = min(sMin, f.s); sMax = max(sMax, f.s); tMin = min(tMin, f.t); tMax = max(tMax, f.t)
+        let f = onPlane(s, t)
+        let fs = f.s * pc + f.t * ps, ft = -f.s * ps + f.t * pc
+        sMin = min(sMin, fs); sMax = max(sMax, fs); tMin = min(tMin, ft); tMax = max(tMax, ft)
     }
     for i in 0...steps {
         let u = Double(i) / Double(steps)
         let s = bounds.sMin + u * bounds.length, t = bounds.tMin + u * bounds.width
         add(s, bounds.tMin); add(s, bounds.tMax); add(bounds.sMin, t); add(bounds.sMax, t)
     }
-    return FlatBounds(sMin: sMin, sMax: sMax, tMin: tMin, tMax: tMax)
+    return (FlatBounds(sMin: sMin, sMax: sMax, tMin: tMin, tMax: tMax), turn)
 }

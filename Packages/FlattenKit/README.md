@@ -17,11 +17,12 @@ Read `docs/SPEC.md`, `docs/PLAN.md` and `docs/CAPTURE_FORMAT.md` first.
 | `Camera.swift` | Intrinsics, scaling from the reference size, lift and project |
 | `Plane.swift` | Least-squares and RANSAC plane fits, residual statistics |
 | `PageRegion.swift` | Which depth pixels are the page: a given rectangle, or the dominant surface near the centre |
+| `PageEdges.swift` | The page's outline from the photo and the depth together: the photo redrawn from straight above the page's plane, line candidates, the four-sided outline, its check in the unfolded page |
 | `FoldModel.swift` | Tier-2 surface (flat panels, parallel creases) and the unfold map both ways |
 | `FoldFit.swift` | Fits that surface to noisy points and chooses the number of panels |
 | `Stacking.swift` | Merges a burst into a height field, fine-aligns frames, checks for page motion, noise-against-frames curve |
 | `Image.swift`, `Flatten.swift` | RGB image, bilinear sampling, PPM, and the flatten-to-image resampler |
-| `Synthetic.swift` | A virtual folded sheet and LiDAR phone, with known answers |
+| `Synthetic.swift` | A virtual folded sheet and LiDAR phone, with known answers; the sheet alone, on a desk, or on a notice board among other sheets |
 | `Pipeline.swift` | Steps shared by the report and the app path: load, judge the pose, find the page, bring frames into the page frame |
 | `Analysis.swift` | The whole measurement for one capture, and the report |
 | `FlattenCapture.swift` | `flattenCapture`, the lean path the phone app runs: one capture and one photo in; the flattened picture, the single-plane picture, numbers and warnings out |
@@ -144,6 +145,24 @@ picture and `flatten.json`, and prints the time per stage. On Linux a JPEG photo
 cannot be decoded, so a gradient of the same size stands in; that is enough for
 timing.
 
+`flattenCapture` looks for the page's edges in the photo, fits the folds to the
+depth readings inside the outline only, and crops both pictures to the page.
+`flatten.json` then says the page was found, its size, the paper size if it is
+close to a common one, a confidence, and the corners in the photo. When no
+outline is found with confidence, the whole surface near the middle of the view
+is used as before, and a warning says so.
+
+```
+swift run -c release flatscan-analyze <capture-folder> --lean --edge-debug edges.ppm
+```
+
+`--edge-debug` writes the picture the edges were looked for in: the photo as
+seen from straight above the page's plane, 2 pixels per millimetre, with the
+line candidates in colour and the outline in green (red when it was not
+trusted). It also prints what the search saw. `--no-edges` turns edge finding
+off. `--roi x,y,w,h` (depth pixels) also turns it off: the rectangle is taken
+as the page.
+
 ## Make a synthetic capture
 
 ```
@@ -158,6 +177,11 @@ still) for a US Letter sheet folded as asked, then analyzes it like a real one.
 `--corr-px` blurs the depth noise across neighbouring pixels, which is closer
 to real LiDAR depth than independent noise. `--move-at` makes the page move
 part-way through the burst.
+
+`--scene desk` lays the sheet on a wooden desk; `--scene board` hangs it in
+front of a notice board with other sheets of paper around and partly behind it
+(`--others n`, `--standoff-mm x`). `empty-desk` and `empty-board` are the same
+with no page. These are for testing edge finding.
 
 `flatscan-analyze --sweep` prints accuracy tables over many synthetic
 conditions. It takes several minutes.

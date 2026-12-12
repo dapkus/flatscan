@@ -26,6 +26,9 @@ final class LeanFlattenTests: XCTestCase {
         let photo = try XCTUnwrap(cap.still)
         var options = FlattenOptions()
         options.dpi = 100
+        // This test is of the path without edge finding: the region comes from depth
+        // alone. PageEdgeTests runs the same scene with the edges looked for.
+        options.findEdges = false
         var stages: [String] = []
         let maps = cap.depthMaps
         let r = try flattenCapture(manifest: cap.manifest, still: photo, stillIndex: 0, options: options,
