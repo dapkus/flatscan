@@ -5,8 +5,7 @@ name: TestFlight
 #   ASC_KEY_ID      App Store Connect API key ID
 #   ASC_ISSUER_ID   App Store Connect issuer ID
 #   ASC_KEY_P8      contents of the AuthKey_XXXX.p8 file
-#   APPLE_TEAM_ID   ten-character team ID
-#   APP_BUNDLE_ID   bundle ID of the app record in App Store Connect
+# The team ID and bundle ID come from App/project.yml.
 on:
   workflow_dispatch:
 
@@ -20,15 +19,14 @@ jobs:
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
+      APPLE_TEAM_ID: 9FB79HRAAF
     steps:
       - uses: actions/checkout@v4
       - name: Check secrets
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
-          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 APPLE_TEAM_ID APP_BUNDLE_ID; do
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
             if [ -z "${!name}" ]; then echo "::error::Secret $name is not set"; exit 1; fi
           done
       - name: Write API key
@@ -55,8 +53,6 @@ jobs:
             -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-            PRODUCT_BUNDLE_IDENTIFIER="$APP_BUNDLE_ID" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}"
       - name: Upload to TestFlight
         run: |
