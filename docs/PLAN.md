@@ -139,6 +139,8 @@ uses a simpler depth-only region, which is enough to measure noise and folds.
 - Both pictures are cropped to the page. `flatten.json` gives the page's size,
   the paper size if it is close to a common one, a confidence, and the corners
   in the photo.
+- The picture is turned square to the page's sides, the way up nearest the
+  photo's. With no page found it keeps the photo's own orientation.
 
 On synthetic pages on a desk or a crowded notice board, flat or with one to
 three folds, the corners come out within 1 mm. On the four notice-board
