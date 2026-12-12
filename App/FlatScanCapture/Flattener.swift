@@ -324,7 +324,7 @@ enum Flattener {
                                                                  "public.jpeg" as CFString, 1, nil) else {
             return nil
         }
-        let properties: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.9]
+        let properties: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.8]
         CGImageDestinationAddImage(destination, cgImage, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return output as Data

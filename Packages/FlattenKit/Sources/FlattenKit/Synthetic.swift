@@ -229,13 +229,18 @@ public struct SyntheticCapture {
 
     /// Writes a capture folder in the documented format. The still is written as PPM
     /// unless `encodeStill` supplies another encoding (e.g. JPEG on Apple platforms)
-    /// under `stillFileName`.
+    /// under `stillFileName`. Depth is written as Float32 (format v1) unless
+    /// `depthEncoding` says otherwise; the integer encoding makes the folder format v2.
     public func write(to folder: URL, stillFileName: String = "image_0000.ppm",
-                      encodeStill: ((RGB8Image) -> Data?)? = nil) throws {
+                      encodeStill: ((RGB8Image) -> Data?)? = nil,
+                      depthEncoding: DepthEncoding = .float32) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var m = manifest
+        m.depthEncoding = depthEncoding
+        if depthEncoding != .float32 { m.formatVersion = max(m.formatVersion, 2) }
         for (i, f) in m.depthFrames.enumerated() {
-            try writeDepthFile(depthMaps[i], to: folder.appendingPathComponent(f.depthFile))
+            try writeDepthFile(depthMaps[i], to: folder.appendingPathComponent(f.depthFile),
+                               encoding: depthEncoding)
         }
         if let img = still, !m.stills.isEmpty {
             if let encoded = encodeStill?(img) {

@@ -37,10 +37,12 @@ works. Orange means too far, over 20 in (50 cm).
 
 - **ARKit** records every frame for the chosen burst length (0.5, 1 or 2 s):
   depth, confidence, pose, a 640-pixel-wide preview (JPEG quality 0.6), and
-  high-resolution stills. *Stills* sets how many are kept: *First only*,
-  *First and last* (the default), or *All* (start, every half second, and
-  end). It is recorded in `settings.stillsMode` as `first`, `firstAndLast` or
-  `all`. Depth is raw unless you turn on *Smoothed depth*.
+  high-resolution stills. *Stills* sets how many are kept: *First only* (the
+  default), *First and last*, or *All* (start, every half second, and end).
+  It is recorded in `settings.stillsMode` as `first`, `firstAndLast` or
+  `all`. Each still adds 3–5 MB to the zip: with one still a half-second
+  capture zips to about 7–9 MB, with two it can pass 10 MB. Depth is raw
+  unless you turn on *Smoothed depth*.
 - **AVFoundation** takes 1, 3 or 5 photos from the LiDAR depth camera, each
   with its own unfiltered depth map and lens calibration. There is no pose.
 

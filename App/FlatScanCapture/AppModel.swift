@@ -35,7 +35,7 @@ final class AppModel: ObservableObject {
     @Published var notes = ""
     @Published var burstSeconds = 0.5
     @Published var photoCount = 3
-    @Published var stillsMode: StillsMode = .firstAndLast
+    @Published var stillsMode: StillsMode = .first
     @Published private(set) var smoothedDepth = false
 
     @Published private(set) var status = LiveStatus(source: .arkit)

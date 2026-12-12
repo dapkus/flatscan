@@ -1,4 +1,4 @@
-// Capture format v1 — see docs/CAPTURE_FORMAT.md.
+// Capture format v2 — see docs/CAPTURE_FORMAT.md.
 //
 // This file is the only place that knows the on-disk layout. It imports
 // Foundation only: no ARKit, no AVFoundation, no simd. Callers hand it plain
@@ -6,6 +6,7 @@
 //   - matrices row-major
 //   - cameraToWorld in the format's camera space (+x right, +y down, +z forward)
 //   - depth as tightly packed Float32 little-endian rows, meters, z-depth
+//     (the writer stores it as UInt16, see `CaptureFormat.depthEncoding`)
 //   - confidence as tightly packed UInt8 rows
 
 import Foundation
@@ -16,7 +17,12 @@ enum CaptureSource: String, Codable {
 }
 
 enum CaptureFormat {
-    static let version = 1
+    static let version = 2
+    /// How depth files are stored: UInt16 little-endian, units of 0.05 mm,
+    /// 0 for no reading. A quarter the size of Float32 once zipped.
+    static let depthEncoding = "uint16_0.05mm"
+    /// Stored units per meter in that encoding.
+    static let depthUnitsPerMeter: Float32 = 20000
     static let manifestFileName = "capture.json"
 
     /// LiDAR is unreliable when the page is nearer than this.
@@ -58,6 +64,31 @@ enum CaptureFormat {
             withUnsafeBytes(of: &bits) { data.append(contentsOf: $0) }
         }
         return data
+    }
+
+    /// Converts tightly packed Float32 little-endian meters to the stored
+    /// encoding: `round(meters × 20000)` as UInt16 little-endian. A reading
+    /// that is not finite or not above zero becomes 0; anything past the top
+    /// of the range (about 3.28 m) becomes 65535.
+    static func uint16DepthData(fromFloat32 depth: Data) -> Data {
+        let size = MemoryLayout<UInt32>.size
+        let count = depth.count / size
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(count * 2)
+        depth.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            for i in 0..<count {
+                let bits = raw.loadUnaligned(fromByteOffset: i * size, as: UInt32.self)
+                let meters = Float32(bitPattern: UInt32(littleEndian: bits))
+                var units: UInt16 = 0
+                if meters.isFinite, meters > 0 {
+                    let scaled = (meters * depthUnitsPerMeter).rounded()
+                    units = scaled >= 65535 ? 65535 : UInt16(scaled)
+                }
+                bytes.append(UInt8(units & 0xFF))
+                bytes.append(UInt8(units >> 8))
+            }
+        }
+        return Data(bytes)
     }
 }
 
@@ -234,6 +265,9 @@ struct CaptureManifest: Codable {
     var settings: CaptureSettingsRecord?
     var warnings: [String]?
     var stats: CaptureStatsRecord?
+
+    /// Format v2. Absent in v1 captures, where depth files are Float32.
+    var depthEncoding: String?
 }
 
 // MARK: - Writer
@@ -320,11 +354,13 @@ final class CaptureWriter {
             depthFrames: [],
             stills: [],
             settings: settings,
-            warnings: nil)
+            warnings: nil,
+            depthEncoding: CaptureFormat.depthEncoding)
     }
 
     /// - Parameters:
     ///   - depth: `depthWidth × depthHeight` Float32 LE values, rows tightly packed.
+    ///     Converted to `CaptureFormat.depthEncoding` on the writer queue.
     ///   - confidence: `depthWidth × depthHeight` UInt8 values, or nil.
     ///   - preview: produces JPEG bytes; runs on the writer queue. nil for none.
     func addDepthFrame(_ frame: DepthFrameRecord,
@@ -340,7 +376,8 @@ final class CaptureWriter {
                 return
             }
             record.depthFile = CaptureFormat.depthFileName(record.index)
-            guard self.write(depth, to: record.depthFile) else { return }
+            let stored = CaptureFormat.uint16DepthData(fromFloat32: depth)
+            guard self.write(stored, to: record.depthFile) else { return }
             if let center = Self.centerDepthMeters(depth, width: record.depthWidth, height: record.depthHeight) {
                 self.centerDepths.append(center)
             }

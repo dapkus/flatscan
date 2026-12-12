@@ -119,6 +119,11 @@ the report and in `report.json`:
 The capture's optional `stats` block and `settings.stillsMode` are read if
 present and not used.
 
+Depth files are read in either encoding of the format doc: `Float32` meters
+(version 1, no `depthEncoding` key) or `UInt16` units of 0.05 mm (version 2).
+`Capture.depthMap` returns meters in both cases, with 0 for "no reading" in
+the integer files. `SyntheticCapture.write(to:depthEncoding:)` writes either.
+
 One open question for real captures: how the principal point should scale from
 the reference image to the depth map. The format doc scales `cx, cy` by the
 plain size ratio, and that is the default. If ARKit measures the principal

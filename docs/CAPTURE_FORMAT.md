@@ -1,7 +1,11 @@
-# Capture Format (v1)
+# Capture Format (v2)
 
 The Phase 0 capture app writes this. The analysis tools read it. Change it
 only by changing both, and bump `formatVersion`.
+
+Version 2 adds `depthEncoding`, and the app now stores depth as 16-bit
+integers. Nothing else changed. Readers must still read version 1 captures,
+which have no `depthEncoding` and hold `Float32` depth.
 
 One capture is one folder. One capture is one burst of one page.
 
@@ -16,9 +20,21 @@ One capture is one folder. One capture is one burst of one page.
 
 ## Binary files
 
-- `depth_NNNN.bin` — `Float32`, little-endian, meters, row-major,
-  `depthWidth × depthHeight` values, no header. Distance along the camera's
-  optical axis (z-depth), not ray length. Invalid readings are `0` or `NaN`.
+- `depth_NNNN.bin` — row-major, `depthWidth × depthHeight` values, no header.
+  Distance along the camera's optical axis (z-depth), not ray length. The
+  top-level `depthEncoding` says how each value is stored, the same way for
+  every depth file in the capture:
+  - `"uint16_0.05mm"` — `UInt16`, little-endian, in units of 0.05 mm:
+    `value = round(meters × 20000)`, so `meters = value / 20000`. `0` means
+    no reading. Writers store `0` for any input that is not finite or not
+    above zero, and `65535` (3.27675 m) for anything farther than that.
+    Rounding moves a reading by at most 0.025 mm. This is what the app writes.
+  - `"float32"`, or no `depthEncoding` key (version 1) — `Float32`,
+    little-endian, meters. Invalid readings are `0` or `NaN`.
+
+  Readers hand out meters either way and treat `0`, negative and non-finite
+  values alike, as no reading. A reader that meets a `depthEncoding` it does
+  not know must refuse the capture rather than guess.
 - `conf_NNNN.bin` — `UInt8`, row-major, same size as the depth map.
   ARKit values: 0 low, 1 medium, 2 high.
 
@@ -29,7 +45,8 @@ API delivers them). The app never rotates them.
 
 ```json
 {
-  "formatVersion": 1,
+  "formatVersion": 2,
+  "depthEncoding": "uint16_0.05mm",
   "source": "arkit",
   "label": "trifold",
   "notes": "",
@@ -73,6 +90,8 @@ API delivers them). The app never rotates them.
 ### Rules
 
 - `source` is `"arkit"` or `"avfoundation"`.
+- `depthEncoding` is `"uint16_0.05mm"` or `"float32"`; absent means
+  `"float32"`. See Binary files.
 - **Matrices are row-major.** `intrinsics` is 3×3, read left to right, top to
   bottom. `cameraToWorld` is 4×4 the same way, so the translation is elements
   3, 7 and 11. Apple's `simd` types are column-major: transpose on write.
@@ -118,3 +137,20 @@ The app also writes these. Readers may use them but must not need them.
 - Depth frame: `trackingStateReason`, `exposureDuration`, `depthFiltered`,
   `depthAccuracy`, `depthQuality`.
 - Still: `inverseLensDistortionLookup`, `trackingState`, `exposureDuration`.
+
+## Size
+
+The app shares a capture as one zip. Rough sizes for a half-second ARKit
+burst (about 31 depth frames of 256 × 192), measured on one capture:
+
+| Part | On disk | Zipped |
+|---|---|---|
+| Depth, `uint16_0.05mm` | 3.0 MB | 1.6 MB |
+| Depth, `float32` (version 1) | 6.1 MB | 4.6 MB |
+| Confidence | 1.5 MB | under 0.1 MB |
+| Previews | 1.9 MB | 1.9 MB |
+| One full-size still | 3.5–5 MB | 3.5–5 MB |
+
+With one still (the app's default) that is about 7–9 MB zipped. A second
+still, or a longer burst, can take it past 10 MB: depth, confidence and
+previews grow with the burst length.
