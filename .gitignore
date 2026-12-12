@@ -16,4 +16,8 @@ xcuserdata/
 # Local scan data
 /captures/
 
+# Ingest runtime logs
+ingest.log
+ingest-launchd.log
+
 # Note: Package.resolved is intentionally NOT ignored
