@@ -94,7 +94,9 @@ final class LeanFlattenTests: XCTestCase {
         XCTAssertEqual(plainLayout.sSign, r.layout.sSign)
         XCTAssertEqual(plainLayout.tSign, r.layout.tSign)
         XCTAssertEqual(Double(plain.width), Double(r.flattened.width), accuracy: 0.08 * Double(r.flattened.width))
-        XCTAssertEqual(Double(plain.height), Double(r.flattened.height), accuracy: 0.08 * Double(r.flattened.height))
+        // (The picture now keeps the photo's orientation, a few degrees off the creases here,
+        // and the box that takes in the same view on the one plane is a little taller for it.)
+        XCTAssertEqual(Double(plain.height), Double(r.flattened.height), accuracy: 0.15 * Double(r.flattened.height))
         let bent = measureLines(family: 0, at: [0.05, 0.11, 0.17], cap: cap, model: plainModel,
                                 cameraToWorldUsed: used, flat: plain, layout: plainLayout)
         print("lean: lines across folds straight to \(mm(across.straightness)) flattened, bent by \(mm(bent.straightness)) through one plane")
