@@ -19,6 +19,14 @@ enum CaptureFormat {
     static let version = 1
     static let manifestFileName = "capture.json"
 
+    /// LiDAR is unreliable when the page is nearer than this.
+    static let minimumReliableDepthMeters = 0.25
+    /// A capture from farther than this gets a warning.
+    static let maximumUsefulDepthMeters = 0.6
+    /// A hand-held burst never moves this fast; a faster camera path means
+    /// the pose is wrong.
+    static let maximumPlausibleSpeedMetersPerSecond = 0.5
+
     static func depthFileName(_ index: Int) -> String { String(format: "depth_%04d.bin", index) }
     static func confidenceFileName(_ index: Int) -> String { String(format: "conf_%04d.bin", index) }
     static func previewFileName(_ index: Int) -> String { String(format: "preview_%04d.jpg", index) }
@@ -195,6 +203,20 @@ struct CaptureSettingsRecord: Codable {
     var photoCount: Int?
     var previewWidth: Int?
     var videoFormat: String?
+    /// ARKit: which high-resolution stills were kept: "first",
+    /// "firstAndLast" or "all".
+    var stillsMode: String?
+}
+
+/// Extra, non-core block of numbers measured over the capture.
+struct CaptureStatsRecord: Codable {
+    /// Median over the depth frames of the centre pixel's depth.
+    var medianCenterDepthMeters: Double?
+    /// ARKit only: sum of the distances between consecutive depth frames'
+    /// camera positions.
+    var cameraPathMeters: Double?
+    /// ARKit only: time from the first depth frame to the last.
+    var burstDurationSeconds: Double?
 }
 
 struct CaptureManifest: Codable {
@@ -211,6 +233,7 @@ struct CaptureManifest: Codable {
     // Extra keys, outside the v1 core.
     var settings: CaptureSettingsRecord?
     var warnings: [String]?
+    var stats: CaptureStatsRecord?
 }
 
 // MARK: - Writer
@@ -245,6 +268,8 @@ final class CaptureWriter {
     // Touched only on `queue`.
     private var manifest: CaptureManifest
     private var warnings: [String] = []
+    /// Valid centre-pixel depths (meters) of the depth frames written so far.
+    private var centerDepths: [Double] = []
     private var finished = false
 
     init(root: URL,
@@ -316,6 +341,9 @@ final class CaptureWriter {
             }
             record.depthFile = CaptureFormat.depthFileName(record.index)
             guard self.write(depth, to: record.depthFile) else { return }
+            if let center = Self.centerDepthMeters(depth, width: record.depthWidth, height: record.depthHeight) {
+                self.centerDepths.append(center)
+            }
 
             record.confidenceFile = nil
             if let confidence {
@@ -372,6 +400,8 @@ final class CaptureWriter {
             self.finished = true
             self.manifest.depthFrames.sort { $0.index < $1.index }
             self.manifest.stills.sort { $0.index < $1.index }
+            // May add warnings, so it comes before they are stored.
+            self.manifest.stats = self.measureCapture()
             self.manifest.warnings = self.warnings.isEmpty ? nil : self.warnings
 
             var failure: String?
@@ -396,6 +426,76 @@ final class CaptureWriter {
                 warnings: self.warnings,
                 error: failure))
         }
+    }
+
+    /// Depth at the middle pixel of a tightly packed Float32 LE raster, or nil
+    /// when that reading is invalid.
+    private static func centerDepthMeters(_ depth: Data, width: Int, height: Int) -> Double? {
+        let size = MemoryLayout<UInt32>.size
+        let offset = ((height / 2) * width + width / 2) * size
+        guard offset >= 0, offset + size <= depth.count else { return nil }
+        let bits = depth.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> UInt32 in
+            raw.loadUnaligned(fromByteOffset: offset, as: UInt32.self)
+        }
+        let value = Float32(bitPattern: UInt32(littleEndian: bits))
+        guard value.isFinite, value > 0 else { return nil }
+        return Double(value)
+    }
+
+    /// Writer queue, after the depth frames are sorted. Works out the stats
+    /// block and adds the distance and motion warnings.
+    private func measureCapture() -> CaptureStatsRecord? {
+        var stats = CaptureStatsRecord()
+        var measured = false
+
+        let depths = centerDepths.sorted()
+        if !depths.isEmpty {
+            let middle = depths.count / 2
+            let median = depths.count % 2 == 1
+                ? depths[middle]
+                : (depths[middle - 1] + depths[middle]) / 2
+            stats.medianCenterDepthMeters = median
+            measured = true
+            let centimeters = Int((median * 100).rounded())
+            if median < CaptureFormat.minimumReliableDepthMeters {
+                warnings.append("Page was \(centimeters) cm from the phone; LiDAR is unreliable under 25 cm.")
+            } else if median > CaptureFormat.maximumUsefulDepthMeters {
+                warnings.append("Page was \(centimeters) cm from the phone; that is too far for fine depth detail. Hold it at 30–40 cm.")
+            }
+        }
+
+        if manifest.source == .arkit {
+            // Camera positions: elements 3, 7 and 11 of the row-major matrix.
+            var times: [Double] = []
+            var positions: [[Double]] = []
+            for frame in manifest.depthFrames {
+                if let matrix = frame.cameraToWorld, matrix.count == 16 {
+                    times.append(frame.timestamp)
+                    positions.append([matrix[3], matrix[7], matrix[11]])
+                }
+            }
+            if positions.count >= 2 {
+                var path = 0.0
+                for i in 1..<positions.count {
+                    let dx = positions[i][0] - positions[i - 1][0]
+                    let dy = positions[i][1] - positions[i - 1][1]
+                    let dz = positions[i][2] - positions[i - 1][2]
+                    path += (dx * dx + dy * dy + dz * dz).squareRoot()
+                }
+                let duration = times[times.count - 1] - times[0]
+                stats.cameraPathMeters = path
+                stats.burstDurationSeconds = duration
+                measured = true
+                if duration > 0 {
+                    let speed = path / duration
+                    if speed > CaptureFormat.maximumPlausibleSpeedMetersPerSecond {
+                        let text = String(format: "%.1f", speed)
+                        warnings.append("Motion tracking reported the phone moving at \(text) m/s. Tracking is unreliable here (a moving vehicle?). Stacking will not work for this capture.")
+                    }
+                }
+            }
+        }
+        return measured ? stats : nil
     }
 
     private func write(_ data: Data, to fileName: String) -> Bool {

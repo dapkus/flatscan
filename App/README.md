@@ -26,17 +26,42 @@ them, and run `xcodegen` again.
 ## Use
 
 Choose a mode, a label and, if you like, a note. Hold the phone over the page
-so the yellow cross sits on the paper, check the distance in the status line,
-and press the red button.
+so the yellow cross sits on the paper, check the distance, and press the red
+button.
+
+The distance to the page under the cross is shown large at the bottom of the
+preview, in inches and centimetres. Green is good: 12–16 in (30–40 cm) is
+best. Red means too close, under 10 in (25 cm), where LiDAR is unreliable;
+the shutter button then gets a heavy red ring and a warning sign, but still
+works. Orange means too far, over 20 in (50 cm).
 
 - **ARKit** records every frame for the chosen burst length (0.5, 1 or 2 s):
-  depth, confidence, pose, a 640-pixel-wide preview, and high-resolution stills
-  at the start, every half second, and at the end. Depth is raw unless you turn
-  on *Smoothed depth*.
+  depth, confidence, pose, a 640-pixel-wide preview (JPEG quality 0.6), and
+  high-resolution stills. *Stills* sets how many are kept: *First only*,
+  *First and last* (the default), or *All* (start, every half second, and
+  end). It is recorded in `settings.stillsMode` as `first`, `firstAndLast` or
+  `all`. Depth is raw unless you turn on *Smoothed depth*.
 - **AVFoundation** takes 1, 3 or 5 photos from the LiDAR depth camera, each
   with its own unfiltered depth map and lens calibration. There is no pose.
 
 Only one of the two camera sessions runs at a time.
+
+## Checks made on each capture
+
+Each capture gets an optional top-level `stats` block in `capture.json`:
+`medianCenterDepthMeters` (median of the centre-pixel depth over the depth
+frames) and, in ARKit mode, `cameraPathMeters` (the distance the reported
+camera position travelled between consecutive depth frames) and
+`burstDurationSeconds` (first depth frame to last).
+
+Two checks add to the capture's `warnings`:
+
+- The median distance was under 0.25 m or over 0.6 m.
+- ARKit reported the phone moving faster than 0.5 m/s. ARKit can report
+  normal tracking while its pose is wrong, for example in a moving vehicle;
+  such a capture cannot be stacked.
+
+After a capture, its warnings appear in red under the "Last:" line.
 
 ## Getting captures off the phone
 

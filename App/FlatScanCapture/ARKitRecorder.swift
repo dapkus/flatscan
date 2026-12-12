@@ -1,6 +1,6 @@
 // ARKit mode: world tracking with scene depth. A burst records every ARFrame's
 // depth, confidence, intrinsics and pose, a small preview of the video frame,
-// and a few high-resolution stills.
+// and one or more high-resolution stills (see StillsMode).
 //
 // ARFrames are never kept: the delegate copies the small depth buffers, renders
 // a small preview, and returns. Files are written by CaptureWriter's queue.
@@ -12,8 +12,8 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     static let previewWidth = 640
     /// A further still is requested whenever this long has passed in a burst.
     private static let stillInterval: TimeInterval = 0.5
-    private static let previewQuality: CGFloat = 0.9
-    private static let stillQuality: CGFloat = 0.92
+    private static let previewQuality: CGFloat = 0.6
+    private static let stillQuality: CGFloat = 0.8
 
     static var isSupported: Bool {
         ARWorldTrackingConfiguration.isSupported
@@ -49,6 +49,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         let id: Int
         let writer: CaptureWriter
         let duration: TimeInterval
+        let stillsMode: StillsMode
         let completion: (CaptureResult) -> Void
         var startTime: TimeInterval?
         var nextDepthIndex = 0
@@ -59,11 +60,12 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         var finalStillRequested = false
         var finished = false
 
-        init(id: Int, writer: CaptureWriter, duration: TimeInterval,
+        init(id: Int, writer: CaptureWriter, duration: TimeInterval, stillsMode: StillsMode,
              completion: @escaping (CaptureResult) -> Void) {
             self.id = id
             self.writer = writer
             self.duration = duration
+            self.stillsMode = stillsMode
             self.completion = completion
         }
     }
@@ -145,7 +147,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
 
     /// Records `duration` seconds of frames into `writer`, then calls
     /// `completion` (on an arbitrary queue) once capture.json is written.
-    func captureBurst(writer: CaptureWriter, duration: TimeInterval,
+    func captureBurst(writer: CaptureWriter, duration: TimeInterval, stillsMode: StillsMode,
                       completion: @escaping (CaptureResult) -> Void) {
         queue.async {
             guard self.running, self.burst == nil else {
@@ -154,7 +156,8 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                 return
             }
             self.nextBurstID += 1
-            let burst = Burst(id: self.nextBurstID, writer: writer, duration: duration, completion: completion)
+            let burst = Burst(id: self.nextBurstID, writer: writer, duration: duration,
+                              stillsMode: stillsMode, completion: completion)
             self.burst = burst
 
             // If frames stop arriving, do not leave the UI waiting forever.
@@ -227,7 +230,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         }
 
         guard !burst.recording else { return }
-        if burst.finalStillRequested {
+        if burst.finalStillRequested || burst.stillsMode == .first {
             finish(burst)
         } else {
             burst.finalStillRequested = true
@@ -274,11 +277,16 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                 burst.writer.addWarning("no frame in the burst carried depth")
             }
             if !burst.stillInFlight {
-                burst.finalStillRequested = true
-                requestStill(for: burst, at: frame.timestamp)
+                if burst.stillsMode == .first {
+                    finish(burst)
+                } else {
+                    burst.finalStillRequested = true
+                    requestStill(for: burst, at: frame.timestamp)
+                }
             }
-            // Otherwise stillArrived() asks for the final still.
-        } else if !burst.stillInFlight,
+            // Otherwise stillArrived() asks for the final still, or finishes.
+        } else if burst.stillsMode == .all,
+                  !burst.stillInFlight,
                   frame.timestamp - burst.lastStillRequest >= Self.stillInterval,
                   burst.duration - elapsed > 0.15 {
             requestStill(for: burst, at: frame.timestamp)

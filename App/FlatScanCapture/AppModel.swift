@@ -35,6 +35,7 @@ final class AppModel: ObservableObject {
     @Published var notes = ""
     @Published var burstSeconds = 0.5
     @Published var photoCount = 3
+    @Published var stillsMode: StillsMode = .firstAndLast
     @Published private(set) var smoothedDepth = false
 
     @Published private(set) var status = LiveStatus(source: .arkit)
@@ -42,6 +43,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var progress = 0
     @Published private(set) var lastCaptureName: String?
     @Published private(set) var lastCaptureSummary = ""
+    @Published private(set) var lastCaptureWarnings: [String] = []
     @Published private(set) var captureError: String?
     @Published private(set) var captures: [CaptureInfo] = []
 
@@ -134,6 +136,7 @@ final class AppModel: ObservableObject {
             settings.burstSeconds = burstSeconds
             settings.smoothedDepth = smoothedDepth
             settings.previewWidth = ARKitRecorder.previewWidth
+            settings.stillsMode = stillsMode.rawValue
         case .avfoundation:
             settings.photoCount = photoCount
         }
@@ -162,7 +165,8 @@ final class AppModel: ObservableObject {
         }
         switch mode {
         case .arkit:
-            arkit.captureBurst(writer: writer, duration: burstSeconds, completion: completion)
+            arkit.captureBurst(writer: writer, duration: burstSeconds, stillsMode: stillsMode,
+                               completion: completion)
         case .avfoundation:
             avf.capturePhotos(count: photoCount, writer: writer, completion: completion)
         }
@@ -182,9 +186,8 @@ final class AppModel: ObservableObject {
         if result.stillCount == 0 {
             problems.append("no stills were written")
         }
-        if !result.warnings.isEmpty {
-            problems.append("\(result.warnings.count) warning(s), first: \(result.warnings[0])")
-        }
+        // Warnings are shown on their own, under the "Last:" line.
+        lastCaptureWarnings = result.warnings
         captureError = problems.isEmpty ? nil : problems.joined(separator: "; ")
         refreshCaptures()
     }

@@ -108,9 +108,13 @@ API delivers them). The app never rotates them.
 The app also writes these. Readers may use them but must not need them.
 
 - Top level: `settings` (`burstSeconds`, `smoothedDepth`, `photoCount`,
-  `previewWidth`, `videoFormat`) and `warnings` (list of strings).
+  `previewWidth`, `videoFormat`, `stillsMode`) and `warnings` (list of strings).
   `settings.smoothedDepth` true means ARKit's smoothed depth was recorded;
   noise measurements from such a capture are not valid.
+- Top level: `stats`, with `medianCenterDepthMeters` and, for ARKit,
+  `cameraPathMeters` and `burstDurationSeconds`. A path of more than half a
+  meter per second means motion tracking failed, as it does in a moving
+  vehicle.
 - Depth frame: `trackingStateReason`, `exposureDuration`, `depthFiltered`,
   `depthAccuracy`, `depthQuality`.
 - Still: `inverseLensDistortionLookup`, `trackingState`, `exposureDuration`.

@@ -50,6 +50,7 @@ struct ContentView: View {
                 .background(Color.black)
                 .overlay(alignment: .center) { crosshair }
                 .overlay(alignment: .topLeading) { statusOverlay }
+                .overlay(alignment: .bottom) { distanceGuide }
 
             ScrollView {
                 VStack(spacing: 10) {
@@ -91,6 +92,11 @@ struct ContentView: View {
                 Text("Recording… \(model.progress) frames")
             } else if let name = model.lastCaptureName {
                 Text("Last: \(name) (\(model.lastCaptureSummary))")
+                ForEach(shownWarnings.indices, id: \.self) { index in
+                    Text(shownWarnings[index])
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             if let message = model.status.message {
                 Text(message).foregroundStyle(.red)
@@ -104,6 +110,57 @@ struct ContentView: View {
         .padding(6)
         .background(Color.black.opacity(0.55))
         .padding(6)
+    }
+
+    /// The last capture's warnings, cut short so they cannot fill the preview.
+    private var shownWarnings: [String] {
+        let all = model.lastCaptureWarnings
+        let limit = 4
+        guard all.count > limit else { return all }
+        return Array(all.prefix(limit)) + ["… and \(all.count - limit) more warning(s) in capture.json"]
+    }
+
+    /// Large, coloured distance to the page under the cross.
+    @ViewBuilder
+    private var distanceGuide: some View {
+        if let meters = model.status.centerDepthMeters {
+            let advice = distanceAdvice(meters)
+            VStack(spacing: 2) {
+                Text(String(format: "%.0f in (%.0f cm)", Double(meters) / 0.0254, Double(meters) * 100))
+                    .font(.system(size: 34, weight: .bold).monospacedDigit())
+                Text(advice.text)
+                    .font(.headline)
+            }
+            .foregroundStyle(advice.color)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.black.opacity(0.65))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .padding(8)
+        }
+    }
+
+    // Bands: under 0.25 m (10 in) too close, over 0.5 m (20 in) too far,
+    // 12–16 in best.
+    private static let tooCloseMeters: Float = 0.25
+    private static let tooFarMeters: Float = 0.5
+
+    private func distanceAdvice(_ meters: Float) -> (text: String, color: Color) {
+        if meters < Self.tooCloseMeters {
+            return ("Too close — back off to 12–16 in", Color.red)
+        } else if meters > Self.tooFarMeters {
+            return ("Too far — move in to 12–16 in", Color.orange)
+        } else if meters >= 0.30 && meters <= 0.41 {
+            return ("Good distance", Color.green)
+        } else {
+            return ("Good distance — best is 12–16 in", Color.green)
+        }
+    }
+
+    /// True while the live reading is under the reliable LiDAR range.
+    private var tooClose: Bool {
+        guard let meters = model.status.centerDepthMeters else { return false }
+        return meters < Self.tooCloseMeters
     }
 
     private var statusLine: String {
@@ -159,6 +216,16 @@ struct ContentView: View {
                     }
                     .pickerStyle(.segmented)
                 }
+                HStack {
+                    Text("Stills")
+                    Picker("Stills", selection: $model.stillsMode) {
+                        ForEach(StillsMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                .disabled(model.isCapturing)
                 Toggle("Smoothed depth (default: raw)", isOn: Binding(
                     get: { model.smoothedDepth },
                     set: { model.setSmoothedDepth($0) }))
@@ -190,14 +257,22 @@ struct ContentView: View {
                     Circle()
                         .fill(model.canCapture ? Color.red : Color.gray)
                         .frame(width: 72, height: 72)
+                    // Too close: a heavy red ring and a warning sign. The
+                    // button still works; the capture records a warning.
                     Circle()
-                        .stroke(Color.primary, lineWidth: 3)
-                        .frame(width: 82, height: 82)
+                        .stroke(tooClose ? Color.red : Color.primary, lineWidth: tooClose ? 8 : 3)
+                        .frame(width: tooClose ? 90 : 82, height: tooClose ? 90 : 82)
                     if model.isCapturing {
                         ProgressView()
                             .tint(.white)
+                    } else if tooClose {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 30))
+                            .foregroundStyle(.white)
                     }
                 }
+                // Fixed size, so the layout does not shift with the ring.
+                .frame(width: 98, height: 98)
             }
             .disabled(!model.canCapture)
             .accessibilityLabel("Shutter")
