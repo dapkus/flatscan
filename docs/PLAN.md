@@ -75,7 +75,8 @@ coarse readings, well aligned, should beat one finer reading.
    minimizes stretch.
 5. **Resample.** For each pixel of the flat output, look up where it sat on
    the 3D surface, then where that landed in the photo. Copy the color.
-6. **Enhance.** Even out lighting, whiten the paper, sharpen text.
+6. **Enhance.** Even out lighting, whiten the paper, sharpen text. See
+   [Shadows and shading](#shadows-and-shading).
 
 Steps 2–5 run on the GPU (Metal) once the CPU version is correct.
 
@@ -118,6 +119,28 @@ contrast. When both fail, the user drags the corners.
 Phase 0 records what this needs — depth, a preview image per depth frame, and
 full stills — so the test set can be used to try it. Phase 0's own analysis
 uses a simpler depth-only region, which is enough to measure noise and folds.
+
+### Shadows and shading
+
+Two different things darken a page, and they need different cures.
+
+- **Shading** is a panel turned from the light. It is smooth across a panel
+  and changes at each crease. The fold model gives every panel's tilt, so
+  the shading can be predicted and divided out.
+- **Shadows** are cast by the phone, a hand, or a raised fold. They have
+  edges and can fall anywhere.
+
+Paper helps: most of a page is blank and one color. Estimate how bright the
+blank paper appears at each point, ignoring the ink, and divide the photo by
+that. Shading and soft shadows both go. Hard shadow edges need more care, so
+that text crossing one is not smeared.
+
+The better cure is to avoid the shadow. Because flattening corrects for
+angle, the page can be shot from slightly to one side, where the phone and
+hand no longer stand between the light and the paper. The capture screen can
+say so when it sees a shadow near the middle of the page. The cost of an
+angle is detail: the far edge of the page covers fewer pixels and may be
+softer, so a small angle is the aim.
 
 ## Phases
 
