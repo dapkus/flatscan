@@ -53,6 +53,8 @@ jobs:
       - name: Generate Xcode project
         working-directory: App
         run: xcodegen generate
+      # Archive unsigned: a development profile would need a registered
+      # device. The export step signs for distribution instead.
       - name: Archive
         working-directory: App
         run: |
@@ -61,10 +63,7 @@ jobs:
             -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
             -destination 'generic/platform=iOS' -configuration Release \
             -archivePath "$RUNNER_TEMP/FlatScanCapture.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}"
       - name: Upload to TestFlight
         run: |
