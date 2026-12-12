@@ -34,7 +34,19 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           mkdir -p "$RUNNER_TEMP/keys"
-          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+          # Rebuild the PEM so a paste that lost its line breaks, or its
+          # BEGIN and END lines, still works. Prints sizes only, never the key.
+          body=$(printf '%s' "$ASC_KEY_P8" | sed -e 's/-----[A-Z ]*-----//g' | tr -d ' \t\r\n')
+          echo "Key body: ${#body} base64 characters (about 200 expected)"
+          if ! printf '%s' "$body" | base64 -d >/dev/null 2>&1; then
+            echo "::error::ASC_KEY_P8 is not valid base64 once its header lines are removed"; exit 1
+          fi
+          {
+            echo "-----BEGIN PRIVATE KEY-----"
+            printf '%s\n' "$body" | fold -w 64
+            echo "-----END PRIVATE KEY-----"
+          } > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+          echo "Key ID: ${#ASC_KEY_ID} characters (10 expected); issuer ID: ${#ASC_ISSUER_ID} characters (36 expected)"
           chmod 600 "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
       - name: Install XcodeGen
         run: brew install xcodegen
