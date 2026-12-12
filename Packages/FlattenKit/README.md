@@ -42,7 +42,7 @@ On Linux, or anywhere with Docker:
 docker run --rm -v "$PWD":/pkg -w /pkg swift:6.0-noble swift test
 ```
 
-The suite takes a little over a minute in a debug build.
+The suite takes about two minutes in a debug build.
 
 ## Analyze a capture
 
@@ -81,6 +81,40 @@ Before measuring anything the tool cleans up three things real captures do:
 - If the capture says `settings.smoothedDepth` is true, the report opens with
   a line saying its noise figures are not valid. `warnings` from the capture
   are repeated in the report.
+
+It also checks whether the capture can be believed, and says so at the top of
+the report and in `report.json`:
+
+- **Implausible tracking** (`poseImplausible`). ARKit can report `normal`
+  tracking while the pose runs away; the first real capture, taken on an
+  aircraft, moved 3.5 m in 0.5 s. The tool measures the camera path over the
+  burst (through positions 0.1 s apart, so tracker jitter does not add up) and,
+  above 0.5 m/s (`CaptureLimits.maxPlausibleCameraSpeed`), prints
+  "tracking implausible: camera reported moving X m in Y s". The tracked pose
+  is then not used: no "stacked with tracked pose" or "fine alignment" result
+  is reported, and stacking with tracked pose cannot be assessed for that
+  capture. Single-frame results are still reported.
+- **Pose-free alignment** (`poseFreeAlignment`, `stackedFitPoseFree`). In that
+  case the burst is stacked without pose: each frame is registered to the first
+  by the plane of its page pixels in camera space, then fine-aligned, starting
+  from no camera motion. On synthetic bursts with ordinary hand shake this gets
+  the single-reading scatter and fold angles a good pose gives, and creases to
+  about a millimetre. It cannot tell camera motion from page motion or from a
+  depth offset that changes between frames, and it does not see sliding in the
+  plane of a flat page. Only bursts of three or more frames are stacked.
+- **Distance** (`pageDepth`, `distanceUnreliable`). The median page distance
+  is reported. Under 25 cm or over 60 cm the report says LiDAR is unreliable
+  there and the noise figures are not representative.
+- **Depth jumps** (`depthUnstable`). The mean depth of the page region is
+  listed per frame with its spread over the burst. A spread over 5 % of the
+  distance is flagged as unreliable depth or motion.
+- **Frames that could not be measured** (`framesWithoutFigures`). A frame with
+  fewer than 50 points on the page has no noise figures and stays out of the
+  medians. Such frames used to count as 0 mm, which made the medians read
+  0.00 mm when the pose put most frames off the page.
+
+The capture's optional `stats` block and `settings.stillsMode` are read if
+present and not used.
 
 One open question for real captures: how the principal point should scale from
 the reference image to the depth map. The format doc scales `cx, cy` by the

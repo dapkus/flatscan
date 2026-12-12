@@ -839,7 +839,7 @@ public func renderTextReport(_ r: AnalysisReport) -> String {
     }
     if r.distanceUnreliable, let pd = r.pageDepth {
         let near = pd.medianDistanceM < CaptureLimits.minReliableDistance
-        out.append("")
+        if out.last != "" { out.append("") }
         out.append("  *** PAGE TOO \(near ? "CLOSE" : "FAR"): \(f(pd.medianDistanceM * 100, 1)) cm (reliable range \(f(CaptureLimits.minReliableDistance * 100, 0)) to \(f(CaptureLimits.maxReliableDistance * 100, 0)) cm). ***")
         out.append("  *** LiDAR is unreliable there: the noise figures below are NOT REPRESENTATIVE. ***")
         out.append("")
