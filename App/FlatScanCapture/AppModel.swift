@@ -47,6 +47,14 @@ final class AppModel: ObservableObject {
     @Published private(set) var captureError: String?
     @Published private(set) var captures: [CaptureInfo] = []
 
+    /// The folder each capture is copied to as a zip, if one is chosen.
+    @Published private(set) var copyFolderURL: URL?
+    /// Shown in place of the folder name when none is set.
+    @Published private(set) var copyFolderPlaceholder = "Not set"
+    /// Outcome of the latest copy or share, for the status area.
+    @Published private(set) var copyStatus: String?
+    @Published private(set) var copyStatusIsError = false
+
     let arkit = ARKitRecorder()
     let avf = AVFRecorder()
 
@@ -66,6 +74,14 @@ final class AppModel: ObservableObject {
         avf.onProgress = { [weak self] count in self?.receiveProgress(count) }
         CaptureLibrary.ensureRoot()
         refreshCaptures()
+        switch CaptureExporter.loadDestination() {
+        case .notSet:
+            break
+        case .resolved(let folder):
+            copyFolderURL = folder
+        case .lost:
+            copyFolderPlaceholder = "Not set — choose again"
+        }
     }
 
     // MARK: Session lifecycle (main thread)
@@ -190,6 +206,62 @@ final class AppModel: ObservableObject {
         lastCaptureWarnings = result.warnings
         captureError = problems.isEmpty ? nil : problems.joined(separator: "; ")
         refreshCaptures()
+        // capture.json is on disk by now. The local capture stays either way.
+        if result.error == nil, copyFolderURL != nil {
+            copyToFolder(captureFolder: result.folderURL)
+        } else {
+            copyStatus = nil
+        }
+    }
+
+    // MARK: Copy to a chosen folder
+
+    var copyFolderName: String? {
+        copyFolderURL?.lastPathComponent
+    }
+
+    /// The folder picker returned a folder.
+    func setCopyFolder(_ folder: URL) {
+        do {
+            try CaptureExporter.saveBookmark(for: folder)
+            copyFolderURL = folder
+            copyFolderPlaceholder = "Not set"
+            copyStatus = nil
+        } catch {
+            reportCopyFailure("Cannot use that folder: \(error.localizedDescription)")
+        }
+    }
+
+    func clearCopyFolder() {
+        CaptureExporter.clearBookmark()
+        copyFolderURL = nil
+        copyFolderPlaceholder = "Not set"
+        copyStatus = nil
+    }
+
+    func reportCopyFailure(_ text: String) {
+        copyStatus = text
+        copyStatusIsError = true
+    }
+
+    /// Zips a capture folder and copies the zip to the chosen folder.
+    func copyToFolder(captureFolder: URL) {
+        guard let destination = copyFolderURL else { return }
+        let folderName = destination.lastPathComponent
+        copyStatus = "Copying \(captureFolder.lastPathComponent) to \(folderName)…"
+        copyStatusIsError = false
+        CaptureExporter.copyZip(of: captureFolder, to: destination) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let outcome):
+                let megabytes = Double(outcome.byteCount) / 1_048_576
+                self.copyStatus = String(format: "Copied to %@: %@ (%.1f MB)",
+                                         folderName, outcome.zipName, megabytes)
+                self.copyStatusIsError = false
+            case .failure(let error):
+                self.reportCopyFailure("Copy failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     // MARK: Library

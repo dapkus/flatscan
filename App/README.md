@@ -73,8 +73,24 @@ Each capture is a folder in the app's `Documents/Captures/`, named
   *FlatScan Capture*.
 - **Files app:** On My iPhone › FlatScan Capture › Captures. From there you can
   AirDrop folders or copy them to iCloud Drive.
-- The **Captures** list in the app also has a share button per capture, and
-  swipe-to-delete.
+- The **Captures** list in the app has a share button per capture, which
+  shares the capture as one zip file, and swipe-to-delete.
+
+### Copying each capture to iCloud Drive
+
+Under the capture settings, tap **Choose…** next to *Copy captures to* and
+pick a folder in iCloud Drive. You do this once; the app remembers the folder.
+From then on each capture is also copied there as a single file,
+`<capture folder name>.zip`, and appears on a Mac signed in to the same iCloud
+account, under iCloud Drive in Finder. The status text over the preview says
+whether the copy worked. The capture in `Documents/Captures/` is kept either
+way. **Clear** stops the copying.
+
+In the **Captures** list, the folder button next to a capture copies it to
+the chosen folder again.
+
+The picker also offers other storage providers, but some of them (Google
+Drive, for example) may not let you choose a folder.
 
 A folder without `capture.json` is a capture that was interrupted; the list
 marks it as incomplete.

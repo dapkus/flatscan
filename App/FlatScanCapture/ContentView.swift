@@ -1,9 +1,12 @@
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingCaptures = false
+    @State private var choosingCopyFolder = false
 
     var body: some View {
         Group {
@@ -27,6 +30,32 @@ struct ContentView: View {
             CapturesView()
                 .environmentObject(model)
         }
+        .fileImporter(isPresented: $choosingCopyFolder,
+                      allowedContentTypes: [.folder],
+                      allowsMultipleSelection: false) { result in
+            switch result {
+            case .success(let urls):
+                if let folder = urls.first {
+                    model.setCopyFolder(folder)
+                }
+            case .failure(let error):
+                model.reportCopyFailure("Cannot use that folder: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// "Copy captures to: <folder>" with Choose… and, when set, Clear.
+    private var copyFolderRow: some View {
+        HStack {
+            Text("Copy captures to: \(model.copyFolderName ?? model.copyFolderPlaceholder)")
+                .lineLimit(2)
+            Spacer()
+            Button("Choose…") { choosingCopyFolder = true }
+            if model.copyFolderURL != nil {
+                Button("Clear") { model.clearCopyFolder() }
+            }
+        }
+        .buttonStyle(.borderless)
     }
 
     private var noLiDARScreen: some View {
@@ -103,6 +132,11 @@ struct ContentView: View {
             }
             if let error = model.captureError {
                 Text(error).foregroundStyle(.orange)
+            }
+            if let copyStatus = model.copyStatus {
+                Text(copyStatus)
+                    .foregroundStyle(model.copyStatusIsError ? Color.red : Color.green)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .font(.caption.monospacedDigit())
@@ -241,6 +275,8 @@ struct ContentView: View {
                     .pickerStyle(.segmented)
                 }
             }
+
+            copyFolderRow
         }
         .font(.callout)
     }
@@ -286,10 +322,19 @@ struct ContentView: View {
 struct CapturesView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @State private var sharedZip: SharedZip?
+    @State private var preparingShare: String?
 
     var body: some View {
         NavigationStack {
             List {
+                if let copyStatus = model.copyStatus {
+                    Section {
+                        Text(copyStatus)
+                            .font(.caption)
+                            .foregroundStyle(model.copyStatusIsError ? Color.red : Color.secondary)
+                    }
+                }
                 Section {
                     ForEach(model.captures) { capture in
                         HStack {
@@ -301,10 +346,27 @@ struct CapturesView: View {
                                     .foregroundStyle(capture.complete ? Color.secondary : Color.orange)
                             }
                             Spacer()
-                            ShareLink(item: capture.url) {
-                                Image(systemName: "square.and.arrow.up")
+                            if let folderName = model.copyFolderName {
+                                Button {
+                                    model.copyToFolder(captureFolder: capture.url)
+                                } label: {
+                                    Image(systemName: "folder.badge.plus")
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Copy to \(folderName)")
+                            }
+                            Button {
+                                share(capture)
+                            } label: {
+                                if preparingShare == capture.name {
+                                    ProgressView()
+                                } else {
+                                    Image(systemName: "square.and.arrow.up")
+                                }
                             }
                             .buttonStyle(.borderless)
+                            .disabled(preparingShare != nil)
+                            .accessibilityLabel("Share")
                         }
                     }
                     .onDelete { offsets in
@@ -328,6 +390,24 @@ struct CapturesView: View {
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
             }
             .onAppear { model.refreshCaptures() }
+            .sheet(item: $sharedZip) { zip in
+                ActivityView(items: [zip.url])
+            }
+        }
+    }
+
+    /// Zips the capture into the temporary directory, then shows the share sheet.
+    private func share(_ capture: CaptureInfo) {
+        guard preparingShare == nil else { return }
+        preparingShare = capture.name
+        CaptureExporter.makeShareZip(of: capture.url) { result in
+            preparingShare = nil
+            switch result {
+            case .success(let url):
+                sharedZip = SharedZip(url: url)
+            case .failure(let error):
+                model.reportCopyFailure("Share failed: \(error.localizedDescription)")
+            }
         }
     }
 
@@ -339,4 +419,21 @@ struct CapturesView: View {
         }
         return text
     }
+}
+
+/// A zip ready for the share sheet.
+struct SharedZip: Identifiable {
+    let url: URL
+    var id: String { url.path }
+}
+
+/// The system share sheet.
+struct ActivityView: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
