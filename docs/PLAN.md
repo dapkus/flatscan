@@ -181,7 +181,12 @@ iCloud Drive in under a minute.
 ### Phase 2 — Harder paper, better files (v2)
 
 - Tier 3 flattening.
-- Text recognition and searchable PDF.
+- Text recognition and searchable PDF. Use Vision's document recognition,
+  which returns paragraphs, lists and tables rather than loose lines, and
+  write Markdown from it. Check the current API before building. A first
+  trial goes into the capture app early, as a Text tab on the flatten
+  result, because it costs little and recognized text is a second measure of
+  flattening: straighter pages read better.
 - HEIC, TIFF, plain-text export.
 - Direct Google Drive sign-in, default folder, auto-upload.
 - Naming rules, default destination.

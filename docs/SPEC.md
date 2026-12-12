@@ -114,7 +114,8 @@ reading.
 ### v2 — harder paper, better files
 
 - Tier 3 flattening (curved pages).
-- Text recognition; searchable PDF.
+- Text recognition that keeps the document's structure; Markdown export;
+  searchable PDF.
 - Export as HEIC, TIFF, plain text.
 - Direct Google Drive sign-in with a default folder and auto-upload.
 - Default destination and naming rules ("Scan 2026-12-11").
@@ -134,6 +135,31 @@ reading.
 - Export as Word document and Markdown.
 - Shortcuts actions, widgets, Action button launch.
 - Dropbox, OneDrive, email-to-self presets.
+
+## Text
+
+The app reads the page and writes it out as a document, not as a heap of
+fragments. A letter comes out as a letter: letterhead, date, address,
+greeting, paragraphs, signature, in reading order. A bill keeps its table as
+a table, and each amount stays beside its label.
+
+What is kept:
+
+- reading order, across columns and sidebars
+- headings, paragraphs and lists
+- tables, with rows and columns intact
+- label-and-value pairs, such as "Amount due: $42.10"
+- addresses, dates, phone numbers and links, marked as such
+
+Output is Markdown, which is plain text that still shows structure, and can
+be saved alone or laid invisibly behind the page image in a searchable PDF.
+
+Reading happens on the phone. Flattening comes first, because text read from
+a straightened page is more accurate than text read across a fold.
+
+An optional second pass may send a page to a language model for a cleaner
+result on hard layouts. It is off unless the user turns it on, since it sends
+the page off the phone.
 
 ## Developer mode
 
