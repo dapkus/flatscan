@@ -41,6 +41,11 @@ targets:
           - UIInterfaceOrientationPortrait
         UILaunchScreen: {}
         ITSAppUsesNonExemptEncryption: false
+        # Filled in by the TestFlight workflow from repository secrets; empty otherwise.
+        FlatScanS3Bucket: $(FLATSCAN_S3_BUCKET)
+        FlatScanS3Region: $(FLATSCAN_S3_REGION)
+        FlatScanS3AccessKeyID: $(FLATSCAN_S3_ACCESS_KEY_ID)
+        FlatScanS3SecretAccessKey: $(FLATSCAN_S3_SECRET_ACCESS_KEY)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dapkus.flatscan.capture
@@ -54,6 +59,10 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
+        FLATSCAN_S3_BUCKET: ""
+        FLATSCAN_S3_REGION: ""
+        FLATSCAN_S3_ACCESS_KEY_ID: ""
+        FLATSCAN_S3_SECRET_ACCESS_KEY: ""
 
 schemes:
   FlatScanCapture:

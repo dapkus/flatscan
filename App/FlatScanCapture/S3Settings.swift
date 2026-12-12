@@ -75,6 +75,22 @@ struct S3Settings: Equatable {
         return (settings.tidied, parts[4])
     }
 
+    /// Settings put into the app when it was built (the TestFlight workflow fills them
+    /// in from the repository's secrets), or nil if the build has none. With these the
+    /// app uploads with nothing to set up on the phone.
+    static func builtIn() -> S3Config? {
+        func value(_ key: String) -> String {
+            ((Bundle.main.object(forInfoDictionaryKey: key) as? String) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let bucket = value("FlatScanS3Bucket"), keyId = value("FlatScanS3AccessKeyID")
+        let secret = value("FlatScanS3SecretAccessKey")
+        var region = value("FlatScanS3Region")
+        if region.isEmpty { region = defaultRegion }
+        guard !bucket.isEmpty, !keyId.isEmpty, !secret.isEmpty else { return nil }
+        return S3Config(bucket: bucket, region: region, accessKeyId: keyId, secretKey: secret)
+    }
+
     /// What an upload needs, or nil if a field or the secret key is missing.
     /// Does not look at `enabled`.
     func config() -> S3Config? {

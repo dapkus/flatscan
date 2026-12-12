@@ -347,7 +347,7 @@ final class AppModel: ObservableObject {
     /// does not affect the other.
     private func deliver(captureFolder: URL) {
         let destination = copyFolderURL
-        let s3 = s3Settings.enabled ? s3Settings.config() : nil
+        let s3 = s3UploadConfig
         guard destination != nil || s3 != nil else { return }
         let name = captureFolder.lastPathComponent
         let folderName = destination?.lastPathComponent ?? ""
@@ -378,12 +378,23 @@ final class AppModel: ObservableObject {
 
     // MARK: Upload to S3
 
-    /// "On", "Off" or "Not set", for the settings row.
+    /// True when settings were typed in on this phone. They take the place of the ones
+    /// built into the app.
+    private var s3HasOwnSettings: Bool {
+        !s3Settings.bucket.isEmpty && !s3Settings.accessKeyId.isEmpty && s3HasSecretKey
+    }
+
+    /// Where captures are uploaded: the settings typed in on this phone if there are
+    /// any (and uploading is switched on), otherwise the ones built into the app.
+    var s3UploadConfig: S3Config? {
+        if s3HasOwnSettings { return s3Settings.enabled ? s3Settings.config() : nil }
+        return S3Settings.builtIn()
+    }
+
+    /// "On", "Off", "On (built in)" or "Not set", for the settings row.
     var s3Summary: String {
-        guard !s3Settings.bucket.isEmpty, !s3Settings.accessKeyId.isEmpty, s3HasSecretKey else {
-            return "Not set"
-        }
-        return s3Settings.enabled ? "On" : "Off"
+        if s3HasOwnSettings { return s3Settings.enabled ? "On" : "Off" }
+        return S3Settings.builtIn() != nil ? "On (built in)" : "Not set"
     }
 
     /// Stores the settings. An empty `secretKey` keeps the stored one.
@@ -413,7 +424,7 @@ final class AppModel: ObservableObject {
     /// settings, whether or not uploading is on. `completion` runs on the
     /// main queue with what to show and whether it is an error.
     func testS3Upload(completion: @escaping (String, Bool) -> Void) {
-        guard let config = s3Settings.config() else {
+        guard let config = s3HasOwnSettings ? s3Settings.config() : S3Settings.builtIn() else {
             completion("Fill in all four fields first.", true)
             return
         }

@@ -115,6 +115,12 @@ console.
   account, `flatscan-s3:<bucket>:<region>:<access key ID>:<secret access key>`,
   and tap **Paste settings** on the phone: the clipboard carries it across,
   the form is filled in, and the app clears the clipboard.
+  Or build it in: set the repository secrets `FLATSCAN_S3_BUCKET`,
+  `FLATSCAN_S3_REGION`, `FLATSCAN_S3_ACCESS_KEY_ID` and
+  `FLATSCAN_S3_SECRET_ACCESS_KEY` and the TestFlight workflow puts them into the
+  app, which then uploads with nothing to set up on the phone. The key sits in
+  the app's Info.plist, readable by anyone who has the build, so use the
+  upload-only key and keep the build to your own testers.
 - The reader's key goes into the analysis environment and nowhere else.
 - Never put either key, the bucket name or the account number in the repo, in
   an issue or in a chat. The repo is public.

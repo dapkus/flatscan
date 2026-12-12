@@ -21,6 +21,12 @@ struct S3SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if S3Settings.builtIn() != nil {
+                    Section {
+                        Text("This build already has a bucket and an upload key. Captures upload with nothing to fill in here. Anything typed below takes their place.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 Section {
                     Toggle("Upload after each capture", isOn: $enabled)
                 }
