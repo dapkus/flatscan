@@ -1,0 +1,96 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  FlatScan test captures. A private S3 bucket whose objects delete themselves
+  after a set number of days, one user that can only upload to it (for the app),
+  and one user that can only list and read it (for analysis). No access keys are
+  made here: create one for each user in the IAM console afterwards.
+
+Parameters:
+  ExpiryDays:
+    Type: Number
+    Default: 7
+    MinValue: 1
+    Description: Days after which an uploaded capture is deleted.
+
+Resources:
+  CaptureBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-captures
+            Status: Enabled
+            ExpirationInDays: !Ref ExpiryDays
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  # HTTPS only.
+  CaptureBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref CaptureBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyPlainHttp
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt CaptureBucket.Arn
+              - !Sub "${CaptureBucket.Arn}/*"
+            Condition:
+              Bool:
+                "aws:SecureTransport": "false"
+
+  # For the app: may add captures, nothing else. It cannot read, list or delete.
+  UploaderUser:
+    Type: AWS::IAM::User
+    Properties:
+      Policies:
+        - PolicyName: upload-captures
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: "s3:PutObject"
+                Resource: !Sub "${CaptureBucket.Arn}/captures/*"
+
+  # For analysis: may list and read, nothing else.
+  ReaderUser:
+    Type: AWS::IAM::User
+    Properties:
+      Policies:
+        - PolicyName: read-captures
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: "s3:ListBucket"
+                Resource: !GetAtt CaptureBucket.Arn
+              - Effect: Allow
+                Action: "s3:GetObject"
+                Resource: !Sub "${CaptureBucket.Arn}/captures/*"
+
+Outputs:
+  Bucket:
+    Value: !Ref CaptureBucket
+  Region:
+    Value: !Ref AWS::Region
+  UploaderUser:
+    Value: !Ref UploaderUser
+  ReaderUser:
+    Value: !Ref ReaderUser
