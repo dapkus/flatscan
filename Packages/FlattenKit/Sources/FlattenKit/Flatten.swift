@@ -16,8 +16,8 @@ public struct FlattenLayout: Equatable {
     public var tSign: Double
     public var width: Int
     public var height: Int
-    /// Turn of the picture's axes against the model's s and t, radians. Zero unless the
-    /// page's edges were found and do not run along the creases. `bounds` is then a box
+    /// Turn of the picture's axes against the model's s and t, radians: to the page's
+    /// sides when its edges were found, else to the photo's own axes. `bounds` is a box
     /// in the turned coordinates s′ = s·cos + t·sin, t′ = −s·sin + t·cos.
     public var rotation = 0.0
 

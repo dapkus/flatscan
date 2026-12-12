@@ -494,6 +494,13 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                          stack: opt.stack, smoothingRadius: opt.align.smoothingRadius,
                                          options: opt.motion)
             moved = motion.pageMoved
+            if moved {
+                // The numbers behind the warning, for whoever looks into it.
+                notes.append(String(format: "Burst check: the surface's shape differs by %.2f mm between the four quarters of the burst in time order, %.2f mm between quarters picked alternately (%.1f times; flagged above %.1f). Lining the readings up shifted a quarter by %.1f mm, alternate quarters by %.1f mm (flagged above %.1f mm and %.1f times).",
+                                    motion.shapeChange * 1000, motion.control * 1000, motion.ratio, opt.motion.ratioThreshold,
+                                    motion.rigidShift * 1000, motion.rigidControl * 1000,
+                                    opt.motion.rigidShiftThreshold * 1000, opt.motion.ratioThreshold))
+            }
         }
         if moved {
             // The burst is not one consistent view. Use the reading nearest the photo.
@@ -592,9 +599,42 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     var dpi = options.dpi
     // With the page found the picture is the page and a little more, turned so its sides
     // run along the picture's. Otherwise it is the fitted region and a wider margin.
-    let shown = flatPage?.bounds ?? fit.bounds
+    var shown = flatPage?.bounds ?? fit.bounds
     let margin = flatPage != nil ? options.edges.cropMargin : options.margin
-    let turn = flatPage?.rotation ?? 0
+    var turn = flatPage?.rotation ?? 0
+    if flatPage == nil {
+        // No page outline: the fitted region's own axes follow its creases, which may lie
+        // any way round (and mean nothing when the region takes in the desk). Keep the
+        // picture the way the photo is: turn it so that the photo's horizontal, laid on
+        // the sheet, runs along the picture's rows or columns, whichever is nearer.
+        let sc = 0.5 * (fit.bounds.sMin + fit.bounds.sMax), tc = 0.5 * (fit.bounds.tMin + fit.bounds.tMax)
+        let c2w = w2c.inverseRigid
+        func onSheet(_ u: Double, _ v: Double) -> (s: Double, t: Double)? {
+            model.intersect(rayOrigin: c2w.t, direction: c2w.r * k.ray(u: u, v: v)).map { ($0.s, $0.t) }
+        }
+        let d = Double(image.width) / 20
+        if let p0 = k.project(w2c.transformPoint(model.surfacePoint(s: sc, t: tc))),
+           let a = onSheet(p0.x - d, p0.y), let b = onSheet(p0.x + d, p0.y) {
+            var angle = atan2(b.t - a.t, b.s - a.s)
+            angle -= (angle / (Double.pi / 2)).rounded() * (Double.pi / 2)
+            if abs(angle) > 0.002 {
+                // The region's box in the turned coordinates.
+                let ca = cos(angle), sa = sin(angle)
+                var box = FlatBounds(sMin: .infinity, sMax: -.infinity, tMin: .infinity, tMax: -.infinity)
+                for p in cells.points {
+                    let f = fit.model.unfold(p)
+                    guard f.s >= fit.bounds.sMin, f.s <= fit.bounds.sMax, f.t >= fit.bounds.tMin, f.t <= fit.bounds.tMax else { continue }
+                    let fs = f.s * ca + f.t * sa, ft = -f.s * sa + f.t * ca
+                    box.sMin = min(box.sMin, fs); box.sMax = max(box.sMax, fs)
+                    box.tMin = min(box.tMin, ft); box.tMax = max(box.tMax, ft)
+                }
+                if box.sMin < box.sMax, box.tMin < box.tMax {
+                    turn = angle
+                    shown = box
+                }
+            }
+        }
+    }
     var layout = makeFlattenLayout(model: model, bounds: shown, dpi: dpi, margin: margin,
                                    intrinsics: k, worldToCamera: w2c, rotation: turn)
     if layout.width * layout.height > options.maxOutputPixels {
