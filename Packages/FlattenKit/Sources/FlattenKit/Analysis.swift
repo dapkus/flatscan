@@ -359,17 +359,9 @@ public struct AnalysisResult {
     /// World → camera for a still, including the fine-alignment nudge of the depth
     /// frame nearest in time (the still shares that frame's tracking error).
     public func worldToCamera(for still: StillRecord) -> Mat4 {
-        var best = 0
-        for i in 0..<timestamps.count where abs(timestamps[i] - still.timestamp) < abs(timestamps[best] - still.timestamp) {
-            best = i
-        }
-        // Without a trusted pose the still borrows the pose found for the nearest depth frame.
-        let base = poseFree ? (best < framePoses.count ? framePoses[best] : .identity).inverseRigid
-                            : (still.pose ?? .identity).inverseRigid
-        guard finalIsAligned, !corrections.isEmpty else { return base }
-        let l = pageFrame.localToWorld
-        let c = l * corrections[best].matrix(pivot: pivot) * l.inverseRigid
-        return base * c.inverseRigid
+        stillWorldToCamera(still: still, timestamps: timestamps, framePoses: framePoses, poseFree: poseFree,
+                           corrections: finalIsAligned && !corrections.isEmpty ? corrections : nil,
+                           pivot: pivot, pageFrame: pageFrame)
     }
 
     /// Flattens `image` (the decoded still) to the page. Nil when there is no fit.
@@ -424,42 +416,24 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
     guard !records.isEmpty else { throw AnalysisError.noFrames }
     var notes: [String] = []
 
-    // ARKit can deliver one depth map on several consecutive frames. A repeat is not a
-    // new reading, so it would make stacking look worse than it is. Compare bit patterns
-    // (NaN never equals itself as a number).
-    var kept: [(rec: DepthFrameRecord, depth: [Float])] = []
-    var repeatsDropped = 0
-    for rec in records {
-        let d = try depth(rec)
-        guard d.count == rec.depthWidth * rec.depthHeight else {
-            throw CaptureError.badBinary("\(rec.depthFile): wrong size")
-        }
-        if let last = kept.last, last.depth.count == d.count,
-           !zip(last.depth, d).contains(where: { $0.bitPattern != $1.bitPattern }) {
-            repeatsDropped += 1
-            continue
-        }
-        kept.append((rec, d))
-    }
+    let (kept, repeatsDropped) = try loadDistinctFrames(records, depth: depth)
     if repeatsDropped > 0 {
         notes.append("\(repeatsDropped) frame(s) repeated the previous frame's depth map and were dropped.")
     }
 
-    // With ARKit, a frame whose tracking is not normal has a pose that cannot be
-    // trusted: it still counts for per-frame noise but stays out of the stack.
-    let judgeTracking = manifest.source == "arkit"
-    var stackIdx = kept.indices.filter { !judgeTracking || kept[$0].rec.trackingState == "normal" }
-    let excluded = kept.count - stackIdx.count
+    // With ARKit, a frame whose tracking is not normal still counts for per-frame noise
+    // but stays out of the stack.
+    let selection = selectStackFrames(kept, source: manifest.source)
+    let stackIdx = selection.stackIdx
+    let excluded = selection.excludedForTracking
     if excluded > 0 {
         notes.append("\(excluded) frame(s) with tracking other than normal were left out of the stack.")
     }
-    if stackIdx.isEmpty {
-        stackIdx = [0]
+    if selection.noneNormal {
         notes.append("No frame has normal tracking: only the first frame is fitted, nothing is stacked.")
     }
     let ref = stackIdx[0]
-    let first = kept[ref].rec
-    let hasPose = stackIdx.allSatisfy { kept[$0].rec.cameraToWorld != nil }
+    let hasPose = selection.hasPose
     if !hasPose && stackIdx.count > 1 {
         notes.append("No camera pose in this capture: frames are stacked as if the camera did not move.")
     }
@@ -467,14 +441,8 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
         notes.append("Smoothed depth was recorded: the noise figures and the stacking curve are not valid for this capture.")
     }
 
-    // Is the tracked pose believable at all? ARKit can report "normal" tracking while
-    // the pose runs away (seen on an aircraft). Judge the frames that would be stacked.
-    var poseCheck: PosePlausibility?
-    if hasPose && stackIdx.count >= 2 {
-        poseCheck = checkPosePlausibility(timestamps: stackIdx.map { kept[$0].rec.timestamp },
-                                          positions: stackIdx.map { (kept[$0].rec.pose ?? .identity).t })
-    }
-    let poseImplausible = poseCheck?.implausible ?? false
+    let poseCheck = selection.poseCheck
+    let poseImplausible = selection.poseImplausible
     // Without a trusted pose, work in the first frame's camera space and register every
     // other frame to it from the depth alone.
     let poseFree = poseImplausible
@@ -484,112 +452,31 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
     }
 
     // Page region and page frame from the first stacked frame.
-    let depth0 = kept[ref].depth
-    let k0 = first.depthIntrinsics(pixelCenterOffset: options.pixelCenterOffset)
-    let pose0 = poseFree ? Mat4.identity : (first.pose ?? .identity)
-    guard let region = findPageRegion(depth: depth0, confidence: confidence(first), width: first.depthWidth,
-                                      height: first.depthHeight, intrinsics: k0, roi: options.roi,
-                                      options: options.region, seed: options.seed) else {
-        throw AnalysisError.noPage("no dominant surface near the image centre"
-                                   + (options.roi == nil ? "; try --roi" : " inside the given rectangle"))
-    }
-    let lifted0 = liftDepthMap(depth0, width: first.depthWidth, height: first.depthHeight, intrinsics: k0,
-                               cameraToWorld: pose0, mask: region.mask)
-    guard let plane0 = fitPlane(lifted0.points) else { throw AnalysisError.noPage("page points are degenerate") }
-    var centroid = Vec3.zero
-    for p in lifted0.points { centroid += p }
-    centroid = centroid / Double(lifted0.points.count)
-    let frame = PlaneFrame(plane: plane0, origin: centroid, toward: pose0.t, xHint: pose0.r.column0)
-    let local0 = lifted0.points.map { frame.toLocal($0) }
-    var meanDepth = 0.0
-    for i in lifted0.pixels { meanDepth += Double(depth0[i]) }
-    meanDepth /= Double(lifted0.pixels.count)
-    let footprint = meanDepth / k0.fx
-    let cell = options.cellSize ?? footprint
-    let grid = GridSpec(covering: local0, cell: cell)
-
-    // Cells the page covers, from frame 0, closed so sampling gaps do not leave holes.
-    var occ = [Bool](repeating: false, count: grid.nx * grid.ny)
-    for q in local0 {
-        let c = grid.cellIndex(x: q.x, y: q.y)
-        if c >= 0 { occ[c] = true }
-    }
-    func morph(_ src: [Bool], dilate: Bool) -> [Bool] {
-        var out = src
-        for j in 0..<grid.ny {
-            for i in 0..<grid.nx {
-                var any = false, all = true
-                for dj in -1...1 {
-                    for di in -1...1 {
-                        let ii = i + di, jj = j + dj
-                        let v = ii >= 0 && jj >= 0 && ii < grid.nx && jj < grid.ny && src[jj * grid.nx + ii]
-                        any = any || v; all = all && v
-                    }
-                }
-                out[j * grid.nx + i] = dilate ? any : all
-            }
-        }
-        return out
-    }
-    occ = morph(morph(occ, dilate: true), dilate: false)
-    // Stay clear of the page edge. Depth noise moves a point along its viewing ray, so
-    // sideways as well as in height; near the edge only points pushed inward are seen,
-    // which biases the rim by a good fraction of the noise. LiDAR also blends page and
-    // background there.
-    for _ in 0..<Int((options.edgeMargin / cell).rounded(.up)) { occ = morph(occ, dilate: false) }
+    let page = try setUpPage(reference: kept[ref], confidence: confidence(kept[ref].rec), poseFree: poseFree,
+                             options: options)
+    let first = page.first
+    let region = page.region
+    let pose0 = page.pose0
+    let frame = page.frame
+    let meanDepth = page.meanDepth
+    let footprint = page.footprint
+    let cell = page.cell
+    let grid = page.grid
 
     // Every frame's page points in page-frame coordinates.
     var allPoints: [[Vec3]] = []
     var frameReports: [FrameReport] = []
     var usedPoses: [Mat4] = []
-    let band = options.region.band
     let stacked = Set(stackIdx)
-    // Camera-space plane of the reference frame's page pixels, for pose-free registration.
-    let refPlane = poseFree ? robustPlane(lifted0.points, band: band) : nil
     for (fi, entry) in kept.enumerated() {
         let rec = entry.rec
         let d = entry.depth
-        let k = rec.depthIntrinsics(pixelCenterOffset: options.pixelCenterOffset)
-        let conf = confidence(rec)
         let w = rec.depthWidth, h = rec.depthHeight
-        // The first frame's page pixels as this frame saw them: mean depth (no pose
-        // needed) and, pose-free, the plane that registers this frame to the first.
-        let sameRaster = w == first.depthWidth && h == first.depthHeight
-        var depthSum = 0.0, depthCount = 0
-        var maskPoints: [Vec3] = []
-        if sameRaster {
-            for i in lifted0.pixels where isValidDepth(d[i]) {
-                depthSum += Double(d[i]); depthCount += 1
-                if poseFree && fi != ref {
-                    maskPoints.append(k.lift(u: Double(i % w), v: Double(i / w), depth: Double(d[i])))
-                }
-            }
-        }
-        var pose = poseFree ? Mat4.identity : (rec.pose ?? .identity)
-        if poseFree, fi != ref, let rp = refPlane,
-           let reg = planeRegistration(points: maskPoints, onto: rp, band: band) {
-            pose = reg
-        }
-        usedPoses.append(pose)
-        var pts: [Vec3] = []
-        var keep = [Bool](repeating: false, count: w * h)
-        for v in 0..<h {
-            for u in 0..<w {
-                let i = v * w + u
-                let dv = d[i]
-                guard isValidDepth(dv) else { continue }
-                if fi == ref {
-                    guard i < region.mask.count, region.mask[i] else { continue }
-                } else if let c = conf, c.count == w * h, c[i] < options.region.minConfidence {
-                    continue
-                }
-                let q = frame.toLocal(pose.transformPoint(k.lift(u: Double(u), v: Double(v), depth: Double(dv))))
-                if abs(q.z) > band { continue }
-                let c = grid.cellIndex(x: q.x, y: q.y)
-                if c < 0 || !occ[c] { continue }
-                pts.append(q); keep[i] = true
-            }
-        }
+        let got = pagePoints(of: entry, isReference: fi == ref, page: page, confidence: confidence(rec),
+                             poseFree: poseFree, options: options, wantMask: true)
+        let pts = got.points
+        let keep = got.keep
+        usedPoses.append(got.pose)
         // Plane residual. A frame with (almost) no page points has no figures at all:
         // zeros here once passed for a noiseless burst.
         var planeStats: ResidualStats?
@@ -613,7 +500,7 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
         allPoints.append(pts)
         frameReports.append(FrameReport(index: rec.index, timestamp: rec.timestamp, trackingState: rec.trackingState,
                                         usedInStack: stacked.contains(fi), points: pts.count,
-                                        meanDepthMM: depthCount > 0 ? mm(depthSum / Double(depthCount)) : nil,
+                                        meanDepthMM: got.meanDepth.map(mm),
                                         planeRmsMM: planeStats.map { mm($0.rms) },
                                         planeMadSigmaMM: planeStats.map { mm($0.madSigma) },
                                         planeP95MM: planeStats.map { mm($0.p95Abs) },
@@ -630,27 +517,24 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
     var pageDepth: PageDepthReport?
     var distanceUnreliable = false
     var depthUnstable = false
-    let depthsMM = frameReports.compactMap { $0.meanDepthMM }
-    if !depthsMM.isEmpty {
-        let lo = depthsMM.min()!, hi = depthsMM.max()!
-        var step = 0.0
-        for i in 1..<max(1, depthsMM.count) { step = max(step, abs(depthsMM[i] - depthsMM[i - 1])) }
-        let med = median(depthsMM) / 1000
-        pageDepth = PageDepthReport(medianDistanceM: (med * 1e4).rounded() / 1e4, frames: depthsMM.count,
-                                    minMM: lo, maxMM: hi, spreadMM: ((hi - lo) * 1000).rounded() / 1000,
-                                    maxStepMM: (step * 1000).rounded() / 1000)
-        if med < CaptureLimits.minReliableDistance || med > CaptureLimits.maxReliableDistance {
+    if let v = assessPageDepth(frameReports.compactMap { $0.meanDepthMM }) {
+        let med = v.medianDistance
+        pageDepth = PageDepthReport(medianDistanceM: (med * 1e4).rounded() / 1e4, frames: v.frames,
+                                    minMM: v.minMM, maxMM: v.maxMM,
+                                    spreadMM: ((v.maxMM - v.minMM) * 1000).rounded() / 1000,
+                                    maxStepMM: (v.maxStepMM * 1000).rounded() / 1000)
+        if v.distanceUnreliable {
             distanceUnreliable = true
-            let limit = med < CaptureLimits.minReliableDistance
+            let limit = v.tooClose
                 ? String(format: "nearer than %.0f cm", CaptureLimits.minReliableDistance * 100)
                 : String(format: "farther than %.0f cm", CaptureLimits.maxReliableDistance * 100)
             notes.append(String(format: "The page is %.1f cm from the camera, ", med * 100) + limit
                          + ". LiDAR depth is unreliable there: the noise figures in this report are not representative.")
         }
-        if (hi - lo) / 1000 > CaptureLimits.depthSpreadWarnFraction * med {
+        if v.depthUnstable {
             depthUnstable = true
             notes.append(String(format: "Mean page depth ranged from %.1f to %.1f mm across the burst (%.1f%% of the distance): the depth is unreliable or something moved.",
-                                lo, hi, (hi - lo) / 10 / med))
+                                v.minMM, v.maxMM, v.spreadPercent))
         }
     }
 
@@ -669,12 +553,10 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
     let pivot = grid.center
 
     // Pose-free, a frame may sit further from the others than tracking error would put
-    // it (the plane registration leaves sliding in the page plane), so loosen the priors.
+    // it, so the priors are looser (see `poseFreeAlignOptions`).
     var alignOptions = options.align
     if poseFree {
-        alignOptions.priorTranslationSigma = max(alignOptions.priorTranslationSigma, 0.01)
-        alignOptions.priorRotationSigmaDeg = max(alignOptions.priorRotationSigmaDeg, 1.0)
-        alignOptions.iterations += 2
+        alignOptions = poseFreeAlignOptions(alignOptions)
         if n < 3 { notes.append("Too few frames for pose-free alignment: nothing is stacked.") }
         else {
             notes.append("Stacked by pose-free alignment: each frame was registered to the first by its page plane in camera space, then fine-aligned, starting from no camera motion. Camera motion, page motion and a depth offset that changes between frames cannot be told apart this way, and sliding in the plane of a flat page is not seen.")

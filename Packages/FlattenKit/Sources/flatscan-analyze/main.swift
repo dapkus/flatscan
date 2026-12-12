@@ -17,6 +17,11 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --pixel-center-offset 0|0.5
                         how the principal point scales to the depth map: 0 follows the
                         format doc (default); 0.5 assumes pixel centres at integer indices
+      --lean            run what the phone app runs instead (flattenCapture): writes the
+                        flattened and single-plane pictures and flatten.json, prints the
+                        time per stage. --still-index n picks the photo (default: the first).
+                        Where the photo cannot be decoded (JPEG on Linux) a blank gradient
+                        of its size stands in, which is enough for timing.
 
   flatscan-analyze --synthetic --out dir [options]
       --fold-angles a,b folds in degrees from flat, one per crease; "" or 0 creases = flat
@@ -46,7 +51,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -157,6 +162,61 @@ if let v = double("--pixel-center-offset") {
 }
 let dpi = double("--dpi") ?? 150
 let outDir = flags["--out"].map { URL(fileURLWithPath: $0) } ?? folder.appendingPathComponent("analysis")
+
+if flags["--lean"] != nil {
+    do {
+        let capture = try Capture(folder: folder)
+        guard !capture.manifest.stills.isEmpty else { fail("the capture has no photo") }
+        let index = int("--still-index") ?? capture.manifest.stills[0].index
+        guard let still = capture.manifest.stills.first(where: { $0.index == index }) else {
+            fail("no photo with index \(index)")
+        }
+        let decodeStart = ProcessInfo.processInfo.systemUptime
+        var image = ImageFiles.load(folder.appendingPathComponent(still.imageFile))
+        if image == nil {
+            print("note: cannot decode \(still.imageFile) here; using a blank gradient of \(still.imageWidth)x\(still.imageHeight)")
+            var g = RGB8Image(width: still.imageWidth, height: still.imageHeight)
+            g.pixels.withUnsafeMutableBufferPointer { p in
+                for y in 0..<still.imageHeight {
+                    for x in 0..<still.imageWidth {
+                        let i = (y * still.imageWidth + x) * 3
+                        p[i] = UInt8(x * 255 / max(1, still.imageWidth - 1))
+                        p[i + 1] = UInt8(y * 255 / max(1, still.imageHeight - 1))
+                        p[i + 2] = (x / 64 + y / 64) % 2 == 0 ? 200 : 120
+                    }
+                }
+            }
+            image = g
+        }
+        let decodeTime = ProcessInfo.processInfo.systemUptime - decodeStart
+        var fo = FlattenOptions()
+        fo.dpi = dpi
+        fo.analysis = options
+        let r = try flattenCapture(folder: folder, still: image!, stillIndex: index, options: fo,
+                                   progress: { print("  ... \($0)") })
+        try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+        try ImageFiles.save(r.flattened, to: outDir.appendingPathComponent("flattened." + ImageFiles.outputExtension))
+        if let p = r.plain { try ImageFiles.save(p, to: outDir.appendingPathComponent("plain." + ImageFiles.outputExtension)) }
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try enc.encode(r.summary).write(to: outDir.appendingPathComponent("flatten.json"))
+        let s = r.summary, t = s.timings
+        print(s.plainWords)
+        print("  mode: \(s.poseMode.rawValue); photo placed by \(s.stillPoseTracked ? "its tracked pose" : "the nearest depth reading")")
+        print("  flattened \(s.widthPixels)x\(s.heightPixels) px, \(s.widthMM) x \(s.heightMM) mm at \(Int(s.dpi)) DPI"
+              + (s.plainWidthPixels.map { "; plain \($0)x\(s.plainHeightPixels ?? 0) px" } ?? ""))
+        if let p = s.singlePlaneRmsMM { print("  distance from one plane: \(p) mm RMS; from the fold model: \(s.residualRmsMM) mm RMS") }
+        for c in s.creases { print("  crease at \(c.positionMM) mm, fold \(c.foldAngleDeg) deg") }
+        print(String(format: "  seconds: load %.3f, region %.3f, points %.3f, align %.3f, fit %.3f, flatten %.3f, plain %.3f; total %.3f (photo decode or synthesis, not counted: %.3f)",
+                     t.load, t.region, t.points, t.align, t.fit, t.flatten, t.plain, t.total, decodeTime))
+        for w in s.warnings { print("  warning: \(w)") }
+        for n in s.notes { print("  note: \(n)") }
+        print("Wrote \(outDir.path)")
+    } catch {
+        fail("\(error)")
+    }
+    exit(0)
+}
 
 do {
     let capture = try Capture(folder: folder)
