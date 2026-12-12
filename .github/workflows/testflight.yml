@@ -36,7 +36,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/keys"
           # Rebuild the PEM so a paste that lost its line breaks, or its
           # BEGIN and END lines, still works. Prints sizes only, never the key.
-          body=$(printf '%s' "$ASC_KEY_P8" | sed -e 's/-----[A-Z ]*-----//g' | tr -d ' \t\r\n')
+          body=$(printf '%s' "$ASC_KEY_P8" | sed -e 's/-----[A-Z ]*-----//g' | LC_ALL=C tr -cd 'A-Za-z0-9+/=')
           echo "Key body: ${#body} base64 characters (about 200 expected)"
           if ! printf '%s' "$body" | base64 -d >/dev/null 2>&1; then
             echo "::error::ASC_KEY_P8 is not valid base64 once its header lines are removed"; exit 1
