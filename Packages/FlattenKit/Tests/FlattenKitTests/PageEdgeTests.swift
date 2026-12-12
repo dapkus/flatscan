@@ -209,6 +209,67 @@ final class PageEdgeTests: XCTestCase {
         }
     }
 
+    /// Direction of a line along the sheet (across the creases), degrees, as the photo
+    /// shows it and as the flattened picture shows it.
+    private func directions(_ cap: SyntheticCapture, _ r: FlattenResult) throws -> (photo: Double, picture: Double) {
+        let a = cap.sheet.point(s: 0.05, t: 0.10), b = cap.sheet.point(s: 0.23, t: 0.10)
+        let k = try XCTUnwrap(cap.stillIntrinsics), w2c = try XCTUnwrap(cap.stillTruePose).inverseRigid
+        let pa = try XCTUnwrap(k.project(w2c.transformPoint(a))), pb = try XCTUnwrap(k.project(w2c.transformPoint(b)))
+        let fa = r.model.unfold(a), fb = r.model.unfold(b)
+        let qa = r.layout.pixel(s: fa.s, t: fa.t), qb = r.layout.pixel(s: fb.s, t: fb.t)
+        let deg = 180 / Double.pi
+        return (atan2(pb.y - pa.y, pb.x - pa.x) * deg, atan2(qb.y - qa.y, qb.x - qa.x) * deg)
+    }
+    private func turnBetween(_ a: Double, _ b: Double) -> Double {
+        var d = (a - b).truncatingRemainder(dividingBy: 360)
+        if d > 180 { d -= 360 } else if d < -180 { d += 360 }
+        return abs(d)
+    }
+
+    func testPictureIsSquareToThePageWhenThePageIsFound() throws {
+        // The phone held 25° askew over a folded page on a desk. The picture's sides are
+        // the page's sides, the way up nearest to the photo's.
+        var cfg = config(folds: [20], scene: .desk(), tilt: 12, distance: 0.46, seed: 8)
+        cfg.rollDeg = 25
+        let cap = makeSyntheticCapture(cfg)
+        let r = try flatten(cap)
+        try assertPageFound(cap, r, name: "desk, askew")
+        let d = try directions(cap, r)
+        print("askew, page found: the line runs at \(d.photo)° in the photo, \(d.picture)° in the picture")
+        let offAxis = abs(d.picture - (d.picture / 90).rounded() * 90)
+        XCTAssertLessThan(offAxis, 1.0, "the page's long side should run along the picture's rows or columns")
+        XCTAssertLessThanOrEqual(turnBetween(d.photo, d.picture), 45.5, "the nearest way up to the photo's")
+        XCTAssertGreaterThan(turnBetween(d.photo, d.picture), 15, "the photo was askew; the picture is not")
+    }
+
+    func testPictureKeepsThePhotosOrientationWhenNoPageIsFound() throws {
+        // The same askew view with no edge finding (as when no outline is trusted): the
+        // picture is turned no further than the photo is, whatever way the creases run.
+        var cfg = config(folds: [30, -30], scene: nil, tilt: 6, distance: 0.40, seed: 21)
+        cfg.rollDeg = 25
+        let cap = makeSyntheticCapture(cfg)
+        let r = try flatten(cap) { $0.findEdges = false }
+        XCTAssertNil(r.summary.pageFound)
+        XCTAssertEqual(r.summary.panelCount, 3)
+        let d = try directions(cap, r)
+        print("askew, no page: the line runs at \(d.photo)° in the photo, \(d.picture)° in the picture")
+        XCTAssertLessThan(turnBetween(d.photo, d.picture), 3.0)
+        // The plain picture is turned the same way.
+        XCTAssertEqual(try XCTUnwrap(r.plainLayout).rotation, r.layout.rotation, accuracy: 0.05)
+        XCTAssertGreaterThan(abs(r.layout.rotation), 0.2)
+
+        // And on a desk with no page at all (edges looked for, none found).
+        var desk = SyntheticScene.desk()
+        desk.pagePresent = false
+        var empty = config(folds: [], scene: desk, tilt: 8, seed: 4)
+        empty.rollDeg = 25
+        let bare = makeSyntheticCapture(empty)
+        let rb = try flatten(bare)
+        XCTAssertEqual(rb.summary.pageFound, false)
+        let db = try directions(bare, rb)
+        XCTAssertLessThan(turnBetween(db.photo, db.picture), 3.0)
+    }
+
     func testSummaryWithAPageCodesAndTurns() throws {
         let cap = makeSyntheticCapture(config(folds: [20], scene: .desk(), tilt: 20, seed: 8))
         let s = try flatten(cap).summary

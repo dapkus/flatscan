@@ -494,6 +494,9 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                          stack: opt.stack, smoothingRadius: opt.align.smoothingRadius,
                                          options: opt.motion)
             moved = motion.pageMoved
+            edgeLog.append(String(format: "burst check: shape change %.2f mm in time order, %.2f mm interleaved (ratio %.1f); shift %.1f mm in time order, %.1f mm interleaved; %@",
+                                  motion.shapeChange * 1000, motion.control * 1000, motion.ratio,
+                                  motion.rigidShift * 1000, motion.rigidControl * 1000, moved ? "flagged" : "not flagged"))
             if moved {
                 // The numbers behind the warning, for whoever looks into it.
                 notes.append(String(format: "Burst check: the surface's shape differs by %.2f mm between the four quarters of the burst in time order, %.2f mm between quarters picked alternately (%.1f times; flagged above %.1f). Lining the readings up shifted a quarter by %.1f mm, alternate quarters by %.1f mm (flagged above %.1f mm and %.1f times).",
