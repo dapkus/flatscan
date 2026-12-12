@@ -197,14 +197,19 @@ public struct CaptureSettings: Codable, Equatable {
     public var photoCount: Int?
     public var previewWidth: Int?
     public var videoFormat: String?
+    /// How the app took its stills. Carried, not used.
+    public var stillsMode: String?
 
     public init(burstSeconds: Double? = nil, smoothedDepth: Bool? = nil, photoCount: Int? = nil,
-                previewWidth: Int? = nil, videoFormat: String? = nil) {
+                previewWidth: Int? = nil, videoFormat: String? = nil, stillsMode: String? = nil) {
         self.burstSeconds = burstSeconds; self.smoothedDepth = smoothedDepth
         self.photoCount = photoCount; self.previewWidth = previewWidth; self.videoFormat = videoFormat
+        self.stillsMode = stillsMode
     }
 
-    enum CodingKeys: String, CodingKey { case burstSeconds, smoothedDepth, photoCount, previewWidth, videoFormat }
+    enum CodingKeys: String, CodingKey {
+        case burstSeconds, smoothedDepth, photoCount, previewWidth, videoFormat, stillsMode
+    }
 
     // Extras must never stop a capture from loading: a field of an unexpected type reads as nil.
     public init(from decoder: Decoder) throws {
@@ -214,6 +219,30 @@ public struct CaptureSettings: Codable, Equatable {
         photoCount = (try? c.decodeIfPresent(Int.self, forKey: .photoCount)) ?? nil
         previewWidth = (try? c.decodeIfPresent(Int.self, forKey: .previewWidth)) ?? nil
         videoFormat = (try? c.decodeIfPresent(String.self, forKey: .videoFormat)) ?? nil
+        stillsMode = (try? c.decodeIfPresent(String.self, forKey: .stillsMode)) ?? nil
+    }
+}
+
+/// Optional `stats` block: the app's own quick figures for the burst. Carried, not used;
+/// the analysis measures the same things itself. Every field may be absent.
+public struct CaptureStats: Codable, Equatable {
+    public var medianCenterDepthMeters: Double?
+    public var cameraPathMeters: Double?
+    public var burstDurationSeconds: Double?
+
+    public init(medianCenterDepthMeters: Double? = nil, cameraPathMeters: Double? = nil,
+                burstDurationSeconds: Double? = nil) {
+        self.medianCenterDepthMeters = medianCenterDepthMeters
+        self.cameraPathMeters = cameraPathMeters; self.burstDurationSeconds = burstDurationSeconds
+    }
+
+    enum CodingKeys: String, CodingKey { case medianCenterDepthMeters, cameraPathMeters, burstDurationSeconds }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        medianCenterDepthMeters = (try? c.decodeIfPresent(Double.self, forKey: .medianCenterDepthMeters)) ?? nil
+        cameraPathMeters = (try? c.decodeIfPresent(Double.self, forKey: .cameraPathMeters)) ?? nil
+        burstDurationSeconds = (try? c.decodeIfPresent(Double.self, forKey: .burstDurationSeconds)) ?? nil
     }
 }
 
@@ -230,12 +259,13 @@ public struct CaptureManifest: Codable, Equatable {
     /// Optional extras (see the doc). Nil / empty when the capture does not have them.
     public var settings: CaptureSettings?
     public var warnings: [String]
+    public var stats: CaptureStats?
 
     public init(formatVersion: Int = 1, source: String, label: String, notes: String = "",
                 createdAt: String, deviceModel: String, systemVersion: String,
                 depthFrames: [DepthFrameRecord], stills: [StillRecord],
-                settings: CaptureSettings? = nil, warnings: [String] = []) {
-        self.settings = settings; self.warnings = warnings
+                settings: CaptureSettings? = nil, warnings: [String] = [], stats: CaptureStats? = nil) {
+        self.settings = settings; self.warnings = warnings; self.stats = stats
         self.formatVersion = formatVersion; self.source = source; self.label = label
         self.notes = notes; self.createdAt = createdAt; self.deviceModel = deviceModel
         self.systemVersion = systemVersion; self.depthFrames = depthFrames; self.stills = stills
@@ -243,7 +273,7 @@ public struct CaptureManifest: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case formatVersion, source, label, notes, createdAt, deviceModel, systemVersion, depthFrames, stills
-        case settings, warnings
+        case settings, warnings, stats
     }
 
     public init(from decoder: Decoder) throws {
@@ -260,6 +290,7 @@ public struct CaptureManifest: Codable, Equatable {
         stills = try c.decodeIfPresent([StillRecord].self, forKey: .stills) ?? []
         settings = (try? c.decodeIfPresent(CaptureSettings.self, forKey: .settings)) ?? nil
         warnings = ((try? c.decodeIfPresent([String].self, forKey: .warnings)) ?? nil) ?? []
+        stats = (try? c.decodeIfPresent(CaptureStats.self, forKey: .stats)) ?? nil
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -275,6 +306,7 @@ public struct CaptureManifest: Codable, Equatable {
         try c.encode(stills, forKey: .stills)
         try c.encodeIfPresent(settings, forKey: .settings)
         if !warnings.isEmpty { try c.encode(warnings, forKey: .warnings) }
+        try c.encodeIfPresent(stats, forKey: .stats)
     }
 
     public static func decode(from data: Data) throws -> CaptureManifest {
