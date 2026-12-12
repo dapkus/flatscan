@@ -11,6 +11,10 @@ settings:
     SWIFT_VERSION: "5.0"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
 
+packages:
+  FlattenKit:
+    path: ../Packages/FlattenKit
+
 targets:
   FlatScanCapture:
     type: application
@@ -18,6 +22,9 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: FlatScanCapture
+    dependencies:
+      - package: FlattenKit
+        product: FlattenKit
     info:
       path: FlatScanCapture/Info.plist
       properties:
