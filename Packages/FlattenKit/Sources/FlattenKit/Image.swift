@@ -57,6 +57,25 @@ public struct RGB8Image: Equatable {
         return 0.299 * c.0 + 0.587 * c.1 + 0.114 * c.2
     }
 
+    /// The raster turned a quarter turn clockwise: its left column becomes the top row.
+    /// A photo in sensor orientation, taken with the phone upright, comes out upright.
+    public func rotatedClockwise() -> RGB8Image {
+        var out = RGB8Image(width: height, height: width)
+        let w = width, h = height
+        pixels.withUnsafeBufferPointer { src in
+            out.pixels.withUnsafeMutableBufferPointer { dst in
+                for y in 0..<h {
+                    let dx = h - 1 - y
+                    for x in 0..<w {
+                        let i = (y * w + x) * 3, o = (x * h + dx) * 3
+                        dst[o] = src[i]; dst[o + 1] = src[i + 1]; dst[o + 2] = src[i + 2]
+                    }
+                }
+            }
+        }
+        return out
+    }
+
     // MARK: PPM (binary P6), the one format we can read and write everywhere
 
     public func ppmData() -> Data {

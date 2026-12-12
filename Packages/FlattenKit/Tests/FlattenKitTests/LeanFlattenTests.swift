@@ -102,6 +102,30 @@ final class LeanFlattenTests: XCTestCase {
         // flatten.json round trip.
         let back = try JSONDecoder().decode(FlattenSummary.self, from: JSONEncoder().encode(s))
         XCTAssertEqual(back, s)
+
+        // Turned upright for saving, as the app does for a phone held in portrait.
+        let turned = s.turnedClockwise()
+        let upright = r.flattened.rotatedClockwise()
+        XCTAssertEqual(turned.quarterTurnsClockwise, 1)
+        XCTAssertEqual(turned.widthPixels, upright.width)
+        XCTAssertEqual(turned.heightPixels, upright.height)
+        XCTAssertEqual(turned.widthMM, s.heightMM)
+        XCTAssertEqual(turned.plainHeightPixels, plain.width)
+    }
+
+    func testQuarterTurnClockwise() throws {
+        // 3 wide, 2 high:  a b c      turned:  d a
+        //                  d e f               e b
+        //                                      f c
+        var img = RGB8Image(width: 3, height: 2)
+        for (i, v) in [UInt8]([10, 20, 30, 40, 50, 60]).enumerated() { img.setPixel(i % 3, i / 3, (v, v + 1, v + 2)) }
+        let t = img.rotatedClockwise()
+        XCTAssertEqual(t.width, 2)
+        XCTAssertEqual(t.height, 3)
+        XCTAssertEqual([t.pixel(0, 0).0, t.pixel(1, 0).0, t.pixel(0, 1).0, t.pixel(1, 1).0, t.pixel(0, 2).0, t.pixel(1, 2).0],
+                       [40, 10, 50, 20, 60, 30])
+        XCTAssertEqual(t.pixel(1, 2).2, 32)
+        XCTAssertEqual(img.rotatedClockwise().rotatedClockwise().rotatedClockwise().rotatedClockwise(), img)
     }
 
     func testCaptureWithoutPoseUsesThePhotosOwnDepthFrame() throws {

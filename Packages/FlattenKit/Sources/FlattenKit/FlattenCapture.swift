@@ -88,6 +88,9 @@ public struct FlattenCrease: Codable, Equatable {
 /// The numbers of one flattening, as written to `flatten.json`.
 public struct FlattenSummary: Codable, Equatable {
     public var version = 1
+    /// Quarter turns clockwise by which the saved pictures differ from the sensor raster
+    /// (see `turnedClockwise`). 0 for what `flattenCapture` returns.
+    public var quarterTurnsClockwise = 0
     public var stillIndex: Int
     public var stillFile: String
     public var dpi: Double
@@ -117,6 +120,17 @@ public struct FlattenSummary: Codable, Equatable {
     public var warnings: [String]
     /// Standing limits of the method that apply to this picture.
     public var notes: [String]
+
+    /// The summary of the same pictures after `RGB8Image.rotatedClockwise()`: widths and
+    /// heights change places.
+    public func turnedClockwise() -> FlattenSummary {
+        var s = self
+        s.quarterTurnsClockwise = (quarterTurnsClockwise + 1) % 4
+        s.widthPixels = heightPixels; s.heightPixels = widthPixels
+        s.widthMM = heightMM; s.heightMM = widthMM
+        s.plainWidthPixels = plainHeightPixels; s.plainHeightPixels = plainWidthPixels
+        return s
+    }
 
     /// One line for the screen: "3 panels; folds of 28° and 31°; page 14 in (35 cm)
     /// away; 27 readings stacked; fit error 1.2 mm; took 3.4 s".
