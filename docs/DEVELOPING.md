@@ -17,7 +17,8 @@ and see whether LiDAR can flatten them. The checklist under Phase 0 in
 
 ## What you need
 
-- A Mac with Xcode 16 or later.
+- A Mac with Xcode 16 or later. Uploading to TestFlight needs Xcode 26 or
+  later; CI does that.
 - XcodeGen: `brew install xcodegen`.
 - An iPhone with LiDAR (12 Pro or later) on iOS 17 or later.
 - A free Apple account is enough for signing. The app expires after 7 days;
@@ -50,6 +51,17 @@ xcodebuild -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
 ```
 
 [App/README.md](../App/README.md) explains the screen and the two modes.
+
+## Send a build to TestFlight
+
+For installing without a cable. On GitHub, open Actions, choose TestFlight,
+and press Run workflow. The build appears in the TestFlight app once Apple has
+processed it.
+
+The workflow needs three repository secrets: `ASC_KEY_ID`, `ASC_ISSUER_ID`
+and `ASC_KEY_P8`, from an App Store Connect API key with the Admin role. The
+team ID and bundle ID are in `App/project.yml`. Apple accepts uploads only
+from a recent Xcode, so the workflow uses the newest one on the runner.
 
 ## Capture a test set
 
@@ -96,7 +108,7 @@ run it.
 jobs:
 
 - `flattenkit-linux` runs `swift test` in the `swift:6.0-noble` container.
-- `flattenkit-macos` runs `swift test` on macOS 15.
+- `flattenkit-macos` runs `swift test` on macOS.
 - `capture-app` generates the project with XcodeGen and builds it for iOS
   without signing.
 
