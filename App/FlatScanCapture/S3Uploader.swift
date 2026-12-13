@@ -227,38 +227,92 @@ enum S3Uploader {
         return request
     }
 
-    /// Uploads a file, streamed from disk. `completion` runs on the main queue
-    /// with nil for success.
+    /// Seconds to wait before the second, third and fourth tries.
+    static let retryDelays: [TimeInterval] = [2, 6, 15]
+
+    /// Whether another try could succeed: a dropped or reset connection, a
+    /// timeout, or a fault on S3's side. A refusal (403, bad address) is final.
+    static func isWorthRetrying(_ failure: Error) -> Bool {
+        if let rejected = failure as? S3UploadError {
+            switch rejected {
+            case .badAddress:
+                return false
+            case .noResponse:
+                return true
+            case .rejected(let status, let code, _):
+                return status >= 500 || status == 408 || status == 429
+                    || code == "RequestTimeout" || code == "SlowDown"
+            }
+        }
+        let error = failure as NSError
+        if error.domain == NSPOSIXErrorDomain {
+            return true   // ECONNRESET, EPIPE and the like
+        }
+        guard error.domain == NSURLErrorDomain else { return false }
+        switch URLError.Code(rawValue: error.code) {
+        case .networkConnectionLost, .timedOut, .cannotConnectToHost,
+             .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet,
+             .secureConnectionFailed, .badServerResponse,
+             .requestBodyStreamExhausted, .internationalRoamingOff,
+             .dataNotAllowed, .callIsActive:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Uploads a file, streamed from disk. A dropped connection is tried again
+    /// after a pause, up to four tries in all; `retrying` is told the number
+    /// of the try about to start (2, 3, 4). Both closures run on the main
+    /// queue; `completion` gets nil for success.
     static func upload(file: URL,
                        key: String,
                        contentType: String,
                        config: S3Config,
+                       retrying: ((Int) -> Void)? = nil,
                        completion: @escaping (Error?) -> Void) {
-        guard let request = putRequest(key: key, contentType: contentType, config: config) else {
-            DispatchQueue.main.async { completion(S3UploadError.badAddress) }
-            return
+        attempt(1, key: key, contentType: contentType, config: config,
+                retrying: retrying, completion: completion) { request, done in
+            session.uploadTask(with: request, fromFile: file, completionHandler: done)
         }
-        let task = session.uploadTask(with: request, fromFile: file) { data, response, error in
-            let failure = outcome(data: data, response: response, error: error)
-            DispatchQueue.main.async { completion(failure) }
-        }
-        task.resume()
     }
 
-    /// Uploads a small body held in memory. `completion` runs on the main
-    /// queue with nil for success.
+    /// Uploads a small body held in memory, with the same retries.
+    /// `completion` runs on the main queue with nil for success.
     static func upload(data body: Data,
                        key: String,
                        contentType: String,
                        config: S3Config,
                        completion: @escaping (Error?) -> Void) {
+        attempt(1, key: key, contentType: contentType, config: config,
+                retrying: nil, completion: completion) { request, done in
+            session.uploadTask(with: request, from: body, completionHandler: done)
+        }
+    }
+
+    /// One try. Each try is signed afresh, because a signature carries the time.
+    private static func attempt(_ number: Int,
+                                key: String,
+                                contentType: String,
+                                config: S3Config,
+                                retrying: ((Int) -> Void)?,
+                                completion: @escaping (Error?) -> Void,
+                                makeTask: @escaping (URLRequest, @escaping (Data?, URLResponse?, Error?) -> Void) -> URLSessionUploadTask) {
         guard let request = putRequest(key: key, contentType: contentType, config: config) else {
             DispatchQueue.main.async { completion(S3UploadError.badAddress) }
             return
         }
-        let task = session.uploadTask(with: request, from: body) { data, response, error in
+        let task = makeTask(request) { data, response, error in
             let failure = outcome(data: data, response: response, error: error)
-            DispatchQueue.main.async { completion(failure) }
+            guard let failure, number <= retryDelays.count, isWorthRetrying(failure) else {
+                DispatchQueue.main.async { completion(failure) }
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + retryDelays[number - 1]) {
+                retrying?(number + 1)
+                attempt(number + 1, key: key, contentType: contentType, config: config,
+                        retrying: retrying, completion: completion, makeTask: makeTask)
+            }
         }
         task.resume()
     }

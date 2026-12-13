@@ -130,21 +130,36 @@ struct ContentView: View {
             .foregroundStyle(.yellow)
     }
 
+    /// Top-left of the camera view. Folded, it shows only what needs
+    /// attention: recording, problems and failures. The "Details" button
+    /// unfolds the live readings and the last capture's summary.
     private var statusOverlay: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(statusLine)
-            if !model.status.detail.isEmpty {
-                Text(model.status.detail)
+        let details = model.showDetails
+        return VStack(alignment: .leading, spacing: 2) {
+            Button {
+                model.showDetails.toggle()
+            } label: {
+                Label("Details", systemImage: details ? "chevron.down" : "chevron.right")
+            }
+            .buttonStyle(.plain)
+            if details {
+                Text(statusLine)
+                if !model.status.detail.isEmpty {
+                    Text(model.status.detail)
+                }
             }
             if model.isCapturing {
                 Text("Recording… \(model.progress) frames")
-            } else if let name = model.lastCaptureName {
+            } else if details, let name = model.lastCaptureName {
                 Text("Last: \(name) (\(model.lastCaptureSummary))")
                 ForEach(shownWarnings.indices, id: \.self) { index in
                     Text(shownWarnings[index])
                         .foregroundStyle(.red)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            } else if !model.lastCaptureWarnings.isEmpty, model.lastCaptureName != nil {
+                Text("\(model.lastCaptureWarnings.count) warning(s) on the last capture")
+                    .foregroundStyle(.red)
             }
             if let message = model.status.message {
                 Text(message).foregroundStyle(.red)
@@ -152,20 +167,25 @@ struct ContentView: View {
             if let error = model.captureError {
                 Text(error).foregroundStyle(.orange)
             }
-            if let flattenStatus = model.flattenStatus {
+            if let flattenStatus = model.flattenStatus, details || model.flattenStatusIsError {
                 Text(flattenStatus)
                     .foregroundStyle(model.flattenStatusIsError ? Color.red : Color.white)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let copyStatus = model.copyStatus {
+            if let copyStatus = model.copyStatus, details || model.copyStatusIsError {
                 Text(copyStatus)
                     .foregroundStyle(model.copyStatusIsError ? Color.red : Color.green)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let uploadStatus = model.uploadStatus {
+            if let uploadStatus = model.uploadStatus, details || model.uploadStatusIsError {
                 Text(uploadStatus)
                     .foregroundStyle(model.uploadStatusIsError ? Color.red : Color.green)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if model.failedUploadFolder != nil {
+                Button("Retry upload") { model.retryFailedUpload() }
+                    .buttonStyle(.bordered)
+                    .tint(.white)
             }
         }
         .font(.caption.monospacedDigit())

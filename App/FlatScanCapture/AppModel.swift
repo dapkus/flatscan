@@ -70,6 +70,14 @@ final class AppModel: ObservableObject {
     @Published private(set) var uploadStatus: String?
     @Published private(set) var uploadStatusIsError = false
 
+    /// The capture whose S3 upload last failed, kept so it can be sent again.
+    @Published private(set) var failedUploadFolder: URL?
+
+    /// Whether the readings over the camera view are shown. Off until asked for.
+    @Published var showDetails: Bool = UserDefaults.standard.bool(forKey: "showDetails") {
+        didSet { UserDefaults.standard.set(showDetails, forKey: "showDetails") }
+    }
+
     /// Run the flattener on each capture as soon as it is written.
     /// Experimental: flatten through the flexible net (slower; better on curled pages).
     @Published var finePass: Bool = UserDefaults.standard.bool(forKey: "finePass") {
@@ -377,21 +385,46 @@ final class AppModel: ObservableObject {
         if s3 != nil {
             uploadStatus = "Uploading \(name) to S3…"
             uploadStatusIsError = false
+            failedUploadFolder = nil
         }
         CaptureExporter.deliverZip(of: captureFolder, copyTo: destination, uploadTo: s3,
                                    copied: { [weak self] result in
             self?.copyFinished(result, folderName: folderName)
+        }, uploadRetrying: { [weak self] attempt in
+            self?.uploadStatus = "Uploading \(name) to S3… (try \(attempt) of 4)"
         }, uploaded: { [weak self] result in
-            guard let self else { return }
-            switch result {
-            case .success(let outcome):
-                let megabytes = Double(outcome.byteCount) / 1_048_576
-                self.uploadStatus = String(format: "Uploaded to S3 (%.1f MB)", megabytes)
-                self.uploadStatusIsError = false
-            case .failure(let error):
-                self.uploadStatus = "Upload failed: \(error.localizedDescription)"
-                self.uploadStatusIsError = true
-            }
+            self?.uploadFinished(result, captureFolder: captureFolder)
+        })
+    }
+
+    private func uploadFinished(_ result: Result<CaptureExportOutcome, Error>, captureFolder: URL) {
+        switch result {
+        case .success(let outcome):
+            let megabytes = Double(outcome.byteCount) / 1_048_576
+            uploadStatus = String(format: "Uploaded to S3 (%.1f MB)", megabytes)
+            uploadStatusIsError = false
+            failedUploadFolder = nil
+        case .failure(let error):
+            uploadStatus = "Upload failed: \(error.localizedDescription)"
+            uploadStatusIsError = true
+            failedUploadFolder = captureFolder
+        }
+    }
+
+    /// Sends the capture whose upload last failed to S3 again. The copy to
+    /// the chosen folder is not repeated.
+    func retryFailedUpload() {
+        guard let folder = failedUploadFolder, let s3 = s3UploadConfig else { return }
+        let name = folder.lastPathComponent
+        failedUploadFolder = nil
+        uploadStatus = "Uploading \(name) to S3…"
+        uploadStatusIsError = false
+        CaptureExporter.deliverZip(of: folder, copyTo: nil, uploadTo: s3,
+                                   copied: { _ in },
+                                   uploadRetrying: { [weak self] attempt in
+            self?.uploadStatus = "Uploading \(name) to S3… (try \(attempt) of 4)"
+        }, uploaded: { [weak self] result in
+            self?.uploadFinished(result, captureFolder: folder)
         })
     }
 

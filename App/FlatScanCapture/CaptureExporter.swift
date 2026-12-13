@@ -140,6 +140,7 @@ enum CaptureExporter {
                            copyTo destinationFolder: URL?,
                            uploadTo s3: S3Config?,
                            copied: @escaping (Result<CaptureExportOutcome, Error>) -> Void,
+                           uploadRetrying: ((Int) -> Void)? = nil,
                            uploaded: @escaping (Result<CaptureExportOutcome, Error>) -> Void) {
         queue.async {
             let fm = FileManager.default
@@ -179,7 +180,8 @@ enum CaptureExporter {
             S3Uploader.upload(file: zipURL,
                               key: "captures/" + outcome.zipName,
                               contentType: "application/zip",
-                              config: s3) { error in
+                              config: s3,
+                              retrying: uploadRetrying) { error in
                 try? fm.removeItem(at: workFolder)
                 if let error {
                     uploaded(.failure(error))

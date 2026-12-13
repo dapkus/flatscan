@@ -139,6 +139,10 @@ that is copied to the chosen folder. Uploads are deleted after 7 days, so
 download what you want to keep. To change that, set the template's
 `ExpiryDays` parameter.
 
+A dropped or reset connection is tried again, up to four tries in all (after
+2, 6 and 15 seconds). If all four fail, a **Retry upload** button appears over
+the camera view; the capture stays on the phone either way.
+
 The app signs the upload itself (AWS Signature Version 4, in
 `App/FlatScanCapture/S3Uploader.swift`); there is no AWS SDK in the app.
 
