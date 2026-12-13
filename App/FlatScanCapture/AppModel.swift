@@ -282,10 +282,16 @@ final class AppModel: ObservableObject {
             }
             var succeeded = false
             switch result {
-            case .success:
+            case .success(let report):
                 succeeded = true
-                self.flattenStatus = "Flattened \(name)"
-                self.flattenStatusIsError = false
+                // The verdict first, so a glance says whether to move on.
+                switch report.verdict {
+                case "good": self.flattenStatus = "Good scan: \(name)"
+                case "check": self.flattenStatus = "Check \(name): \(report.verdictReason)"
+                case "retake": self.flattenStatus = "Retake \(name): \(report.verdictReason)"
+                default: self.flattenStatus = "Flattened \(name)"
+                }
+                self.flattenStatusIsError = report.verdict == "retake"
             case .failure(let error):
                 self.flattenStatus = "Flattening \(name) failed: \(error.localizedDescription)"
                 self.flattenStatusIsError = true
