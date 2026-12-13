@@ -41,9 +41,9 @@ final class AppModel: ObservableObject {
         ? (UserDefaults.standard.string(forKey: "paper") ?? "auto") : "auto" {
         didSet { UserDefaults.standard.set(paper, forKey: "paper") }
     }
-    @Published var burstSeconds = 0.5
+    @Published var burstSeconds = 2.0
     @Published var photoCount = 3
-    @Published var stillsMode: StillsMode = .first
+    @Published var stillsMode: StillsMode = .all
     @Published private(set) var smoothedDepth = false
 
     @Published private(set) var status = LiveStatus(source: .arkit)

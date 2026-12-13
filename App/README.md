@@ -35,13 +35,14 @@ best. Red means too close, under 10 in (25 cm), where LiDAR is unreliable;
 the shutter button then gets a heavy red ring and a warning sign, but still
 works. Orange means too far, over 20 in (50 cm).
 
-- **ARKit** records every frame for the chosen burst length (0.5, 1 or 2 s):
+- **ARKit** records every frame for the chosen burst length (0.5, 1 or 2 s; 2 s is the default):
   depth, confidence, pose, a 640-pixel-wide preview (JPEG quality 0.6), and
-  high-resolution stills. *Stills* sets how many are kept: *First only* (the
-  default), *First and last*, or *All* (start, every half second, and end).
+  high-resolution stills. *Stills* sets how many are kept: *First only*,
+  *First and last*, or *All* (the default: start, every half second, and end).
   It is recorded in `settings.stillsMode` as `first`, `firstAndLast` or
   `all`. Each still adds 3–5 MB to the zip: with one still a half-second
-  capture zips to about 7–9 MB, with two it can pass 10 MB. Depth is raw
+  capture zips to about 7–9 MB, with two it can pass 10 MB, and the
+  default (2 s, all stills, five in all) runs to about 25 MB. Depth is raw
   unless you turn on *Smoothed depth*.
 - **AVFoundation** takes 1, 3 or 5 photos from the LiDAR depth camera, each
   with its own unfiltered depth map and lens calibration. There is no pose.
