@@ -343,6 +343,7 @@ struct ContentView: View {
             copyFolderRow
 
             s3Row
+            Toggle("Delete from phone once uploaded (keeps the newest)", isOn: $model.deleteAfterUpload)
         }
         .font(.callout)
     }
@@ -422,7 +423,7 @@ struct CapturesView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(capture.name)
                                     .font(.callout.monospaced())
-                                Text(subtitle(for: capture))
+                                Text(subtitle(for: capture) + (capture.uploaded ? " · uploaded" : ""))
                                     .font(.caption)
                                     .foregroundStyle(capture.complete ? Color.secondary : Color.orange)
                             }

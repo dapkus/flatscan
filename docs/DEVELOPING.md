@@ -143,6 +143,11 @@ A dropped or reset connection is tried again, up to four tries in all (after
 2, 6 and 15 seconds). If all four fail, a **Retry upload** button appears over
 the camera view; the capture stays on the phone either way.
 
+With **Delete from phone once uploaded** on, a capture is removed from the
+phone once S3 has answered 200 for its zip. The newest capture is kept, so its
+flattened page can still be opened. Captures whose upload failed are never
+removed. Uploaded captures are marked "uploaded" in the list.
+
 The app signs the upload itself (AWS Signature Version 4, in
 `App/FlatScanCapture/S3Uploader.swift`); there is no AWS SDK in the app.
 

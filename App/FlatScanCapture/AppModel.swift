@@ -73,6 +73,17 @@ final class AppModel: ObservableObject {
     /// The capture whose S3 upload last failed, kept so it can be sent again.
     @Published private(set) var failedUploadFolder: URL?
 
+    /// Delete a capture from the phone once S3 has it (the newest is kept).
+    @Published var deleteAfterUpload: Bool = UserDefaults.standard.bool(forKey: "deleteAfterUpload") {
+        didSet {
+            UserDefaults.standard.set(deleteAfterUpload, forKey: "deleteAfterUpload")
+            if deleteAfterUpload {
+                CaptureLibrary.deleteUploaded(keeping: captures.first?.url)
+                refreshCaptures()
+            }
+        }
+    }
+
     /// Whether the readings over the camera view are shown. Off until asked for.
     @Published var showDetails: Bool = UserDefaults.standard.bool(forKey: "showDetails") {
         didSet { UserDefaults.standard.set(showDetails, forKey: "showDetails") }
@@ -404,6 +415,12 @@ final class AppModel: ObservableObject {
             uploadStatus = String(format: "Uploaded to S3 (%.1f MB)", megabytes)
             uploadStatusIsError = false
             failedUploadFolder = nil
+            CaptureLibrary.markUploaded(captureFolder)
+            if deleteAfterUpload {
+                // The newest stays, so its flattened page can still be opened.
+                CaptureLibrary.deleteUploaded(keeping: captureFolder)
+            }
+            refreshCaptures()
         case .failure(let error):
             uploadStatus = "Upload failed: \(error.localizedDescription)"
             uploadStatusIsError = true

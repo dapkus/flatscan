@@ -10,6 +10,8 @@ struct CaptureInfo: Identifiable, Hashable {
     var notes: String
     /// False when the folder has no readable capture.json (interrupted capture).
     var complete: Bool
+    /// True once the capture's zip has reached S3.
+    var uploaded = false
 
     var id: String { name }
 }
@@ -55,9 +57,35 @@ enum CaptureLibrary {
                 info.notes = manifest.notes
                 info.complete = true
             }
+            info.uploaded = isUploaded(url)
             dated.append((values.creationDate ?? .distantPast, info))
         }
         return dated.sorted { $0.0 > $1.0 }.map { $0.1 }
+    }
+
+    /// An empty file left in a capture's folder once S3 has taken its zip.
+    private static let uploadedMarker = ".uploaded"
+
+    static func markUploaded(_ folder: URL) {
+        FileManager.default.createFile(atPath: folder.appendingPathComponent(uploadedMarker).path, contents: nil)
+    }
+
+    static func isUploaded(_ folder: URL) -> Bool {
+        FileManager.default.fileExists(atPath: folder.appendingPathComponent(uploadedMarker).path)
+    }
+
+    /// Deletes every capture that S3 has, except `keeping`. Returns how many went.
+    @discardableResult
+    static func deleteUploaded(keeping: URL? = nil) -> Int {
+        let fm = FileManager.default
+        guard let entries = try? fm.contentsOfDirectory(at: capturesRoot, includingPropertiesForKeys: nil) else {
+            return 0
+        }
+        var count = 0
+        for url in entries where isUploaded(url) && url.lastPathComponent != keeping?.lastPathComponent {
+            if (try? fm.removeItem(at: url)) != nil { count += 1 }
+        }
+        return count
     }
 
     static func delete(_ info: CaptureInfo) {
