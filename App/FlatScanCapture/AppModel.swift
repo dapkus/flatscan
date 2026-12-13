@@ -33,6 +33,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var mode: CaptureMode = .arkit
     @Published var label = "flat"
     @Published var notes = ""
+    /// The paper's true size, as the person says. Kept between launches. It is the
+    /// answer key for the size the flattener measures.
+    static let papers = ["not said", "Letter", "A4", "Legal", "Half Letter", "other"]
+    @Published var paper = UserDefaults.standard.string(forKey: "paper") ?? "not said" {
+        didSet { UserDefaults.standard.set(paper, forKey: "paper") }
+    }
     @Published var burstSeconds = 0.5
     @Published var photoCount = 3
     @Published var stillsMode: StillsMode = .first
@@ -190,6 +196,7 @@ final class AppModel: ObservableObject {
                 source: source,
                 label: label,
                 notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
+                paper: paper == "not said" ? nil : paper,
                 deviceModel: DeviceInfo.modelIdentifier,
                 systemVersion: DeviceInfo.systemVersion,
                 settings: settings)

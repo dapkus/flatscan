@@ -79,7 +79,10 @@ Capture these pages:
 - wrinkled
 
 For each, use both modes (ARKit and AVFoundation). Try a few distances around
-30 to 40 cm. Vary the lighting. Put the page label in the label field.
+30 to 40 cm. Vary the lighting. Put the page label in the label field, and pick the
+paper's size under Paper. The app remembers the last choice. The size you
+pick is the answer key: it lets us check the measured size, and later train a
+filter that decides when to trust the page's shape.
 
 Each capture is a folder under the app's `Documents/Captures/`. Copy the
 folders to the Mac with Finder (select the phone, open the Files tab, drag out

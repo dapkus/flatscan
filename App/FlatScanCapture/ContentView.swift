@@ -264,6 +264,18 @@ struct ContentView: View {
                 .pickerStyle(.menu)
             }
 
+            HStack {
+                Text("Paper")
+                Spacer()
+                Picker("Paper", selection: $model.paper) {
+                    ForEach(AppModel.papers, id: \.self) { paper in
+                        Text(paper).tag(paper)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+            .disabled(model.isCapturing)
+
             TextField("Notes (optional)", text: $model.notes)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()

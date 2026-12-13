@@ -268,6 +268,10 @@ struct CaptureManifest: Codable {
 
     /// Format v2. Absent in v1 captures, where depth files are Float32.
     var depthEncoding: String?
+
+    /// What the person said the paper is ("Letter", "A4", …, "other"). Nil when
+    /// they did not say.
+    var paper: String? = nil
 }
 
 // MARK: - Writer
@@ -310,6 +314,7 @@ final class CaptureWriter {
          source: CaptureSource,
          label: String,
          notes: String,
+         paper: String? = nil,
          deviceModel: String,
          systemVersion: String,
          settings: CaptureSettingsRecord?,
@@ -355,7 +360,8 @@ final class CaptureWriter {
             stills: [],
             settings: settings,
             warnings: nil,
-            depthEncoding: CaptureFormat.depthEncoding)
+            depthEncoding: CaptureFormat.depthEncoding,
+            paper: paper)
     }
 
     /// - Parameters:

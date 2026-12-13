@@ -275,6 +275,9 @@ public struct CaptureManifest: Codable, Equatable {
     public var settings: CaptureSettings?
     public var warnings: [String]
     public var stats: CaptureStats?
+    /// What the person capturing said the paper is ("Letter", "A4", …, "other"). The
+    /// truth to check the measured size against. Nil when they did not say.
+    public var paper: String? = nil
 
     public init(formatVersion: Int = 1, source: String, label: String, notes: String = "",
                 createdAt: String, deviceModel: String, systemVersion: String,
@@ -290,7 +293,7 @@ public struct CaptureManifest: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case formatVersion, source, label, notes, createdAt, deviceModel, systemVersion, depthFrames, stills
-        case settings, warnings, stats, depthEncoding
+        case settings, warnings, stats, depthEncoding, paper
     }
 
     public init(from decoder: Decoder) throws {
@@ -308,6 +311,7 @@ public struct CaptureManifest: Codable, Equatable {
         settings = (try? c.decodeIfPresent(CaptureSettings.self, forKey: .settings)) ?? nil
         warnings = ((try? c.decodeIfPresent([String].self, forKey: .warnings)) ?? nil) ?? []
         stats = (try? c.decodeIfPresent(CaptureStats.self, forKey: .stats)) ?? nil
+        paper = (try? c.decodeIfPresent(String.self, forKey: .paper)) ?? nil
         // Not an extra: a wrong guess here would misread every depth file, so a name
         // this reader does not know is an error.
         if let name = try c.decodeIfPresent(String.self, forKey: .depthEncoding) {
@@ -336,6 +340,7 @@ public struct CaptureManifest: Codable, Equatable {
         try c.encodeIfPresent(settings, forKey: .settings)
         if !warnings.isEmpty { try c.encode(warnings, forKey: .warnings) }
         try c.encodeIfPresent(stats, forKey: .stats)
+        try c.encodeIfPresent(paper, forKey: .paper)
     }
 
     public static func decode(from data: Data) throws -> CaptureManifest {
