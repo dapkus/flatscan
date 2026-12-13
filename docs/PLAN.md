@@ -339,36 +339,59 @@ and tested anywhere Swift runs.
 
 Still Phase 0.
 
-Done since the last list (to 2026-12-13, build 16):
+Done since the last list (to 2026-12-13, build 19 and the one after):
 
-- The bad outline is fixed: a band of print along a side no longer stops the
-  outline short.
-- A page is named by its shape (long side over short) when its measured size
-  is off, and the capture screen has a Paper picker, "auto" by default. A
-  picked size is the answer key for a later learned filter; see below.
-- The flattened picture is cropped to the page, and what lies outside the
-  outline is white.
-- Shading is evened panel by panel. Brightness jumps place creases better
-  than depth does: on one bill the depth fit's creases were 18 and 42 mm off.
-- Captures upload to S3 from the phone with no setup.
+- Outline follows the paper's edge; the picture is squared and scaled to the
+  named paper size. Shading is evened panel by panel.
+- A verdict (good, check, retake) shows after each scan.
+- Bursts taken with the phone moving are stacked. Before, phone motion was
+  taken for page motion and all but one reading was dropped.
+- A page may bend smoothly, with sharp creases where the data shows them.
+- Two yardsticks: a printed dot-grid target (`docs/target/`) with a scorer,
+  and a text-line straightness score. See `docs/DEVELOPING.md`.
+- Defaults: 2 s burst, all stills.
+
+What the measurements showed:
+
+- **Page shape no longer limits folded mail.** Flat panels were within half
+  a millimeter; the smooth curve changes real letters by a quarter
+  millimeter. It matters for rolls and curls, tested only on synthetic
+  sheets so far.
+- **Puckers beside a crease are real** (ridges 4–5.5 mm, flanks curving over
+  3 cm) and depth resolves them, but they add only 0.25 mm of paper length.
+- **Motion steadies, it does not sharpen.** A moving stack cuts noise from
+  0.13–0.20 mm to 0.01–0.07 mm and removes the 1 mm patch errors of a single
+  reading. Creases stay 5–14 mm wide: the sensor's blur is the limit.
+- **Photo parallax from previews is not yet usable.** Relief of 1–2 cm shows;
+  precision is 2–3 mm of height, limited by pose error, not pixels.
+- **Text lines cannot judge flattening on tri-folds.** Creases run with the
+  print, so lines stay straight unflattened. Only the dot target can tell
+  flattened from plain from photo-only.
+- **Prompt Depth Anything** sharpens ridges the LiDAR already sees, does not
+  help near-flat creases, and bows flat cards. Not adopted.
+- **Brightness creases in the fold fit** moved geometry by 1.2 mm at most.
+  Off by default.
 
 In order:
 
-1. Follow the paper's edge along each side, so no sliver of table is left,
-   and scale the picture to the named paper size. (In progress.)
-2. Use brightness jumps to place creases in the fold fit itself. (In
-   progress.)
-3. Find why page sizes read 2–6% big in daylight. The shape check works
-   round it; the cause is not known. A printed target at 30 cm, indoors and
-   in daylight, would show whether it is a fixed gain.
-4. Small cards and tented cards. Three captures of a standing name card
-   failed: the phone was at 12–18 cm, under the LiDAR's 25 cm, and the table
-   was taken for the page. Retake at 30–40 cm; then make the finder prefer a
-   card to the table it stands on.
-5. Capture the missing shapes: half-fold, curled, wrinkled.
+1. Scan the printed target: flat, hard zigzag, diagonal fold, rolled,
+   puckered; indoors and in daylight. Score flattened against plain and
+   photo-only. This settles what depth buys and whether size error is a
+   fixed gain.
+2. Make the outline stable. Pixel noise of one level flips one page between
+   259 and 280 mm; two more wobble. Any change must lower that count.
+3. Find why page sizes read 5–8% big in daylight (needs step 1).
+4. Small cards and tented cards. Retake at 30–40 cm; then make the finder
+   prefer a card to the table it stands on.
+5. Capture real rolled, curled and book pages.
 6. Try the Text tab. Apple's `RecognizeDocumentsRequest` returns paragraphs,
    lists and tables, but needs iOS 26; older systems get plain lines.
 7. Decide go or no-go against the exit test.
+
+Capture by motion, not by the clock (idea, waiting on step 1): watch the
+phone's path during the burst, flag motion fast enough to blur, and end the
+capture when there is enough. Since motion does not sharpen creases, the
+case for "enough motion" is weak; the blur warning stands on its own.
 
 Two passes (see the spec). Built so far: a verdict (good, check, retake, with
 a reason) from numbers the flatten already has, shown on the result screen.
