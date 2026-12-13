@@ -25,7 +25,7 @@ enum FlattenFiles {
 /// What the result screen says under the picture. Plain strings, so that the
 /// views need not import FlattenKit.
 struct FlattenReport {
-    /// "3 panels; folds of 28° and 31°; page 14 in (35 cm) away; …"
+    /// "3 panels; folds of 28° and 31°; phone 14 in (35 cm) from the page; …"
     var headline: String
     var details: [String]
     var warnings: [String]
@@ -153,12 +153,12 @@ enum Flattener {
             progress("saving")
             let flattenedURL = captureFolder.appendingPathComponent(FlattenFiles.flattened)
             let plainURL = captureFolder.appendingPathComponent(FlattenFiles.plain)
-            guard let flattenedData = jpegData(result.flattened.rotatedClockwise(), colorSpace: photo.colorSpace) else {
+            guard let flattenedData = jpegData(result.flattened.rotatedClockwise(), colorSpace: photo.colorSpace, dpi: result.summary.dpi) else {
                 throw FlattenerError.cannotEncode(FlattenFiles.flattened)
             }
             try flattenedData.write(to: flattenedURL, options: .atomic)
             if let plain = result.plain {
-                guard let plainData = jpegData(plain.rotatedClockwise(), colorSpace: photo.colorSpace) else {
+                guard let plainData = jpegData(plain.rotatedClockwise(), colorSpace: photo.colorSpace, dpi: result.summary.dpi) else {
                     throw FlattenerError.cannotEncode(FlattenFiles.plain)
                 }
                 try plainData.write(to: plainURL, options: .atomic)
@@ -294,7 +294,7 @@ enum Flattener {
         return (image, colorSpace)
     }
 
-    private static func jpegData(_ image: FlattenKit.RGB8Image, colorSpace: CGColorSpace) -> Data? {
+    private static func jpegData(_ image: FlattenKit.RGB8Image, colorSpace: CGColorSpace, dpi: Double) -> Data? {
         let width = image.width
         let height = image.height
         guard width > 0, height > 0 else { return nil }
@@ -324,7 +324,11 @@ enum Flattener {
                                                                  "public.jpeg" as CFString, 1, nil) else {
             return nil
         }
-        let properties: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.8]
+        // The resolution is written into the file, so that Preview and print dialogs
+        // show the page at its true size.
+        let properties: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.8,
+                                           kCGImagePropertyDPIWidth: dpi,
+                                           kCGImagePropertyDPIHeight: dpi]
         CGImageDestinationAddImage(destination, cgImage, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return output as Data

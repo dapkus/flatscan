@@ -54,7 +54,7 @@ final class LeanFlattenTests: XCTestCase {
         XCTAssertTrue(s.warnings.isEmpty, "\(s.warnings)")
         XCTAssertTrue(s.notes.contains { $0.contains("depth alone") })
         XCTAssertFalse(s.notes.contains { $0.contains("reaches the edge") })
-        XCTAssertTrue(s.plainWords.hasPrefix("3 panels; folds of 30° and 30°; page 14 in (35 cm) away; 12 readings stacked; fit error "),
+        XCTAssertTrue(s.plainWords.hasPrefix("3 panels; folds of 30° and 30°; phone 14 in (35 cm) from the page; 12 readings stacked; fit error "),
                       s.plainWords)
         XCTAssertEqual(stages.first, "reading depth")
         XCTAssertEqual(stages.last, "making the plain version")

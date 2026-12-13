@@ -172,8 +172,8 @@ public struct FlattenSummary: Codable, Equatable {
         return s
     }
 
-    /// One line for the screen: "3 panels; folds of 28° and 31°; page 14 in (35 cm)
-    /// away; 27 readings stacked; fit error 1.2 mm; page edges found, 216 × 279 mm
+    /// One line for the screen: "3 panels; folds of 28° and 31°; phone 14 in (35 cm)
+    /// from the page; 27 readings stacked; fit error 1.2 mm; page edges found, 216 × 279 mm
     /// (Letter); took 3.4 s".
     public var plainWords: String {
         var parts: [String] = []
@@ -185,7 +185,7 @@ public struct FlattenSummary: Codable, Equatable {
             parts.append("folds of " + angles.dropLast().joined(separator: ", ") + " and " + angles[angles.count - 1])
         }
         if let d = medianPageDistanceM {
-            parts.append(String(format: "page %.0f in (%.0f cm) away", d / 0.0254, d * 100))
+            parts.append(String(format: "phone %.0f in (%.0f cm) from the page", d / 0.0254, d * 100))
         }
         parts.append(framesUsed == 1 ? "1 reading, not stacked" : "\(framesUsed) readings stacked")
         parts.append(String(format: "fit error %.1f mm", residualRmsMM))
