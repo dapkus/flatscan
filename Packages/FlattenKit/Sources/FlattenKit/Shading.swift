@@ -85,9 +85,12 @@ public struct ShadingReport: Equatable {
 /// pixels (four corners, either winding); only pixels inside it are measured or changed.
 /// `creases` are the fold lines, each as two points in pixels, in order across the page.
 /// Returns nil, and leaves the picture alone, when there is too little bare paper to go by.
+/// `applyBeyond`: the light is also evened this many pixels outside the outline (where
+/// the paper's edge lies a little beyond it); it is still measured inside only.
 @discardableResult
 public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2, Vec2)],
-                        pixelsPerMeter: Double, options: ShadingOptions = ShadingOptions()) -> ShadingReport? {
+                        pixelsPerMeter: Double, options: ShadingOptions = ShadingOptions(),
+                        applyBeyond: Double = 0) -> ShadingReport? {
     let w = image.width, h = image.height
     guard page.count == 4, w > 8, h > 8, pixelsPerMeter > 0 else { return nil }
 
@@ -349,7 +352,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                 for x in 0..<w {
                     let fx = Double(x)
                     var inside = true
-                    for s in sides where s.a * fx + s.b * fy + s.c < -0.5 { inside = false; break }
+                    for s in sides where s.a * fx + s.b * fy + s.c < -0.5 - applyBeyond { inside = false; break }
                     guard inside else { continue }
                     var panel = 0
                     var nearDist = Double.infinity

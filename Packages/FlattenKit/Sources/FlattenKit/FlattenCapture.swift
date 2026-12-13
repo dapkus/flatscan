@@ -67,6 +67,17 @@ public struct FlattenOptions {
     /// Even out the light on the flattened picture, panel by panel, so that bare paper
     /// is one white all over (see Shading.swift). Only when the page's edges were found.
     public var evenShading = true
+    /// Follow the paper's own edge along each side of the outline when trimming the
+    /// flattened picture, so that no table is left where a side is not quite straight
+    /// (see Trim.swift). Off: the outline's straight sides are the trim.
+    public var followPaperEdge = true
+    public var trim = TrimOptions()
+    /// When the page is shaped like a common paper size, make the flattened picture
+    /// exactly that paper's size at the picture's DPI.
+    public var scaleToPaper = true
+    /// Make the flattened page a true rectangle: its four corners go to the corners of
+    /// the picture (the unfolded outline is often a few degrees off square).
+    public var squarePage = true
     public var shading = ShadingOptions()
     /// Also return the picture the edges were looked for in, with the line candidates
     /// and the outline drawn on it (`FlattenResult.edgeDebug`).
@@ -164,6 +175,14 @@ public struct FlattenSummary: Codable, Equatable {
     public var paperShape: String? = nil
     /// That paper's own size, short side then long, millimetres.
     public var paperShapeMM: [Double]? = nil
+    /// Set when the flattened picture was stretched to be exactly the paper `paperShape`
+    /// names: the stretch across and down, as the saved picture lies. `widthMM` and
+    /// `heightMM` are then the paper's; `pageWidthMM` and `pageHeightMM` stay as measured.
+    public var scaledToPaper: [Double]? = nil
+    /// Set when the flattened page was warped to a true rectangle: how far it was from
+    /// one before, as [worst corner's error in degrees, worst difference between
+    /// opposite sides in percent].
+    public var squared: [Double]? = nil
     /// The page's four corners in the photo, as [x, y] in pixels of the still as stored
     /// (sensor orientation, never turned). They go clockwise as seen in the saved
     /// picture, starting from its top-left corner.
@@ -181,6 +200,7 @@ public struct FlattenSummary: Codable, Equatable {
         s.widthMM = heightMM; s.heightMM = widthMM
         s.plainWidthPixels = plainHeightPixels; s.plainHeightPixels = plainWidthPixels
         s.pageWidthMM = pageHeightMM; s.pageHeightMM = pageWidthMM
+        if let f = scaledToPaper, f.count == 2 { s.scaledToPaper = [f[1], f[0]] }
         // The corner now at the top left was at the bottom left.
         if let c = pageCorners, c.count == 4 { s.pageCorners = [c[3], c[0], c[1], c[2]] }
         if let o = pageOutline, let c = pageCorners, c.count == 4, let start = o.firstIndex(of: c[3]) {
@@ -213,6 +233,7 @@ public struct FlattenSummary: Codable, Equatable {
             } else if let name = paperShape, let mm = paperShapeMM, mm.count == 2 {
                 size += String(format: ", shaped like \(name) (%.0f × %.0f mm)", mm[0], mm[1])
             }
+            if scaledToPaper != nil, let name = paperShape { size += ", picture made \(name) size" }
             parts.append(size)
         } else if pageFound == false {
             parts.append("page edges not found")
@@ -674,6 +695,9 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     // run along the picture's. Otherwise it is the fitted region and a wider margin.
     var shown = flatPage?.bounds ?? fit.bounds
     let margin = flatPage != nil ? options.edges.cropMargin : options.margin
+    // With the page found the picture is first made with some table round it, in which
+    // the paper's edge is looked for; it is cropped afterwards (Trim.swift).
+    let workMargin = flatPage != nil ? max(margin, options.trim.workMargin) : margin
     var turn = flatPage?.rotation ?? 0
     if flatPage == nil {
         // No page outline: the fitted region's own axes follow its creases, which may lie
@@ -708,31 +732,42 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             }
         }
     }
-    var layout = makeFlattenLayout(model: model, bounds: shown, dpi: dpi, margin: margin,
+    var layout = makeFlattenLayout(model: model, bounds: shown, dpi: dpi, margin: workMargin,
                                    intrinsics: k, worldToCamera: w2c, rotation: turn)
     if layout.width * layout.height > options.maxOutputPixels {
         dpi = (dpi * (Double(options.maxOutputPixels) / Double(layout.width * layout.height)).squareRoot()).rounded(.down)
         dpi = max(10, dpi)
-        layout = makeFlattenLayout(model: model, bounds: shown, dpi: dpi, margin: margin,
+        layout = makeFlattenLayout(model: model, bounds: shown, dpi: dpi, margin: workMargin,
                                    intrinsics: k, worldToCamera: w2c, rotation: turn)
         notes.append(String(format: "The region is large (%.0f × %.0f cm), so the picture was made at %.0f DPI instead of %.0f.",
                             shown.length * 100, shown.width * 100, dpi, options.dpi))
     }
     var flattened = flattenImage(model: model, layout: layout, still: image, intrinsics: k, worldToCamera: w2c,
                                  background: options.background)
-    if let fp = flatPage, options.evenShading {
-        func px(_ s: Double, _ t: Double) -> Vec2 { let p = layout.pixel(s: s, t: t); return Vec2(p.x, p.y) }
-        let folds = (1..<max(1, model.panelCount)).map { (px(model.arc[$0], 0), px(model.arc[$0], 0.1)) }
-        if let r = evenShading(&flattened, page: fp.corners.map { px($0.x, $0.y) }, creases: folds,
-                               pixelsPerMeter: layout.pixelsPerMeter, options: options.shading) {
+    var scaledToPaper: [Double]?, squared: [Double]?
+    if let fp = flatPage {
+        let across = layout.sAlongX ? fp.lengthAlongS : fp.lengthAlongT
+        let down = layout.sAlongX ? fp.lengthAlongT : fp.lengthAlongS
+        let paper = options.scaleToPaper ? paperSizeByShape(across, down).map { (short: $0.short, long: $0.long) } : nil
+        let done = finishPagePicture(&flattened, layout: &layout, corners: fp.corners,
+                                     creaseS: (1..<max(1, model.panelCount)).map { model.arc[$0] },
+                                     follow: options.followPaperEdge, trimOptions: options.trim,
+                                     whiteOutside: options.edges.whiteOutside,
+                                     shading: options.evenShading ? options.shading : nil, paper: paper,
+                                     square: options.squarePage)
+        if let r = done.shading {
             edgeLog.append("light evened over \(r.panels) panels (creases moved to a jump in brightness: \(r.creasesMoved), added at one: \(r.creasesAdded)); paper was at \(r.paperLevels)")
         }
-    }
-    if let fp = flatPage, options.edges.whiteOutside {
-        paintOutside(&flattened, polygon: fp.corners.map { c in
-            let p = layout.pixel(s: c.x, t: c.y)
-            return Vec2(p.x, p.y)
-        })
+        edgeLog.append(contentsOf: done.notes)
+        edgeLog.append("trim: the paper's edge was seen at \(done.edgeStations) of \(done.stations) stations along the sides")
+        if let f = done.scale {
+            scaledToPaper = [(f.x * 1e4).rounded() / 1e4, (f.y * 1e4).rounded() / 1e4]
+            edgeLog.append(String(format: "picture stretched to the paper's size: %.3f across, %.3f down", f.x, f.y))
+        }
+        if let q = done.squared {
+            squared = [(q.angle * 100).rounded() / 100, (q.sides * 100).rounded() / 100]
+            edgeLog.append(String(format: "page squared: its corners were up to %.1f° off, opposite sides up to %.1f%% apart", q.angle, q.sides))
+        }
     }
     timings.flatten = lap()
 
@@ -842,6 +877,8 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         pageFound: pageLookedFor ? (pageCorners != nil) : nil,
         pageWidthMM: pageWidthMM, pageHeightMM: pageHeightMM, pageConfidence: pageConfidence,
         paperSize: paperSize, paperShape: paperShape, paperShapeMM: paperShapeMM,
+        scaledToPaper: scaledToPaper,
+        squared: squared,
         pageCorners: pageCorners, pageOutline: pageOutline)
     return FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,
                          summary: summary, model: model, plainModel: plainModel, worldToCamera: w2c,

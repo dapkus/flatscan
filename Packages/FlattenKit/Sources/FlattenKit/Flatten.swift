@@ -20,9 +20,20 @@ public struct FlattenLayout: Equatable {
     /// sides when its edges were found, else to the photo's own axes. `bounds` is a box
     /// in the turned coordinates s′ = s·cos + t·sin, t′ = −s·sin + t·cos.
     public var rotation = 0.0
+    /// The picture's stretch along x and y after it was laid out at `pixelsPerMeter`:
+    /// other than 1 only when the picture was made a named paper's exact size.
+    public var xScale = 1.0
+    public var yScale = 1.0
+    /// Set when the picture was warped after it was laid out (the page made a true
+    /// rectangle): the 3 × 3 projective map, row by row, from the laid-out picture's
+    /// pixels to the saved picture's, and its inverse.
+    public var warp: [Double]? = nil
+    public var unwarp: [Double]? = nil
 
-    public func flat(x: Double, y: Double) -> (s: Double, t: Double) {
-        let along = (x + 0.5) / pixelsPerMeter, down = (y + 0.5) / pixelsPerMeter
+    public func flat(x x0: Double, y y0: Double) -> (s: Double, t: Double) {
+        var x = x0, y = y0
+        if let h = unwarp, h.count == 9 { (x, y) = applyHomography(h, x0, y0) }
+        let along = (x + 0.5) / (pixelsPerMeter * xScale), down = (y + 0.5) / (pixelsPerMeter * yScale)
         let ps = sAlongX ? along : down, pt = sAlongX ? down : along
         let s = sSign > 0 ? bounds.sMin + ps : bounds.sMax - ps
         let t = tSign > 0 ? bounds.tMin + pt : bounds.tMax - pt
@@ -36,9 +47,31 @@ public struct FlattenLayout: Equatable {
             let c = cos(rotation), sn = sin(rotation)
             s = s0 * c + t0 * sn; t = -s0 * sn + t0 * c
         }
-        let ps = (sSign > 0 ? s - bounds.sMin : bounds.sMax - s) * pixelsPerMeter - 0.5
-        let pt = (tSign > 0 ? t - bounds.tMin : bounds.tMax - t) * pixelsPerMeter - 0.5
-        return sAlongX ? (ps, pt) : (pt, ps)
+        let ps = (sSign > 0 ? s - bounds.sMin : bounds.sMax - s) * pixelsPerMeter
+        let pt = (tSign > 0 ? t - bounds.tMin : bounds.tMax - t) * pixelsPerMeter
+        let p = sAlongX ? (ps * xScale - 0.5, pt * yScale - 0.5) : (pt * xScale - 0.5, ps * yScale - 0.5)
+        if let h = warp, h.count == 9 { return applyHomography(h, p.0, p.1) }
+        return p
+    }
+
+    /// The layout of this picture cut down to `width` by `height` pixels from (x, y).
+    /// For a picture not yet stretched.
+    public func cropped(x: Int, y: Int, width cw: Int, height ch: Int) -> FlattenLayout {
+        var l = self
+        let ppm = pixelsPerMeter
+        func cut(_ lo: inout Double, _ hi: inout Double, sign: Double, from: Int, count: Int) {
+            if sign > 0 { lo += Double(from) / ppm; hi = lo + Double(count) / ppm }
+            else { hi -= Double(from) / ppm; lo = hi - Double(count) / ppm }
+        }
+        if sAlongX {
+            cut(&l.bounds.sMin, &l.bounds.sMax, sign: sSign, from: x, count: cw)
+            cut(&l.bounds.tMin, &l.bounds.tMax, sign: tSign, from: y, count: ch)
+        } else {
+            cut(&l.bounds.tMin, &l.bounds.tMax, sign: tSign, from: x, count: cw)
+            cut(&l.bounds.sMin, &l.bounds.sMax, sign: sSign, from: y, count: ch)
+        }
+        l.width = cw; l.height = ch
+        return l
     }
 }
 

@@ -1,0 +1,271 @@
+import XCTest
+@testable import FlattenKit
+
+/// The trim of the flattened picture: it follows the paper's edge where a side is not
+/// straight, never cuts print that runs to the edge, and makes the picture a named
+/// paper's exact size.
+final class TrimTests: XCTestCase {
+    private let ppm = 150 / 0.0254
+    private let wood: (UInt8, UInt8, UInt8) = (150, 105, 60)
+    private let paper: (UInt8, UInt8, UInt8) = (235, 235, 232)
+
+    private func mm(_ v: Double) -> Int { Int((v * ppm / 1000).rounded()) }
+
+    /// A wooden table with a sheet on it. The sheet's box is (x0, y0, x1, y1) in pixels;
+    /// right of `kinkX` its top edge lies `kink` pixels lower (a kink at a crease).
+    private func scene(width: Int, height: Int, box: (Int, Int, Int, Int), kinkX: Int, kink: Int,
+                       band: (UInt8, UInt8, UInt8)? = nil, bandWidth: Int = 0) -> RGB8Image {
+        var im = RGB8Image(width: width, height: height, fill: wood)
+        var seed: UInt64 = 7
+        func noise() -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % 9) - 4 }
+        for y in 0..<height {
+            for x in 0..<width {
+                let top = box.1 + (x >= kinkX ? kink : 0)
+                let inPage = x >= box.0 && x < box.2 && y >= top && y < box.3
+                var c = inPage ? paper : wood
+                if inPage, let b = band, x < box.0 + bandWidth { c = b }
+                let n = noise()
+                im.setPixel(x, y, (UInt8(max(0, min(255, Int(c.0) + n))), UInt8(max(0, min(255, Int(c.1) + n))),
+                                   UInt8(max(0, min(255, Int(c.2) + n)))))
+            }
+        }
+        return im
+    }
+
+    private func isWood(_ c: (UInt8, UInt8, UInt8)) -> Bool {
+        abs(Int(c.0) - 150) < 25 && abs(Int(c.1) - 105) < 25 && abs(Int(c.2) - 60) < 25
+    }
+
+    func testTrimFollowsASideThatKinksAtACrease() throws {
+        let m = mm(10)
+        let w = mm(120) + 2 * m, h = mm(90) + 2 * m
+        let box = (m, m, w - m, h - m)
+        let kink = mm(2.5)
+        let image = scene(width: w, height: h, box: box, kinkX: w / 2, kink: kink)
+        // The outline: straight, its top side half-way between the two levels.
+        let top = Double(box.1) + Double(kink) / 2
+        let quad = [Vec2(Double(box.0), top), Vec2(Double(box.2), top), Vec2(Double(box.2), Double(box.3)), Vec2(Double(box.0), Double(box.3))]
+
+        func leftover(follow: Bool) throws -> (wood: Int, lost: Int) {
+            var o = TrimOptions()
+            if !follow { o.minValidShare = 2 }
+            var im = image
+            let trim = try XCTUnwrap(findPageTrim(im, page: quad, pixelsPerMeter: ppm, options: o))
+            _ = paintOutside(&im, trim: trim)
+            var woodLeft = 0, lost = 0
+            for y in 0..<h {
+                for x in 0..<w {
+                    let c = im.pixel(x, y)
+                    if isWood(c) { woodLeft += 1 }
+                    let t = box.1 + (x >= w / 2 ? kink : 0)
+                    // Paper more than half a millimetre inside its true edge must stay.
+                    let e = mm(0.6)
+                    if x >= box.0 + e, x < box.2 - e, y >= t + e, y < box.3 - e, abs(x - w / 2) > mm(4), c == (255, 255, 255) { lost += 1 }
+                }
+            }
+            return (woodLeft, lost)
+        }
+        let straight = try leftover(follow: false)
+        let followed = try leftover(follow: true)
+        // Straight sides leave the sliver of table above the lower half (and cut the
+        // upper half's paper); following the edge leaves next to none of either.
+        XCTAssertGreaterThan(straight.wood, mm(50) * mm(1), "the straight trim should leave table: \(straight)")
+        XCTAssertLessThan(followed.wood, mm(8) * mm(1), "table left: \(followed)")
+        XCTAssertEqual(followed.lost, 0, "paper painted over")
+        XCTAssertGreaterThan(straight.lost, 0)
+    }
+
+    func testPrintThatRunsToTheEdgeIsKept() throws {
+        // Room for the outline (set outside the paper below) and the reach beyond it.
+        let m = mm(13)
+        let w = mm(120) + 2 * m, h = mm(90) + 2 * m
+        let box = (m, m, w - m, h - m)
+        let band: (UInt8, UInt8, UInt8) = (30, 60, 140)
+        let bandWidth = mm(15)
+        var im = scene(width: w, height: h, box: box, kinkX: w, kink: 0, band: band, bandWidth: bandWidth)
+        // The outline sits a millimetre and a half outside the paper on the band's side.
+        let off = Double(mm(1.5))
+        let quad = [Vec2(Double(box.0) - off, Double(box.1)), Vec2(Double(box.2), Double(box.1)),
+                    Vec2(Double(box.2), Double(box.3)), Vec2(Double(box.0) - off, Double(box.3))]
+        let trim = try XCTUnwrap(findPageTrim(im, page: quad, pixelsPerMeter: ppm))
+        _ = paintOutside(&im, trim: trim)
+        var kept = 0, total = 0, woodLeft = 0
+        for y in (box.1 + mm(1))..<(box.3 - mm(1)) {
+            for x in 0..<(box.0 + bandWidth) {
+                let c = im.pixel(x, y)
+                if isWood(c) { woodLeft += 1 }
+                guard x >= box.0 + mm(0.6) else { continue }
+                total += 1
+                if abs(Int(c.2) - 140) < 25 && Int(c.0) < 70 { kept += 1 }
+            }
+        }
+        XCTAssertEqual(kept, total, "the band was cut")
+        XCTAssertLessThan(woodLeft, (box.3 - box.1) * 2, "table left beside the band")
+    }
+
+    func testAPageAmongOtherThingsKeepsItsStraightSides() throws {
+        // No one plain surface outside: stripes of several colours. Nothing is followed.
+        let m = mm(10)
+        let w = mm(120) + 2 * m, h = mm(90) + 2 * m
+        var im = RGB8Image(width: w, height: h)
+        let colours: [(UInt8, UInt8, UInt8)] = [(200, 40, 40), (40, 160, 60), (240, 220, 60), (60, 60, 200), (120, 120, 120)]
+        for y in 0..<h {
+            for x in 0..<w {
+                let inPage = x >= m && x < w - m && y >= m && y < h - m
+                im.setPixel(x, y, inPage ? paper : colours[((x / mm(7)) + (y / mm(5))) % colours.count])
+            }
+        }
+        let quad = [Vec2(Double(m) + 3, Double(m) + 3), Vec2(Double(w - m) - 3, Double(m) + 3),
+                    Vec2(Double(w - m) - 3, Double(h - m) - 3), Vec2(Double(m) + 3, Double(h - m) - 3)]
+        let trim = try XCTUnwrap(findPageTrim(im, page: quad, pixelsPerMeter: ppm))
+        for s in trim.sides { XCTAssertEqual(s.offsets.max(), 0); XCTAssertEqual(s.offsets.min(), 0) }
+    }
+
+    func testASkewedPageIsMadeATrueRectangle() throws {
+        // A Letter page whose unfolded outline came out a little off square: the right
+        // side 4% longer than the left, the top leaning. A ruled line runs across it.
+        let margin = 0.012
+        let q = [Vec2(0, 0.004), Vec2(0.2794, -0.002), Vec2(0.2794, 0.2159 + 0.0026), Vec2(0, 0.2159 - 0.002)]
+        let w = Int(((0.2794 + 2 * margin) * ppm).rounded()), h = Int(((0.2159 + 2 * margin) * ppm).rounded())
+        func make() -> (RGB8Image, FlattenLayout) {
+            var im = RGB8Image(width: w, height: h, fill: wood)
+            let layout = FlattenLayout(bounds: FlatBounds(sMin: -margin, sMax: 0.2794 + margin, tMin: -margin, tMax: 0.2159 + margin),
+                                       pixelsPerMeter: ppm, sAlongX: true, sSign: 1, tSign: 1, width: w, height: h)
+            // The line from a third of the way down the left side to a third down the right.
+            let a = Vec2(q[0].x + (q[3].x - q[0].x) / 3, q[0].y + (q[3].y - q[0].y) / 3)
+            let b = Vec2(q[1].x + (q[2].x - q[1].x) / 3, q[1].y + (q[2].y - q[1].y) / 3)
+            for y in 0..<h {
+                for x in 0..<w {
+                    let f = layout.flat(x: Double(x), y: Double(y))
+                    var inside = true
+                    for k in 0..<4 {
+                        let c = q[k], d = q[(k + 1) % 4]
+                        if (d.x - c.x) * (f.t - c.y) - (d.y - c.y) * (f.s - c.x) < 0 { inside = false }
+                    }
+                    guard inside else { continue }
+                    let lineT = a.y + (b.y - a.y) * (f.s - a.x) / (b.x - a.x)
+                    im.setPixel(x, y, abs(f.t - lineT) < 0.0006 && f.s > 0.01 && f.s < 0.27 ? (20, 20, 20) : paper)
+                }
+            }
+            return (im, layout)
+        }
+        var (image, layout) = make()
+        let done = finishPagePicture(&image, layout: &layout, corners: q, creaseS: [], follow: true,
+                                     trimOptions: TrimOptions(), whiteOutside: true, shading: nil,
+                                     paper: (short: 0.2159, long: 0.2794))
+        let sq = try XCTUnwrap(done.squared)
+        XCTAssertEqual(sq.angle, 1.5, accuracy: 0.6)
+        XCTAssertEqual(sq.sides, 4, accuracy: 1)
+        XCTAssertEqual(image.width, 1650)
+        XCTAssertEqual(image.height, 1275)
+        // Paper reaches all four corners of the picture: none is table or painted white.
+        func isPaper(_ c: (UInt8, UInt8, UInt8)) -> Bool { abs(Int(c.0) - 235) < 8 && abs(Int(c.2) - 232) < 8 }
+        for (x, y) in [(5, 5), (1644, 5), (1644, 1269), (5, 1269)] {
+            XCTAssertTrue(isPaper(image.pixel(x, y)), "corner (\(x), \(y)) is \(image.pixel(x, y))")
+        }
+        // The layout follows the warp: the sheet's corners are the picture's.
+        let c0 = layout.pixel(s: q[0].x, t: q[0].y), c2 = layout.pixel(s: q[2].x, t: q[2].y)
+        XCTAssertEqual(c0.x, -0.5, accuracy: 3); XCTAssertEqual(c0.y, -0.5, accuracy: 3)
+        XCTAssertEqual(c2.x, 1649.5, accuracy: 3); XCTAssertEqual(c2.y, 1274.5, accuracy: 3)
+        let back = layout.flat(x: c2.x, y: c2.y)
+        XCTAssertEqual(back.s, q[2].x, accuracy: 1e-6); XCTAssertEqual(back.t, q[2].y, accuracy: 1e-6)
+        // The ruled line is still straight, and now level: a third of the way down.
+        func lineY(_ x: Int) -> Double {
+            var sum = 0.0, n = 0.0
+            for y in 0..<image.height where image.pixel(x, y).0 < 120 { sum += Double(y); n += 1 }
+            return n > 0 ? sum / n : -1
+        }
+        let l = lineY(200), m = lineY(825), r = lineY(1450)
+        XCTAssertGreaterThan(l, 0)
+        XCTAssertEqual(m, (l + r) / 2, accuracy: 1.0, "the line bent")
+        XCTAssertEqual(l, r, accuracy: 3, "the line is not level")
+        XCTAssertEqual(m, 1275 / 3, accuracy: 6)
+
+        // Switched off, the page keeps its skew: a corner of the picture is not paper.
+        var (plain, l2) = make()
+        let off = finishPagePicture(&plain, layout: &l2, corners: q, creaseS: [], follow: true,
+                                    trimOptions: TrimOptions(), whiteOutside: true, shading: nil,
+                                    paper: (short: 0.2159, long: 0.2794), square: false)
+        XCTAssertNil(off.squared)
+        XCTAssertNil(l2.warp)
+        let cornersPaper = [(5, 5), (plain.width - 6, 5), (plain.width - 6, plain.height - 6), (5, plain.height - 6)]
+            .filter { isPaper(plain.pixel($0.0, $0.1)) }.count
+        XCTAssertLessThan(cornersPaper, 4)
+    }
+
+    func testPictureIsMadeThePapersExactSize() throws {
+        // A Letter page that measured 3% big, lying wide, with table round it.
+        let pw = 0.2794 * 1.03, ph = 0.2159 * 1.03, margin = 0.010
+        let w = Int(((pw + 2 * margin) * ppm).rounded()), h = Int(((ph + 2 * margin) * ppm).rounded())
+        let x0 = Int((margin * ppm).rounded()), y0 = x0
+        let x1 = x0 + Int((pw * ppm).rounded()), y1 = y0 + Int((ph * ppm).rounded())
+        var image = scene(width: w, height: h, box: (x0, y0, x1, y1), kinkX: w, kink: 0)
+        var layout = FlattenLayout(bounds: FlatBounds(sMin: -margin, sMax: pw + margin, tMin: -margin, tMax: ph + margin),
+                                   pixelsPerMeter: ppm, sAlongX: true, sSign: 1, tSign: 1, width: w, height: h)
+        let corners = [Vec2(0, 0), Vec2(pw, 0), Vec2(pw, ph), Vec2(0, ph)]
+        let done = finishPagePicture(&image, layout: &layout, corners: corners, creaseS: [], follow: true,
+                                     trimOptions: TrimOptions(), whiteOutside: true, shading: nil,
+                                     paper: (short: 0.2159, long: 0.2794))
+        XCTAssertEqual(image.width, 1650)
+        XCTAssertEqual(image.height, 1275)
+        XCTAssertEqual(layout.width, 1650)
+        XCTAssertEqual(layout.height, 1275)
+        let f = try XCTUnwrap(done.scale)
+        XCTAssertEqual(f.x, 1 / 1.03, accuracy: 0.004)
+        XCTAssertEqual(f.y, 1 / 1.03, accuracy: 0.004)
+        // The layout still says where the sheet's corners are in the picture, and back.
+        let a = layout.pixel(s: 0, t: 0), b = layout.pixel(s: pw, t: ph)
+        XCTAssertEqual(a.x, -0.5, accuracy: 2.5); XCTAssertEqual(a.y, -0.5, accuracy: 2.5)
+        XCTAssertEqual(b.x, 1649.5, accuracy: 2.5); XCTAssertEqual(b.y, 1274.5, accuracy: 2.5)
+        let back = layout.flat(x: b.x, y: b.y)
+        XCTAssertEqual(back.s, pw, accuracy: 1e-9); XCTAssertEqual(back.t, ph, accuracy: 1e-9)
+        // No table in it.
+        var woodLeft = 0
+        for y in 0..<image.height { for x in 0..<image.width where isWood(image.pixel(x, y)) { woodLeft += 1 } }
+        XCTAssertLessThan(woodLeft, 2 * (image.width + image.height))
+
+        // Without a paper named, the picture is the page as measured.
+        var again = scene(width: w, height: h, box: (x0, y0, x1, y1), kinkX: w, kink: 0)
+        var l2 = FlattenLayout(bounds: FlatBounds(sMin: -margin, sMax: pw + margin, tMin: -margin, tMax: ph + margin),
+                               pixelsPerMeter: ppm, sAlongX: true, sSign: 1, tSign: 1, width: w, height: h)
+        let plain = finishPagePicture(&again, layout: &l2, corners: corners, creaseS: [], follow: true,
+                                      trimOptions: TrimOptions(), whiteOutside: true, shading: nil, paper: nil)
+        XCTAssertNil(plain.scale)
+        XCTAssertEqual(Double(again.width), pw * ppm, accuracy: 6)
+        XCTAssertEqual(Double(again.height), ph * ppm, accuracy: 6)
+    }
+
+    func testFlattenedPageIsExactLetter() throws {
+        var cfg = SyntheticConfig()
+        cfg.sheet = .letter(foldAnglesDeg: [])
+        cfg.scene = .desk()
+        cfg.tiltDeg = 12; cfg.distance = 0.40; cfg.seed = 1
+        cfg.frameCount = 6; cfg.noiseSigma = 0.003
+        cfg.stillWidth = 1008; cfg.stillHeight = 756
+        let cap = makeSyntheticCapture(cfg)
+        var options = FlattenOptions()
+        options.dpi = 100
+        let maps = cap.depthMaps
+        let r = try flattenCapture(manifest: cap.manifest, still: try XCTUnwrap(cap.still), stillIndex: 0,
+                                   options: options, depth: { maps[$0.index] })
+        let s = r.summary
+        XCTAssertEqual(s.paperShape, "Letter")
+        XCTAssertEqual([s.widthPixels, s.heightPixels].sorted(), [850, 1100])
+        XCTAssertEqual([s.widthMM, s.heightMM].sorted()[0], 215.9, accuracy: 0.01)
+        XCTAssertEqual([s.widthMM, s.heightMM].sorted()[1], 279.4, accuracy: 0.01)
+        XCTAssertEqual(r.flattened.width, s.widthPixels)
+        XCTAssertEqual(r.layout.width, s.widthPixels)
+        let f = try XCTUnwrap(s.scaledToPaper)
+        XCTAssertEqual(f.count, 2)
+        for v in f { XCTAssertEqual(v, 1, accuracy: 0.03) }
+        XCTAssertTrue(s.plainWords.contains("picture made Letter size") || s.paperSize == "Letter", s.plainWords)
+        let turned = s.turnedClockwise()
+        XCTAssertEqual(turned.scaledToPaper, [f[1], f[0]])
+
+        options.scaleToPaper = false
+        let u = try flattenCapture(manifest: cap.manifest, still: try XCTUnwrap(cap.still), stillIndex: 0,
+                                   options: options, depth: { maps[$0.index] })
+        XCTAssertNil(u.summary.scaledToPaper)
+        XCTAssertEqual(u.layout.xScale, 1)
+    }
+}
