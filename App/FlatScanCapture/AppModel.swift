@@ -71,6 +71,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var uploadStatusIsError = false
 
     /// Run the flattener on each capture as soon as it is written.
+    /// Experimental: flatten through the flexible net (slower; better on curled pages).
+    @Published var finePass: Bool = UserDefaults.standard.bool(forKey: "finePass") {
+        didSet { UserDefaults.standard.set(finePass, forKey: "finePass") }
+    }
     @Published var flattenAfterCapture: Bool {
         didSet { UserDefaults.standard.set(flattenAfterCapture, forKey: AppModel.flattenAfterCaptureKey) }
     }

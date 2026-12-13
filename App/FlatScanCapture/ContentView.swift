@@ -318,6 +318,7 @@ struct ContentView: View {
             }
 
             Toggle("Flatten after capture", isOn: $model.flattenAfterCapture)
+            Toggle("Fine pass (experimental, for curled pages)", isOn: $model.finePass)
 
             copyFolderRow
 

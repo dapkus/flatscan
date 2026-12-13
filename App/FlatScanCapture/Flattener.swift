@@ -144,7 +144,19 @@ enum Flattener {
                 throw FlattenerError.cannotDecode(still.imageFile)
             }
 
-            let options = FlattenKit.FlattenOptions()
+            var options = FlattenKit.FlattenOptions()
+            // Experimental fine pass: a flexible net shaped by depth and by the photo.
+            // A paper picked on the capture screen holds its sides to that size.
+            if UserDefaults.standard.bool(forKey: "finePass") {
+                options.sheetMesh = true
+                switch capture.manifest.paper {
+                case "Letter": options.mesh.paper = (0.2159, 0.2794)
+                case "A4": options.mesh.paper = (0.210, 0.297)
+                case "Legal": options.mesh.paper = (0.2159, 0.3556)
+                case "Half Letter": options.mesh.paper = (0.1397, 0.2159)
+                default: break
+                }
+            }
             let result = try FlattenKit.flattenCapture(folder: captureFolder,
                                                        still: photo.image,
                                                        stillIndex: still.index,

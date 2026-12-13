@@ -85,6 +85,11 @@ size to the flattener and records no answer. The app remembers the last
 choice. The size you pick is the answer key: it lets us check the measured size, and later train a
 filter that decides when to trust the page's shape.
 
+"Fine pass (experimental)" flattens through a flexible net shaped by the depth
+and by the photo's print and edges (`SheetMesh.swift`). It is off by default.
+Try it on curled or crumpled pages. With it on, a paper picked under Paper
+also holds the page to that size, which steadies a curled sheet.
+
 Each capture is a folder under the app's `Documents/Captures/`. Copy the
 folders to the Mac with Finder (select the phone, open the Files tab, drag out
 `Captures`) or with the Files app (On My iPhone, FlatScan Capture, Captures).
