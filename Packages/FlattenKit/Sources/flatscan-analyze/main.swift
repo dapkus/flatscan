@@ -380,6 +380,21 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if let m = s.sheetMesh {
             print("  mesh: \(m.nodes) nodes, \(m.rounds) rounds, \(m.seconds) s; depth points \(m.startRmsMM) -> \(m.residualRmsMM) mm from the surface; \(m.grownPoints) points beyond the outline; sides moved (mm) \(m.sidesMovedMM); stretch \(m.worstStretchPercent)%; picture moved \(m.pictureShiftRmsMM) mm RMS, \(m.pictureShiftMaxMM) mm at most")
         }
+        if let path = flags["--mesh-dump"], let m = r.mesh,
+           let entry = capture.manifest.stills.first(where: { $0.index == index }) {
+            // The net as numbers, for drawing: each node in world metres and in photo pixels.
+            let k = entry.intrinsics(forWidth: image!.width, height: image!.height, pixelCenterOffset: fo.analysis.pixelCenterOffset)
+            var world: [[Double]] = [], pixel: [[Double]] = []
+            for n in m.nodes {
+                world.append([n.x, n.y, n.z])
+                let uv = k.project(r.worldToCamera.transformPoint(n))
+                pixel.append(uv.map { [$0.x, $0.y] } ?? [-1, -1])
+            }
+            let dump: [String: Any] = ["nx": m.nx, "ny": m.ny, "spacing": m.spacing, "world": world, "pixel": pixel,
+                                       "photoWidth": image!.width, "photoHeight": image!.height]
+            try JSONSerialization.data(withJSONObject: dump).write(to: URL(fileURLWithPath: path))
+            print("  mesh: wrote \(path)")
+        }
         if let e = t.edges { print(String(format: "  of which edge finding: %.3f", e)) }
         for w in s.warnings { print("  warning: \(w)") }
         for n in s.notes { print("  note: \(n)") }
