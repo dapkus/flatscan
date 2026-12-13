@@ -63,9 +63,9 @@ final class PageEdgeTests: XCTestCase {
         let sides = [try XCTUnwrap(s.pageWidthMM), try XCTUnwrap(s.pageHeightMM)].sorted()
         XCTAssertEqual(sides[0], 215.9, accuracy: 2.5, file: file, line: line)
         XCTAssertEqual(sides[1], 279.4, accuracy: 2.5, file: file, line: line)
-        // The pictures are the page and a small margin.
-        XCTAssertEqual([s.widthMM, s.heightMM].max() ?? 0, 279.4 + 8, accuracy: 5, file: file, line: line)
-        XCTAssertEqual([s.widthMM, s.heightMM].min() ?? 0, 215.9 + 8, accuracy: 5, file: file, line: line)
+        // The pictures are the page and no more.
+        XCTAssertEqual([s.widthMM, s.heightMM].max() ?? 0, 279.4, accuracy: 4, file: file, line: line)
+        XCTAssertEqual([s.widthMM, s.heightMM].min() ?? 0, 215.9, accuracy: 4, file: file, line: line)
         // The folds are the sheet's own, measured from the page's edge.
         let spec = cap.sheet.spec
         XCTAssertEqual(s.panelCount, spec.foldAnglesDeg.count + 1, file: file, line: line)

@@ -675,8 +675,14 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         notes.append(String(format: "The region is large (%.0f × %.0f cm), so the picture was made at %.0f DPI instead of %.0f.",
                             shown.length * 100, shown.width * 100, dpi, options.dpi))
     }
-    let flattened = flattenImage(model: model, layout: layout, still: image, intrinsics: k, worldToCamera: w2c,
+    var flattened = flattenImage(model: model, layout: layout, still: image, intrinsics: k, worldToCamera: w2c,
                                  background: options.background)
+    if let fp = flatPage, options.edges.whiteOutside {
+        paintOutside(&flattened, polygon: fp.corners.map { c in
+            let p = layout.pixel(s: c.x, t: c.y)
+            return Vec2(p.x, p.y)
+        })
+    }
     timings.flatten = lap()
 
     // MARK: plain
@@ -894,4 +900,39 @@ public func paperSizeByShape(_ a: Double, _ b: Double, ratioTolerance: Double = 
     }
     guard fits.count == 1, let p = fits.first else { return nil }
     return (p.name, p.short, p.long)
+}
+
+/// Paints every pixel outside a convex four-sided outline (pixel coordinates, either
+/// winding) white. Pixels within half a pixel of a side are left alone.
+func paintOutside(_ image: inout RGB8Image, polygon: [Vec2]) {
+    guard polygon.count == 4 else { return }
+    var area = 0.0
+    for i in 0..<4 {
+        let a = polygon[i], b = polygon[(i + 1) % 4]
+        area += a.x * b.y - b.x * a.y
+    }
+    guard abs(area) > 1 else { return }
+    let sign = area > 0 ? 1.0 : -1.0
+    // Each side as a·x + b·y + c, positive inside, in pixels.
+    var sides: [(a: Double, b: Double, c: Double)] = []
+    for i in 0..<4 {
+        let p = polygon[i], q = polygon[(i + 1) % 4]
+        let dx = q.x - p.x, dy = q.y - p.y
+        let len = (dx * dx + dy * dy).squareRoot()
+        guard len > 0 else { return }
+        let a = -dy / len * sign, b = dx / len * sign
+        sides.append((a, b, -(a * p.x + b * p.y)))
+    }
+    for y in 0..<image.height {
+        let py = Double(y)
+        for x in 0..<image.width {
+            let px = Double(x)
+            var outside = false
+            for s in sides where s.a * px + s.b * py + s.c < -0.5 { outside = true; break }
+            if outside {
+                let i = (y * image.width + x) * 3
+                image.pixels[i] = 255; image.pixels[i + 1] = 255; image.pixels[i + 2] = 255
+            }
+        }
+    }
 }

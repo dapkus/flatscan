@@ -44,8 +44,11 @@ public struct PageEdgeOptions {
     public var minConfidence = 0.5
     /// Depth points nearer than this to the outline found are left out of the fit, meters.
     public var shrink = 0.004
-    /// Paper shown beyond the page's edges in the pictures, meters.
-    public var cropMargin = 0.004
+    /// What lies beyond the page's edges shown in the pictures, meters.
+    public var cropMargin = 0.0
+    /// Paint what lies outside the page's outline in the flattened picture white, so no
+    /// table shows where the page's sides are not quite straight.
+    public var whiteOutside = true
     /// Line candidates kept on each of the four sides.
     public var candidatesPerSide = 28
     /// How far a side may wander from its straight line (a folded page), meters.
