@@ -59,6 +59,13 @@ public struct PageEdgeOptions {
     public var reliefBand = 0.10
     /// A page size is named when both sides are within this of it, meters.
     public var paperSizeTolerance = 0.004
+    /// The search is run twice, the second time on the plane of the outline first found.
+    /// With this on, the second places the first's outline and does not choose again.
+    public var secondSearchKeepsTheFirst = true
+    /// In the unfolded sheet, a side not found close to where the first search put it is
+    /// looked for up to 16 mm off, when the outline is not a rectangle; what is found is
+    /// kept only if it makes the outline more nearly one.
+    public var wideSideSearch = true
     public init() {}
 }
 
@@ -457,8 +464,16 @@ private struct LineCandidate {
 }
 
 /// Looks for the page in the rectified photo. `heights` is optional depth evidence.
+///
+/// `prior` is an outline already chosen in another picture of the same scene (the first
+/// search, on the plane of the middle of the view), as pixels of this picture. Two
+/// searches that each weigh a whole page against the page cut short at a line of print
+/// can come down on different sides, on score differences of a hundredth. So with a
+/// prior: if this search takes the same outline, its sides are the lines nearest the
+/// prior's; if it takes a smaller one, the prior stands; if it takes a larger one, or
+/// nothing here is close to the prior or scores near the best, this search's stands.
 func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdgeOptions,
-                     wantDebug: Bool) -> PageSearch {
+                     wantDebug: Bool, prior: [Vec2]? = nil) -> PageSearch {
     var result = PageSearch()
     let w = rect.width, h = rect.height, n = w * h
     let scale = rect.pixelsPerMeter / 1000        // pixels per millimetre
@@ -1086,6 +1101,51 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             result.log.append(String(format: "  the first choice looks cut short; taking the longer outline (score %.3f, not %.3f)", b.score, pick.score))
             pick = b
         }
+        // The outline the first search chose, as it lies in this picture: of the outlines
+        // that come near all four of its corners, the nearest.
+        if let prior = prior, prior.count == 4 {
+            let reach = 6 * scale
+            func miss(_ s: Scored) -> (worst: Double, sum: Double) {
+                var worst = 0.0, sum = 0.0
+                for p in prior {
+                    var d = Double.infinity
+                    for c in s.corners { d = min(d, ((c.x + cx - p.x) * (c.x + cx - p.x) + (c.y + cy - p.y) * (c.y + cy - p.y)).squareRoot()) }
+                    worst = max(worst, d); sum += d
+                }
+                return (worst, sum)
+            }
+            var bestMiss = Double.infinity
+            var nearest: Scored?
+            for s in scored {
+                guard s.score >= pick.score - 0.08 else { break }
+                let m = miss(s)
+                guard m.worst <= reach, m.sum < bestMiss, cliffCells(s) < 10 else { continue }
+                bestMiss = m.sum; nearest = s
+            }
+            if let s = nearest {
+                let off = bestMiss / 4 / scale
+                if miss(pick).worst <= reach {
+                    // The same outline both times. Of the lines a millimetre or two apart
+                    // that could be its sides, take those nearest the first search's.
+                    result.log.append(String(format: "  the outline of the first search is here (corners %.1f mm off on average, score %.3f)", off, s.score))
+                    pick = s
+                } else if s.area > pick.area * 1.05 {
+                    // The two searches disagree, and the first one's outline is the larger.
+                    // An outline that is a whole page cut short at a line of print is the
+                    // usual wrong answer, and the two score within a few hundredths of each
+                    // other, so which one a search takes can turn on noise. A larger outline
+                    // that won a whole search, has no step in height inside it and still
+                    // scores close to the best here is the page.
+                    result.log.append(String(format: "  this search would cut the first one's outline short (%.0f cm², not %.0f; score %.3f, not %.3f); the first stands",
+                                             pick.area * 1e4, s.area * 1e4, pick.score, s.score))
+                    pick = s
+                } else {
+                    result.log.append(String(format: "  the first search's outline is here too (score %.3f), but this search finds a larger or better one (score %.3f)", s.score, pick.score))
+                }
+            } else {
+                result.log.append("  nothing here matches the outline of the first search; choosing afresh")
+            }
+        }
         // For the log: the best few outlines that are really different from each other.
         var shown: [Scored] = []
         for s in scored {
@@ -1280,7 +1340,7 @@ struct FlatPage {
 /// Step 5: looks for each side again in the unfolded sheet, where it is straight, in a
 /// narrow band about where the first search put it. The photo is read at full detail.
 func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RGB8Image, intrinsics k: Intrinsics,
-                      worldToCamera w2c: Mat4, log: inout [String]) -> FlatPage {
+                      worldToCamera w2c: Mat4, wideSearch: Bool = false, log: inout [String]) -> FlatPage {
     // Where each corner is on the sheet: follow its ray from the camera to the model.
     var flat: [Vec2] = coarse.cornersWorld.map { c in
         if let hit = model.intersect(rayOrigin: eye, direction: c - eye) { return Vec2(hit.s, hit.t) }
@@ -1309,26 +1369,25 @@ func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RG
     // page's sides may be turned a little more, where the fold fit is a little off.
     var folding = 0.0
     for j in 1..<max(1, model.panelCount) { folding += abs(model.foldAngleDeg(crease: j)) }
-    let reach = 0.004
-    let maxTurnDeg = min(3.0, 1.0 + 0.07 * folding)
     let du = 0.001, dv = 0.00025
-    let nv = Int((2 * reach / dv).rounded()) + 1
-    for i in 0..<4 {
+    /// The side from corner i to the next as it stands (`found` false), or as found
+    /// again within `reach` of there, turned by `maxTurnDeg` at most.
+    func side(_ i: Int, reach: Double, maxTurnDeg: Double, wide: Bool) -> (line: Line, found: Bool) {
+        let nv = Int((2 * reach / dv).rounded()) + 1
         let a = flat[i], b = flat[(i + 1) % 4]
         let len = ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot()
-        guard len > 0.02 else { lines.append(Line(px: a.x, py: a.y, dx: 1, dy: 0)); continue }
+        guard len > 0.02 else { return (Line(px: a.x, py: a.y, dx: 1, dy: 0), false) }
         let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
         // Normal pointing out of the page.
         var nx = -uy, ny = ux
         if nx * (mid.x - a.x) + ny * (mid.y - a.y) > 0 { nx = -nx; ny = -ny }
         var line = Line(px: a.x, py: a.y, dx: ux, dy: uy)
-        defer { lines.append(line) }
         let skip = max(0.008, 0.05 * len)
         let nu = Int(((len - 2 * skip) / du).rounded(.down))
-        guard nu >= 30 else { continue }
+        guard nu >= 30 else { return (line, false) }
         // Edge points: across each cut through the side, where the colour changes most.
         var pts: [(u: Int, v: Int)] = []
-        var cutsSeen = 0
+        var cutsSeen = 0, cutsWithEdge = 0
         var profile = [(Double, Double, Double)?](repeating: nil, count: nv)
         var g = [Double](repeating: 0, count: nv)
         for iu in 0..<nu {
@@ -1340,7 +1399,9 @@ func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RG
                 profile[iv] = colour(bx + nx * off, by + ny * off)
                 if profile[iv] != nil { seen += 1 }
             }
-            guard seen == nv else { continue }
+            // Looking further off, part of a cut may fall outside the photo (a page that
+            // reaches the photo's rim): the part that is seen will do.
+            guard seen == nv || (wide && seen * 2 >= nv) else { continue }
             cutsSeen += 1
             var top = 0.0
             for iv in 0..<nv {
@@ -1350,12 +1411,17 @@ func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RG
                 top = max(top, g[iv])
             }
             let floor = max(18, 0.5 * top)
+            var any = false
             for iv in 3..<(nv - 3) where g[iv] >= floor && g[iv] >= g[iv - 1] && g[iv] > g[iv + 1]
                 && g[iv] >= g[iv - 2] && g[iv] >= g[iv + 2] {
-                pts.append((iu, iv))
+                pts.append((iu, iv)); any = true
             }
+            if any { cutsWithEdge += 1 }
         }
-        guard cutsSeen >= 30, pts.count >= 15 else { continue }
+        guard cutsSeen >= 30, pts.count >= 15 else {
+            if wide { log.append("  side \(i), looked for further off: too little of it shows (\(cutsSeen) cuts of \(nu), \(pts.count) edge points)") }
+            return (line, false)
+        }
         // The straight line with the most edge points: offset and slope, by voting.
         let maxSlope = tan(maxTurnDeg * Double.pi / 180) * du / dv   // v steps per u step
         let nk = max(3, 2 * Int((maxSlope * Double(nu)).rounded(.up)) + 1)
@@ -1374,11 +1440,14 @@ func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RG
             for iv in 1..<(nv - 1) {
                 let count = Double(acc[ik * nv + iv - 1] + acc[ik * nv + iv] + acc[ik * nv + iv + 1])
                 let offMM = abs(-reach + Double(iv) * dv) * 1000
-                let sc = count * (1 - 0.03 * offMM)
+                let sc = count * (1 - (wide ? 0.004 : 0.03) * offMM)
                 if sc > bestScore { bestScore = sc; bestK = ik; bestV = iv; bestCount = count }
             }
         }
-        guard bestCount >= 0.55 * Double(cutsSeen) else { continue }
+        guard bestCount >= 0.55 * Double(wide ? max(cutsWithEdge, cutsSeen / 2) : cutsSeen) else {
+            if wide { log.append("  side \(i), looked for further off: no one line (\(Int(bestCount)) of \(cutsSeen) cuts agree, \(cutsWithEdge) show an edge)") }
+            return (line, false)
+        }
         // Polish: least squares through the points near that line.
         let slope0 = -maxSlope + 2 * maxSlope * Double(bestK) / Double(nk - 1)
         var su = 0.0, sv = 0.0, suu = 0.0, suv = 0.0, cnt = 0.0
@@ -1389,7 +1458,7 @@ func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RG
             su += uu; sv += Double(p.v); suu += uu * uu; suv += uu * Double(p.v); cnt += 1
         }
         let det = cnt * suu - su * su
-        guard cnt >= 10, abs(det) > 1e-9 else { continue }
+        guard cnt >= 10, abs(det) > 1e-9 else { return (line, false) }
         let slope = (cnt * suv - su * sv) / det
         let v0 = (sv - slope * su) / cnt
         let off = -reach + v0 * dv
@@ -1399,23 +1468,56 @@ func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RG
         line.py = a.y + uy * along + ny * off
         let dl = (1 + tilt * tilt).squareRoot()
         line.dx = (ux + nx * tilt) / dl; line.dy = (uy + ny * tilt) / dl
-        refined += 1
-        log.append(String(format: "  side %d: moved %.1f mm, turned %.2f°, %d of %d cuts agree", i, off * 1000,
-                          atan(tilt) * 180 / Double.pi, Int(bestCount), cutsSeen))
+        log.append(String(format: "  side %d%@: moved %.1f mm, turned %.2f°, %d of %d cuts agree", i, wide ? ", looked for further off" : "",
+                          off * 1000, atan(tilt) * 180 / Double.pi, Int(bestCount), cutsSeen))
+        return (line, true)
     }
-    // Corners again: corner i is where side i−1 meets side i.
-    if refined > 0 {
+    /// The four corners where the lines meet: corner i is where side i−1 meets side i.
+    func meet(_ lines: [Line]) -> [Vec2]? {
         var out = flat
-        var good = true
         for i in 0..<4 {
             let l1 = lines[(i + 3) % 4], l2 = lines[i]
             let det = l1.dx * l2.dy - l1.dy * l2.dx
-            guard abs(det) > 0.3 else { good = false; break }
+            guard abs(det) > 0.3 else { return nil }
             let t = ((l2.px - l1.px) * l2.dy - (l2.py - l1.py) * l2.dx) / det
             out[i] = Vec2(l1.px + l1.dx * t, l1.py + l1.dy * t)
         }
-        if good { flat = out }
+        return out
     }
+    let narrowTurn = min(3.0, 1.0 + 0.07 * folding)
+    var foundAt = [Bool](repeating: false, count: 4)
+    for i in 0..<4 {
+        let r = side(i, reach: 0.004, maxTurnDeg: narrowTurn, wide: false)
+        lines.append(r.line); foundAt[i] = r.found
+        if r.found { refined += 1 }
+    }
+    // A side not found within the narrow band, in an outline that is not a rectangle:
+    // the first search may have put that side well off (a page that bulges has sides
+    // that lean in the picture seen from above). Look for it further off, and keep what
+    // is found only if it makes the unfolded outline more nearly a rectangle. A sheet of
+    // paper is one; a line of print a centimetre inside its edge rarely completes one.
+    if wideSearch {
+        func unsquare(_ l: [Line]) -> Double? {
+            guard let c = meet(l) else { return nil }
+            let fp = flatPage(corners: c, refinedSides: 0)
+            return fp.worstAngleDeg + 100 * fp.sideMismatch
+        }
+        for i in 0..<4 where !foundAt[i] {
+            guard let before = unsquare(lines), before > 3.0 else { break }
+            let r = side(i, reach: 0.016, maxTurnDeg: 6, wide: true)
+            guard r.found else { continue }
+            var trial = lines
+            trial[i] = r.line
+            if let after = unsquare(trial), after < 0.6 * before {
+                lines = trial; foundAt[i] = true; refined += 1
+                log.append(String(format: "    kept: the outline is nearer a rectangle (%.1f, was %.1f; degrees off square plus percent of side mismatch)", after, before))
+            } else {
+                log.append("    not kept: the outline is no nearer a rectangle")
+            }
+        }
+    }
+    // Corners again: corner i is where side i−1 meets side i.
+    if refined > 0, let out = meet(lines) { flat = out }
     return flatPage(corners: flat, refinedSides: refined)
 }
 

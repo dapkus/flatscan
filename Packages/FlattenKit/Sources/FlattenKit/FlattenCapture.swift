@@ -402,6 +402,9 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             var plane = Plane(normal: n, point: onPlane)
             var best: (search: PageSearch, rect: RectifiedPhoto, heights: HeightMap)?
             var shrunk: (factor: Int, image: RGB8Image)?
+            // The outline of the first round, in the world: the second round places it,
+            // and does not choose again.
+            var priorWorld: [Vec3]?
             for round in 0..<2 {
                 let reading = DepthReading(depth: kept[ref].depth, width: refRec.depthWidth, height: refRec.depthHeight,
                                            intrinsics: k0, cameraToWorld: pose0, band: options.edges.reliefBand)
@@ -414,13 +417,38 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                 let rect = made.photo
                 pageLookedFor = true
                 var search = findPageOutline(rect: rect, heights: heights, options: options.edges,
-                                             wantDebug: options.wantEdgeDebug)
+                                             wantDebug: options.wantEdgeDebug,
+                                             prior: options.edges.secondSearchKeepsTheFirst ? priorWorld?.map { rect.pixel(under: $0) } : nil)
                 edgeLog.append(round == 0 ? "on the plane of the middle of the view:" : "again, on the plane of the outline found:")
                 edgeLog += search.log
                 search.log = []
                 if let b = best, (search.best?.confidence ?? 0) < (b.search.best?.confidence ?? 0) {
                     edgeLog.append("the second search was no better; the first stands")
                     break
+                }
+                // The two searches see the same scene. Where they disagree, the usual
+                // reason is a whole page against the page cut short at a line of print:
+                // the two score within a few hundredths of each other, and which one a
+                // search takes can turn on noise in the photo. So the second search may
+                // place the first one's outline better, or find a larger one; it may not
+                // replace an outline the first search was as sure of as it gets with a
+                // clearly smaller one. (An unsure first outline that is too large, a page
+                // and what lies beyond its end, is still put right by the second search.)
+                if options.edges.secondSearchKeepsTheFirst, let b = best, let one = b.search.page, one.confidence >= 1,
+                   let two = search.best {
+                    func area(_ c: [Vec3]) -> Double {
+                        0.5 * ((c[2] - c[0]).cross(c[3] - c[1])).length
+                    }
+                    var worst = 0.0
+                    for p in one.cornersWorld {
+                        worst = max(worst, two.cornersWorld.map { ($0 - p).length }.min() ?? 0)
+                    }
+                    let a1 = area(one.cornersWorld), a2 = area(two.cornersWorld)
+                    if worst > 0.006 && a2 < 0.92 * a1 {
+                        edgeLog.append(String(format: "the second search took a smaller outline (%.0f cm² against %.0f, corners up to %.0f mm apart); the first stands",
+                                              a2 * 1e4, a1 * 1e4, worst * 1000))
+                        break
+                    }
                 }
                 best = (search, rect, heights)
                 guard round == 0, let found = search.best, found.confidence >= 0.3 else { break }
@@ -438,6 +466,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                 edgeLog.append(String(format: "the outline's own plane is tilted %.1f° and %.1f mm off", tilt, shift * 1000))
                 guard tilt > 1.0 || shift > 0.003 else { break }
                 plane = own
+                priorWorld = found.cornersWorld
             }
             if let b = best {
                 edgeDebug = b.search.debug
@@ -758,7 +787,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     if let cp = coarsePage {
         let t = now()
         let fp = refinePageInFlat(coarse: cp, eye: w2c.inverseRigid.t, model: model, still: image, intrinsics: k,
-                                  worldToCamera: w2c, log: &edgeLog)
+                                  worldToCamera: w2c, wideSearch: options.edges.wideSideSearch, log: &edgeLog)
         flatPage = fp
         edgeTime += now() - t
         edgeLog.append(String(format: "outline unfolded: corners off square by %.2f°, opposite sides differ by %.2f%%",
