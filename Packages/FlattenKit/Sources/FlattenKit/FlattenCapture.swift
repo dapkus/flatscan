@@ -58,6 +58,10 @@ public struct FlattenOptions {
     /// `analysis.roi` turns edge finding off: the rectangle is taken as the page.
     public var findEdges = true
     public var edges = PageEdgeOptions()
+    /// Even out the light on the flattened picture, panel by panel, so that bare paper
+    /// is one white all over (see Shading.swift). Only when the page's edges were found.
+    public var evenShading = true
+    public var shading = ShadingOptions()
     /// Also return the picture the edges were looked for in, with the line candidates
     /// and the outline drawn on it (`FlattenResult.edgeDebug`).
     public var wantEdgeDebug = false
@@ -677,6 +681,14 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     }
     var flattened = flattenImage(model: model, layout: layout, still: image, intrinsics: k, worldToCamera: w2c,
                                  background: options.background)
+    if let fp = flatPage, options.evenShading {
+        func px(_ s: Double, _ t: Double) -> Vec2 { let p = layout.pixel(s: s, t: t); return Vec2(p.x, p.y) }
+        let folds = (1..<max(1, model.panelCount)).map { (px(model.arc[$0], 0), px(model.arc[$0], 0.1)) }
+        if let r = evenShading(&flattened, page: fp.corners.map { px($0.x, $0.y) }, creases: folds,
+                               pixelsPerMeter: layout.pixelsPerMeter, options: options.shading) {
+            edgeLog.append("light evened over \(r.panels) panels (creases moved to a jump in brightness: \(r.creasesMoved), added at one: \(r.creasesAdded)); paper was at \(r.paperLevels)")
+        }
+    }
     if let fp = flatPage, options.edges.whiteOutside {
         paintOutside(&flattened, polygon: fp.corners.map { c in
             let p = layout.pixel(s: c.x, t: c.y)

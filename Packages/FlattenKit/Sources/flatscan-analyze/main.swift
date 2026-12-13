@@ -25,6 +25,7 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         of its size stands in, which is enough for timing.
       --no-edges        with --lean: do not look for the page's edges in the photo; use
                         everything near the page's depth, as before edge finding
+      --no-shading      with --lean: leave the light on the flattened picture as the photo has it
       --edge-debug file with --lean: also write the picture the edges were looked for in
                         (the photo as seen from straight above the page's plane), with the line candidates in
                         colour and the outline chosen in green, or red when not trusted;
@@ -62,7 +63,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--no-edges", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--no-edges", "--no-shading", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -220,6 +221,7 @@ if flags["--lean"] != nil {
         fo.dpi = dpi
         fo.analysis = options
         if flags["--no-edges"] != nil { fo.findEdges = false }
+        if flags["--no-shading"] != nil { fo.evenShading = false }
         fo.wantEdgeDebug = flags["--edge-debug"] != nil
         let r = try flattenCapture(folder: folder, still: image!, stillIndex: index, options: fo,
                                    progress: { print("  ... \($0)") })

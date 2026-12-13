@@ -1,0 +1,151 @@
+import XCTest
+@testable import FlattenKit
+
+final class ShadingTests: XCTestCase {
+    private let ppm = 150 / 0.0254
+    private let w = 900, h = 600
+    /// True creases, pixels along x.
+    private let creaseX = [300.0, 600.0]
+
+    /// A page of three panels, each at its own brightness and tint, each with a gradient
+    /// down it. On it: text-like marks at a quarter of the paper's level, a blue block in
+    /// the first panel and a grey box in the last.
+    private func page(levels: [Double] = [150, 232, 188], paper: (Double, Double, Double) = (1, 1, 1)) -> RGB8Image {
+        var im = RGB8Image(width: w, height: h)
+        let tint: [(Double, Double, Double)] = [(0.96, 1.0, 1.05), (1.0, 1.0, 1.0), (1.03, 1.0, 0.96)]
+        for y in 0..<h {
+            for x in 0..<w {
+                let p = x < 300 ? 0 : (x < 600 ? 1 : 2)
+                let light = levels[p] * (0.92 + 0.16 * Double(y) / Double(h))
+                var ink = (1.0, 1.0, 1.0)
+                if isMark(x, y) { ink = (0.25, 0.25, 0.25) }
+                if isBlue(x, y) { ink = (0.35, 0.55, 0.95) }
+                if isGrey(x, y) { ink = (0.8, 0.8, 0.8) }
+                func v(_ k: Double, _ t: Double, _ pc: Double) -> UInt8 { UInt8(max(0, min(255, light * k * t * pc))) }
+                im.setPixel(x, y, (v(ink.0, tint[p].0, paper.0), v(ink.1, tint[p].1, paper.1), v(ink.2, tint[p].2, paper.2)))
+            }
+        }
+        return im
+    }
+    private func isMark(_ x: Int, _ y: Int) -> Bool { !isBlue(x, y) && !isGrey(x, y) && y % 14 < 3 && x % 9 < 5 && (y / 14) % 3 != 2 }
+    private func isBlue(_ x: Int, _ y: Int) -> Bool { x >= 60 && x < 180 && y >= 80 && y < 200 }
+    private func isGrey(_ x: Int, _ y: Int) -> Bool { x >= 660 && x < 840 && y >= 350 && y < 470 }
+
+    private var outline: [Vec2] { [Vec2(-0.5, -0.5), Vec2(Double(w) - 0.5, -0.5), Vec2(Double(w) - 0.5, Double(h) - 0.5), Vec2(-0.5, Double(h) - 0.5)] }
+    private func creases(at xs: [Double]) -> [(Vec2, Vec2)] { xs.map { (Vec2($0, 0), Vec2($0, Double(h))) } }
+
+    /// Middle green level of the bare paper in a box.
+    private func paper(_ im: RGB8Image, _ xs: Range<Int>, _ ys: Range<Int>) -> Double {
+        var v: [Double] = []
+        for y in ys { for x in xs where !isMark(x, y) && !isBlue(x, y) && !isGrey(x, y) { v.append(Double(im.pixel(x, y).1)) } }
+        v.sort()
+        return v[v.count / 2]
+    }
+    private func mean(_ im: RGB8Image, _ xs: Range<Int>, _ ys: Range<Int>, where keep: (Int, Int) -> Bool) -> (Double, Double, Double) {
+        var s = (0.0, 0.0, 0.0), n = 0.0
+        for y in ys { for x in xs where keep(x, y) {
+            let p = im.pixel(x, y)
+            s.0 += Double(p.0); s.1 += Double(p.1); s.2 += Double(p.2); n += 1
+        } }
+        return (s.0 / n, s.1 / n, s.2 / n)
+    }
+
+    private func assertEven(_ im: RGB8Image, file: StaticString = #filePath, line: UInt = #line) {
+        // Bare paper is one white: in every panel, top and bottom.
+        var all: [Double] = []
+        for xs in [20..<280, 320..<580, 620..<880] {
+            for ys in [20..<150, 230..<340, 480..<580] { all.append(paper(im, xs, ys)) }
+        }
+        XCTAssertLessThan((all.max() ?? 0) - (all.min() ?? 0), 8, "paper levels \(all)", file: file, line: line)
+        XCTAssertEqual(all.reduce(0, +) / Double(all.count), 240, accuracy: 6, file: file, line: line)
+        // The marks are as dark against the paper as they were.
+        for xs in [20..<280, 320..<580] {
+            let m = mean(im, xs, 230..<340, where: isMark).1
+            XCTAssertEqual(m / paper(im, xs, 230..<340), 0.25, accuracy: 0.04, file: file, line: line)
+        }
+        // The blue block is still blue, and as dark against the paper.
+        let blue = mean(im, 70..<170, 90..<190, where: { _, _ in true })
+        XCTAssertGreaterThan(blue.2, blue.0 * 2.0, "\(blue)", file: file, line: line)
+        XCTAssertEqual(blue.1 / 240, 0.55, accuracy: 0.07, "\(blue)", file: file, line: line)
+        // The grey box is still grey.
+        let grey = mean(im, 670..<830, 360..<460, where: { _, _ in true })
+        XCTAssertEqual(grey.1 / 240, 0.8, accuracy: 0.05, "\(grey)", file: file, line: line)
+    }
+
+    func testPanelsOfDifferentBrightnessComeOutOneWhite() throws {
+        var im = page()
+        // As it is, the panels are far apart: the test means something.
+        XCTAssertGreaterThan(paper(im, 320..<580, 230..<340) - paper(im, 20..<280, 230..<340), 60)
+        var o = ShadingOptions()
+        o.findCreases = false
+        let r = try XCTUnwrap(evenShading(&im, page: outline, creases: creases(at: creaseX), pixelsPerMeter: ppm, options: o))
+        XCTAssertEqual(r.panels, 3)
+        assertEven(im)
+        // No seam: right at a crease the paper is no darker or brighter than beside it.
+        for cx in [300, 600] {
+            let at = paper(im, (cx - 6)..<(cx + 6), 230..<340)
+            XCTAssertEqual(at, 240, accuracy: 30, "seam at \(cx)")
+        }
+    }
+
+    func testCreasesPlacedWronglyAreMovedToTheJumpInBrightness() throws {
+        var im = page()
+        // 15 mm off, as depth places a shallow crease.
+        let off = 0.015 * ppm
+        let r = try XCTUnwrap(evenShading(&im, page: outline, creases: creases(at: creaseX.map { $0 - off }), pixelsPerMeter: ppm))
+        XCTAssertEqual(r.creasesMoved, 2)
+        XCTAssertEqual(r.panels, 3)
+        assertEven(im)
+        // The strips between where the creases were put and where they are.
+        XCTAssertEqual(paper(im, 225..<290, 230..<340), 240, accuracy: 8)
+        XCTAssertEqual(paper(im, 525..<590, 230..<340), 240, accuracy: 8)
+    }
+
+    func testCreasesTheModelDoesNotHaveAreFoundFromTheLight() throws {
+        var im = page()
+        let r = try XCTUnwrap(evenShading(&im, page: outline, creases: [], pixelsPerMeter: ppm))
+        XCTAssertEqual(r.creasesAdded, 2)
+        assertEven(im)
+    }
+
+    func testWithoutCreaseFindingWrongCreasesLeaveBands() throws {
+        // The check on the test above: the same wrong creases, not moved, do not come out even.
+        var im = page()
+        var o = ShadingOptions()
+        o.findCreases = false
+        let off = 0.015 * ppm
+        _ = evenShading(&im, page: outline, creases: creases(at: creaseX.map { $0 - off }), pixelsPerMeter: ppm, options: o)
+        XCTAssertGreaterThan(abs(paper(im, 225..<290, 230..<340) - 240), 20)
+    }
+
+    func testColouredPaperIsLeftAlone() {
+        let before = page(paper: (1.0, 0.92, 0.3))
+        var im = before
+        XCTAssertNil(evenShading(&im, page: outline, creases: creases(at: creaseX), pixelsPerMeter: ppm))
+        XCTAssertEqual(im, before)
+    }
+
+    func testOutsideThePageIsNotTouched() throws {
+        var im = page()
+        let before = im
+        let inner = [Vec2(100, 60), Vec2(800, 60), Vec2(800, 540), Vec2(100, 540)]
+        _ = try XCTUnwrap(evenShading(&im, page: inner, creases: creases(at: creaseX), pixelsPerMeter: ppm))
+        for (x, y) in [(10, 10), (850, 300), (450, 20), (450, 580), (50, 300)] {
+            XCTAssertTrue(im.pixel(x, y) == before.pixel(x, y), "\(x),\(y)")
+        }
+        XCTAssertFalse(im.pixel(450, 300) == before.pixel(450, 300) && im.pixel(200, 300) == before.pixel(200, 300))
+    }
+
+    func testIsQuick() throws {
+        var im = RGB8Image(width: 1700, height: 1300, fill: (200, 200, 200))
+        for y in 0..<1300 { for x in 0..<1700 where y % 20 < 3 && x % 11 < 6 { im.setPixel(x, y, (40, 40, 40)) } }
+        let page = [Vec2(0, 0), Vec2(1699, 0), Vec2(1699, 1299), Vec2(0, 1299)]
+        let start = Date()
+        _ = try XCTUnwrap(evenShading(&im, page: page, creases: [(Vec2(560, 0), Vec2(560, 1299)), (Vec2(1130, 0), Vec2(1130, 1299))], pixelsPerMeter: ppm))
+        #if !DEBUG
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1.0)
+        #else
+        _ = start
+        #endif
+    }
+}
