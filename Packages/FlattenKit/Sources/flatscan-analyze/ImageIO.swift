@@ -30,10 +30,19 @@ enum ImageFiles {
         // Raw pixels, no EXIF rotation: the capture format stores sensor orientation.
         let w = cg.width, h = cg.height
         var rgba = [UInt8](repeating: 0, count: w * h * 4)
+        // Draw into the photo's own RGB colour space, as the app does, so the bytes are
+        // the file's own and nothing is converted. Drawing into device RGB shifted a
+        // Rec. 709 photo's tones by about 7 levels, enough to change an outline, and
+        // made this tool disagree with the phone and with Linux.
+        let own = cg.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
         let ok: Bool = rgba.withUnsafeMutableBytes { buf in
-            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8,
-                                      bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            let info = CGImageAlphaInfo.noneSkipLast.rawValue
+            let ctx = own.flatMap {
+                CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                          bytesPerRow: w * 4, space: $0, bitmapInfo: info)
+            } ?? CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                           bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: info)
+            guard let ctx else { return false }
             ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
             return true
         }
