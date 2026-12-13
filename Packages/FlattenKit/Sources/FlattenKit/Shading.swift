@@ -397,10 +397,13 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
 /// there is one; a jump with no crease near it is added as one, if it runs the whole way
 /// across, leaves wide panels and makes no more than three creases (four panels).
 /// With no creases given, both of the page's directions are tried.
-private func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: Double, c: Double)],
-                              folds: [(a: Double, b: Double, c: Double)], pixelsPerMeter: Double,
-                              options: ShadingOptions)
-    -> (folds: [(a: Double, b: Double, c: Double)], moved: Int, added: Int) {
+/// `seen` says of each crease returned what the light showed: the crease of `folds` it
+/// stands for (nil for one added), the size of the jump (0 when none was found and the
+/// crease is as given), and whether the jump ran right across the page.
+func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: Double, c: Double)],
+                      folds: [(a: Double, b: Double, c: Double)], pixelsPerMeter: Double,
+                      options: ShadingOptions, note: ((String) -> Void)? = nil)
+    -> (folds: [(a: Double, b: Double, c: Double)], moved: Int, added: Int, seen: [LightSeen]) {
     let w = image.width, h = image.height
     let keepOff = options.keepOff * pixelsPerMeter
     let bin = max(3.0, 0.0015 * pixelsPerMeter)
@@ -541,16 +544,24 @@ private func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Doub
     let reach = options.creaseReach * pixelsPerMeter, minPanel = options.minPanel * pixelsPerMeter
 
     func settle(_ nx: Double, _ ny: Double, _ given: [(a: Double, b: Double, c: Double)])
-        -> (folds: [(a: Double, b: Double, c: Double)], moved: Int, added: Int, weight: Double) {
+        -> (folds: [(a: Double, b: Double, c: Double)], moved: Int, added: Int, weight: Double, seen: [LightSeen]) {
         let found = jumps(nx, ny)
         let ux = -ny, uy = nx
         let uMid = ux * cx + uy * cy
         func offset(_ j: Jump) -> Double { j.at + j.slope * uMid }   // at the page's middle
+        if let note = note {
+            let mm = 1000 / pixelsPerMeter
+            note(String(format: "jumps across (%.2f, %.2f), page %.0f mm: ", nx, ny, (found.hi - found.lo) * mm)
+                + found.list.sorted { offset($0) < offset($1) }.map {
+                    String(format: "%.0f mm %.0f%%%@", (offset($0) - found.lo) * mm, $0.size * 100, $0.allAcross ? " across" : "")
+                }.joined(separator: ", "))
+        }
         var out: [(a: Double, b: Double, c: Double)] = []
+        var seen: [LightSeen] = []
         var places: [Double] = []
         var used = Set<Int>()
         var moved = 0, weight = 0.0
-        for f in given {
+        for (gi, f) in given.enumerated() {
             // Where the given crease crosses the page's middle, as an offset along n.
             let d = f.a * cx + f.b * cy + f.c
             let along = f.a * nx + f.b * ny
@@ -562,8 +573,10 @@ private func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Doub
             if let i = best {
                 used.insert(i); moved += 1; weight += found.list[i].size
                 out.append(line(nx, ny, found.list[i])); places.append(offset(found.list[i]))
+                seen.append(LightSeen(given: gi, step: found.list[i].size, allAcross: found.list[i].allAcross))
             } else {
                 out.append(f); places.append(here)
+                seen.append(LightSeen(given: gi, step: 0, allAcross: false))
             }
         }
         var added = 0
@@ -572,16 +585,17 @@ private func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Doub
             guard o - found.lo >= minPanel, found.hi - o >= minPanel,
                   places.allSatisfy({ abs($0 - o) >= minPanel }), out.count < max(3, given.count) else { continue }
             out.append(line(nx, ny, j)); places.append(o); added += 1; weight += j.size
+            seen.append(LightSeen(given: nil, step: j.size, allAcross: true))
         }
-        return (out, moved, added, weight)
+        return (out, moved, added, weight, seen)
     }
 
     if let f = folds.first {
         let r = settle(f.a, f.b, folds)
-        return (r.folds, r.moved, r.added)
+        return (r.folds, r.moved, r.added, r.seen)
     }
     // No crease known: try across each pair of the page's sides.
-    var best: (folds: [(a: Double, b: Double, c: Double)], moved: Int, added: Int, weight: Double)?
+    var best: (folds: [(a: Double, b: Double, c: Double)], moved: Int, added: Int, weight: Double, seen: [LightSeen])?
     for i in 0..<2 {
         let p = page[i], q = page[i + 1]
         let dx = q.x - p.x, dy = q.y - p.y
@@ -590,7 +604,14 @@ private func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Doub
         let r = settle(dx / len, dy / len, [])
         if r.added > 0, best == nil || r.weight > best!.weight { best = r }
     }
-    return (best?.folds ?? [], 0, best?.added ?? 0)
+    return (best?.folds ?? [], 0, best?.added ?? 0, best?.seen ?? [])
+}
+
+/// What the light showed of one crease (see `creasesFromLight`).
+struct LightSeen: Equatable {
+    var given: Int?
+    var step: Double
+    var allAcross: Bool
 }
 
 /// Weighted least squares by the normal equations. Nil when they cannot be solved.

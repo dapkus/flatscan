@@ -323,6 +323,10 @@ public struct SyntheticScene {
     public var paper: (Double, Double, Double) = (228, 226, 220)
     /// Panels tilted from the light come out darker or lighter, as a folded page's do.
     public var shading = true
+    /// If set, each panel's brightness as given (1 for a panel lying flat in the light),
+    /// whatever its tilt: real light is seldom overhead, and a crease pressed nearly
+    /// flat can still show as a clear step in brightness.
+    public var panelBrightness: [Double]? = nil
     public init() {}
 
     public static func desk(otherSheets: Int = 2) -> SyntheticScene {
@@ -396,6 +400,7 @@ public func renderScenePhoto(sheet: FoldedSheet, scene: SyntheticScene, surfaceZ
             panelLight[j] = max(0.55, min(1.12, n.dot(light) / light.z))
         }
     }
+    if let given = scene.panelBrightness, given.count == sheet.panelCount { panelLight = given }
     func surface(_ x: Double, _ y: Double) -> (Double, Double, Double) {
         // The topmost other sheet, if any.
         for o in others.reversed() {

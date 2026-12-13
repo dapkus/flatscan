@@ -46,6 +46,14 @@ public struct FoldFitOptions {
     public var maxIterations = 20
     /// Polishing stops when a step improves the squared error by less than this fraction.
     public var convergence = 1e-7
+    /// If set and not empty, the creases are these and no others: each a line through
+    /// two points, in the coordinates of the points fitted. Their direction (one for
+    /// all, the mean) and their places are taken as given; only the fold at each, the
+    /// sheet's tilt and its height are fitted, which is a linear problem. For creases
+    /// placed by something sharper than depth, such as the light on the paper. A line
+    /// that would leave a panel narrower than `minPanelWidth` is left out; a fold may
+    /// come out at any angle, however small.
+    public var creaseLines: [(Vec3, Vec3)]? = nil
     public init() {}
 }
 
@@ -476,18 +484,78 @@ public func fitFoldModel(points: [Vec3], weights: [Double]? = nil, toward: Vec3?
     }
     let fitter = ProfileFitter(xs: xs, ys: ys, hs: hs, ws: weights ?? [Double](repeating: 1, count: n),
                                options: options)
-    let maxCreases: Int
-    let onlyCreases: Int?
+    var maxCreases: Int
+    var onlyCreases: Int?
     if let f = options.forcePanels {
         onlyCreases = max(0, f - 1); maxCreases = max(0, f - 1)
     } else {
         onlyCreases = nil; maxCreases = max(0, options.maxPanels - 1)
     }
 
+    // Creases given: their common direction, and where each crosses the profile axis.
+    var given: (phi: Double, knots: [Double])?
+    if let lines = options.creaseLines, !lines.isEmpty {
+        var c2 = 0.0, s2 = 0.0
+        var mids: [(x: Double, y: Double)] = []
+        for (p, q) in lines {
+            let a = frame.toLocal(p), b = frame.toLocal(q)
+            let dx = b.x - a.x, dy = b.y - a.y
+            let len = (dx * dx + dy * dy).squareRoot()
+            guard len > 1e-6 else { continue }
+            let angle = atan2(dy, dx)
+            c2 += len * cos(2 * angle); s2 += len * sin(2 * angle)
+            mids.append((0.5 * (a.x + b.x), 0.5 * (a.y + b.y)))
+        }
+        if !mids.isEmpty {
+            // In 0…π, as the scan of directions gives it.
+            var phi = 0.5 * atan2(s2, c2) - Double.pi / 2
+            while phi < 0 { phi += Double.pi }
+            while phi >= Double.pi { phi -= Double.pi }
+            let cph = cos(phi), sph = sin(phi)
+            var lo = Double.infinity, hi = -Double.infinity
+            for i in 0..<n where fitter.ws[i] > 0 {
+                let xp = xs[i] * cph + ys[i] * sph
+                lo = min(lo, xp); hi = max(hi, xp)
+            }
+            var knots: [Double] = []
+            for x in mids.map({ $0.x * cph + $0.y * sph }).sorted()
+            where x - (knots.last ?? lo) >= options.minPanelWidth && hi - x >= options.minPanelWidth {
+                knots.append(x)
+            }
+            if !knots.isEmpty {
+                given = (phi, knots)
+                onlyCreases = knots.count; maxCreases = knots.count
+            }
+        }
+    }
+
     var fits: [Int: (p: ProfileParams, sse: Double)] = [:]
     var range = (lo: 0.0, hi: 0.0)
 
     func fitAll(initial: Bool) {
+        if let g = given {
+            // Direction and places fixed: the rest is linear, one exact step from zero.
+            let k = g.knots.count
+            var p = ProfileParams()
+            p.phi = g.phi; p.knots = g.knots; p.deltas = [Double](repeating: 0, count: k)
+            let acc = fitter.accumulate(p)
+            let np = p.paramCount
+            let free = [0, 1, 2] + (0..<k).map { 4 + $0 }
+            var a = [Double](repeating: 0, count: free.count * free.count)
+            var g2 = [Double](repeating: 0, count: free.count)
+            for (r, i) in free.enumerated() {
+                g2[r] = acc.g[i]
+                for (c, j) in free.enumerated() { a[r * free.count + c] = acc.a[i * np + j] }
+            }
+            fits = [:]
+            if let sol = solveLinearSystem(a, g2, n: free.count) {
+                var step = [Double](repeating: 0, count: np)
+                for (r, i) in free.enumerated() { step[i] = sol[r] }
+                p = p.adding(step)
+                fits[k] = (p, fitter.accumulate(p).sse)
+            }
+            return
+        }
         // K = 0: a plane; one exact Gauss–Newton step from zero.
         if onlyCreases == nil || onlyCreases == 0 {
             let acc = fitter.accumulate(ProfileParams())

@@ -52,6 +52,12 @@ public struct FlattenOptions {
     public var background: (UInt8, UInt8, UInt8) = (112, 112, 112)
     /// Also make the single-plane picture.
     public var makePlain = true
+    /// Place the creases by the light on the paper as well as by depth (see
+    /// CreaseLight.swift). Only when the page's edges were found. Off: on the real
+    /// captures tried it moved the unfolded picture by a few tenths of a millimetre
+    /// and made it no squarer, and it put some creases at the edge of print.
+    public var creasesFromLight = false
+    public var creaseLight = CreaseLightOptions()
     /// Look for the page's edges in the photo, fit the folds to the page only and crop
     /// the pictures to it. When no outline is found with confidence the whole depth
     /// region is used, as without this, and a warning says so. A rectangle given in
@@ -538,7 +544,42 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         framePoses = [framePoses[refSlot]]; timestamps = [timestamps[refSlot]]
         fit = fitFoldModel(points: cells.points, toward: toward, options: opt.fold)
     }
-    guard let fit = fit else { throw FlattenError.noFit }
+    guard var fit = fit else { throw FlattenError.noFit }
+    let l2w = page.frame.localToWorld
+    let w2c = stillWorldToCamera(still: still, timestamps: timestamps, framePoses: framePoses,
+                                 poseFree: borrowStillPose, corrections: corrections, pivot: pivot,
+                                 pageFrame: page.frame)
+    // The creases as the light on the paper shows them, and the folds fitted again there.
+    if options.creasesFromLight, let cp = coarsePage {
+        let t = now()
+        let first = fit.model.transformed(by: l2w)
+        var unused: [String] = []
+        let fp = refinePageInFlat(coarse: cp, eye: w2c.inverseRigid.t, model: first, still: image, intrinsics: k,
+                                  worldToCamera: w2c, log: &unused)
+        if let seen = creasesInPhoto(model: first, page: fp, still: image, intrinsics: k, worldToCamera: w2c,
+                                     dpi: options.creaseLight.dpi, shading: options.shading,
+                                     log: ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil
+                                         ? { edgeLog.append("DBG " + $0) } : nil) {
+            let w2l = l2w.inverseRigid
+            let local = seen.map { c -> PhotoCrease in
+                var c = c
+                c.a = w2l.transformPoint(c.a); c.b = w2l.transformPoint(c.b)
+                return c
+            }
+            let again = refitWithLight(first: fit, creases: local, points: cells.points, weights: cells.weights,
+                                       toward: toward, fold: opt.fold, options: options.creaseLight)
+            edgeLog += again.log
+            if let f = again.fit {
+                if let ch = unfoldingChange(from: first, to: f.model.transformed(by: l2w), page: fp.corners,
+                                            eye: w2c.inverseRigid.t) {
+                    edgeLog.append(String(format: "creases by the light: the unfolding changed by %.2f mm (most %.2f mm); outline before: corners off square by %.2f°, opposite sides differ by %.2f%%",
+                                          ch.rms * 1000, ch.max * 1000, fp.worstAngleDeg, fp.sideMismatch * 100))
+                }
+                fit = f
+            }
+        }
+        edgeLog.append(String(format: "creases by the light took %.2f s", now() - t))
+    }
     if ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil {
         let m = fit.model
         var bins: [Int: [Double]] = [:]
@@ -557,11 +598,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     if mode == .poseFree && !selection.poseImplausible {
         notes.append("This capture has no motion tracking: the depth readings were lined up by their own shape.")
     }
-    let l2w = page.frame.localToWorld
     let model = fit.model.transformed(by: l2w)
-    let w2c = stillWorldToCamera(still: still, timestamps: timestamps, framePoses: framePoses,
-                                 poseFree: borrowStillPose, corrections: corrections, pivot: pivot,
-                                 pageFrame: page.frame)
     if borrowStillPose {
         let dt = abs(timestamps[nearestIndex(in: timestamps, to: still.timestamp)] - still.timestamp)
         // In an AVFoundation capture each photo comes with its own depth map: same
@@ -580,6 +617,8 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                   worldToCamera: w2c, log: &edgeLog)
         flatPage = fp
         edgeTime += now() - t
+        edgeLog.append(String(format: "outline unfolded: corners off square by %.2f°, opposite sides differ by %.2f%%",
+                              fp.worstAngleDeg, fp.sideMismatch * 100))
         // An outline that is not a rectangle once unfolded is doubtful: either a side is
         // wrong or the surface is.
         var conf = cp.confidence
