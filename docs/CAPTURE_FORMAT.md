@@ -135,8 +135,8 @@ The app also writes these. Readers may use them but must not need them.
   meter per second means motion tracking failed, as it does in a moving
   vehicle.
 - Top level: `paper`, the paper's size as the person capturing said it:
-  "Letter", "A4", "Legal", "Half Letter" or "other". Absent when they did not
-  say. It is the answer key for the size the flattener measures.
+  "Letter", "A4", "Legal", "Half Letter" or "other". Absent when they left the
+  picker on "auto". It is the answer key for the size the flattener measures.
 - Depth frame: `trackingStateReason`, `exposureDuration`, `depthFiltered`,
   `depthAccuracy`, `depthQuality`.
 - Still: `inverseLensDistortionLookup`, `trackingState`, `exposureDuration`.

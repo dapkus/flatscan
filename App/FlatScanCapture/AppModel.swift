@@ -33,10 +33,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var mode: CaptureMode = .arkit
     @Published var label = "flat"
     @Published var notes = ""
-    /// The paper's true size, as the person says. Kept between launches. It is the
-    /// answer key for the size the flattener measures.
-    static let papers = ["not said", "Letter", "A4", "Legal", "Half Letter", "other"]
-    @Published var paper = UserDefaults.standard.string(forKey: "paper") ?? "not said" {
+    /// The paper's size. "auto" leaves it to the flattener, which names the paper from
+    /// the page's shape. Any other choice is the person's word, kept between launches
+    /// and written into the capture as the answer key for the measured size.
+    static let papers = ["auto", "Letter", "A4", "Legal", "Half Letter", "other"]
+    @Published var paper = AppModel.papers.contains(UserDefaults.standard.string(forKey: "paper") ?? "")
+        ? (UserDefaults.standard.string(forKey: "paper") ?? "auto") : "auto" {
         didSet { UserDefaults.standard.set(paper, forKey: "paper") }
     }
     @Published var burstSeconds = 0.5
@@ -196,7 +198,7 @@ final class AppModel: ObservableObject {
                 source: source,
                 label: label,
                 notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
-                paper: paper == "not said" ? nil : paper,
+                paper: paper == "auto" ? nil : paper,
                 deviceModel: DeviceInfo.modelIdentifier,
                 systemVersion: DeviceInfo.systemVersion,
                 settings: settings)
