@@ -337,11 +337,44 @@ and tested anywhere Swift runs.
 
 ## Next step
 
-Still Phase 0. In order:
+Still Phase 0.
 
-1. Find why page sizes are off by up to 5%, and fix the one bad outline.
-2. Remove shading, so that a nearly flat letter stops showing its folds.
-3. Capture the missing shapes: half-fold, curled, wrinkled, and more tented
-   pages, where flattening has real work to do.
-4. Try the Text tab: recognized text as a second measure of flattening.
-5. Decide go or no-go against the exit test.
+Done since the last list (to 2026-12-13, build 16):
+
+- The bad outline is fixed: a band of print along a side no longer stops the
+  outline short.
+- A page is named by its shape (long side over short) when its measured size
+  is off, and the capture screen has a Paper picker, "auto" by default. A
+  picked size is the answer key for a later learned filter; see below.
+- The flattened picture is cropped to the page, and what lies outside the
+  outline is white.
+- Shading is evened panel by panel. Brightness jumps place creases better
+  than depth does: on one bill the depth fit's creases were 18 and 42 mm off.
+- Captures upload to S3 from the phone with no setup.
+
+In order:
+
+1. Follow the paper's edge along each side, so no sliver of table is left,
+   and scale the picture to the named paper size. (In progress.)
+2. Use brightness jumps to place creases in the fold fit itself. (In
+   progress.)
+3. Find why page sizes read 2–6% big in daylight. The shape check works
+   round it; the cause is not known. A printed target at 30 cm, indoors and
+   in daylight, would show whether it is a fixed gain.
+4. Small cards and tented cards. Three captures of a standing name card
+   failed: the phone was at 12–18 cm, under the LiDAR's 25 cm, and the table
+   was taken for the page. Retake at 30–40 cm; then make the finder prefer a
+   card to the table it stands on.
+5. Capture the missing shapes: half-fold, curled, wrinkled.
+6. Try the Text tab. Apple's `RecognizeDocumentsRequest` returns paragraphs,
+   lists and tables, but needs iOS 26; older systems get plain lines.
+7. Decide go or no-go against the exit test.
+
+Later, with a hundred or more captures labelled with their true paper size:
+fit a small model (logistic regression or a tree) on numbers already in the
+summary, to decide when to trust the shape. Compare it with the two-knob
+rule on held-out captures and keep the better.
+
+Leads from published work, not yet tried: text-line straightness as a cue
+for flat creases; a mesh relaxed to keep distances, for curl and wrinkles;
+Prompt Depth Anything to sharpen the depth map offline.
