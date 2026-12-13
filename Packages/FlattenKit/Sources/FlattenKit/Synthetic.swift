@@ -14,8 +14,58 @@ public struct SheetSpec: Equatable {
     /// Signed fold at each crease, degrees from flat. Positive folds toward the camera
     /// side (+z): a valley as the camera sees it.
     public var foldAnglesDeg: [Double] = []
+    /// Stretches of paper that curve: over each, the sheet turns evenly by `turnDeg`
+    /// (an arc of a circle), toward the camera side when positive. They may overlap
+    /// each other and may meet creases. None: flat panels only.
+    public var bends: [Bend] = []
+    /// Length of the straight pieces a bend is drawn with, meters.
+    public var bendStep = 0.002
+
+    public struct Bend: Equatable {
+        public var from: Double, to: Double, turnDeg: Double
+        public init(from: Double, to: Double, turnDeg: Double) { self.from = from; self.to = to; self.turnDeg = turnDeg }
+    }
 
     public init() {}
+
+    /// A sheet rolled evenly across its whole length into an arc of the given radius
+    /// (positive: the ends rise toward the camera).
+    public static func rolled(radius: Double, length: Double = 0.2794, width: Double = 0.2159) -> SheetSpec {
+        var s = SheetSpec(); s.length = length; s.width = width
+        s.bends = [Bend(from: 0, to: length, turnDeg: length / radius * 180 / Double.pi)]
+        return s
+    }
+    /// Flat in the middle, both ends curling up over `curl` meters of paper by `turnDeg`.
+    public static func curledEnds(curl: Double, turnDeg: Double) -> SheetSpec {
+        var s = SheetSpec()
+        s.bends = [Bend(from: 0, to: curl, turnDeg: turnDeg), Bend(from: s.length - curl, to: s.length, turnDeg: turnDeg)]
+        return s
+    }
+    /// One half curving up, the other down.
+    public static func sCurve(turnDeg: Double) -> SheetSpec {
+        var s = SheetSpec()
+        s.bends = [Bend(from: 0, to: s.length / 2, turnDeg: turnDeg), Bend(from: s.length / 2, to: s.length, turnDeg: -turnDeg)]
+        return s
+    }
+    /// A book's page: it leaves the spine (s = 0) steeply and levels out, most of the
+    /// turn in the first few centimetres.
+    public static func bookPage(turnDeg: Double) -> SheetSpec {
+        var s = SheetSpec()
+        s.bends = [Bend(from: 0, to: 0.04, turnDeg: -0.6 * turnDeg), Bend(from: 0.04, to: 0.12, turnDeg: -0.3 * turnDeg),
+                   Bend(from: 0.12, to: s.length, turnDeg: -0.1 * turnDeg)]
+        return s
+    }
+    /// A letter's fold as paper keeps it: a sharp ridge (or valley) of `ridgeDeg` at
+    /// each crease, with the paper rolling back to level over `flank` meters on each
+    /// side, so the panels away from the creases lie nearly flat.
+    public static func puckered(ridgeDeg: [Double], flank: Double) -> SheetSpec {
+        var s = SheetSpec.letter(foldAnglesDeg: ridgeDeg)
+        for (c, a) in zip(s.creasePositions, ridgeDeg) {
+            s.bends.append(Bend(from: c - flank, to: c, turnDeg: -a / 2))
+            s.bends.append(Bend(from: c, to: c + flank, turnDeg: -a / 2))
+        }
+        return s
+    }
     /// US Letter folded into equal panels, one fold angle per crease.
     public static func letter(foldAnglesDeg: [Double]) -> SheetSpec {
         var s = SheetSpec()
@@ -35,18 +85,37 @@ public struct FoldedSheet {
     public let ps: [Double]
     private let ux: [Double]
     private let uz: [Double]
+    /// Segments in runs of `blockSize`, each with the box (in x and z) that holds it, so a
+    /// ray can pass over the runs it cannot hit. A curved sheet has over a hundred segments.
+    private static let blockSize = 8
+    private let boxes: [(x0: Double, x1: Double, z0: Double, z1: Double)]
 
     public init(_ spec: SheetSpec, offset: Vec3 = .zero) {
         precondition(spec.creasePositions.count == spec.foldAnglesDeg.count)
         self.spec = spec
         self.offset = offset
-        let s = [0.0] + spec.creasePositions + [spec.length]
+        // Vertices: the ends, the creases, and steps along every bend.
+        var cuts = [0.0] + spec.creasePositions + [spec.length]
+        for b in spec.bends where b.to > b.from {
+            let n = max(1, Int(((b.to - b.from) / max(1e-4, spec.bendStep)).rounded(.up)))
+            for i in 0...n { cuts.append(b.from + (b.to - b.from) * Double(i) / Double(n)) }
+        }
+        cuts = cuts.filter { $0 >= 0 && $0 <= spec.length }.sorted()
+        var s: [Double] = []
+        for c in cuts where s.isEmpty || c - s[s.count - 1] > 1e-9 { s.append(c) }
+        func headingAt(_ at: Double) -> Double {
+            var h = 0.0
+            for (c, a) in zip(spec.creasePositions, spec.foldAnglesDeg) where c < at { h += a }
+            for b in spec.bends where b.to > b.from {
+                h += b.turnDeg * min(1, max(0, (at - b.from) / (b.to - b.from)))
+            }
+            return h * Double.pi / 180
+        }
         var x = [0.0], z = [0.0]
-        var heading = 0.0
         for k in 0..<(s.count - 1) {
             let ds = s[k + 1] - s[k]
+            let heading = headingAt(0.5 * (s[k] + s[k + 1]))
             x.append(x[k] + ds * cos(heading)); z.append(z[k] + ds * sin(heading))
-            if k < spec.foldAnglesDeg.count { heading += spec.foldAnglesDeg[k] * Double.pi / 180 }
         }
         // Level the sheet (both ends at the same height) and centre it.
         let tilt = atan2(z[z.count - 1], x[x.count - 1])
@@ -63,6 +132,15 @@ public struct FoldedSheet {
             ux.append((rx[k + 1] - rx[k]) / len); uz.append((rz[k + 1] - rz[k]) / len)
         }
         self.ux = ux; self.uz = uz
+        var boxes: [(x0: Double, x1: Double, z0: Double, z1: Double)] = []
+        var k = 0
+        while k < s.count - 1 {
+            let e = min(s.count - 1, k + FoldedSheet.blockSize)
+            let xs = rx[k...e].map { $0 - mid }, zs = rz[k...e]
+            boxes.append((xs.min()!, xs.max()!, zs.min()!, zs.max()!))
+            k = e
+        }
+        self.boxes = boxes
     }
 
     public var panelCount: Int { ps.count - 1 }
@@ -80,7 +158,24 @@ public struct FoldedSheet {
     public func intersect(origin: Vec3, direction v: Vec3) -> (lambda: Double, s: Double, t: Double)? {
         let q = origin - offset
         var bestL = Double.infinity, bestS = 0.0, bestT = 0.0
+        var skip = 0
+        let few = panelCount <= FoldedSheet.blockSize
         for k in 0..<panelCount {
+            if !few && k % FoldedSheet.blockSize == 0 {
+                // Does the ray, seen along the creases, pass through this run's box?
+                let b = boxes[k / FoldedSheet.blockSize]
+                var lo = 0.0, hi = bestL, miss = false
+                if abs(v.x) > 1e-14 {
+                    let a = (b.x0 - q.x) / v.x, c = (b.x1 - q.x) / v.x
+                    lo = max(lo, min(a, c)); hi = min(hi, max(a, c))
+                } else if q.x < b.x0 || q.x > b.x1 { miss = true }
+                if abs(v.z) > 1e-14 {
+                    let a = (b.z0 - q.z) / v.z, c = (b.z1 - q.z) / v.z
+                    lo = max(lo, min(a, c)); hi = min(hi, max(a, c))
+                } else if q.z < b.z0 || q.z > b.z1 { miss = true }
+                if miss || lo > hi + 1e-12 { skip = k + FoldedSheet.blockSize }
+            }
+            if k < skip { continue }
             let det = ux[k] * v.z - uz[k] * v.x
             if abs(det) < 1e-14 { continue }
             let ea = px[k] - q.x, eb = pz[k] - q.z

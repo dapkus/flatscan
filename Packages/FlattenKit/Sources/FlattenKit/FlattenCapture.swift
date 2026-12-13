@@ -139,6 +139,12 @@ public struct FlattenSummary: Codable, Equatable {
     public var plainHeightPixels: Int?
     public var panelCount: Int
     public var creases: [FlattenCrease]
+    /// True when the page was unrolled along a smooth curve rather than as flat panels.
+    /// `panelCount` and `creases` then count only the sharp folds kept in that curve.
+    public var curved: Bool?
+    /// How far the curve stands off the straight line between its two ends, in mm; the sign
+    /// says to which side. Nil for a page of flat panels.
+    public var curveRiseMM: Double?
     /// RMS distance of the (stacked) depth points from the fold model.
     public var residualRmsMM: Double
     /// The same from the single plane: how far the page is from flat.
@@ -214,7 +220,13 @@ public struct FlattenSummary: Codable, Equatable {
     /// (Letter); took 3.4 s".
     public var plainWords: String {
         var parts: [String] = []
-        parts.append(panelCount == 1 ? "1 panel (no fold found)" : "\(panelCount) panels")
+        if curved == true {
+            let rise = String(format: "%.0f mm", abs(curveRiseMM ?? 0))
+            parts.append(panelCount == 1 ? "curved, bulges \(rise) (no sharp fold)"
+                                         : "curved, bulges \(rise), in \(panelCount) panels")
+        } else {
+            parts.append(panelCount == 1 ? "1 panel (no fold found)" : "\(panelCount) panels")
+        }
         let angles = creases.map { String(format: "%.0f°", abs($0.foldAngleDeg)) }
         if angles.count == 1 {
             parts.append("fold of \(angles[0])")
@@ -630,6 +642,13 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         }
         edgeLog.append(String(format: "creases by the light took %.2f s", now() - t))
     }
+    if let st = fit.smooth {
+        edgeLog.append(String(format: "profile: smooth curve %.2f mm against %.2f mm for %d flat panel%@ (score %.0f against %.0f; %.1f free parameters, waves down to %.0f mm, %d crease%@ kept sharp): %@",
+                              st.weightedRMS * 1000, st.panelsWeightedRMS * 1000, st.panels,
+                              st.panels == 1 ? "" : "s", st.score, st.panelsScore, st.freedom,
+                              st.wavelength * 1000, st.kinks, st.kinks == 1 ? "" : "s",
+                              st.used ? String(format: "curve used, bulge %.1f mm", fit.model.bulge * 1000) : "panels kept"))
+    }
     if ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil {
         let m = fit.model
         var bins: [Int: [Double]] = [:]
@@ -642,6 +661,23 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             return String(format: "%d:%.1f", k * 5, v[v.count / 2] * 1000)
         }.joined(separator: " ")
         edgeLog.append("DBG profile mm (across folds : height): " + line)
+        // The same every 2 mm (about a depth pixel), with the model's height beside it.
+        var fine: [Int: [Double]] = [:]
+        for p in cells.points {
+            let q = p - m.origin
+            fine[Int((q.dot(m.profileAxis) / 0.002).rounded(.down)), default: []].append(q.dot(m.normalAxis))
+        }
+        func modelHeight(_ a: Double) -> Double {
+            var k = 0
+            while k < m.alphas.count - 2 && a >= m.alphas[k + 1] { k += 1 }
+            let f = (a - m.alphas[k]) / (m.alphas[k + 1] - m.alphas[k])
+            return m.betas[k] + f * (m.betas[k + 1] - m.betas[k])
+        }
+        edgeLog.append("DBG profile fine mm (across : height : model): " + fine.keys.sorted().map { k -> String in
+            let v = fine[k]!.sorted()
+            return String(format: "%d:%.2f:%.2f", k * 2 + 1, v[v.count / 2] * 1000, modelHeight(Double(k) * 0.002 + 0.001) * 1000)
+        }.joined(separator: " "))
+        edgeLog.append("DBG model creases at mm: " + m.creaseVertices.map { String(format: "%.0f", m.alphas[$0] * 1000) }.joined(separator: " "))
         edgeLog.append("DBG model knots: " + zip(m.alphas, m.betas).map { String(format: "%.0f:%.1f", $0 * 1000, $1 * 1000) }.joined(separator: " "))
     }
     let mode: FlattenPoseMode = n == 1 ? .singleFrame : (poseFree ? .poseFree : .tracked)
@@ -869,7 +905,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     }
     if pageLookedFor { timings.edges = edgeTime }
 
-    notes.append("Folds are modelled as straight and parallel, four panels at most. Curl and wrinkles are not unrolled, and lens distortion is not corrected.")
+    notes.append("The page is modelled as bent along one direction only: straight, parallel folds (four panels at most) or a smooth curve with straight rulings. Curl in two directions, a single lifted corner and wrinkles are not unrolled, and lens distortion is not corrected.")
 
     func r3(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
     timings.load = r3(timings.load); timings.region = r3(timings.region); timings.points = r3(timings.points)
@@ -897,6 +933,8 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             FlattenCrease(positionMM: r3(creasePosition($0.flatS) * 1000),
                           foldAngleDeg: ($0.foldAngleDeg * 100).rounded() / 100)
         },
+        curved: fit.model.isCurved ? true : nil,
+        curveRiseMM: fit.model.isCurved ? r3(fit.model.bulge * 1000) : nil,
         residualRmsMM: r3(fit.residuals.rms * 1000),
         singlePlaneRmsMM: plane.map { r3($0.rms * 1000) },
         poseMode: mode, stillPoseTracked: !borrowStillPose,

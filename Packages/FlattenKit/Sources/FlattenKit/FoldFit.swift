@@ -54,6 +54,15 @@ public struct FoldFitOptions {
     /// that would leave a panel narrower than `minPanelWidth` is left out; a fold may
     /// come out at any angle, however small.
     public var creaseLines: [(Vec3, Vec3)]? = nil
+    /// Also try a smooth curve for the profile (a curl, a roll, a sag, the roll of the
+    /// paper beside a crease), and use it when it fits clearly better than flat
+    /// panels for the freedom it takes. See SmoothProfile.swift. Not tried when the
+    /// panel count or the creases are given.
+    public var smoothProfile = true
+    /// The curve is used when it scores better than the panels (fit error weighed
+    /// against the freedom taken) and its error is under this fraction of theirs.
+    /// 1: the score decides. Lower asks for a plainer win.
+    public var smoothGain = 1.0
     public init() {}
 }
 
@@ -90,6 +99,25 @@ public struct FoldCandidate {
     public var valid: Bool
 }
 
+/// The smooth-curve fit of the profile, set beside the flat panels' fit.
+public struct SmoothTrial {
+    /// True when the model returned is the curve.
+    public var used: Bool
+    /// sqrt(weighted SSE / total weight), meters: the curve's, and the best panels'.
+    public var weightedRMS: Double
+    public var panelsWeightedRMS: Double
+    public var score: Double
+    public var panelsScore: Double
+    /// Free parameters the curve took.
+    public var freedom: Double
+    /// The shortest wave it was let follow, meters.
+    public var wavelength: Double
+    /// Creases kept sharp in it.
+    public var kinks: Int
+    /// Panels in the flat-panel fit it was set against.
+    public var panels: Int
+}
+
 public struct FlatBounds: Equatable {
     public var sMin: Double, sMax: Double, tMin: Double, tMax: Double
     public init(sMin: Double, sMax: Double, tMin: Double, tMax: Double) {
@@ -114,6 +142,8 @@ public struct FoldFitResult {
     public var trimmedCount: Int
     /// Extent of the input points in flat coordinates.
     public var bounds: FlatBounds
+    /// How the smooth curve did against the flat panels, when it was tried.
+    public var smooth: SmoothTrial? = nil
     public var panelCount: Int { model.panelCount }
 }
 
@@ -531,6 +561,7 @@ public func fitFoldModel(points: [Vec3], weights: [Double]? = nil, toward: Vec3?
 
     var fits: [Int: (p: ProfileParams, sse: Double)] = [:]
     var range = (lo: 0.0, hi: 0.0)
+    var scanned: (phi: Double, c: Double)?
 
     func fitAll(initial: Bool) {
         if let g = given {
@@ -567,6 +598,7 @@ public func fitFoldModel(points: [Vec3], weights: [Double]? = nil, toward: Vec3?
         guard maxCreases >= 1 else { return }
         if initial {
             let dir = fitter.scanDirection()
+            scanned = dir
             let binned = fitter.bin(phi: dir.phi, c: dir.c)
             range = (binned.lo, binned.lo + binned.bw * Double(binned.count))
             var previous: [Int] = []
@@ -661,29 +693,80 @@ public func fitFoldModel(points: [Vec3], weights: [Double]? = nil, toward: Vec3?
         }
     }
 
+    // The smooth curve, set against the panels chosen.
+    let weights0 = weights ?? [Double](repeating: 1, count: n)
+    var smoothFit: SmoothProfileFit?
+    var smoothTrial: SmoothTrial?
+    if options.smoothProfile, options.forcePanels == nil, given == nil, options.maxPanels > 1 {
+        let pc = fits[chosen]!
+        let startPhi = chosen > 0 ? pc.p.phi : (scanned ?? fitter.scanDirection()).phi
+        var so = SmoothProfileOptions()
+        so.minPanelWidth = options.minPanelWidth
+        so.maxKinks = max(0, options.maxPanels - 1)
+        so.minFoldAngleDeg = options.minFoldAngleDeg
+        so.trimSigma = options.trimSigma
+        so.penalty = options.penalty
+        let sets = fits.keys.sorted().filter { $0 > 0 }.map { fits[$0]!.p.knots }
+        if let sf = fitSmoothProfile(xs: xs, ys: ys, hs: hs, ws: weights0, phi: startPhi, kinkSets: sets,
+                                     nEff: max(10, nEff), options: so) {
+            // Correlation measured on the curve's residuals: it fits best, so what is
+            // left is nearest to noise alone.
+            let cph = cos(sf.phi), sph = sin(sf.phi)
+            var used = 0
+            for i in 0..<n where sf.weights[i] > 0 { used += 1 }
+            let deffS = blockDesignEffect(xs: xs, ys: ys, ws: sf.weights, blockSize: options.blockSize) { i in
+                let xp = xs[i] * cph + ys[i] * sph, yp = ys[i] * cph - xs[i] * sph
+                return hs[i] - sf.value(at: xp) - sf.c * yp
+            }
+            let nEffS = max(10, Double(used) / deffS)
+            var wP = 0.0
+            for i in 0..<n where fitter.ws[i] > 0 { wP += fitter.ws[i] }
+            let scoreS = nEffS * log(max(sf.sse, 1e-300) / sf.wTotal) + options.penalty * sf.dof * log(nEffS)
+            let scoreP = nEffS * log(max(pc.sse, 1e-300) / wP) + options.penalty * Double(pc.p.paramCount) * log(nEffS)
+            let rmsS = (sf.sse / sf.wTotal).squareRoot(), rmsP = (pc.sse / wP).squareRoot()
+            let use = scoreS < scoreP && rmsS < options.smoothGain * rmsP
+            smoothTrial = SmoothTrial(used: use, weightedRMS: rmsS, panelsWeightedRMS: rmsP, score: scoreS,
+                                      panelsScore: scoreP, freedom: sf.dof, wavelength: sf.wavelength,
+                                      kinks: sf.kinks.count, panels: pc.p.knots.count + 1)
+            if use {
+                smoothFit = sf
+                fitter.ws = sf.weights
+                trimmed = sf.trimmed
+                nEff = nEffS; deff = deffS
+            }
+        }
+    }
+
     // Build the model in the coordinates of the input points.
     let p = fits[chosen]!.p
-    let cph = cos(p.phi), sph = sin(p.phi)
-    let scale = (1 + p.c * p.c).squareRoot()
+    let phi = smoothFit?.phi ?? p.phi, tilt = smoothFit?.c ?? p.c
+    let cph = cos(phi), sph = sin(phi)
+    let scale = (1 + tilt * tilt).squareRoot()
     let a = frame.e1 * cph + frame.e2 * sph
     let ey = frame.e2 * cph - frame.e1 * sph
-    let d = (ey + frame.n * p.c) / scale
-    let b = (frame.n - ey * p.c) / scale
-    var lo = Double.infinity, hi = -Double.infinity
-    for i in 0..<n where fitter.ws[i] > 0 {
-        let xp = xs[i] * cph + ys[i] * sph
-        lo = min(lo, xp); hi = max(hi, xp)
-    }
-    func profile(_ x: Double) -> Double {
-        var f = p.a0 + p.s0 * x
-        for q in 0..<p.knots.count where x > p.knots[q] { f += p.deltas[q] * (x - p.knots[q]) }
-        return f / scale
-    }
-    let first = min(lo, (p.knots.first ?? lo) - options.minPanelWidth * 0.5)
-    let last = max(hi, (p.knots.last ?? hi) + options.minPanelWidth * 0.5)
-    let alphas = [first] + p.knots + [max(last, first + 1e-6)]
-    let model = FoldModel(origin: frame.origin, creaseDirection: d, profileAxis: a, normalAxis: b,
+    let d = (ey + frame.n * tilt) / scale
+    let b = (frame.n - ey * tilt) / scale
+    let model: FoldModel
+    if let sf = smoothFit {
+        model = FoldModel(origin: frame.origin, creaseDirection: d, profileAxis: a, normalAxis: b,
+                          alphas: sf.knots, betas: sf.values.map { $0 / scale }, creaseVertices: sf.kinks)
+    } else {
+        var lo = Double.infinity, hi = -Double.infinity
+        for i in 0..<n where fitter.ws[i] > 0 {
+            let xp = xs[i] * cph + ys[i] * sph
+            lo = min(lo, xp); hi = max(hi, xp)
+        }
+        func profile(_ x: Double) -> Double {
+            var f = p.a0 + p.s0 * x
+            for q in 0..<p.knots.count where x > p.knots[q] { f += p.deltas[q] * (x - p.knots[q]) }
+            return f / scale
+        }
+        let first = min(lo, (p.knots.first ?? lo) - options.minPanelWidth * 0.5)
+        let last = max(hi, (p.knots.last ?? hi) + options.minPanelWidth * 0.5)
+        let alphas = [first] + p.knots + [max(last, first + 1e-6)]
+        model = FoldModel(origin: frame.origin, creaseDirection: d, profileAxis: a, normalAxis: b,
                           alphas: alphas, betas: alphas.map(profile))
+    }
 
     // Residuals, per panel and overall, and the flat extent of the data.
     var perPanel = [[Double]](repeating: [], count: model.panelCount)
@@ -721,7 +804,7 @@ public func fitFoldModel(points: [Vec3], weights: [Double]? = nil, toward: Vec3?
     return FoldFitResult(model: model, creases: creases, panelStats: panelStats,
                          residuals: ResidualStats(all), candidates: candidates,
                          effectiveSampleSize: nEff, designEffect: deff, pointCount: n,
-                         trimmedCount: trimmed, bounds: bounds)
+                         trimmedCount: trimmed, bounds: bounds, smooth: smoothTrial)
 }
 
 extension FoldFitResult {

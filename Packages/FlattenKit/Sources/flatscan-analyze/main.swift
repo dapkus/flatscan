@@ -26,6 +26,9 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --no-edges        with --lean: do not look for the page's edges in the photo; use
                         everything near the page's depth, as before edge finding
       --no-shading      with --lean: leave the light on the flattened picture as the photo has it
+      --no-smooth       with --lean: flat panels only; do not try a smooth curve for the profile
+      --smooth-gain X   with --lean: use the curve when its fit error is under X times the panels' (default 1: the score decides)
+      --no-square       with --lean: do not warp the page to a true rectangle
       --light-creases   with --lean: place the creases by the light on the paper as well as by
                         depth (an experiment: see CreaseLight.swift)
       --score-target    with --lean (implied): the capture is of the printed dot target
@@ -76,7 +79,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--light-creases", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--light-creases", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -256,6 +259,9 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--no-edges"] != nil { fo.findEdges = false }
         if flags["--no-shading"] != nil { fo.evenShading = false }
         if flags["--light-creases"] != nil { fo.creasesFromLight = true }
+        if flags["--no-smooth"] != nil { fo.analysis.fold.smoothProfile = false }
+        if let g = double("--smooth-gain") { fo.analysis.fold.smoothGain = g }
+        if flags["--no-square"] != nil { fo.squarePage = false }
         fo.wantEdgeDebug = flags["--edge-debug"] != nil
         let r = try flattenCapture(folder: folder, still: image!, stillIndex: index, options: fo,
                                    progress: { print("  ... \($0)") })
