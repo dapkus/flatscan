@@ -147,6 +147,13 @@ public struct FlattenSummary: Codable, Equatable {
     public var pageConfidence: Double? = nil
     /// "Letter", "A4", … when both sides are within a few millimetres of one.
     public var paperSize: String? = nil
+    /// The one common paper size the page is shaped like: its long side over its short
+    /// side is within a few percent of that paper's, and neither side is far off. The
+    /// shape comes mostly from the photo, so it holds when the depth scale is a little
+    /// off and the measured size is not. Nil when no size fits, or two do.
+    public var paperShape: String? = nil
+    /// That paper's own size, short side then long, millimetres.
+    public var paperShapeMM: [Double]? = nil
     /// The page's four corners in the photo, as [x, y] in pixels of the still as stored
     /// (sensor orientation, never turned). They go clockwise as seen in the saved
     /// picture, starting from its top-left corner.
@@ -190,7 +197,13 @@ public struct FlattenSummary: Codable, Equatable {
         parts.append(framesUsed == 1 ? "1 reading, not stacked" : "\(framesUsed) readings stacked")
         parts.append(String(format: "fit error %.1f mm", residualRmsMM))
         if pageFound == true, let w = pageWidthMM, let h = pageHeightMM {
-            parts.append(String(format: "page edges found, %.0f × %.0f mm", w, h) + (paperSize.map { " (\($0))" } ?? ""))
+            var size = String(format: "page edges found, %.0f × %.0f mm", w, h)
+            if let name = paperSize {
+                size += " (\(name))"
+            } else if let name = paperShape, let mm = paperShapeMM, mm.count == 2 {
+                size += String(format: ", shaped like \(name) (%.0f × %.0f mm)", mm[0], mm[1])
+            }
+            parts.append(size)
         } else if pageFound == false {
             parts.append("page edges not found")
         }
@@ -688,6 +701,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
 
     // MARK: the page, for the summary
     var pageWidthMM: Double?, pageHeightMM: Double?, paperSize: String?
+    var paperShape: String?, paperShapeMM: [Double]?
     var pageCorners: [[Double]]?, pageOutline: [[Double]]?
     if let fp = flatPage {
         let across = layout.sAlongX ? fp.lengthAlongS : fp.lengthAlongT
@@ -695,6 +709,10 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         pageWidthMM = (across * 1e4).rounded() / 10
         pageHeightMM = (down * 1e4).rounded() / 10
         paperSize = nearestPaperSize(across, down, tolerance: options.edges.paperSizeTolerance)
+        if let shape = paperSizeByShape(across, down) {
+            paperShape = shape.name
+            paperShapeMM = [(shape.short * 1e4).rounded() / 10, (shape.long * 1e4).rounded() / 10]
+        }
         if fp.refinedSides < 4 {
             notes.append("\(4 - fp.refinedSides) of the page's 4 edges could not be sharpened in the unfolded picture and are placed roughly.")
         }
@@ -766,7 +784,8 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         timings: timings, warnings: warnings, notes: notes,
         pageFound: pageLookedFor ? (pageCorners != nil) : nil,
         pageWidthMM: pageWidthMM, pageHeightMM: pageHeightMM, pageConfidence: pageConfidence,
-        paperSize: paperSize, pageCorners: pageCorners, pageOutline: pageOutline)
+        paperSize: paperSize, paperShape: paperShape, paperShapeMM: paperShapeMM,
+        pageCorners: pageCorners, pageOutline: pageOutline)
     return FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,
                          summary: summary, model: model, plainModel: plainModel, worldToCamera: w2c,
                          edgeDebug: edgeDebug, edgeLog: edgeLog)
@@ -860,4 +879,19 @@ func sameViewBounds(of bounds: FlatBounds, rotation: Double = 0, on model: FoldM
         add(s, bounds.tMin); add(s, bounds.tMax); add(bounds.sMin, t); add(bounds.sMax, t)
     }
     return (FlatBounds(sMin: sMin, sMax: sMax, tMin: tMin, tMax: tMax), turn)
+}
+
+/// The common paper size a measured page is shaped like, if exactly one fits: long side
+/// over short side within `ratioTolerance` of the paper's, and each side within
+/// `sizeTolerance` of it. Sides in meters, either order.
+public func paperSizeByShape(_ a: Double, _ b: Double, ratioTolerance: Double = 0.05,
+                             sizeTolerance: Double = 0.08) -> (name: String, short: Double, long: Double)? {
+    let s = min(a, b), l = max(a, b)
+    guard s > 0 else { return nil }
+    let fits = standardPaperSizes.filter { p in
+        abs((l / s) / (p.long / p.short) - 1) <= ratioTolerance
+            && abs(s / p.short - 1) <= sizeTolerance && abs(l / p.long - 1) <= sizeTolerance
+    }
+    guard fits.count == 1, let p = fits.first else { return nil }
+    return (p.name, p.short, p.long)
 }
