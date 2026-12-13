@@ -327,6 +327,9 @@ public struct SyntheticScene {
     /// whatever its tilt: real light is seldom overhead, and a crease pressed nearly
     /// flat can still show as a clear step in brightness.
     public var panelBrightness: [Double]? = nil
+    /// If set, what is printed on the page in place of the stock pattern: ink 0…1 at a
+    /// point of the paper (s along its length, t along its width, meters).
+    public var ink: ((_ s: Double, _ t: Double) -> Double)? = nil
     public init() {}
 
     public static func desk(otherSheets: Int = 2) -> SyntheticScene {
@@ -435,7 +438,7 @@ public func renderScenePhoto(sheet: FoldedSheet, scene: SyntheticScene, surfaceZ
                 var c: (Double, Double, Double)
                 if scene.pagePresent, let hit = sheet.intersect(origin: pose.t, direction: dir) {
                     let printed = hit.s >= m && hit.s <= len - m && hit.t >= m && hit.t <= wid - m
-                    let ink = printed ? SheetPattern.ink(s: hit.s, t: hit.t) : 0
+                    let ink = printed ? (scene.ink ?? SheetPattern.ink)(hit.s, hit.t) : 0
                     var j = 0
                     while j < sheet.panelCount - 1 && hit.s >= sheet.ps[j + 1] { j += 1 }
                     let f = panelLight[j] * (1 - 0.87 * ink)

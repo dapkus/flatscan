@@ -158,6 +158,25 @@ The analysis tool lives in the FlattenKit package. See
 [Packages/FlattenKit/README.md](../Packages/FlattenKit/README.md) for how to
 run it.
 
+## Measure flattening quality
+
+Compare designs by a number, not by eye. Two yardsticks:
+
+1. **The dot target.** Print `docs/target/flatscan-target-letter.pdf` at 100%
+   on US Letter. Check with a ruler that the dots span 180 mm × 240 mm; if
+   not, the printer scaled the page. Capture it flat, folded hard, rolled and
+   puckered, then run
+   `flatscan-analyze <capture-folder> --score-target --out <dir>`.
+   It prints how far the dots lie from where they were printed, in
+   millimetres, for the flattened picture, the single-plane picture and the
+   photo alone with its corners pulled square.
+2. **Lines of print**, for ordinary mail with no target:
+   `flatscan-analyze <capture-folder> --score-lines --out <dir>` reports how
+   straight and how parallel the lines of text are in the same three pictures.
+
+What the columns mean, and their limits, are in
+[Packages/FlattenKit/README.md](../Packages/FlattenKit/README.md#score-a-flattened-picture).
+
 ## CI
 
 `.github/workflows/ci.yml` runs on every push and pull request. It has three

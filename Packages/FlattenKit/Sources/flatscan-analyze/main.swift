@@ -28,12 +28,23 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --no-shading      with --lean: leave the light on the flattened picture as the photo has it
       --light-creases   with --lean: place the creases by the light on the paper as well as by
                         depth (an experiment: see CreaseLight.swift)
+      --score-target    with --lean (implied): the capture is of the printed dot target
+                        (docs/target). Scores the flattened picture, the single-plane one and
+                        the photo with its four page corners pulled square (no depth), by how
+                        far the dots lie from where they were printed; prints a table, writes
+                        scores.json and target-*.ppm (dots found, what is left ×5)
+      --score-lines     the same three pictures by how straight and how parallel their
+                        lines of print are: for any printed page, no target needed
       --edge-debug file with --lean: also write the picture the edges were looked for in
                         (the photo as seen from straight above the page's plane), with the line candidates in
                         colour and the outline chosen in green, or red when not trusted;
                         prints what the search saw. PPM on Linux, PNG on macOS.
 
+  flatscan-analyze --score-image file --dpi n [--score-target] [--score-lines] [--out dir]
+      score one picture (PPM, or PNG/JPEG on macOS) that shows the page and no more
+
   flatscan-analyze --synthetic --out dir [options]
+      --target          print the dot target on the sheet (on a desk unless --scene says otherwise)
       --fold-angles a,b folds in degrees from flat, one per crease; "" or 0 creases = flat
                         (default 30,-30: a letter in thirds)
       --frames n        depth frames (default 60)
@@ -65,7 +76,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--no-edges", "--no-shading", "--light-creases", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--light-creases", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -133,6 +144,12 @@ func syntheticConfig() -> SyntheticConfig {
         if let v = int("--others") { cfg.scene?.otherSheets = max(0, v) }
         if let v = double("--standoff-mm") { cfg.scene?.standoff = v / 1000 }
     }
+    if flags["--target"] != nil {
+        var scene = cfg.scene ?? .desk(otherSheets: 0)
+        scene.printMargin = 0
+        scene.ink = { s, t in TargetGeometry.ink(x: t * 1000, y: s * 1000, soft: 0.3) }
+        cfg.scene = scene
+    }
     cfg.stillWidth = 2016; cfg.stillHeight = 1512
     if let s = flags["--depth"] {
         let p = s.lowercased().split(separator: "x").compactMap { Int($0) }
@@ -171,6 +188,20 @@ if flags["--sweep"] != nil {
     exit(0)
 }
 
+let wantTarget = flags["--score-target"] != nil, wantLines = flags["--score-lines"] != nil
+
+if let path = flags["--score-image"] {
+    guard let dpi = double("--dpi"), dpi > 0 else { fail("--score-image needs --dpi") }
+    guard let image = ImageFiles.load(URL(fileURLWithPath: path)) else { fail("cannot read \(path)") }
+    do {
+        let out = flags["--out"].map { URL(fileURLWithPath: $0) }
+        if let o = out { try FileManager.default.createDirectory(at: o, withIntermediateDirectories: true) }
+        try runScores([ScoringPicture(name: "picture", image: image, mmPerPixel: 25.4 / dpi, pageFills: true)],
+                      target: wantTarget || !wantLines, lines: wantLines || !wantTarget, outDir: out)
+    } catch { fail("\(error)") }
+    exit(0)
+}
+
 // MARK: analysis of a capture folder
 
 guard positional.count == 1 else { fail("expected one capture folder\n\n" + usage) }
@@ -193,7 +224,7 @@ if let v = double("--pixel-center-offset") {
 let dpi = double("--dpi") ?? 150
 let outDir = flags["--out"].map { URL(fileURLWithPath: $0) } ?? folder.appendingPathComponent("analysis")
 
-if flags["--lean"] != nil {
+if flags["--lean"] != nil || wantTarget || wantLines {
     do {
         let capture = try Capture(folder: folder)
         guard !capture.manifest.stills.isEmpty else { fail("the capture has no photo") }
@@ -260,6 +291,10 @@ if flags["--lean"] != nil {
         if let e = t.edges { print(String(format: "  of which edge finding: %.3f", e)) }
         for w in s.warnings { print("  warning: \(w)") }
         for n in s.notes { print("  note: \(n)") }
+        if wantTarget || wantLines {
+            try runScores(scoringPictures(result: r, still: image!, manifest: capture.manifest, stillIndex: index, options: fo),
+                          target: wantTarget, lines: wantLines, outDir: outDir)
+        }
         print("Wrote \(outDir.path)")
     } catch {
         fail("\(error)")

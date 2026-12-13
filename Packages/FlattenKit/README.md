@@ -24,6 +24,8 @@ Read `docs/SPEC.md`, `docs/PLAN.md` and `docs/CAPTURE_FORMAT.md` first.
 | `Image.swift`, `Flatten.swift` | RGB image, bilinear sampling, PPM, and the flatten-to-image resampler |
 | `Synthetic.swift` | A virtual folded sheet and LiDAR phone, with known answers; the sheet alone, on a desk, or on a notice board among other sheets |
 | `Pipeline.swift` | Steps shared by the report and the app path: load, judge the pose, find the page, bring frames into the page frame |
+| `TargetScore.swift` | The yardstick: finds the dots of the printed target (`docs/target`) in a picture and says how far each lies from where it was printed; the target's geometry; the photo-only baseline |
+| `LineScore.swift` | A second yardstick for any printed page: how straight and how parallel its lines of print are, and how straight its margin |
 | `Analysis.swift` | The whole measurement for one capture, and the report |
 | `FlattenCapture.swift` | `flattenCapture`, the lean path the phone app runs: one capture and one photo in; the flattened picture, the single-plane picture, numbers and warnings out |
 
@@ -268,6 +270,89 @@ crease stands off the line joining the page ends.
 - The 7 in the last row is one seed in which the stack added a false shallow
   crease (1.7° in the 20° case) beside the real one. A flat sheet was reported as one panel in all 64
   runs.
+
+## Score a flattened picture
+
+Two yardsticks put a number on how well a page was flattened, so that two
+designs can be compared without squinting.
+
+**The dot target.** Print `docs/target/flatscan-target-letter.pdf` at 100%
+("actual size", not "fit to page") on US Letter. Check it with a ruler: from
+the first dot to the last is 180 mm across and 240 mm down. If it is not, the
+printer scaled it; print again. Then capture it as you would any page: flat,
+folded hard, rolled, puckered.
+
+```
+swift run -c release flatscan-analyze <capture-folder> --score-target --out <dir>
+```
+
+This flattens the capture and scores three pictures of it:
+
+- `flattened`: what the app makes.
+- `plain`: the single-plane picture (depth finds the plane, nothing unfolds).
+- `photo-only`: the photo with the page's four corners pulled to a rectangle.
+  No depth at all; what an ordinary scanning app does.
+
+For each it prints, in millimetres (RMS / median / max over the dots found):
+
+| Column | What it means |
+|--------|---------------|
+| as it lies | Each dot against the true grid laid on the picture's middle at the picture's stated scale. Everything counts: size, skew, bend. |
+| turn+shift+scale | The same after the best turn, shift and one scale. What is left is shape. `scale` is the picture's size against the truth: 1.03 is 3% too big. |
+| flat-page fit | The same after the best projective map. A scanner that takes the page for flat can reach this and no further; what is left is the bend that only real flattening removes. |
+| rows, cols | How far each row and column of dots is from a straight line. |
+| gaps | The narrowest and widest gap between neighbouring dots against 20 mm, in percent, across the page and down it. `scores.json` says where. |
+
+`scores.json` holds all of it and every dot. `target-<picture>.ppm` shows the
+dots found (green) and what the flat-page fit leaves, five times its size
+(red). The ring and the square on the target tell the scorer which way up the
+page is; any quarter turn will do.
+
+**Lines of print.** For a page with no target (a letter, a bill):
+
+```
+swift run -c release flatscan-analyze <capture-folder> --score-lines --out <dir>
+```
+
+It finds the lines of text and ruled lines of 40 mm or more in the same three
+pictures and reports how far they are from straight (mm), how far from
+parallel (degrees), and how far the margin, where lines begin one under
+another, is from straight. It is the weaker yardstick. It cannot see a page
+stretched along its lines, and a crease that runs with the print (a letter
+folded in thirds) leaves each line straight; only the margin and the line
+directions can show it. Its floor is about 0.05 mm on clean synthetic print
+and 0.1 mm on real photos.
+
+To score one picture you already have: `flatscan-analyze --score-image
+file.ppm --dpi 150`. To try the target without a printer:
+`flatscan-analyze --synthetic --target --fold-angles 30,-30 --out <dir>`,
+then score that folder.
+
+What synthetic captures of the target say (Letter in thirds on a desk, phone
+42 cm away and tilted 10°, 1512 × 1134 photo, RMS over 130 dots, mm):
+
+| Folds | Picture | As it lies | Turn+shift+scale | Flat-page fit (RMS / max) | Columns bend |
+|-------|---------|-----------:|-----------------:|--------------------------:|-------------:|
+| flat | flattened | 0.13 | 0.04 | 0.01 / 0.02 | 0.01 |
+| | plain | 0.16 | 0.02 | 0.01 / 0.02 | 0.01 |
+| | photo-only | 0.51 | 0.25 | 0.01 / 0.02 | 0.01 |
+| 4° | flattened | 0.11 | 0.03 | 0.01 / 0.02 | 0.01 |
+| | plain | 0.57 | 0.26 | 0.23 / 0.60 | 0.18 |
+| | photo-only | 0.67 | 0.47 | 0.23 / 0.61 | 0.18 |
+| 30° | flattened | 0.13 | 0.04 | 0.01 / 0.03 | 0.01 |
+| | plain | 5.13 | 2.68 | 2.02 / 4.85 | 1.32 |
+| | photo-only | 3.13 | 2.39 | 2.02 / 4.85 | 1.33 |
+| 60° | flattened | 0.16 | 0.06 | 0.02 / 0.05 | 0.01 |
+| | plain | no score: 39 dots placed | | | |
+| | photo-only | 16.2 | 11.0 | 5.43 / 14.4 (83 dots) | 2.18 |
+
+The synthetic sheet is an ideal one (flat panels, sharp creases, the model
+the flattener fits), so the flattened rows are the floor, not a forecast. The
+rows stay straight in every picture because the creases run with them; the
+columns show the bend. At 60° the unflattened pictures are bent so far that
+the scorer loses its place in the grid (it follows the grid from dot to dot
+and gives up on steps more than 6 mm off); fewer than 130 dots found is itself
+the verdict.
 
 ## Limits to keep in mind
 
