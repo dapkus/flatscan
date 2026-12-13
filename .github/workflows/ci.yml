@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: swift test
         working-directory: Packages/FlattenKit
-        run: swift test
+        run: swift test -c release -Xswiftc -enable-testing
 
   flattenkit-macos:
     runs-on: macos-26
@@ -36,7 +36,7 @@ jobs:
         run: swift --version
       - name: swift test
         working-directory: Packages/FlattenKit
-        run: swift test
+        run: swift test -c release -Xswiftc -enable-testing
 
   capture-app:
     runs-on: macos-26

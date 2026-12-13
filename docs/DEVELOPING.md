@@ -182,8 +182,10 @@ What the columns mean, and their limits, are in
 `.github/workflows/ci.yml` runs on every push and pull request. It has three
 jobs:
 
-- `flattenkit-linux` runs `swift test` in the `swift:6.0-noble` container.
-- `flattenkit-macos` runs `swift test` on macOS.
+- `flattenkit-linux` runs the tests in the `swift:6.0-noble` container.
+- `flattenkit-macos` runs them on macOS.
+- Both use `swift test -c release -Xswiftc -enable-testing`: optimized, the
+  suite takes two minutes; unoptimized, eighteen.
 - `capture-app` generates the project with XcodeGen and builds it for iOS
   without signing.
 
