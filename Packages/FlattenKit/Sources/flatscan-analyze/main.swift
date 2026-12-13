@@ -37,6 +37,11 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         then on the photo's lines of print and the paper's sides, and
                         flatten through it (--mesh-spacing MM, default 6). The polish by
                         the print's lines still looks afterwards, and seldom finds anything.
+      --parallax        with --lean, best with --mesh: a prototype; use the capture's other
+                        photos to find the fine relief depth blurs away (a book's gutter, a
+                        sharp crease) from how the print shifts between them. Needs the
+                        phone to have moved 6 mm or more. (--parallax-opt floor=MM, default 1.5: drop corrections smaller; detail=MM, default
+                        40: keep only relief finer than this; --parallax-dump FILE)
       --paper NAME      with --mesh: the paper is letter, a4 or legal; its sides are held
                         that shape apart
       --light-creases   with --lean: place the creases by the light on the paper as well as by
@@ -89,7 +94,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--no-polish", "--light-creases", "--mesh", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -285,6 +290,45 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--no-square"] != nil { fo.squarePage = false }
         if flags["--no-polish"] != nil { fo.polishLines = false }
         if flags["--mesh"] != nil { fo.sheetMesh = true }
+        var extraStills: [ExtraStill] = []
+        if flags["--parallax"] != nil {
+            fo.parallax.enabled = true
+            for other in capture.manifest.stills where other.index != index {
+                if let im = ImageFiles.load(folder.appendingPathComponent(other.imageFile)) {
+                    extraStills.append(ExtraStill(record: other, image: im))
+                }
+            }
+        }
+        if let list = flags["--parallax-opt"] {
+            for item in list.split(separator: ",") {
+                let kv = item.split(separator: "=")
+                guard kv.count == 2, let v = Double(kv[1]) else { fail("--parallax-opt: cannot read '\(item)'") }
+                switch String(kv[0]) {
+                case "bend": fo.parallax.bendScale = v / 1000
+                case "cell": fo.parallax.cell = v / 1000
+                case "width": fo.parallax.workWidth = Int(v)
+                case "patch": fo.parallax.patch = Int(v)
+                case "step": fo.parallax.step = Int(v)
+                case "search": fo.parallax.search = Int(v)
+                case "texture": fo.parallax.minTexture = v
+                case "score": fo.parallax.minScore = v
+                case "sigma": fo.parallax.maxHeightSigma = v / 1000
+                case "baseline": fo.parallax.minBaseline = v / 1000
+                case "rounds": fo.parallax.rounds = Int(v)
+                case "gain": fo.parallax.gain = v
+                case "detail": fo.parallax.detail = v / 1000
+                case "only": fo.parallax.only = Int(v)
+                case "floor": fo.parallax.floor = v / 1000
+                case "tilt": fo.parallax.keepTilt = v != 0
+                case "shift": fo.parallax.poseShift = v / 1000
+                case "turn": fo.parallax.poseTurn = v * Double.pi / 180
+                case "penalty": fo.parallax.fitPenalty = v
+                case "sharp": fo.parallax.sharpCreases = v != 0
+                case "sheetrounds": fo.parallax.sheetRounds = Int(v)
+                default: fail("--parallax-opt: no option '\(kv[0])'")
+                }
+            }
+        }
         if let v = flags["--mesh-spacing"], let mm = Double(v) { fo.mesh.spacing = mm / 1000 }
         if let v = flags["--paper"] {
             switch v.lowercased() {
@@ -347,7 +391,13 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         }
         fo.wantEdgeDebug = flags["--edge-debug"] != nil
         let r = try flattenCapture(folder: folder, still: image!, stillIndex: index, options: fo,
-                                   progress: { print("  ... \($0)") })
+                                   extraStills: extraStills, progress: { print("  ... \($0)") })
+        for line in r.edgeLog where line.hasPrefix("parallax") { print("  \(line)") }
+        if let path = flags["--parallax-dump"], let f = r.relief {
+            let text = f.table().map { $0.map { String(format: "%.5f", $0) }.joined(separator: " ") }.joined(separator: "\n")
+            try text.write(to: URL(fileURLWithPath: path), atomically: true, encoding: .utf8)
+        }
+        if let pt = r.summary.timings.parallax { print(String(format: "  parallax took %.2f s", pt)) }
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
         try ImageFiles.save(r.flattened, to: outDir.appendingPathComponent("flattened." + ImageFiles.outputExtension))
         if let p = r.plain { try ImageFiles.save(p, to: outDir.appendingPathComponent("plain." + ImageFiles.outputExtension)) }

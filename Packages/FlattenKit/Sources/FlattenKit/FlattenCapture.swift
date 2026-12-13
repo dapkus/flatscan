@@ -91,6 +91,9 @@ public struct FlattenOptions {
     /// and a curled page whose width it reads short is named the wrong paper.
     public var sheetMesh = false
     public var mesh = SheetMeshOptions()
+    /// Fine relief from parallax between the capture's photos (ParallaxRelief.swift). It
+    /// needs the other photos handed to `flattenCapture` as `extraStills`. Off by default.
+    public var parallax = ParallaxOptions()
     /// Also return the picture the edges were looked for in, with the line candidates
     /// and the outline drawn on it (`FlattenResult.edgeDebug`).
     public var wantEdgeDebug = false
@@ -125,6 +128,8 @@ public struct FlattenTimings: Codable, Equatable {
     public var total = 0.0
     /// The fine net (SheetMesh.swift), when it was used.
     public var mesh: Double? = nil
+    /// Relief from parallax between photos, when it was looked for.
+    public var parallax: Double? = nil
     public init() {}
 }
 
@@ -215,6 +220,8 @@ public struct FlattenSummary: Codable, Equatable {
     public var pageOutline: [[Double]]? = nil
     /// What the fine net did, when it was used (SheetMesh.swift).
     public var sheetMesh: SheetMeshSummary? = nil
+    /// Relief from parallax between photos, when it was looked for.
+    public var parallax: ParallaxReport? = nil
 
     /// The summary of the same pictures after `RGB8Image.rotatedClockwise()`: widths and
     /// heights change places.
@@ -298,6 +305,8 @@ public struct FlattenResult {
     public var edgeLog: [String] = []
     /// The fine net the picture was made through, when `FlattenOptions.sheetMesh` was on.
     public var mesh: SheetMesh? = nil
+    /// The corrections from parallax between photos, when they were used.
+    public var relief: ReliefField? = nil
 }
 
 /// Flattens one still of a capture folder. `still` is the decoded photo in sensor
@@ -309,6 +318,7 @@ public struct FlattenResult {
 /// only when there is nothing to show: no such still, no depth, no surface.
 public func flattenCapture(folder: URL, still: RGB8Image, stillIndex: Int = 0,
                            options: FlattenOptions = FlattenOptions(),
+                           extraStills: [ExtraStill] = [],
                            progress: ((String) -> Void)? = nil) throws -> FlattenResult {
     let t0 = ProcessInfo.processInfo.systemUptime
     progress?("reading depth")
@@ -321,7 +331,7 @@ public func flattenCapture(folder: URL, still: RGB8Image, stillIndex: Int = 0,
         if options.analysis.region.minConfidence > 0, let c = capture.confidenceMap(rec) { confs[rec.index] = c }
     }
     return try flattenCapture(manifest: capture.manifest, still: still, stillIndex: stillIndex, options: options,
-                              progress: progress, startedAt: t0,
+                              extraStills: extraStills, progress: progress, startedAt: t0,
                               depth: { rec in
                                   guard let m = maps[rec.index] else {
                                       throw CaptureError.badBinary("\(rec.depthFile): not loaded")
@@ -334,6 +344,7 @@ public func flattenCapture(folder: URL, still: RGB8Image, stillIndex: Int = 0,
 /// The same on frames supplied by closures (in-memory synthetic data).
 public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, stillIndex: Int = 0,
                            options: FlattenOptions = FlattenOptions(),
+                           extraStills: [ExtraStill] = [],
                            progress: ((String) -> Void)? = nil, startedAt: Double? = nil,
                            depth: (DepthFrameRecord) throws -> [Float],
                            confidence: (DepthFrameRecord) -> [UInt8]? = { _ in nil }) throws -> FlattenResult {
@@ -711,6 +722,47 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     let w2c = stillWorldToCamera(still: still, timestamps: timestamps, framePoses: framePoses,
                                  poseFree: borrowStillPose, corrections: corrections, pivot: pivot,
                                  pageFrame: page.frame)
+    // Fine relief from parallax between the photos: the depth points are moved to where
+    // the print's shift between photos says the paper is, and the folds fitted again.
+    var parallaxReport: ParallaxReport?
+    var reliefField: ReliefField?
+    if options.parallax.enabled, !extraStills.isEmpty, !borrowStillPose {
+        let t = now()
+        progress?("comparing the photos")
+        let f = max(1, Int((Double(image.width) / Double(max(1, options.parallax.workWidth))).rounded()))
+        var others: [ParallaxView] = []
+        for e in extraStills where e.record.index != still.index && e.record.pose != nil
+            && e.image.width == image.width && e.image.height == image.height {
+            let ke = e.record.intrinsics(forWidth: e.image.width, height: e.image.height, pixelCenterOffset: opt.pixelCenterOffset)
+            let we = stillWorldToCamera(still: e.record, timestamps: timestamps, framePoses: framePoses,
+                                        poseFree: false, corrections: corrections, pivot: pivot, pageFrame: page.frame)
+            others.append(ParallaxView(gray: GrayImage(e.image, factor: f), k: ke.binned(f), worldToCamera: we))
+        }
+        let world = cells.points.map { l2w.transformPoint($0) }
+        let made = parallaxRelief(reference: ParallaxView(gray: GrayImage(image, factor: f), k: k.binned(f), worldToCamera: w2c),
+                                  others: others, points: world, options: options.parallax, pixelScale: Double(f),
+                                  log: { edgeLog.append($0) })
+        parallaxReport = made.report
+        if let field = made.field {
+            let movedPoints = world.map { page.frame.toLocal(field.corrected($0)) }
+            var foldOptions = opt.fold
+            foldOptions.penalty *= options.parallax.fitPenalty
+            if let again = fitFoldModel(points: movedPoints, weights: cells.weights, toward: toward, options: foldOptions) {
+                cells.points = movedPoints
+                reliefField = field
+                fit = again
+            } else {
+                parallaxReport?.used = false
+                parallaxReport?.reason = "no fold fit on the corrected surface"
+            }
+        }
+        edgeLog.append("parallax: " + (made.report.used
+            ? String(format: "used; %d photos, %d of %d patches, heights to %.2f mm, surface moved %.2f mm RMS, %.2f mm at most",
+                     made.report.stills, made.report.kept, made.report.features, made.report.heightSigmaMM ?? 0,
+                     made.report.changeRmsMM ?? 0, made.report.changeMaxMM ?? 0)
+            : "not used: \(made.report.reason ?? "")"))
+        timings.parallax = ((now() - t) * 1000).rounded() / 1000
+    }
     // The creases as the light on the paper shows them, and the folds fitted again there.
     if options.creasesFromLight, let cp = coarsePage {
         let t = now()
@@ -840,7 +892,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             var again = options
             again.edgeSearchFailed = true
             var result = try flattenCapture(manifest: manifest, still: image, stillIndex: stillIndex, options: again,
-                                            progress: progress, startedAt: nil, depth: depth, confidence: confidence)
+                                            extraStills: extraStills, progress: progress, startedAt: nil, depth: depth, confidence: confidence)
             result.edgeDebug = edgeDebug
             result.edgeLog = edgeLog + [String(format: "the outline did not hold up once the page was unfolded (confidence %.2f); not used", conf)]
             result.summary.timings.region = ((result.summary.timings.region + spent) * 1000).rounded() / 1000
@@ -1103,9 +1155,10 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         squared: squared,
         pageCorners: pageCorners, pageOutline: pageOutline, sheetMesh: sheet?.summary)
     summary.linePolish = linePolish
+    summary.parallax = parallaxReport
     return FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,
                          summary: summary, model: model, plainModel: plainModel, worldToCamera: w2c,
-                         edgeDebug: edgeDebug, edgeLog: edgeLog, mesh: sheet?.mesh)
+                         edgeDebug: edgeDebug, edgeLog: edgeLog, mesh: sheet?.mesh, relief: reliefField)
 }
 
 /// True when a good part of the frame's border belongs to the region: the surface found
