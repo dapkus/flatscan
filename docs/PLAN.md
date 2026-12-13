@@ -335,11 +335,43 @@ and tested anywhere Swift runs.
 | Tier 4 flattening is slow | Medium | Coarse mesh first, Metal later |
 | Google Drive app verification delays | Low | Files picker covers v1 |
 
+## Measured with the dot target (2026-12-13)
+
+Dot error after turn, shift and scale; RMS / worst, in mm. "Chain" is our
+flattened picture, given a 4% white border, then passed through UVDoc (a
+pretrained dewarping model; 0.1–0.2 s on a Mac CPU). The model's pictures and
+scores are in the private captures repo under `experiments/uvdoc`.
+
+| Sheet | Default | Net (`--mesh`) | Net + `--parallax` | Chain |
+|---|---|---|---|---|
+| Flat (145344) | 0.48 / 0.95 | 0.34 / 0.73 | 0.31 / 0.61 | 0.48 / 1.56 |
+| Half fold (140630) | 2.15 / 5.95 | 1.97 / 5.56 | 0.95 / 1.78 | 0.90 / 1.66 |
+| Ridge (145939) | 1.86 / 4.37 | 2.12 / 6.60 | 1.20 / 4.32 | 1.08 / 2.98 |
+| Crumpled (141302) | 3.18 / 10.34 | 1.78 / 5.33 | 1.58 / 2.86 | 0.99 / 2.54 |
+| Crumpled (141311) | 2.91 / 9.46 | 1.93 / 5.84 | 1.81 / 5.93 | 1.30 / 3.23 |
+| Crumpled (150036) | 2.69 / 8.54 | 1.99 / 4.56 | 1.81 / 3.26 | 1.12 / 2.95 |
+
+What this says:
+
+- A flat sheet sets the floor: 0.3–0.5 mm.
+- Depth misses most of a sharp gutter (85–95% on the half fold). Parallax
+  between the capture's five photos gets it back; 2–3 cm of hand motion is enough.
+- Depth cannot see wrinkles. The model can, and works best after our own
+  flattening has removed the broad shape and set the scale.
+- The model harms a page that is already flat, fails on an uncropped photo, and
+  needs the white border. It must be gated on wrinkles being left.
+- The dots read about 5% small on every scan, flat ones included, and the page
+  about 2% big: likely the print is at 95% and depth reads 2% big. Unverified
+  until the target is measured with a ruler.
+
+Next for this line: a gate (the net's residual or the line scorer), then the
+model in the app through Core ML, after checking its licence.
+
 ## Next step
 
 Still Phase 0.
 
-Done since the last list (to 2026-12-13, build 19 and the one after):
+Done since the last list (to 2026-12-13, builds 19 to 24):
 
 - Outline follows the paper's edge; the picture is squared and scaled to the
   named paper size. Shading is evened panel by panel.
