@@ -423,6 +423,30 @@ public struct MotionOptions {
     /// in time moves only the first). Depth cannot tell a moved page from a tracking jump
     /// or drift of the same size; either way the burst is not one consistent view.
     public var rigidShiftThreshold = 0.0025
+    /// The phone counts as held still while no camera position lies further than this from
+    /// their mean, meters. Hand-held bursts stay within a few millimetres; a burst taken
+    /// while circling the phone on purpose spreads 15 mm and more.
+    public var stillCameraSpread = 0.012
+    /// Tracked pose drifts as the phone travels, and alignment takes the drift out. For
+    /// each meter the camera spreads past `stillCameraSpread`, a consecutive chunk may be
+    /// shifted this much further before the shift counts as the page's.
+    public var driftPerMeter = 0.15
+    /// Depth read from another spot differs a little (fill-in between the projected
+    /// dots, light bouncing in a fold). The part of each reading's misfit that follows the
+    /// camera's position is taken out before the shape test. Camera offsets under about
+    /// this size, meters, are not trusted to explain anything.
+    public var viewRidge = 0.003
+    /// What is left after that still differs between viewpoints, on a page with deep
+    /// folds by up to 0.5 mm in the bursts measured, and depth cannot tell it from a page
+    /// that crept. So with the phone moving the shape test's floor is this, meters. It is
+    /// set by what the other choice costs: one reading alone is off by 0.7 mm and more
+    /// (RMS over 10 mm patches) on such pages, so a stack blurred by less is still the
+    /// better picture of the page.
+    public var movingShapeFloor = 0.0008
+    /// A reading is left out of the stack when it sits this many times further from the
+    /// merged surface than the median reading does, and at least `misfitFloor` further.
+    public var misfitRatio = 3.0
+    public var misfitFloor = 0.0005
     public init() {}
 }
 
@@ -441,20 +465,91 @@ public struct MotionCheck {
     public var shapeMoved = false
     public var rigidMoved = false
     public var pageMoved: Bool { shapeMoved || rigidMoved }
+    /// Furthest camera position from the mean camera position, meters (0 when the camera
+    /// path was not given).
+    public var cameraSpread = 0.0
+    /// True when the camera moved enough to be allowed for.
+    public var phoneMoved = false
+    /// Shape change in time order before the part that follows the camera was taken out
+    /// (equal to `shapeChange` when the phone was held still).
+    public var shapeChangeAsRead = 0.0
+    /// The floors actually applied, meters.
+    public var shapeFloor = 0.0
+    public var rigidFloor = 0.0
     public init() {}
+}
+
+/// How far each reading sits from the merged surface, over patches of `blockCells` cells:
+/// the RMS of its patch-averaged residuals, meters. Patch averages leave out pixel noise,
+/// so what remains is the reading as a whole not fitting. Nil for a reading with too few
+/// points on the surface.
+public func frameMisfits(frames: [[Vec3]], grid: GridSpec, stack: StackOptions = StackOptions(),
+                         smoothingRadius: Int = 2, blockCells: Int = 8) -> [Double?] {
+    let surf = SmoothSurface(buildHeightField(frames: frames, grid: grid, options: stack), radius: smoothingRadius)
+    let bc = max(1, blockCells)
+    let bnx = (grid.nx + bc - 1) / bc, bny = (grid.ny + bc - 1) / bc
+    let nb = bnx * bny
+    var out: [Double?] = []
+    var sum = [Double](repeating: 0, count: nb)
+    var cnt = [Int](repeating: 0, count: nb)
+    for f in frames {
+        for b in 0..<nb { sum[b] = 0; cnt[b] = 0 }
+        for q in f {
+            guard let sm = surf.sample(x: q.x, y: q.y) else { continue }
+            let i = Int((q.x - grid.x0) / grid.cell) / bc, j = Int((q.y - grid.y0) / grid.cell) / bc
+            sum[j * bnx + i] += q.z - sm.h; cnt[j * bnx + i] += 1
+        }
+        var acc = 0.0, terms = 0
+        for b in 0..<nb where cnt[b] >= 20 {
+            let d = sum[b] / Double(cnt[b])
+            acc += d * d; terms += 1
+        }
+        out.append(terms >= 4 ? (acc / Double(terms)).squareRoot() : nil)
+    }
+    return out
+}
+
+/// Readings that do not fit the rest: indices of those to leave out. `keep` is never
+/// left out (the reading the photo goes with).
+public func misfitFrames(_ misfits: [Double?], keep: Int, options: MotionOptions = MotionOptions()) -> [Int] {
+    let known = misfits.compactMap { $0 }
+    guard known.count >= 5 else { return [] }
+    let med = median(known)
+    let limit = max(options.misfitRatio * med, med + options.misfitFloor)
+    return misfits.indices.filter { $0 != keep && (misfits[$0] ?? 0) > limit }
 }
 
 /// `frames` are the frames after fine alignment (or as tracked, if alignment is off),
 /// in time order. `corrections` are what fine alignment applied.
+///
+/// `cameraPositions`, when given, are where the camera was for each frame, in the frames'
+/// own coordinates. A phone moved on purpose leaves two marks that a moved page also
+/// leaves: tracked pose drifts with the travel, so alignment shifts the later frames; and
+/// the depth itself changes a little with the viewpoint. Both follow the camera. With the
+/// camera path known they are allowed for; without it, or with the phone held still, the
+/// check is as strict as it ever was.
 public func checkPageMotion(frames: [[Vec3]], corrections: [RigidCorrection], pivot: Vec3,
                             grid: GridSpec, stack: StackOptions = StackOptions(),
                             smoothingRadius: Int = 2,
-                            options: MotionOptions = MotionOptions()) -> MotionCheck {
+                            options: MotionOptions = MotionOptions(),
+                            cameraPositions: [Vec3]? = nil) -> MotionCheck {
     var out = MotionCheck()
     let nf = frames.count
     let chunks = options.chunks
     guard nf >= 2 * chunks else { return out }
     out.evaluated = true
+    var camera: [Vec3]?
+    if let cp = cameraPositions, cp.count == nf {
+        var mean = Vec3.zero
+        for c in cp { mean += c }
+        mean = mean / Double(nf)
+        let off = cp.map { $0 - mean }
+        out.cameraSpread = off.map { $0.length }.max() ?? 0
+        if out.cameraSpread > options.stillCameraSpread { camera = off; out.phoneMoved = true }
+    }
+    let excess = max(0, out.cameraSpread - options.stillCameraSpread)
+    out.shapeFloor = out.phoneMoved ? max(options.minShapeChange, options.movingShapeFloor) : options.minShapeChange
+    out.rigidFloor = options.rigidShiftThreshold + (out.phoneMoved ? options.driftPerMeter * excess : 0)
 
     // Shape: block-averaged residuals per frame against the merged surface.
     let surf = SmoothSurface(buildHeightField(frames: frames, grid: grid, options: stack), radius: smoothingRadius)
@@ -494,9 +589,51 @@ public func checkPageMotion(frames: [[Vec3]], corrections: [RigidCorrection], pi
         return terms > 0 ? (acc / Double(terms)).squareRoot() : 0
     }
     out.shapeChange = disagreement { min(chunks - 1, $0 * chunks / nf) }
+    out.shapeChangeAsRead = out.shapeChange
+    if let cam = camera {
+        // Per patch, the part of each frame's residual that is a straight-line function of
+        // where the camera was. A page that moves does not know where the camera is; the
+        // sensor's own change with viewpoint does. The slope is read only from how
+        // residual and camera vary together inside each quarter of the burst, about that
+        // quarter's own means: a page that jumps between quarters then cannot pass for a
+        // change that follows the camera, however the camera happened to move meanwhile.
+        let ridge = options.viewRidge * options.viewRidge
+        let chunkOf = { (f: Int) in min(chunks - 1, f * chunks / nf) }
+        for b in 0..<nb {
+            var cw = [Double](repeating: 0, count: chunks), cr = cw
+            var cc = [Vec3](repeating: .zero, count: chunks)
+            for f in 0..<nf where cnt[f * nb + b] > 0 {
+                let w = Double(cnt[f * nb + b]), c = chunkOf(f)
+                cw[c] += w; cr[c] += sum[f * nb + b]; cc[c] += cam[f] * w
+            }
+            var a = [Double](repeating: 0, count: 9), g = [Double](repeating: 0, count: 3)
+            var wsum = 0.0
+            for f in 0..<nf where cnt[f * nb + b] > 0 {
+                let w = Double(cnt[f * nb + b]), c = chunkOf(f)
+                let r = sum[f * nb + b] / w - cr[c] / cw[c]
+                let d = cam[f] - cc[c] / cw[c]
+                let x = [d.x, d.y, d.z]
+                for i in 0..<3 {
+                    g[i] += w * x[i] * r
+                    for j in 0..<3 { a[i * 3 + j] += w * x[i] * x[j] }
+                }
+                wsum += w
+            }
+            guard wsum > 0 else { continue }
+            for i in 0..<3 { a[i * 3 + i] += wsum * ridge }
+            guard let c = solveLinearSystem(a, g, n: 3) else { continue }
+            for f in 0..<nf where cnt[f * nb + b] > 0 {
+                let follows = c[0] * cam[f].x + c[1] * cam[f].y + c[2] * cam[f].z
+                sum[f * nb + b] -= follows * Double(cnt[f * nb + b])
+            }
+        }
+        // Slopes read from noisy readings carry noise of their own, which also runs in
+        // time order. Taking the part out may never make the page look worse.
+        out.shapeChange = min(out.shapeChangeAsRead, disagreement { min(chunks - 1, $0 * chunks / nf) })
+    }
     out.control = disagreement { $0 % chunks }
     out.ratio = out.control > 0 ? out.shapeChange / out.control : 1
-    out.shapeMoved = out.ratio > options.ratioThreshold && out.shapeChange > options.minShapeChange
+    out.shapeMoved = out.ratio > options.ratioThreshold && out.shapeChange > out.shapeFloor
 
     // Rigid: how far alignment moved each chunk's corner points, relative to the mean.
     if corrections.count == nf {
@@ -529,7 +666,7 @@ public func checkPageMotion(frames: [[Vec3]], corrections: [RigidCorrection], pi
         }
         out.rigidShift = worstChunkShift { min(chunks - 1, $0 * chunks / nf) }
         out.rigidControl = worstChunkShift { $0 % chunks }
-        out.rigidMoved = out.rigidShift > options.rigidShiftThreshold
+        out.rigidMoved = out.rigidShift > out.rigidFloor
             && out.rigidShift > options.ratioThreshold * out.rigidControl
     }
     return out

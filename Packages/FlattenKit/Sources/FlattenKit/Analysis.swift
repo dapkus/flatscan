@@ -253,6 +253,11 @@ public struct MotionReport: Codable {
     public var ratio: Double
     public var rigidShiftMM: Double
     public var rigidControlMM: Double
+    /// Set when the phone moved enough to be allowed for: how far the camera strayed from
+    /// its mean position, and the shape change before the part that follows the camera
+    /// was taken out (`shapeChangeMM` is what was left).
+    public var cameraSpreadMM: Double? = nil
+    public var shapeChangeAsReadMM: Double? = nil
 }
 
 public struct RegionReport: Codable {
@@ -579,7 +584,8 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
         aligned = fitFoldModel(points: cells.points, weights: cells.weights, toward: toward, options: options.fold)
         motion = checkPageMotion(frames: fa.frames, corrections: fa.corrections, pivot: pivot, grid: grid,
                                  stack: options.stack, smoothingRadius: options.align.smoothingRadius,
-                                 options: options.motion)
+                                 options: options.motion,
+                                 cameraPositions: poseFree ? nil : stackIdx.map { frame.toLocal(usedPoses[$0].t) })
     }
     let final = aligned ?? tracked ?? single
 
@@ -682,7 +688,9 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
             MotionReport(evaluated: $0.evaluated, pageMoved: $0.pageMoved, shapeMoved: $0.shapeMoved,
                          rigidMoved: $0.rigidMoved, shapeChangeMM: mm($0.shapeChange), controlMM: mm($0.control),
                          ratio: ($0.ratio * 100).rounded() / 100, rigidShiftMM: mm($0.rigidShift),
-                         rigidControlMM: mm($0.rigidControl))
+                         rigidControlMM: mm($0.rigidControl),
+                         cameraSpreadMM: $0.phoneMoved ? mm($0.cameraSpread) : nil,
+                         shapeChangeAsReadMM: $0.phoneMoved ? mm($0.shapeChangeAsRead) : nil)
         },
         still: StillReport(present: !manifest.stills.isEmpty, flattened: false, outputFile: nil,
                            note: manifest.stills.isEmpty ? "No still in this capture." : "Not flattened."),
@@ -825,6 +833,9 @@ public func renderTextReport(_ r: AnalysisReport) -> String {
             out.append("  page moved: \(m.pageMoved ? "YES" : "no")")
             out.append("  shape change between parts of the burst: \(f(m.shapeChangeMM)) mm against \(f(m.controlMM)) mm from noise alone (ratio \(f(m.ratio, 1)))\(m.shapeMoved ? "  <-- flagged" : "")")
             out.append("  rigid shift absorbed by alignment: \(f(m.rigidShiftMM)) mm between parts of the burst against \(f(m.rigidControlMM)) mm from frame-to-frame jitter\(m.rigidMoved ? "  <-- flagged" : "")")
+            if let spread = m.cameraSpreadMM, let asRead = m.shapeChangeAsReadMM {
+                out.append("  the phone moved \(f(spread, 0)) mm about its mean position; shape change as read \(f(asRead)) mm, the figure above is what does not follow the camera")
+            }
         } else {
             out.append("  burst too short to judge")
         }

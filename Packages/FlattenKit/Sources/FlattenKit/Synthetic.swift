@@ -160,6 +160,15 @@ public struct SyntheticConfig {
     public var poseErrorTranslationSigma = 0.0
     public var poseErrorRotationSigmaDeg = 0.0
     public var poseDriftPerFrame = Vec3.zero
+    /// The phone moved on purpose: the camera circles its nominal position in the sheet's
+    /// plane at this radius, meters, `sweepTurns` times over the burst, without turning.
+    /// 0: held still (hand shake only).
+    public var sweepRadius = 0.0
+    public var sweepTurns = 1.0
+    /// Depth error that follows the viewpoint, as real fill-in between projected dots
+    /// does: a smooth pattern across the image, of this size (meters) when the camera is
+    /// one `sweepRadius` from its nominal position, and reversed on the opposite side.
+    public var viewBias = 0.0
 
     // Depth noise.
     public var noiseSigma = 0.003
@@ -486,7 +495,9 @@ public func makeSyntheticCapture(_ cfg: SyntheticConfig) -> SyntheticCapture {
     let n = cfg.depthWidth * cfg.depthHeight
     for i in 0..<cfg.frameCount {
         let shakeR = Mat3.rotation(gaussVec(cfg.shakeRotationSigmaDeg * rad))
-        let truePose = Mat4(r: nominal.r * shakeR, t: nominal.t + gaussVec(cfg.shakeTranslationSigma))
+        let phase = 2 * Double.pi * cfg.sweepTurns * Double(i) / Double(max(1, cfg.frameCount))
+        let sweep = Vec3(cos(phase), sin(phase), 0) * cfg.sweepRadius
+        let truePose = Mat4(r: nominal.r * shakeR, t: nominal.t + sweep + gaussVec(cfg.shakeTranslationSigma))
         let errR = Mat3.rotation(gaussVec(cfg.poseErrorRotationSigmaDeg * rad))
         let rep = Mat4(r: truePose.r * errR,
                        t: truePose.t + gaussVec(cfg.poseErrorTranslationSigma) + cfg.poseDriftPerFrame * Double(i))
@@ -508,7 +519,13 @@ public func makeSyntheticCapture(_ cfg: SyntheticConfig) -> SyntheticCapture {
         for j in 0..<n where depth[j] > 0 {
             if cfg.dropoutRate > 0 && rng.uniform() < cfg.dropoutRate { depth[j] = 0; continue }
             let d = Double(depth[j])
-            depth[j] = Float(d + noise[j] * cfg.noiseSigma + cfg.biasOffset + cfg.biasPerMeter * (d - 0.35))
+            var view = 0.0
+            if cfg.viewBias != 0 && cfg.sweepRadius > 0 {
+                let u = Double(j % cfg.depthWidth) / Double(cfg.depthWidth)
+                let v = Double(j / cfg.depthWidth) / Double(cfg.depthHeight)
+                view = cfg.viewBias * (cos(phase) * cos(2 * Double.pi * u) + sin(phase) * cos(2 * Double.pi * v))
+            }
+            depth[j] = Float(d + noise[j] * cfg.noiseSigma + cfg.biasOffset + cfg.biasPerMeter * (d - 0.35) + view)
         }
         truePoses.append(truePose); reported.append(rep); maps.append(depth)
         records.append(DepthFrameRecord(

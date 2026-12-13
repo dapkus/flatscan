@@ -516,10 +516,32 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     var n = frames.count
     var corrections: [RigidCorrection]?
     var stackFrames = frames
+    var misfitWarning: String?
     if n >= 3 {
         progress?("aligning \(n) readings")
-        let fa = fineAlign(frames: frames, grid: grid, stack: opt.stack,
-                           options: poseFree ? poseFreeAlignOptions(opt.align) : opt.align)
+        let alignOptions = poseFree ? poseFreeAlignOptions(opt.align) : opt.align
+        var fa = fineAlign(frames: frames, grid: grid, stack: opt.stack, options: alignOptions)
+        // A reading that still sits far from the others once lined up (a depth glitch, a
+        // pose that jumped) is left out, and the rest are lined up again without it.
+        let misfits = frameMisfits(frames: fa.frames, grid: grid, stack: opt.stack,
+                                   smoothingRadius: opt.align.smoothingRadius, blockCells: opt.motion.blockCells)
+        let out = misfitFrames(misfits, keep: refSlot, options: opt.motion)
+        let known = misfits.compactMap { $0 }
+        if !known.isEmpty {
+            edgeLog.append(String(format: "readings sit %.2f mm (median) to %.2f mm (worst) from the stack once lined up; %d left out",
+                                  median(known) * 1000, (known.max() ?? 0) * 1000, out.count))
+        }
+        if !out.isEmpty && n - out.count >= 3 {
+            let drop = Set(out)
+            let keepIdx = (0..<n).filter { !drop.contains($0) }
+            refSlot = keepIdx.firstIndex(of: refSlot) ?? 0
+            frames = keepIdx.map { frames[$0] }
+            framePoses = keepIdx.map { framePoses[$0] }
+            timestamps = keepIdx.map { timestamps[$0] }
+            n = frames.count
+            fa = fineAlign(frames: frames, grid: grid, stack: opt.stack, options: alignOptions)
+            misfitWarning = "\(out.count) of \(n + out.count) depth readings did not fit the others and were left out."
+        }
         corrections = fa.corrections
         stackFrames = fa.frames
     }
@@ -536,23 +558,30 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         if n >= 3, let corr = corrections {
             let motion = checkPageMotion(frames: stackFrames, corrections: corr, pivot: pivot, grid: grid,
                                          stack: opt.stack, smoothingRadius: opt.align.smoothingRadius,
-                                         options: opt.motion)
+                                         options: opt.motion,
+                                         cameraPositions: poseFree ? nil : framePoses.map { page.frame.toLocal($0.t) })
             moved = motion.pageMoved
             edgeLog.append(String(format: "burst check: shape change %.2f mm in time order, %.2f mm interleaved (ratio %.1f); shift %.1f mm in time order, %.1f mm interleaved; %@",
                                   motion.shapeChange * 1000, motion.control * 1000, motion.ratio,
                                   motion.rigidShift * 1000, motion.rigidControl * 1000, moved ? "flagged" : "not flagged"))
+            if motion.phoneMoved {
+                edgeLog.append(String(format: "the phone moved %.0f mm about its mean position: shape change as read %.2f mm, %.2f mm once the part that follows the camera is taken out (flagged above %.2f mm); shift flagged above %.1f mm",
+                                      motion.cameraSpread * 1000, motion.shapeChangeAsRead * 1000, motion.shapeChange * 1000,
+                                      motion.shapeFloor * 1000, motion.rigidFloor * 1000))
+            }
             if moved {
                 // The numbers behind the warning, for whoever looks into it.
                 notes.append(String(format: "Burst check: the surface's shape differs by %.2f mm between the four quarters of the burst in time order, %.2f mm between quarters picked alternately (%.1f times; flagged above %.1f). Lining the readings up shifted a quarter by %.1f mm, alternate quarters by %.1f mm (flagged above %.1f mm and %.1f times).",
                                     motion.shapeChange * 1000, motion.control * 1000, motion.ratio, opt.motion.ratioThreshold,
                                     motion.rigidShift * 1000, motion.rigidControl * 1000,
-                                    opt.motion.rigidShiftThreshold * 1000, opt.motion.ratioThreshold))
+                                    motion.rigidFloor * 1000, opt.motion.ratioThreshold))
             }
         }
         if moved {
             // The burst is not one consistent view. Use the reading nearest the photo.
             warnings.append("The depth readings disagree with each other: the page or the phone moved during the capture. Only the reading nearest the photo was used.")
         } else {
+            if let w = misfitWarning { warnings.append(w) }
             cells = (c.points, Optional(c.weights))
             fit = fitFoldModel(points: c.points, weights: c.weights, toward: toward, options: opt.fold)
         }
