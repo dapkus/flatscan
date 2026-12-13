@@ -84,6 +84,11 @@ public struct FlattenOptions {
     /// is left alone unless its lines come out measurably straighter.
     public var polishLines = true
     public var linePolish = LinePolishOptions()
+    /// A prototype: after the folds are fitted, settle a fine net on the depth points
+    /// and flatten through that instead (see SheetMesh.swift). Only when the page's
+    /// edges were found.
+    public var sheetMesh = false
+    public var mesh = SheetMeshOptions()
     /// Also return the picture the edges were looked for in, with the line candidates
     /// and the outline drawn on it (`FlattenResult.edgeDebug`).
     public var wantEdgeDebug = false
@@ -116,6 +121,8 @@ public struct FlattenTimings: Codable, Equatable {
     /// Resampling the photo with the single plane.
     public var plain = 0.0
     public var total = 0.0
+    /// The fine net (SheetMesh.swift), when it was used.
+    public var mesh: Double? = nil
     public init() {}
 }
 
@@ -204,6 +211,8 @@ public struct FlattenSummary: Codable, Equatable {
     /// The outline to draw on the photo: the corners plus the points where creases cross
     /// the sides, in the same order and units. A folded page's sides bend at those points.
     public var pageOutline: [[Double]]? = nil
+    /// What the fine net did, when it was used (SheetMesh.swift).
+    public var sheetMesh: SheetMeshSummary? = nil
 
     /// The summary of the same pictures after `RGB8Image.rotatedClockwise()`: widths and
     /// heights change places.
@@ -285,6 +294,8 @@ public struct FlattenResult {
     public var edgeDebug: RGB8Image? = nil
     /// What the edge search saw, for a developer.
     public var edgeLog: [String] = []
+    /// The fine net the picture was made through, when `FlattenOptions.sheetMesh` was on.
+    public var mesh: SheetMesh? = nil
 }
 
 /// Flattens one still of a capture folder. `still` is the decoded photo in sensor
@@ -840,6 +851,29 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         ? singlePlaneModel(points: cells.points, weights: cells.weights, like: fit.model, toward: toward) : nil
     timings.fit = lap()
 
+    // MARK: the fine net
+    var sheet: SheetMeshFit?
+    if options.sheetMesh, let fp = flatPage {
+        progress?("settling the sheet")
+        let slot = min(refSlot, framePoses.count - 1)
+        var toWorld = framePoses[slot]
+        if let corr = corrections, slot < corr.count {
+            toWorld = l2w * corr[slot].matrix(pivot: pivot) * l2w.inverseRigid * toWorld
+        }
+        let refRec = kept[ref].rec
+        let reading = DepthReading(depth: kept[ref].depth, width: refRec.depthWidth, height: refRec.depthHeight,
+                                   intrinsics: refRec.depthIntrinsics(pixelCenterOffset: opt.pixelCenterOffset),
+                                   cameraToWorld: toWorld, band: options.edges.reliefBand)
+        sheet = fitSheetMesh(model: model, page: fp, points: cells.points.map { l2w.transformPoint($0) },
+                             weights: cells.weights, reading: reading, still: image, intrinsics: k,
+                             worldToCamera: w2c, shrink: options.edges.shrink, options: options.mesh)
+        if let m = sheet {
+            flatPage = m.page
+            edgeLog.append(contentsOf: m.log)
+        }
+        timings.mesh = ((lap()) * 1000).rounded() / 1000
+    }
+
     // MARK: flatten
     progress?("flattening the photo")
     var dpi = options.dpi
@@ -894,8 +928,10 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         notes.append(String(format: "The region is large (%.0f × %.0f cm), so the picture was made at %.0f DPI instead of %.0f.",
                             shown.length * 100, shown.width * 100, dpi, options.dpi))
     }
-    var flattened = flattenImage(model: model, layout: layout, still: image, intrinsics: k, worldToCamera: w2c,
-                                 background: options.background)
+    var flattened = sheet.map {
+        flattenImage(mesh: $0.mesh, layout: layout, still: image, intrinsics: k, worldToCamera: w2c, background: options.background)
+    } ?? flattenImage(model: model, layout: layout, still: image, intrinsics: k, worldToCamera: w2c,
+                      background: options.background)
     var scaledToPaper: [Double]?, squared: [Double]?
     var linePolish: LinePolishReport?
     if let fp = flatPage {
@@ -990,7 +1026,8 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         let first = (0..<4).min { pr[$0].x + pr[$0].y < pr[$1].x + pr[$1].y } ?? 0
         ring = Array(ring[first...] + ring[..<first])
         func inPhoto(_ p: Vec2) -> [Double]? {
-            guard let uv = k.project(w2c.transformPoint(model.surfacePoint(s: p.x, t: p.y))) else { return nil }
+            let on = sheet?.mesh.point(s: p.x, t: p.y) ?? model.surfacePoint(s: p.x, t: p.y)
+            guard let uv = k.project(w2c.transformPoint(on)) else { return nil }
             return [(uv.x * 10).rounded() / 10, (uv.y * 10).rounded() / 10]
         }
         var corners: [[Double]] = [], outline: [[Double]] = []
@@ -1012,7 +1049,11 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     }
     if pageLookedFor { timings.edges = edgeTime }
 
+    if sheet != nil {
+        notes.append("The page was flattened through a fine net settled on the depth readings (a prototype). It follows curl in two directions and a lifted corner as far as the depth sensor sees them; wrinkles finer than a centimetre are not unrolled, and lens distortion is not corrected.")
+    } else {
     notes.append("The page is modelled as bent along one direction only: straight, parallel folds (four panels at most) or a smooth curve with straight rulings. Curl in two directions, a single lifted corner and wrinkles are not unrolled, and lens distortion is not corrected.")
+    }
 
     func r3(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
     timings.load = r3(timings.load); timings.region = r3(timings.region); timings.points = r3(timings.points)
@@ -1053,11 +1094,11 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         paperSize: paperSize, paperShape: paperShape, paperShapeMM: paperShapeMM,
         scaledToPaper: scaledToPaper,
         squared: squared,
-        pageCorners: pageCorners, pageOutline: pageOutline)
+        pageCorners: pageCorners, pageOutline: pageOutline, sheetMesh: sheet?.summary)
     summary.linePolish = linePolish
     return FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,
                          summary: summary, model: model, plainModel: plainModel, worldToCamera: w2c,
-                         edgeDebug: edgeDebug, edgeLog: edgeLog)
+                         edgeDebug: edgeDebug, edgeLog: edgeLog, mesh: sheet?.mesh)
 }
 
 /// True when a good part of the frame's border belongs to the region: the surface found

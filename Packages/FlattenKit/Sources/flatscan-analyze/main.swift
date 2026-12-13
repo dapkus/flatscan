@@ -30,6 +30,11 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --smooth-gain X   with --lean: use the curve when its fit error is under X times the panels' (default 1: the score decides)
       --no-square       with --lean: do not warp the page to a true rectangle
       --no-polish       with --lean: do not straighten the print by its own lines
+      --shape NAME      with --synthetic: cone (one corner lifted by --lift-mm, default 40),
+                        corners (two corners lifted), pucker (a pucker opening from one edge),
+                        roll (rolled, --radius-mm, default 120), curl (both ends curled)
+      --mesh            with --lean: a prototype; settle a fine net on the depth readings and
+                        flatten through it (--mesh-spacing MM, default 6)
       --light-creases   with --lean: place the creases by the light on the paper as well as by
                         depth (an experiment: see CreaseLight.swift)
       --score-target    with --lean (implied): the capture is of the printed dot target
@@ -80,7 +85,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--no-polish", "--light-creases", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--no-polish", "--light-creases", "--mesh", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -121,6 +126,17 @@ func syntheticConfig() -> SyntheticConfig {
             return v
         }
         cfg.sheet = .letter(foldAnglesDeg: angles)
+    }
+    if let name = flags["--shape"] {
+        let lift = (double("--lift-mm") ?? 40) / 1000
+        switch name {
+        case "cone": cfg.surface = ConeSheetSpec.liftedCorner(lift: lift).surface()
+        case "corners": cfg.surface = ConeSheetSpec.twoCorners(lift: lift).surface()
+        case "pucker": cfg.surface = ConeSheetSpec.pucker(valleyDeg: double("--valley-deg") ?? 30).surface()
+        case "roll": cfg.sheet = .rolled(radius: double("--radius-mm").map { $0 / 1000 } ?? 0.12)
+        case "curl": cfg.sheet = .curledEnds(curl: 0.07, turnDeg: 50)
+        default: fail("--shape wants cone, corners, pucker, roll or curl")
+        }
     }
     if let v = int("--frames") { cfg.frameCount = max(1, v) }
     cfg.noiseSigma = (double("--noise-mm") ?? 3) / 1000
@@ -264,6 +280,35 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if let g = double("--smooth-gain") { fo.analysis.fold.smoothGain = g }
         if flags["--no-square"] != nil { fo.squarePage = false }
         if flags["--no-polish"] != nil { fo.polishLines = false }
+        if flags["--mesh"] != nil { fo.sheetMesh = true }
+        if let v = flags["--mesh-spacing"], let mm = Double(v) { fo.mesh.spacing = mm / 1000 }
+        // For experiments: --mesh-opt stretch=0.04,bend=0.5,data=0.5,cg=120,rounds=40,step=4,slack=10,anchor=30,huber=1.5,crease=8,grow=1,verbose=1
+        if let list = flags["--mesh-opt"] {
+            for item in list.split(separator: ",") {
+                let kv = item.split(separator: "=")
+                guard kv.count == 2, let v = Double(kv[1]) else { fail("--mesh-opt: cannot read '\(item)'") }
+                switch String(kv[0]) {
+                case "stretch": fo.mesh.stretchSigma = v / 1000
+                case "bend": fo.mesh.bendSigma = v / 1000
+                case "data": fo.mesh.dataSigma = v / 1000
+                case "datahuber": fo.mesh.dataHuber = v / 1000
+                case "cg": fo.mesh.solverSteps = Int(v)
+                case "rounds": fo.mesh.iterations = Int(v)
+                case "step": fo.mesh.maxStep = v / 1000
+                case "slack": fo.mesh.slackAtStart = v
+                case "tighten": fo.mesh.tightenRounds = Int(v)
+                case "anchor": fo.mesh.anchorSigma = v / 1000
+                case "huber": fo.mesh.bendHuber = v
+                case "crease": fo.mesh.creaseFreedom = v
+                case "grow": fo.mesh.grow = v != 0
+                case "margin": fo.mesh.growMargin = v / 1000
+                case "reach": fo.mesh.roundReach = v / 1000
+                case "rim": fo.mesh.rim = Int(v)
+                case "verbose": fo.mesh.verbose = v != 0
+                default: fail("--mesh-opt: no option '\(kv[0])'")
+                }
+            }
+        }
         fo.wantEdgeDebug = flags["--edge-debug"] != nil
         let r = try flattenCapture(folder: folder, still: image!, stillIndex: index, options: fo,
                                    progress: { print("  ... \($0)") })
@@ -296,6 +341,9 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         for c in s.creases { print("  crease at \(c.positionMM) mm, fold \(c.foldAngleDeg) deg") }
         print(String(format: "  seconds: load %.3f, region %.3f, points %.3f, align %.3f, fit %.3f, flatten %.3f, plain %.3f; total %.3f (photo decode or synthesis, not counted: %.3f)",
                      t.load, t.region, t.points, t.align, t.fit, t.flatten, t.plain, t.total, decodeTime))
+        if let m = s.sheetMesh {
+            print("  mesh: \(m.nodes) nodes, \(m.rounds) rounds, \(m.seconds) s; depth points \(m.startRmsMM) -> \(m.residualRmsMM) mm from the surface; \(m.grownPoints) points beyond the outline; sides moved (mm) \(m.sidesMovedMM); stretch \(m.worstStretchPercent)%; picture moved \(m.pictureShiftRmsMM) mm RMS, \(m.pictureShiftMaxMM) mm at most")
+        }
         if let e = t.edges { print(String(format: "  of which edge finding: %.3f", e)) }
         for w in s.warnings { print("  warning: \(w)") }
         for n in s.notes { print("  note: \(n)") }

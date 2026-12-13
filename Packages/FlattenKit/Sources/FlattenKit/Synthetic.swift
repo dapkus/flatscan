@@ -294,6 +294,9 @@ public struct SyntheticConfig {
     /// What the sheet lies on or hangs in front of. Nil: nothing (a grey photo background
     /// and no depth there, or the bare plane of `backgroundDistance`).
     public var scene: SyntheticScene? = nil
+    /// A sheet bent in more than one direction, in place of `sheet` (whose length and
+    /// width are then ignored). It does not move during the burst.
+    public var surface: SurfaceSheet? = nil
     public init() {}
 }
 
@@ -309,6 +312,9 @@ public struct SyntheticCapture {
     public var stillIntrinsics: Intrinsics?
     /// The sheet as it was at the start of the burst.
     public var sheet: FoldedSheet
+    /// The sheet when it is a `SyntheticConfig.surface`; `sheet` is then a flat one of
+    /// the same size.
+    public var surface: SurfaceSheet? = nil
 
     public var depthIntrinsics: Intrinsics { manifest.depthFrames[0].depthIntrinsics }
 
@@ -320,7 +326,7 @@ public struct SyntheticCapture {
         let l = sheet.spec.length, w = sheet.spec.width
         var out: [Vec2] = []
         for (a, b) in [(0.0, 0.0), (l, 0.0), (l, w), (0.0, w)] {
-            guard let uv = k.project(w2c.transformPoint(sheet.point(s: a, t: b))) else { return nil }
+            guard let uv = k.project(w2c.transformPoint(surface?.point(a, b) ?? sheet.point(s: a, t: b))) else { return nil }
             out.append(Vec2(uv.x, uv.y))
         }
         return out
@@ -564,11 +570,14 @@ public func renderScenePhoto(sheet: FoldedSheet, scene: SyntheticScene, surfaceZ
 
 public func makeSyntheticCapture(_ cfg: SyntheticConfig) -> SyntheticCapture {
     var rng = SeededRNG(seed: cfg.seed)
-    let sheet = FoldedSheet(cfg.sheet)
+    var flatSpec = SheetSpec()
+    if let f = cfg.surface { flatSpec.length = f.length; flatSpec.width = f.width }
+    let sheet = FoldedSheet(cfg.surface == nil ? cfg.sheet : flatSpec)
     // A scene puts its surface under the sheet's lowest point.
     let surfaceZ = cfg.scene.map { (sheet.pz.min() ?? 0) - $0.standoff }
     let backgroundDistance = surfaceZ.map { -$0 } ?? cfg.backgroundDistance
-    let sheetPresent = cfg.scene?.pagePresent ?? true
+    let pageShown = cfg.scene?.pagePresent ?? true
+    let sheetPresent = pageShown && cfg.surface == nil
     var movedSpec = cfg.sheet
     movedSpec.foldAnglesDeg = movedSpec.foldAnglesDeg.map { $0 - ($0 >= 0 ? 1 : -1) * cfg.moveFoldDeltaDeg }
     let movedSheet = FoldedSheet(movedSpec, offset: Vec3(0, 0, cfg.moveLift))
@@ -600,6 +609,10 @@ public func makeSyntheticCapture(_ cfg: SyntheticConfig) -> SyntheticCapture {
         var depth = renderDepth(sheet: moved ? movedSheet : sheet, cameraToWorld: truePose, intrinsics: kd,
                                 width: cfg.depthWidth, height: cfg.depthHeight,
                                 backgroundDistance: backgroundDistance, sheetPresent: sheetPresent)
+        if let f = cfg.surface, pageShown {
+            let seen = renderSurface(f, cameraToWorld: truePose, intrinsics: kd, width: cfg.depthWidth, height: cfg.depthHeight)
+            for j in 0..<n where seen.z[j] > 0 { depth[j] = seen.z[j] }
+        }
         // Noise field.
         var noise = [Double](repeating: 0, count: n)
         for j in 0..<n { noise[j] = rng.gaussian() }
@@ -639,7 +652,30 @@ public func makeSyntheticCapture(_ cfg: SyntheticConfig) -> SyntheticCapture {
         let ks = ref.scaled(fromWidth: Double(cfg.referenceWidth), height: Double(cfg.referenceHeight),
                             toWidth: Double(cfg.stillWidth), height: Double(cfg.stillHeight))
         let moved = cfg.moveAtFrame.map { sf >= $0 } ?? false
-        if let scene = cfg.scene, let z = surfaceZ {
+        if let f = cfg.surface {
+            // The table (or grey) without the page, then the sheet drawn over it.
+            var scene = cfg.scene ?? SyntheticScene()
+            let shown = scene.pagePresent
+            scene.pagePresent = false
+            var img = cfg.scene != nil
+                ? renderScenePhoto(sheet: sheet, scene: scene, surfaceZ: surfaceZ ?? 0, seed: cfg.seed,
+                                   cameraToWorld: truePoses[sf], intrinsics: ks, width: cfg.stillWidth, height: cfg.stillHeight)
+                : RGB8Image(width: cfg.stillWidth, height: cfg.stillHeight, fill: (96, 96, 100))
+            if shown {
+                let seen = renderSurface(f, cameraToWorld: truePoses[sf], intrinsics: ks, width: cfg.stillWidth, height: cfg.stillHeight)
+                let m = scene.printMargin
+                for j in 0..<(cfg.stillWidth * cfg.stillHeight) where seen.z[j] > 0 {
+                    let s = Double(seen.s[j]), t = Double(seen.t[j])
+                    let printed = s >= m && s <= f.length - m && t >= m && t <= f.width - m
+                    let ink = printed ? (scene.ink ?? SheetPattern.ink)(s, t) : 0
+                    let light = (scene.shading ? Double(seen.light[j]) : 1) * (1 - 0.87 * ink)
+                    img.pixels[j * 3] = UInt8(max(0, min(255, (scene.paper.0 * light).rounded())))
+                    img.pixels[j * 3 + 1] = UInt8(max(0, min(255, (scene.paper.1 * light).rounded())))
+                    img.pixels[j * 3 + 2] = UInt8(max(0, min(255, (scene.paper.2 * light).rounded())))
+                }
+            }
+            still = img
+        } else if let scene = cfg.scene, let z = surfaceZ {
             still = renderScenePhoto(sheet: moved ? movedSheet : sheet, scene: scene, surfaceZ: z, seed: cfg.seed,
                                      cameraToWorld: truePoses[sf], intrinsics: ks,
                                      width: cfg.stillWidth, height: cfg.stillHeight)
@@ -661,7 +697,7 @@ public func makeSyntheticCapture(_ cfg: SyntheticConfig) -> SyntheticCapture {
                                    systemVersion: "0", depthFrames: records, stills: stills)
     return SyntheticCapture(config: cfg, manifest: manifest, depthMaps: maps, truePoses: truePoses,
                             reportedPoses: reported, still: still, stillTruePose: stillPose,
-                            stillIntrinsics: stillK, sheet: sheet)
+                            stillIntrinsics: stillK, sheet: sheet, surface: cfg.surface)
 }
 
 func boxBlur(_ src: [Double], width: Int, height: Int, radius: Int) -> [Double] {
@@ -789,4 +825,202 @@ public func compareWithTruth(fit: FoldFitResult, sheet: FoldedSheet,
         out.lengthError = worstLen
     }
     return out
+}
+
+// MARK: - Sheets bent in more than one direction
+
+/// A sheet as any surface: where each point of the paper is in the world. The paper
+/// coordinates are those of `FoldedSheet` (s along the length, t along the width), and a
+/// sheet lying flat has point(s, t) = (s − length/2, t − width/2, 0).
+public struct SurfaceSheet {
+    public var length: Double
+    public var width: Double
+    public var point: (_ s: Double, _ t: Double) -> Vec3
+    public init(length: Double, width: Double, point: @escaping (_ s: Double, _ t: Double) -> Vec3) {
+        self.length = length; self.width = width; self.point = point
+    }
+}
+
+/// A sheet bent as a cone about one point of the paper: every straight line of the paper
+/// through that point (the apex) stays straight, and the sheet bends from line to line.
+/// This is what paper does when one corner lifts, or when a pucker opens out from a
+/// point. Nothing stretches: the surface is apex + r·γ(θ), with γ a curve on the unit
+/// sphere traced at unit speed, r and θ the paper's polar coordinates about the apex.
+public struct ConeSheetSpec: Equatable {
+    public var length = 0.2794
+    public var width = 0.2159
+    /// The apex, in paper coordinates. Put it on the sheet's edge or outside it.
+    public var apex = Vec2(0.1397, 0)
+    /// The direction (degrees, in the paper, from the s axis) at which the sheet lies on
+    /// the table. The bending is worked out from here both ways round.
+    public var flatAtDeg = 90.0
+    /// Between two directions the sheet curls up at a steady rate: `curl` is how fast γ
+    /// turns out of its own plane (0 is flat; 1 turns a radian for each radian of θ).
+    public struct Bend: Equatable {
+        public var fromDeg: Double, toDeg: Double, curl: Double
+        public init(fromDeg: Double, toDeg: Double, curl: Double) { self.fromDeg = fromDeg; self.toDeg = toDeg; self.curl = curl }
+    }
+    public var bends: [Bend] = []
+    /// A sharp crease along the line at `atDeg`, folding by `angleDeg` (upward when
+    /// positive). Only on the side of `flatAtDeg` towards larger angles.
+    public struct Kink: Equatable {
+        public var atDeg: Double, angleDeg: Double
+        public init(atDeg: Double, angleDeg: Double) { self.atDeg = atDeg; self.angleDeg = angleDeg }
+    }
+    public var kinks: [Kink] = []
+    public init() {}
+
+    /// One corner lifted: the sheet lies flat but for the corner at (length, 0), which
+    /// curls up until its tip is `lift` above the table.
+    public static func liftedCorner(lift: Double, sectorDeg: Double = 52) -> ConeSheetSpec {
+        var spec = ConeSheetSpec()
+        var lo = 0.0, hi = 3.0
+        for _ in 0..<40 {
+            let mid = 0.5 * (lo + hi)
+            spec.bends = [Bend(fromDeg: 0, toDeg: sectorDeg, curl: mid)]
+            if spec.surface().point(spec.length, 0).z < lift { lo = mid } else { hi = mid }
+        }
+        return spec
+    }
+
+    /// Two corners lifted, each about its own line: the sheet curls in two directions.
+    public static func twoCorners(lift: Double, sectorDeg: Double = 42) -> ConeSheetSpec {
+        var spec = liftedCorner(lift: lift, sectorDeg: sectorDeg)
+        spec.bends.append(Bend(fromDeg: 180 - sectorDeg, toDeg: 180, curl: spec.bends[0].curl))
+        return spec
+    }
+
+    /// A pucker that opens out from the middle of one edge: a ridge crease along the
+    /// line at 90°, a valley crease `halfWidthDeg` to each side, flat beyond. The ridge
+    /// stands higher the further from the apex.
+    public static func pucker(valleyDeg: Double = 30, halfWidthDeg: Double = 12) -> ConeSheetSpec {
+        var spec = ConeSheetSpec()
+        spec.flatAtDeg = 45
+        let b = valleyDeg * Double.pi / 180, f = halfWidthDeg * Double.pi / 180
+        // The ridge's fold, from the triangle the three creases make on the unit sphere.
+        let top = 2 * atan(1 / (tan(b) * cos(f)))
+        spec.kinks = [Kink(atDeg: 90 - halfWidthDeg, angleDeg: valleyDeg),
+                      Kink(atDeg: 90, angleDeg: -(180 - top * 180 / Double.pi)),
+                      Kink(atDeg: 90 + halfWidthDeg, angleDeg: valleyDeg)]
+        return spec
+    }
+
+    public func surface() -> SurfaceSheet {
+        // γ at every hundredth of a degree from −180° to 180°.
+        let step = 0.01, count = 36_001
+        let h = step * Double.pi / 180
+        var gamma = [Vec3](repeating: .zero, count: count)
+        func index(_ deg: Double) -> Int { max(0, min(count - 1, Int(((deg + 180) / step).rounded()))) }
+        let startIdx = index(flatAtDeg)
+        let a0 = (Double(startIdx) * step - 180) * Double.pi / 180
+        let g0 = Vec3(cos(a0), sin(a0), 0), t0 = Vec3(-sin(a0), cos(a0), 0)
+        func curl(_ deg: Double) -> Double {
+            var k = 0.0
+            for b in bends where deg >= b.fromDeg && deg <= b.toDeg { k += b.curl }
+            return k
+        }
+        func derivative(_ g: Vec3, _ t: Vec3, _ k: Double) -> (Vec3, Vec3) { (t, -g + g.cross(t) * k) }
+        func advance(_ g: inout Vec3, _ t: inout Vec3, by d: Double, curl k: Double) {
+            let (dg1, dt1) = derivative(g, t, k)
+            let (dg2, dt2) = derivative(g + dg1 * (d / 2), t + dt1 * (d / 2), k)
+            g = (g + dg2 * d).normalized
+            t = t + dt2 * d
+            t = (t - g * t.dot(g)).normalized
+        }
+        gamma[startIdx] = g0
+        var g = g0, t = t0
+        for i in (startIdx + 1)..<count {
+            let deg = Double(i) * step - 180
+            advance(&g, &t, by: h, curl: curl(deg - step / 2))
+            for kink in kinks where index(kink.atDeg) == i {
+                let a = kink.angleDeg * Double.pi / 180
+                t = (t * cos(a) + g.cross(t) * sin(a)).normalized
+            }
+            gamma[i] = g
+        }
+        g = g0; t = t0
+        for i in stride(from: startIdx - 1, through: 0, by: -1) {
+            let deg = Double(i) * step - 180
+            advance(&g, &t, by: -h, curl: curl(deg + step / 2))
+            gamma[i] = g
+        }
+        let apex = self.apex, length = self.length, width = self.width
+        let apexWorld = Vec3(apex.x - length / 2, apex.y - width / 2, 0)
+        return SurfaceSheet(length: length, width: width) { s, t in
+            let dx = s - apex.x, dy = t - apex.y
+            let r = (dx * dx + dy * dy).squareRoot()
+            guard r > 1e-12 else { return apexWorld }
+            let f = (atan2(dy, dx) * 180 / Double.pi + 180) / step
+            let i = max(0, min(count - 2, Int(f.rounded(.down))))
+            let a = f - Double(i)
+            return apexWorld + (gamma[i] * (1 - a) + gamma[i + 1] * a).normalized * r
+        }
+    }
+}
+
+/// What a camera sees of a `SurfaceSheet`: for each pixel the depth along the camera's
+/// axis (0 where the sheet is not seen), the paper coordinates there, and how the light
+/// falls on it (1 for paper lying flat). The sheet is drawn as small triangles.
+public func renderSurface(_ sheet: SurfaceSheet, cameraToWorld pose: Mat4, intrinsics k: Intrinsics,
+                          width: Int, height: Int, step: Double = 0.002)
+    -> (z: [Float], s: [Float], t: [Float], light: [Float]) {
+    let nx = max(2, Int((sheet.length / step).rounded(.up)) + 1), ny = max(2, Int((sheet.width / step).rounded(.up)) + 1)
+    let w2c = pose.inverseRigid
+    var cam = [Vec3](repeating: .zero, count: nx * ny)
+    var world = cam
+    for j in 0..<ny {
+        for i in 0..<nx {
+            let p = sheet.point(sheet.length * Double(i) / Double(nx - 1), sheet.width * Double(j) / Double(ny - 1))
+            world[j * nx + i] = p
+            cam[j * nx + i] = w2c.transformPoint(p)
+        }
+    }
+    var z = [Float](repeating: 0, count: width * height)
+    var os = z, ot = z, ol = z
+    let sun = Vec3(0.25, 0.18, 1).normalized
+    func draw(_ ia: Int, _ ib: Int, _ ic: Int) {
+        let a = cam[ia], b = cam[ib], c = cam[ic]
+        guard a.z > 1e-6, b.z > 1e-6, c.z > 1e-6 else { return }
+        let ax = k.fx * a.x / a.z + k.cx, ay = k.fy * a.y / a.z + k.cy
+        let bx = k.fx * b.x / b.z + k.cx, by = k.fy * b.y / b.z + k.cy
+        let cx = k.fx * c.x / c.z + k.cx, cy = k.fy * c.y / c.z + k.cy
+        let area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+        guard abs(area) > 1e-12 else { return }
+        let x0 = max(0, Int(min(ax, min(bx, cx)).rounded(.up))), x1 = min(width - 1, Int(max(ax, max(bx, cx)).rounded(.down)))
+        let y0 = max(0, Int(min(ay, min(by, cy)).rounded(.up))), y1 = min(height - 1, Int(max(ay, max(by, cy)).rounded(.down)))
+        guard x0 <= x1, y0 <= y1 else { return }
+        var n = (world[ib] - world[ia]).cross(world[ic] - world[ia]).normalized
+        if n.z < 0 { n = -n }
+        let light = Float(max(0.55, min(1.12, n.dot(sun) / sun.z)))
+        func st(_ i: Int) -> (Double, Double) {
+            (sheet.length * Double(i % nx) / Double(nx - 1), sheet.width * Double(i / nx) / Double(ny - 1))
+        }
+        let sa = st(ia), sb = st(ib), sc = st(ic)
+        for y in y0...y1 {
+            for x in x0...x1 {
+                let px = Double(x), py = Double(y)
+                let wa = ((bx - px) * (cy - py) - (by - py) * (cx - px)) / area
+                let wb = ((cx - px) * (ay - py) - (cy - py) * (ax - px)) / area
+                let wc = 1 - wa - wb
+                guard wa >= -1e-9, wb >= -1e-9, wc >= -1e-9 else { continue }
+                // Depth is linear in the picture as its reciprocal.
+                let inv = wa / a.z + wb / b.z + wc / c.z
+                let depth = Float(1 / inv)
+                let o = y * width + x
+                if z[o] > 0 && z[o] <= depth { continue }
+                z[o] = depth
+                os[o] = Float((wa / a.z * sa.0 + wb / b.z * sb.0 + wc / c.z * sc.0) / inv)
+                ot[o] = Float((wa / a.z * sa.1 + wb / b.z * sb.1 + wc / c.z * sc.1) / inv)
+                ol[o] = light
+            }
+        }
+    }
+    for j in 0..<(ny - 1) {
+        for i in 0..<(nx - 1) {
+            let q = j * nx + i
+            draw(q, q + 1, q + nx + 1)
+            draw(q, q + nx + 1, q + nx)
+        }
+    }
+    return (z, os, ot, ol)
 }
