@@ -33,8 +33,12 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --shape NAME      with --synthetic: cone (one corner lifted by --lift-mm, default 40),
                         corners (two corners lifted), pucker (a pucker opening from one edge),
                         roll (rolled, --radius-mm, default 120), curl (both ends curled)
-      --mesh            with --lean: a prototype; settle a fine net on the depth readings and
-                        flatten through it (--mesh-spacing MM, default 6)
+      --mesh            with --lean: a prototype; settle a fine net on the depth readings,
+                        then on the photo's lines of print and the paper's sides, and
+                        flatten through it (--mesh-spacing MM, default 6). The lines are
+                        then not straightened a second time afterwards.
+      --paper NAME      with --mesh: the paper is letter, a4 or legal; its sides are held
+                        that shape apart
       --light-creases   with --lean: place the creases by the light on the paper as well as by
                         depth (an experiment: see CreaseLight.swift)
       --score-target    with --lean (implied): the capture is of the printed dot target
@@ -282,6 +286,14 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--no-polish"] != nil { fo.polishLines = false }
         if flags["--mesh"] != nil { fo.sheetMesh = true }
         if let v = flags["--mesh-spacing"], let mm = Double(v) { fo.mesh.spacing = mm / 1000 }
+        if let v = flags["--paper"] {
+            switch v.lowercased() {
+            case "letter": fo.mesh.paper = (0.2159, 0.2794)
+            case "a4": fo.mesh.paper = (0.210, 0.297)
+            case "legal": fo.mesh.paper = (0.2159, 0.3556)
+            default: fail("--paper: letter, a4 or legal")
+            }
+        }
         // For experiments: --mesh-opt stretch=0.04,bend=0.5,data=0.5,cg=120,rounds=40,step=4,slack=10,anchor=30,huber=1.5,crease=8,grow=1,verbose=1
         if let list = flags["--mesh-opt"] {
             for item in list.split(separator: ",") {
@@ -305,6 +317,19 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "reach": fo.mesh.roundReach = v / 1000
                 case "rim": fo.mesh.rim = Int(v)
                 case "verbose": fo.mesh.verbose = v != 0
+                case "sidehuber": fo.mesh.sideHuber = v / 1000
+                case "lines": fo.mesh.lines = v != 0
+                case "sides": fo.mesh.sides = v != 0
+                case "line": fo.mesh.lineSigma = v / 1000
+                case "linehuber": fo.mesh.lineHuber = v / 1000
+                case "side": fo.mesh.sideSigma = v / 1000
+                case "pull": fo.mesh.sizePull = v
+                case "depthrounds": fo.mesh.depthRounds = Int(v)
+                case "photorounds": fo.mesh.photoRounds = Int(v)
+                case "traces": fo.mesh.traces = Int(v)
+                case "nearprint": fo.mesh.depthNearPrint = v
+                case "single": fo.mesh.singleReadingSigma = v
+                case "linepx": fo.mesh.linePixel = v / 1000
                 default: fail("--mesh-opt: no option '\(kv[0])'")
                 }
             }

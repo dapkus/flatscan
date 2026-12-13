@@ -864,9 +864,11 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         let reading = DepthReading(depth: kept[ref].depth, width: refRec.depthWidth, height: refRec.depthHeight,
                                    intrinsics: refRec.depthIntrinsics(pixelCenterOffset: opt.pixelCenterOffset),
                                    cameraToWorld: toWorld, band: options.edges.reliefBand)
+        var meshOptions = options.mesh
+        if n <= 1 { meshOptions.singleReading = true }
         sheet = fitSheetMesh(model: model, page: fp, points: cells.points.map { l2w.transformPoint($0) },
                              weights: cells.weights, reading: reading, still: image, intrinsics: k,
-                             worldToCamera: w2c, shrink: options.edges.shrink, options: options.mesh)
+                             worldToCamera: w2c, shrink: options.edges.shrink, options: meshOptions)
         if let m = sheet {
             flatPage = m.page
             edgeLog.append(contentsOf: m.log)
@@ -937,7 +939,8 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     if let fp = flatPage {
         let across = layout.sAlongX ? fp.lengthAlongS : fp.lengthAlongT
         let down = layout.sAlongX ? fp.lengthAlongT : fp.lengthAlongS
-        let paper = options.scaleToPaper ? paperSizeByShape(across, down).map { (short: $0.short, long: $0.long) } : nil
+        let paper = options.scaleToPaper
+            ? ((sheet != nil ? options.mesh.paper : nil) ?? paperSizeByShape(across, down).map { (short: $0.short, long: $0.long) }) : nil
         let done = finishPagePicture(&flattened, layout: &layout, corners: fp.corners,
                                      creaseS: (1..<max(1, model.panelCount)).map { model.arc[$0] },
                                      follow: options.followPaperEdge, trimOptions: options.trim,
@@ -957,7 +960,8 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             squared = [(q.angle * 100).rounded() / 100, (q.sides * 100).rounded() / 100]
             edgeLog.append(String(format: "page squared: its corners were up to %.1f° off, opposite sides up to %.1f%% apart", q.angle, q.sides))
         }
-        if options.polishLines {
+        // The net held the print's lines straight itself: it is not done twice.
+        if options.polishLines, !(sheet != nil && options.mesh.lines) {
             let t0 = now()
             let scale = 1000 / (layout.pixelsPerMeter * (layout.xScale + layout.yScale) / 2)
             // Each sharp crease as two points on it in the picture.

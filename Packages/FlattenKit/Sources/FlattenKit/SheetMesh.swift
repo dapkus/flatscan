@@ -22,9 +22,17 @@ import Foundation
 // Laying the net flat is then nothing: each node already knows where it is on the sheet.
 // The photo is painted on through the nodes' places in space.
 //
-// What it does not do: it has no term for straight print (lines and rules), and the
-// photo tells paper from table by colour alone, so on a table the colour of the paper it
-// keeps the quick pass's outline.
+//   · The photo then shapes the net (the second half of the pass). Depth says how far
+//     the paper is, not how it slides along itself; print does. Long straight lines of
+//     print and rules are traced in the flat picture the net gives, and each traced
+//     point is remembered as a sight line from the camera. Wherever the net goes, the
+//     place a sight line meets it must lie on one straight line of the flat sheet with
+//     the other points of its row; rows are parallel, and columns square to them. The
+//     paper's own sides, seen in the photo, are held the same way to a rectangle, and
+//     to the paper's shape when the caller names the paper.
+//
+// What it does not do: the photo tells paper from table by colour alone, so on a table
+// the colour of the paper it keeps the quick pass's outline and has no sides to hold.
 
 public struct SheetMeshOptions {
     /// Distance between nodes, meters.
@@ -78,6 +86,44 @@ public struct SheetMeshOptions {
     /// A side of the page moves to where the paper's edge is seen in the flat picture
     /// only when that is at least this far from the quick pass's side, meters.
     public var sideHysteresis = 0.003
+
+    // The photo's say.
+    /// Hold traced lines of print straight in the flat sheet.
+    public var lines = true
+    /// Hold the paper's sides, as the photo shows them, to a rectangle.
+    public var sides = true
+    /// How far a traced point of print may sit off its line, meters.
+    public var lineSigma = 0.00015
+    public var lineHuber = 0.0006
+    /// The same for a point on the paper's edge, when the sides are only held to a
+    /// rectangle: loosely, for the edge is seen to a millimetre and the net beyond the
+    /// outline has little else to hold it.
+    public var sideSigma = 0.001
+    public var sideHuber = 0.001
+    /// The paper's size, when the caller knows it (the user said, not the outline's
+    /// shape: on the curled pages this is for, the shape names the wrong paper as often
+    /// as the right one). Opposite sides are then held that shape apart, firmly.
+    public var paper: (short: Double, long: Double)? = nil
+    public var namedSideSigma = 0.0005
+    public var namedSideHuber = 0.002
+    /// The share of the difference the sides' places give up each round is pull / (1 + pull).
+    public var sizePull = 3.0
+    /// A shape further than this share from the paper's is not pulled at all.
+    public var sizeReach = 0.06
+    /// Pixel of the picture the print is traced in, meters.
+    public var linePixel = 0.0002
+    /// Shortest line of print that counts, meters.
+    public var lineMinLength = 0.06
+    /// Rounds of settling on depth alone before the photo is asked, of settling with the
+    /// photo's lines, and how many times the lines are traced.
+    public var depthRounds = 20
+    public var photoRounds = 20
+    public var traces = 1
+    /// Depth points within reach of traced print count this much (1: as elsewhere).
+    public var depthNearPrint = 0.4
+    /// With one depth reading only, a depth point's error is taken this many times larger.
+    public var singleReadingSigma = 3.0
+    public var singleReading = false
     public init() {}
 }
 
@@ -109,6 +155,30 @@ public struct SheetMeshSummary: Codable, Equatable {
     /// order low s′, high s′, low t′, high t′. Zero for a side left as it was.
     public var sidesMovedMM: [Double]
     public var seconds: Double
+    /// Lines of print the photo gave, and points on them; nil when the photo was not asked.
+    public var printLines: Int? = nil
+    public var printPoints: Int? = nil
+    /// RMS distance of those points from their straight lines in the flat sheet, mm:
+    /// on the net settled by depth alone, and at the end.
+    public var printStartRmsMM: Double? = nil
+    public var printEndRmsMM: Double? = nil
+    /// Sides of the paper the photo gave, and the same two figures for their points.
+    public var sidesSeen: Int? = nil
+    public var sideStartRmsMM: Double? = nil
+    public var sideEndRmsMM: Double? = nil
+    /// Distance between opposite sides as the photo's edge points put it, mm (along s′,
+    /// then along t′; 0 where a pair was not seen): on the depth-only net, and at the end.
+    public var sideGapStartMM: [Double]? = nil
+    public var sideGapEndMM: [Double]? = nil
+    /// The paper's size the sides were pulled to, mm (along s′, along t′), when it has one.
+    public var paperMM: [Double]? = nil
+    /// How far the net stands toward the camera from the depth points beyond the outline,
+    /// on average, mm: after depth alone, and at the end. Positive at the end: the photo
+    /// put the paper nearer the camera than the depth read it.
+    public var grownNetAboveStartMM: Double? = nil
+    public var grownNetAboveEndMM: Double? = nil
+    /// Seconds of the whole spent on the photo's part.
+    public var photoSeconds: Double? = nil
 }
 
 /// The net: nodes on a square grid in the flat sheet's turned coordinates
@@ -283,17 +353,49 @@ struct MeshDatum {
     var grown: Bool
 }
 
+/// A straight thing on the paper as the photo shows it: a line of print, a rule, or one
+/// of the paper's sides. Each point is a sight line from the camera; where it meets the
+/// net is the point's place on the flat sheet, which moves as the net does.
+struct MeshGuide {
+    enum Kind { case print, side }
+    var kind: Kind
+    /// True: it runs along s′ and so fixes t′. False: the other way.
+    var alongS: Bool
+    /// For a side: −1 the low one, +1 the high one.
+    var outward = 0.0
+    /// Unit directions of the sight lines, world.
+    var rays: [Vec3]
+    /// Where each meets the net, turned flat coordinates.
+    var sp: [Double]
+    var tp: [Double]
+    /// Its straight line now: across = offset + slope · (along − mid).
+    var offset = 0.0, slope = 0.0, mid = 0.0
+}
+
 struct MeshRelaxReport {
     var rounds = 0
     var startRms = 0.0, endRms = 0.0
     var grownStartRms: Double?, grownEndRms: Double?
     var worstStretch = 0.0
+    var printStartRms: Double?, printEndRms: Double?
+    var sideStartRms: Double?, sideEndRms: Double?
+    /// Distance between opposite sides (along s′, along t′), 0 where not seen.
+    var gapStart = [0.0, 0.0], gapEnd = [0.0, 0.0]
 }
 
 /// Moves the nodes of `mesh` to fit `data` while keeping the net's strings their length.
 /// `creaseLines` are lines on the flat sheet, in the model's own (s, t), each as a place
 /// on s: the creases of the quick pass, across which bending is free.
+/// `guides` are the photo's straight things, seen from `eye`; `sideGap` is the distance
+/// opposite sides should be apart (along s′, along t′) when the paper's size is known.
 func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double],
+                    options o: SheetMeshOptions) -> MeshRelaxReport {
+    var none: [MeshGuide] = []
+    return relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, guides: &none, eye: .zero, sideGap: nil, options: o)
+}
+
+func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double],
+                    guides: inout [MeshGuide], eye: Vec3, sideGap: (s: Double, t: Double)?,
                     options o: SheetMeshOptions) -> MeshRelaxReport {
     var report = MeshRelaxReport()
     let nx = mesh.nx, ny = mesh.ny, n = nx * ny, h = mesh.spacing
@@ -373,10 +475,114 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
         return w > 0 ? (ss / w).squareRoot() : nil
     }
 
+    // The photo's straight things.
+    struct Cell { var k: Int; var a: Double; var b: Double; var on: Vec3; var su: Vec3; var sv: Vec3 }
+    let sHigh = mesh.s0 + Double(nx - 1) * h, tHigh = mesh.t0 + Double(ny - 1) * h
+    func cellAt(_ nodes: [Vec3], _ sp: Double, _ tp: Double) -> Cell {
+        let fx = (sp - mesh.s0) / h, fy = (tp - mesh.t0) / h
+        let i = max(0, min(nx - 2, Int(fx.rounded(.down)))), j = max(0, min(ny - 2, Int(fy.rounded(.down))))
+        let a = max(0, min(1, fx - Double(i))), b = max(0, min(1, fy - Double(j)))
+        let k = j * nx + i
+        let p00 = nodes[k], p10 = nodes[k + 1], p01 = nodes[k + nx], p11 = nodes[k + nx + 1]
+        return Cell(k: k, a: a, b: b,
+                    on: p00 * ((1 - a) * (1 - b)) + p10 * (a * (1 - b)) + p01 * ((1 - a) * b) + p11 * (a * b),
+                    su: ((p10 - p00) * (1 - b) + (p11 - p01) * b) / h,
+                    sv: ((p01 - p00) * (1 - a) + (p11 - p10) * a) / h)
+    }
+    /// Where each sight line meets the net now.
+    func place(_ nodes: [Vec3]) {
+        for gi in guides.indices {
+            for i in guides[gi].rays.indices {
+                var sp = guides[gi].sp[i], tp = guides[gi].tp[i]
+                let d = guides[gi].rays[i]
+                for _ in 0..<4 {
+                    let c = cellAt(nodes, sp, tp)
+                    let r = c.on - eye
+                    let pr = r - d * r.dot(d), pu = c.su - d * c.su.dot(d), pv = c.sv - d * c.sv.dot(d)
+                    let uu = pu.dot(pu), uv = pu.dot(pv), vv = pv.dot(pv)
+                    let det = uu * vv - uv * uv
+                    guard det > 1e-9 else { break }
+                    let ru = -pu.dot(pr), rv = -pv.dot(pr)
+                    var ds = (vv * ru - uv * rv) / det, dt = (uu * rv - uv * ru) / det
+                    let len = (ds * ds + dt * dt).squareRoot()
+                    if len > 1.5 * h { ds *= 1.5 * h / len; dt *= 1.5 * h / len }
+                    sp = max(mesh.s0, min(sHigh, sp + ds)); tp = max(mesh.t0, min(tHigh, tp + dt))
+                    if len < 1e-6 { break }
+                }
+                guides[gi].sp[i] = sp; guides[gi].tp[i] = tp
+            }
+        }
+    }
+    func middle(_ v: [Double]) -> Double { let s = v.sorted(); return s.isEmpty ? 0 : s[s.count / 2] }
+    /// Each guide's straight line: print shares one direction (rows; columns square to
+    /// them), the sides another; opposite sides are held the paper's size apart.
+    func straighten() {
+        for kind in [MeshGuide.Kind.print, .side] {
+            var slopes: [(s: Double, w: Double)] = []
+            for g in guides where g.kind == kind && g.rays.count >= 2 {
+                let along = g.alongS ? g.sp : g.tp, across = g.alongS ? g.tp : g.sp
+                let c = Double(along.count)
+                let mx = along.reduce(0, +) / c, my = across.reduce(0, +) / c
+                var sxx = 0.0, sxy = 0.0
+                for i in along.indices { sxx += (along[i] - mx) * (along[i] - mx); sxy += (along[i] - mx) * (across[i] - my) }
+                guard sxx > 0 else { continue }
+                slopes.append((g.alongS ? sxy / sxx : -sxy / sxx, sxx.squareRoot()))
+            }
+            slopes.sort { $0.s < $1.s }
+            let half = slopes.reduce(0) { $0 + $1.w } / 2
+            var run = 0.0, common = 0.0
+            for q in slopes { run += q.w; if run >= half { common = q.s; break } }
+            for gi in guides.indices where guides[gi].kind == kind {
+                let g = guides[gi]
+                let along = g.alongS ? g.sp : g.tp, across = g.alongS ? g.tp : g.sp
+                let slope = g.alongS ? common : -common
+                let mid = kind == .side ? 0 : along.reduce(0, +) / Double(max(1, along.count))
+                guides[gi].slope = slope; guides[gi].mid = mid
+                guides[gi].offset = middle(along.indices.map { across[$0] - slope * (along[$0] - mid) })
+            }
+        }
+        // Opposite sides, the paper's size apart. Depth's scale is not sure to a few
+        // percent, and the picture is brought to the paper's size at the end in any
+        // case; so it is the paper's shape that is held, at the scale the net has, and
+        // only when both pairs of sides are seen.
+        var pairs: [(lo: Int, hi: Int, gap: Double, want: Double, slope: Double)] = []
+        for alongS in [false, true] {
+            guard let lo = guides.firstIndex(where: { $0.kind == .side && $0.alongS == alongS && $0.outward < 0 }),
+                  let hi = guides.firstIndex(where: { $0.kind == .side && $0.alongS == alongS && $0.outward > 0 }) else { continue }
+            let slope = guides[lo].slope
+            let gapNow = (guides[hi].offset - guides[lo].offset) / (1 + slope * slope).squareRoot()
+            // Sides along t′ are apart along s′.
+            report.gapEnd[alongS ? 1 : 0] = gapNow
+            if let want = sideGap.map({ alongS ? $0.t : $0.s }), want > 0, gapNow > 0 { pairs.append((lo, hi, gapNow, want, slope)) }
+        }
+        if pairs.count == 2 {
+            let k = ((pairs[0].gap / pairs[0].want) * (pairs[1].gap / pairs[1].want)).squareRoot()
+            for p in pairs where abs(p.gap / (p.want * k) - 1) <= o.sizeReach {
+                let e = (p.want * k - p.gap) * (1 + p.slope * p.slope).squareRoot() * o.sizePull / (1 + o.sizePull)
+                let n1 = Double(guides[p.lo].rays.count), n2 = Double(guides[p.hi].rays.count)
+                guides[p.lo].offset -= e * n2 / (n1 + n2)
+                guides[p.hi].offset += e * n1 / (n1 + n2)
+            }
+        }
+    }
+    func off(_ g: MeshGuide, _ i: Int) -> Double {
+        g.alongS ? g.tp[i] - g.offset - g.slope * (g.sp[i] - g.mid) : g.sp[i] - g.offset - g.slope * (g.tp[i] - g.mid)
+    }
+    func guideRms(_ kind: MeshGuide.Kind) -> Double? {
+        var ss = 0.0, c = 0.0
+        for g in guides where g.kind == kind { for i in g.rays.indices { let r = off(g, i); ss += r * r; c += 1 } }
+        return c > 0 ? (ss / c).squareRoot() : nil
+    }
+
     var nodes = mesh.nodes
     var foot = feet(nodes, slide: false)
     report.startRms = rms(foot, grown: nil) ?? 0
     report.grownStartRms = rms(foot, grown: true)
+    if !guides.isEmpty {
+        place(nodes); straighten()
+        report.printStartRms = guideRms(.print); report.sideStartRms = guideRms(.side)
+        report.gapStart = report.gapEnd
+    }
 
     let wData = 1 / o.dataSigma, wBend = 1 / o.bendSigma
     for round in 0..<o.iterations {
@@ -441,6 +647,33 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
             }
             rows.end(w * f.e)
         }
+        // The photo's straight things: each sight line must meet the net on its line.
+        // Moving the net by δ under a fixed sight line moves the meeting place on the
+        // flat sheet by −(JᵀΠJ)⁻¹JᵀΠ·δ, J the net's two tangents and Π the projection
+        // across the sight line.
+        for g in guides {
+            let sigma = g.kind == .print ? o.lineSigma : o.sideSigma, huber = g.kind == .print ? o.lineHuber : o.sideHuber
+            for i in g.rays.indices {
+                let c = cellAt(nodes, g.sp[i], g.tp[i]), d = g.rays[i]
+                let pu = c.su - d * c.su.dot(d), pv = c.sv - d * c.sv.dot(d)
+                let uu = pu.dot(pu), uv = pu.dot(pv), vv = pv.dot(pv)
+                let det = uu * vv - uv * uv
+                guard det > 1e-3 else { continue }          // a sight line that grazes the paper
+                let n0 = g.alongS ? -g.slope : 1, n1 = g.alongS ? 1 : -g.slope
+                let grad = pu * ((vv * n0 - uv * n1) / det) + pv * ((uu * n1 - uv * n0) / det)
+                let r = off(g, i)
+                let size = abs(r)
+                let w = (size > huber ? (huber / size).squareRoot() : 1) / sigma
+                let ws = [(1 - c.a) * (1 - c.b), c.a * (1 - c.b), (1 - c.a) * c.b, c.a * c.b]
+                let ks = [c.k, c.k + 1, c.k + nx, c.k + nx + 1]
+                for q in 0..<4 {
+                    rows.put(3 * ks[q], -w * ws[q] * grad.x)
+                    rows.put(3 * ks[q] + 1, -w * ws[q] * grad.y)
+                    rows.put(3 * ks[q] + 2, -w * ws[q] * grad.z)
+                }
+                rows.end(w * r)
+            }
+        }
         let step = rows.solve(unknowns: 3 * n, damping: 1 / (o.roundReach * o.roundReach), steps: o.solverSteps)
         var worst = 0.0, worstAt = 0
         for k in 0..<n {
@@ -452,15 +685,17 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
             nodes[k] = nodes[k] + Vec3(step[3 * k], step[3 * k + 1], step[3 * k + 2]) * scale
         }
         foot = feet(nodes, slide: true)
+        if !guides.isEmpty { place(nodes); straighten() }
         if o.verbose {
             var st = 0.0, stAt = 0
             for q in strings {
                 let e = abs((nodes[Int(q.b)] - nodes[Int(q.a)]).length / q.rest - 1)
                 if e > st { st = e; stAt = Int(q.a) }
             }
-            print(String(format: "  mesh round %d: step %.3f mm at node (%d, %d) (limited ×%.2f), data rms %.3f mm, worst stretch %.2f%% at (%d, %d) of %d × %d, slack %.1f",
+            print(String(format: "  mesh round %d: step %.3f mm at node (%d, %d) (limited ×%.2f), data rms %.3f mm, worst stretch %.2f%% at (%d, %d) of %d × %d, slack %.1f; print %.3f mm, sides %.3f mm, gaps %.1f × %.1f mm",
                          round + 1, worst * 1000, worstAt % nx, worstAt / nx, scale, (rms(foot, grown: nil) ?? 0) * 1000,
-                         st * 100, stAt % nx, stAt / nx, nx, ny, slack))
+                         st * 100, stAt % nx, stAt / nx, nx, ny, slack,
+                         (guideRms(.print) ?? 0) * 1000, (guideRms(.side) ?? 0) * 1000, report.gapEnd[0] * 1000, report.gapEnd[1] * 1000))
         }
         if worst * scale < o.tolerance && slack <= 1 { break }
     }
@@ -468,6 +703,7 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
     foot = feet(nodes, slide: false)
     report.endRms = rms(foot, grown: nil) ?? 0
     report.grownEndRms = rms(foot, grown: true)
+    report.printEndRms = guideRms(.print); report.sideEndRms = guideRms(.side)
     for st in strings {
         let len = (nodes[Int(st.b)] - nodes[Int(st.a)]).length
         report.worstStretch = max(report.worstStretch, abs(len / st.rest - 1))
@@ -640,14 +876,28 @@ func paperPointsBeyondOutline(model: FoldModel, page: FlatPage, reading: DepthRe
 
 // MARK: - The paper's sides in the flat picture
 
-/// Looks for the paper's four sides again in the flat sheet the net gives. Returns the
-/// page with the sides that moved, and how far each moved outward.
-func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics k: Intrinsics, worldToCamera w2c: Mat4,
-                    options o: SheetMeshOptions, log: inout [String]) -> (page: FlatPage, moved: [Double]) {
+/// One side of the page in the net's turned coordinates, as a line along t′ (an s-side:
+/// s′ = at + slope·(t′ − centre)) or along s′.
+struct PageSide { var alongT: Bool; var outward: Double; var at: Double; var slope: Double; var centre: Double }
+
+/// A side and where the paper's edge is seen along it: `found` across the side at each
+/// place `along` it.
+struct SideTrace {
+    var side: PageSide
+    var along: [Double] = [], found: [Double] = []
+    var stations = 0, open = 0
+    var lo = 0.0, hi = 0.0
+    /// Seen at enough places to be believed.
+    var seen: Bool { stations > 0 && found.count >= max(8, stations / 2) && open * 5 <= stations * 2 }
+}
+
+/// Walks outward from each side of the page, in the flat sheet the net gives, to where
+/// the photo stops showing paper.
+func tracePageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics k: Intrinsics, worldToCamera w2c: Mat4) -> [SideTrace] {
     let px = 0.001
     let sLo = mesh.s0, tLo = mesh.t0
     let gw = Int((Double(mesh.nx - 1) * mesh.spacing / px).rounded(.down)), gh = Int((Double(mesh.ny - 1) * mesh.spacing / px).rounded(.down))
-    guard gw > 20, gh > 20 else { return (page, [0, 0, 0, 0]) }
+    guard gw > 20, gh > 20 else { return [] }
     // 1: paper, 0: not, 2: outside the photo.
     var mask = [UInt8](repeating: 2, count: gw * gh)
     for y in 0..<gh {
@@ -661,9 +911,7 @@ func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
     let quadTurned = page.corners.map { p -> Vec2 in let q = mesh.turned(p.x, p.y); return Vec2(q.sp, q.tp) }
     var mid = Vec2(0, 0)
     for p in quadTurned { mid.x += p.x / 4; mid.y += p.y / 4 }
-    // Each side of the quad as a line in turned coordinates: along t′ (an s-side) or along s′.
-    struct Side { var alongT: Bool; var outward: Double; var at: Double; var slope: Double; var centre: Double }
-    var sides: [Side] = []
+    var sides: [PageSide] = []
     for i in 0..<4 {
         let a = quadTurned[i], c = quadTurned[(i + 1) % 4]
         let alongT = abs(c.y - a.y) > abs(c.x - a.x)
@@ -671,12 +919,12 @@ func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
             let centre = (a.y + c.y) / 2
             let slope = (c.x - a.x) / (c.y - a.y)
             let at = (a.x + c.x) / 2
-            sides.append(Side(alongT: true, outward: at < mid.x ? -1 : 1, at: at, slope: slope, centre: centre))
+            sides.append(PageSide(alongT: true, outward: at < mid.x ? -1 : 1, at: at, slope: slope, centre: centre))
         } else {
             let centre = (a.x + c.x) / 2
             let slope = (c.y - a.y) / (c.x - a.x)
             let at = (a.y + c.y) / 2
-            sides.append(Side(alongT: false, outward: at < mid.y ? -1 : 1, at: at, slope: slope, centre: centre))
+            sides.append(PageSide(alongT: false, outward: at < mid.y ? -1 : 1, at: at, slope: slope, centre: centre))
         }
     }
     func paper(_ sp: Double, _ tp: Double) -> UInt8 {
@@ -684,17 +932,15 @@ func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
         guard x >= 0, y >= 0, x < gw, y < gh else { return 2 }
         return mask[y * gw + x]
     }
-    var moved = [0.0, 0.0, 0.0, 0.0]
-    var newSides = sides
-    for (si, side) in sides.enumerated() {
-        let lo = side.alongT ? b.tMin : b.sMin, hi = side.alongT ? b.tMax : b.sMax
-        let span = hi - lo
-        var along: [Double] = [], found: [Double] = []
-        var stations = 0, open = 0
-        var u = lo + 0.08 * span
-        while u <= hi - 0.08 * span {
+    var out: [SideTrace] = []
+    for side in sides {
+        var tr = SideTrace(side: side)
+        tr.lo = side.alongT ? b.tMin : b.sMin; tr.hi = side.alongT ? b.tMax : b.sMax
+        let span = tr.hi - tr.lo
+        var u = tr.lo + 0.08 * span
+        while u <= tr.hi - 0.08 * span {
             defer { u += 0.002 }
-            stations += 1
+            tr.stations += 1
             let old = side.at + side.slope * (u - side.centre)
             // Start well inside, on paper; walk outward to the last paper before 3 mm of none.
             var q = old - side.outward * 0.015
@@ -710,12 +956,29 @@ func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
                 if m == 2 { break }
                 if m == 1 { last = q; gap = 0 } else { gap += 1; if gap >= 3 { ended = true; break } }
             }
-            guard ended else { open += 1; continue }
-            along.append(u)
-            found.append(last + side.outward * (0.5 * px - look.spread))
+            guard ended else { tr.open += 1; continue }
+            tr.along.append(u)
+            tr.found.append(last + side.outward * (0.5 * px - look.spread))
         }
+        out.append(tr)
+    }
+    return out
+}
+
+/// Looks for the paper's four sides again in the flat sheet the net gives. Returns the
+/// page with the sides that moved, and how far each moved outward.
+func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics k: Intrinsics, worldToCamera w2c: Mat4,
+                    options o: SheetMeshOptions, log: inout [String]) -> (page: FlatPage, moved: [Double]) {
+    let traces = tracePageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: w2c)
+    guard traces.count == 4 else { return (page, [0, 0, 0, 0]) }
+    let sides = traces.map { $0.side }
+    typealias Side = PageSide
+    var moved = [0.0, 0.0, 0.0, 0.0]
+    var newSides = sides
+    for (si, tr) in traces.enumerated() {
+        let side = tr.side, along = tr.along, found = tr.found, stations = tr.stations, open = tr.open, lo = tr.lo, hi = tr.hi
         let name = (side.alongT ? "s′" : "t′") + (side.outward < 0 ? " low" : " high")
-        guard stations > 0, found.count >= max(8, stations / 2), open * 5 <= stations * 2 else {
+        guard tr.seen else {
             log.append("mesh: side \(name): the paper's edge was seen at \(found.count) of \(stations) stations (\(open) ran off the net); left as it was")
             continue
         }
@@ -795,6 +1058,80 @@ func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
     }
     out.worstAngleDeg = worst
     return (out, moved)
+}
+
+// MARK: - Print as the photo shows it
+
+/// Long straight lines of print and rules, traced in the flat picture the net gives over
+/// `bounds` (turned coordinates), each point turned into a sight line from `eye`.
+func printGuides(mesh: SheetMesh, bounds b: FlatBounds, still: RGB8Image, intrinsics k: Intrinsics, worldToCamera w2c: Mat4,
+                 eye: Vec3, options o: SheetMeshOptions) -> [MeshGuide] {
+    let ppm = 1 / o.linePixel
+    let w = Int(b.length * ppm), hgt = Int(b.width * ppm)
+    guard w > 100, hgt > 100, w * hgt < 16_000_000 else { return [] }
+    let layout = FlattenLayout(bounds: b, pixelsPerMeter: ppm, sAlongX: true, sSign: 1, tSign: 1, width: w, height: hgt,
+                               rotation: mesh.rotation)
+    let picture = flattenImage(mesh: mesh, layout: layout, still: still, intrinsics: k, worldToCamera: w2c)
+    let lo = LineScoreOptions()
+    let mm = o.linePixel * 1000
+    var found: [(g: MeshGuide, slope: Double, length: Double)] = []
+    for alongX in [true, false] {
+        for l in tracePrint(picture, mmPerPixel: mm, alongX: alongX, options: lo) {
+            let n = l.along.count
+            guard n >= 6, l.along[n - 1] - l.along[0] >= o.lineMinLength * 1000 - lo.stripMM else { continue }
+            // Straight enough over its whole length to be print and not a seal or a hand.
+            let mx = l.along.reduce(0, +) / Double(n), my = l.across.reduce(0, +) / Double(n)
+            var sxx = 0.0, sxy = 0.0
+            for i in 0..<n { sxx += (l.along[i] - mx) * (l.along[i] - mx); sxy += (l.along[i] - mx) * (l.across[i] - my) }
+            let slope = sxx > 0 ? sxy / sxx : 0
+            let r = (0..<n).map { l.across[$0] - my - slope * (l.along[$0] - mx) }
+            var worst = 0.0, sq = 0.0
+            for i in 0..<n {
+                let a = r[max(0, i - 1)], c = r[min(n - 1, i + 1)]
+                worst = max(worst, abs(max(min(a, r[i]), min(max(a, r[i]), c))))
+                sq += r[i] * r[i]
+            }
+            guard worst <= 4, (sq / Double(n)).squareRoot() <= 1.2 else { continue }
+            // Not the paper's own edge against the table.
+            let acrossSize = (alongX ? b.width : b.length) * 1000
+            guard my >= 4, my <= acrossSize - 4 else { continue }
+            var g = MeshGuide(kind: .print, alongS: alongX, rays: [], sp: [], tp: [])
+            for i in 0..<n {
+                let sp = b.sMin + (alongX ? l.along[i] : l.across[i]) / 1000, tp = b.tMin + (alongX ? l.across[i] : l.along[i]) / 1000
+                let d = mesh.pointTurned(sp, tp) - eye
+                guard d.length > 1e-6 else { continue }
+                g.rays.append(d.normalized); g.sp.append(sp); g.tp.append(tp)
+            }
+            found.append((g, alongX ? slope : -slope, l.along[n - 1] - l.along[0]))
+        }
+    }
+    // The direction the print shares; a line more than 1.5° off it is something else.
+    let sorted = found.sorted { $0.slope < $1.slope }
+    let half = sorted.reduce(0) { $0 + $1.length } / 2
+    var run = 0.0, common = 0.0
+    for q in sorted { run += q.length; if run >= half { common = q.slope; break } }
+    return found.filter { abs($0.slope - common) <= 0.026 }.map { $0.g }
+}
+
+/// The paper's sides as the photo shows them on the net, as guides.
+func sideGuides(mesh: SheetMesh, traces: [SideTrace], eye: Vec3) -> [MeshGuide] {
+    var out: [MeshGuide] = []
+    for tr in traces where tr.seen {
+        // Stations far off the middle line are something else at the edge.
+        let mid = tr.found.sorted()[tr.found.count / 2]
+        var dev = tr.found.map { abs($0 - mid) }
+        dev.sort()
+        guard dev[dev.count / 2] <= 0.004 else { continue }
+        var g = MeshGuide(kind: .side, alongS: !tr.side.alongT, outward: tr.side.outward, rays: [], sp: [], tp: [])
+        for i in tr.along.indices where abs(tr.found[i] - mid) <= 0.012 {
+            let sp = tr.side.alongT ? tr.found[i] : tr.along[i], tp = tr.side.alongT ? tr.along[i] : tr.found[i]
+            let d = mesh.pointTurned(sp, tp) - eye
+            guard d.length > 1e-6 else { continue }
+            g.rays.append(d.normalized); g.sp.append(sp); g.tp.append(tp)
+        }
+        if g.rays.count >= 8 { out.append(g) }
+    }
+    return out
 }
 
 // MARK: - The whole fine pass
@@ -891,7 +1228,88 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     var mesh = SheetMesh(model: model, bounds: b, rotation: page.rotation, spacing: o.spacing, margin: margin)
     let before = mesh.nodes
     let creaseS = (1..<max(1, model.panelCount)).map { model.arc[$0] }
-    let report = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, options: o)
+    /// How far the net stands toward the camera from the depth points beyond the outline, mean.
+    func netAboveGrown() -> Double? {
+        let eye = w2c.inverseRigid.t
+        var sum = 0.0, count = 0.0
+        for d in data where d.grown {
+            let on = mesh.pointTurned(d.sp, d.tp)
+            sum += (on - d.p).dot((eye - on).normalized); count += 1
+        }
+        return count > 0 ? sum / count : nil
+    }
+    var first = o
+    if o.lines || (o.sides && canGrow) { first.iterations = min(o.iterations, o.depthRounds) }
+    if o.singleReading { first.dataSigma *= o.singleReadingSigma; first.dataHuber *= o.singleReadingSigma }
+    var report = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, options: first)
+
+    let aboveStart = netAboveGrown()
+
+    // The photo's say: print and the paper's sides, traced on the net depth alone gave.
+    var guides: [MeshGuide] = []
+    var photo: MeshRelaxReport?
+    var paperGap: (s: Double, t: Double)?
+    var photoSeconds = 0.0
+    if o.lines || (o.sides && canGrow) {
+        let tPhoto = ProcessInfo.processInfo.systemUptime
+        let eye = w2c.inverseRigid.t
+        for pass in 0..<max(1, o.traces) {
+            var seenPage = page
+            var traces: [SideTrace] = []
+            if canGrow {
+                var quiet: [String] = []
+                seenPage = refitPageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: w2c, options: o, log: &quiet).page
+                if o.sides { traces = tracePageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: w2c) }
+            }
+            guides = o.lines ? printGuides(mesh: mesh, bounds: seenPage.bounds, still: still, intrinsics: k, worldToCamera: w2c, eye: eye, options: o) : []
+            let lines = guides.count
+            guides += sideGuides(mesh: mesh, traces: traces, eye: eye)
+            if pass == 0, let p = o.paper {
+                paperGap = seenPage.lengthAlongS >= seenPage.lengthAlongT ? (p.long, p.short) : (p.short, p.long)
+            }
+            guard !guides.isEmpty else { break }
+            // Depth gives way where print speaks.
+            if o.depthNearPrint < 1, lines > 0 {
+                let cell = 0.012
+                var near = Set<Int>()
+                for g in guides where g.kind == .print {
+                    for i in g.rays.indices {
+                        let x = Int((g.sp[i] / cell).rounded(.down)), y = Int((g.tp[i] / cell).rounded(.down))
+                        for dy in -1...1 { for dx in -1...1 { near.insert((y + dy) * 100_000 + x + dx) } }
+                    }
+                }
+                if pass == 0 {
+                    for q in data.indices where near.contains(Int((data[q].tp / cell).rounded(.down)) * 100_000 + Int((data[q].sp / cell).rounded(.down))) {
+                        data[q].w *= o.depthNearPrint
+                    }
+                }
+            }
+            var second = first
+            if paperGap != nil { second.sideSigma = o.namedSideSigma; second.sideHuber = o.namedSideHuber }
+            second.iterations = o.photoRounds
+            second.slackAtStart = 1
+            let r = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, guides: &guides, eye: eye, sideGap: paperGap, options: second)
+            if photo == nil { photo = r } else {
+                photo!.printEndRms = r.printEndRms; photo!.sideEndRms = r.sideEndRms; photo!.gapEnd = r.gapEnd
+            }
+            report.rounds += r.rounds
+            report.endRms = r.endRms; report.grownEndRms = r.grownEndRms; report.worstStretch = r.worstStretch
+        }
+        photoSeconds = ProcessInfo.processInfo.systemUptime - tPhoto
+        if let r = photo {
+            let lines = guides.filter { $0.kind == .print }, sides = guides.filter { $0.kind == .side }
+            if !lines.isEmpty {
+                log.append(String(format: "mesh: %d lines of print traced in the photo (%d points): off straight by %.2f mm on the net depth gave, %.2f mm with the lines held",
+                                  lines.count, lines.reduce(0) { $0 + $1.rays.count }, (r.printStartRms ?? 0) * 1000, (r.printEndRms ?? 0) * 1000))
+            }
+            if !sides.isEmpty {
+                log.append(String(format: "mesh: %d sides of the paper seen in the photo: off a rectangle by %.2f mm, then %.2f mm; opposite sides %.1f × %.1f mm apart, then %.1f × %.1f mm%@",
+                                  sides.count, (r.sideStartRms ?? 0) * 1000, (r.sideEndRms ?? 0) * 1000,
+                                  r.gapStart[0] * 1000, r.gapStart[1] * 1000, r.gapEnd[0] * 1000, r.gapEnd[1] * 1000,
+                                  paperGap.map { String(format: " (the paper is %.1f × %.1f mm)", $0.s * 1000, $0.t * 1000) } ?? ""))
+            }
+        }
+    }
 
     // How far the page's own nodes moved.
     var ss = 0.0, count = 0.0, most = 0.0
@@ -924,7 +1342,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
         newPage = r.page; moved = r.moved
     }
     func r2(_ v: Double) -> Double { (v * 100).rounded() / 100 }
-    let summary = SheetMeshSummary(
+    var summary = SheetMeshSummary(
         nodes: mesh.nx * mesh.ny, spacingMM: r2(o.spacing * 1000), rounds: report.rounds,
         points: stacked, grownPoints: data.count - stacked,
         startRmsMM: r2(report.startRms * 1000), residualRmsMM: r2(report.endRms * 1000),
@@ -934,6 +1352,24 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
         pictureShiftRmsMM: r2(count > 0 ? (shiftSq / count).squareRoot() * 1000 : 0), pictureShiftMaxMM: r2(shiftMost * 1000),
         sidesMovedMM: moved.map { r2($0 * 1000) },
         seconds: ((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded() / 1000)
+    if let r = photo {
+        let lines = guides.filter { $0.kind == .print }, sides = guides.filter { $0.kind == .side }
+        summary.printLines = lines.count
+        summary.printPoints = lines.reduce(0) { $0 + $1.rays.count }
+        summary.printStartRmsMM = r.printStartRms.map { r2($0 * 1000) }
+        summary.printEndRmsMM = r.printEndRms.map { r2($0 * 1000) }
+        summary.sidesSeen = sides.count
+        summary.sideStartRmsMM = r.sideStartRms.map { r2($0 * 1000) }
+        summary.sideEndRmsMM = r.sideEndRms.map { r2($0 * 1000) }
+        summary.sideGapStartMM = r.gapStart.map { r2($0 * 1000) }
+        summary.sideGapEndMM = r.gapEnd.map { r2($0 * 1000) }
+        summary.paperMM = paperGap.map { [r2($0.s * 1000), r2($0.t * 1000)] }
+        summary.photoSeconds = (photoSeconds * 1000).rounded() / 1000
+        summary.grownNetAboveStartMM = aboveStart.map { r2($0 * 1000) }
+        summary.grownNetAboveEndMM = netAboveGrown().map { r2($0 * 1000) }
+    } else if o.lines || o.sides {
+        summary.printLines = 0; summary.printPoints = 0
+    }
     return SheetMeshFit(mesh: mesh, page: newPage, summary: summary, log: log)
 }
 

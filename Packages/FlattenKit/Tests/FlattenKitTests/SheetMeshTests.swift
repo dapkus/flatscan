@@ -113,6 +113,10 @@ final class SheetMeshTests: XCTestCase {
         let m = try XCTUnwrap(fine.summary.sheetMesh)
         print("fine pass on a lifted corner: \(m)")
         XCTAssertNotNil(fine.mesh)
+        // The net asked the photo, and so the print is not straightened a second time.
+        XCTAssertNotNil(m.printLines)
+        XCTAssertNil(fine.summary.linePolish)
+        XCTAssertNotNil(plain.summary.linePolish)
         XCTAssertLessThanOrEqual(m.residualRmsMM, m.startRmsMM)
         XCTAssertLessThan(m.worstStretchPercent, 2)
         XCTAssertEqual(try XCTUnwrap(fine.summary.pageWidthMM), try XCTUnwrap(plain.summary.pageWidthMM), accuracy: 3)
@@ -125,5 +129,164 @@ final class SheetMeshTests: XCTestCase {
         var best = Double.infinity
         for k in mesh.nodes { best = min(best, (k - corner).length) }
         XCTAssertLessThan(best, 0.006)
+    }
+
+    // MARK: the photo's say
+
+    /// A net laid flat under `truth`, depth points that read the raised paper at only
+    /// `share` of its height, and a camera.
+    private func underRead(_ truth: SurfaceSheet, share: Double, h: Double = 0.008, room: Int = 0) -> (mesh: SheetMesh, data: [MeshDatum], eye: Vec3) {
+        let nx = Int((truth.length / h).rounded(.up)) + 1 + 2 * room, ny = Int((truth.width / h).rounded(.up)) + 1 + 2 * room
+        let o = truth.point(0, 0)
+        var nodes: [Vec3] = []
+        for j in 0..<ny { for i in 0..<nx { nodes.append(Vec3(o.x + Double(i - room) * h, o.y + Double(j - room) * h, 0)) } }
+        let mesh = SheetMesh(s0: -Double(room) * h, t0: -Double(room) * h, spacing: h, nx: nx, ny: ny, rotation: 0, nodes: nodes)
+        var data: [MeshDatum] = []
+        var s = 0.002
+        while s < truth.length {
+            var t = 0.002
+            while t < truth.width {
+                var p = truth.point(s, t)
+                p.z *= share
+                data.append(MeshDatum(p: p, w: 1, sp: s, tp: t, grown: false))
+                t += 0.004
+            }
+            s += 0.004
+        }
+        let mid = truth.point(truth.length / 2, truth.width / 2)
+        return (mesh, data, Vec3(mid.x + 0.03, mid.y - 0.05, 0.32))
+    }
+
+    /// How far the photo's content lands from its true place on the flat sheet, RMS, for
+    /// the paper raised at least `raised`: each true point is seen along its sight line
+    /// from `eye`, and the place that line meets the net is compared with the truth.
+    private func placement(_ mesh: SheetMesh, _ truth: SurfaceSheet, from eye: Vec3, where raised: Double) -> Double {
+        var probe = MeshGuide(kind: .print, alongS: true, rays: [], sp: [], tp: [])
+        var s = 0.01
+        while s < truth.length - 0.005 {
+            var t = 0.01
+            while t < truth.width - 0.005 {
+                let p = truth.point(s, t)
+                if p.z >= raised { probe.rays.append((p - eye).normalized); probe.sp.append(s); probe.tp.append(t) }
+                t += 0.01
+            }
+            s += 0.01
+        }
+        let want = zip(probe.sp, probe.tp).map { ($0, $1) }
+        var copy = mesh, none: [MeshDatum] = [], guides = [probe]
+        var o = SheetMeshOptions()
+        o.iterations = 0
+        _ = relaxSheetMesh(&copy, data: &none, creaseS: [], guides: &guides, eye: eye, sideGap: nil, options: o)
+        var sum = 0.0
+        for (i, w) in want.enumerated() {
+            sum += (guides[0].sp[i] - w.0) * (guides[0].sp[i] - w.0) + (guides[0].tp[i] - w.1) * (guides[0].tp[i] - w.1)
+        }
+        return want.isEmpty ? 0 : (sum / Double(want.count)).squareRoot()
+    }
+
+    /// Depth reads a lifted corner too low; the print on it, seen from the camera, is
+    /// bent on the net depth gives. Holding the lines straight puts the paper nearer
+    /// where it is.
+    func testPrintedLinesCorrectALiftedCornerThatDepthReadsLow() {
+        let truth = ConeSheetSpec.liftedCorner(lift: 0.03).surface()
+        var (mesh, data, eye) = underRead(truth, share: 0.5)
+        var o = SheetMeshOptions()
+        o.spacing = mesh.spacing
+        o.iterations = 40
+        _ = relaxSheetMesh(&mesh, data: &data, creaseS: [], options: o)
+        let before = placement(mesh, truth, from: eye, where: 0.003)
+        // Rows and columns of print, a point every 4 mm, as sight lines to the true paper.
+        var guides: [MeshGuide] = []
+        for alongS in [true, false] {
+            var c = 0.02
+            while c < (alongS ? truth.width : truth.length) - 0.01 {
+                var g = MeshGuide(kind: .print, alongS: alongS, rays: [], sp: [], tp: [])
+                var a = 0.01
+                while a < (alongS ? truth.length : truth.width) - 0.005 {
+                    let s = alongS ? a : c, t = alongS ? c : a
+                    g.rays.append((truth.point(s, t) - eye).normalized); g.sp.append(s); g.tp.append(t)
+                    a += 0.004
+                }
+                guides.append(g)
+                c += 0.02
+            }
+        }
+        o.iterations = 30
+        let r = relaxSheetMesh(&mesh, data: &data, creaseS: [], guides: &guides, eye: eye, sideGap: nil, options: o)
+        let after = placement(mesh, truth, from: eye, where: 0.003)
+        print(String(format: "lines on a corner read low: lines off straight %.2f -> %.2f mm; raised paper's picture off by %.2f -> %.2f mm RMS; strings %.2f%%",
+                     (r.printStartRms ?? 0) * 1000, (r.printEndRms ?? 0) * 1000, before * 1000, after * 1000, r.worstStretch * 100))
+        XCTAssertGreaterThan(try XCTUnwrap(r.printStartRms), 0.0001)
+        XCTAssertLessThan(try XCTUnwrap(r.printEndRms), 0.5 * (r.printStartRms ?? 0))
+        XCTAssertLessThan(after, 0.75 * before)
+        XCTAssertLessThan(r.worstStretch, 0.02)
+    }
+
+    /// Straight print on a flat sheet that depth reads truly leaves the net where it is.
+    func testPrintedLinesLeaveATrueNetAlone() {
+        let truth = SurfaceSheet(length: 0.2794, width: 0.2159) { s, t in Vec3(s - 0.14, t - 0.108, 0) }
+        var (mesh, data, eye) = underRead(truth, share: 1)
+        let start = mesh.nodes
+        var guides: [MeshGuide] = []
+        var c = 0.02
+        while c < truth.width - 0.01 {
+            var g = MeshGuide(kind: .print, alongS: true, rays: [], sp: [], tp: [])
+            var a = 0.01
+            while a < truth.length - 0.005 {
+                g.rays.append((truth.point(a, c) - eye).normalized); g.sp.append(a); g.tp.append(c)
+                a += 0.004
+            }
+            guides.append(g)
+            c += 0.02
+        }
+        var o = SheetMeshOptions()
+        o.spacing = mesh.spacing
+        o.iterations = 10
+        let r = relaxSheetMesh(&mesh, data: &data, creaseS: [], guides: &guides, eye: eye, sideGap: nil, options: o)
+        var worst = 0.0
+        for k in mesh.nodes.indices { worst = max(worst, (mesh.nodes[k] - start[k]).length) }
+        XCTAssertLessThan(worst, 0.0001)
+        XCTAssertLessThan(try XCTUnwrap(r.printEndRms), 0.00002)
+    }
+
+    /// One end of the sheet curls up and depth reads the curl at 60% of its height, so
+    /// the paper's far side, as the photo shows it, lands too far out on the net. Told
+    /// the paper's size, the net takes the end up toward where it is.
+    func testPaperSizeLiftsAnEndThatDepthReadsLow() {
+        let length = 0.2794, width = 0.2159, flat = 0.18, radius = 0.08
+        let truth = SurfaceSheet(length: length, width: width) { s, t in
+            let a = max(0, s - flat) / radius
+            return Vec3(min(s, flat) + radius * sin(a) - 0.14, t - 0.108, radius * (1 - cos(a)))
+        }
+        var (mesh, data, eye) = underRead(truth, share: 0.6, room: 3)
+        var o = SheetMeshOptions()
+        o.spacing = mesh.spacing
+        o.iterations = 40
+        _ = relaxSheetMesh(&mesh, data: &data, creaseS: [], options: o)
+        let before = placement(mesh, truth, from: eye, where: 0.004)
+        func side(alongS: Bool, at: Double, outward: Double) -> MeshGuide {
+            var g = MeshGuide(kind: .side, alongS: alongS, outward: outward, rays: [], sp: [], tp: [])
+            var a = 0.02
+            while a < (alongS ? length : width) - 0.02 {
+                let s = alongS ? a : at, t = alongS ? at : a
+                g.rays.append((truth.point(s, t) - eye).normalized)
+                g.sp.append(s); g.tp.append(t)
+                a += 0.002
+            }
+            return g
+        }
+        var guides = [side(alongS: false, at: 0, outward: -1), side(alongS: false, at: length, outward: 1),
+                      side(alongS: true, at: 0, outward: -1), side(alongS: true, at: width, outward: 1)]
+        o.iterations = 40
+        o.sideSigma = 0.0005; o.sideHuber = 0.002
+        let r = relaxSheetMesh(&mesh, data: &data, creaseS: [], guides: &guides, eye: eye, sideGap: (length, width), options: o)
+        let after = placement(mesh, truth, from: eye, where: 0.004)
+        print(String(format: "paper size on an end read low: sides %.1f × %.1f -> %.1f × %.1f mm apart (paper %.1f × %.1f); raised paper's picture off by %.2f -> %.2f mm RMS; strings %.2f%%",
+                     r.gapStart[0] * 1000, r.gapStart[1] * 1000, r.gapEnd[0] * 1000, r.gapEnd[1] * 1000, length * 1000, width * 1000,
+                     before * 1000, after * 1000, r.worstStretch * 100))
+        XCTAssertGreaterThan(abs(r.gapStart[0] / r.gapStart[1] / (length / width) - 1), 0.01)
+        XCTAssertLessThan(abs(r.gapEnd[0] / r.gapEnd[1] / (length / width) - 1), 0.5 * abs(r.gapStart[0] / r.gapStart[1] / (length / width) - 1))
+        XCTAssertLessThan(after, 0.9 * before)
+        XCTAssertLessThan(r.worstStretch, 0.02)
     }
 }
