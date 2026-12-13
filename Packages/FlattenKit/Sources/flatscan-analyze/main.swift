@@ -35,8 +35,8 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         roll (rolled, --radius-mm, default 120), curl (both ends curled)
       --mesh            with --lean: a prototype; settle a fine net on the depth readings,
                         then on the photo's lines of print and the paper's sides, and
-                        flatten through it (--mesh-spacing MM, default 6). The lines are
-                        then not straightened a second time afterwards.
+                        flatten through it (--mesh-spacing MM, default 6). The polish by
+                        the print's lines still looks afterwards, and seldom finds anything.
       --paper NAME      with --mesh: the paper is letter, a4 or legal; its sides are held
                         that shape apart
       --light-creases   with --lean: place the creases by the light on the paper as well as by
@@ -305,6 +305,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "data": fo.mesh.dataSigma = v / 1000
                 case "datahuber": fo.mesh.dataHuber = v / 1000
                 case "cg": fo.mesh.solverSteps = Int(v)
+                case "depthcg": fo.mesh.depthSolverSteps = Int(v)
                 case "rounds": fo.mesh.iterations = Int(v)
                 case "step": fo.mesh.maxStep = v / 1000
                 case "slack": fo.mesh.slackAtStart = v
@@ -330,6 +331,16 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "nearprint": fo.mesh.depthNearPrint = v
                 case "single": fo.mesh.singleReadingSigma = v
                 case "linepx": fo.mesh.linePixel = v / 1000
+                case "margins": fo.mesh.margins = v != 0
+                case "marginsigma": fo.mesh.marginSigma = v / 1000
+                case "marginhuber": fo.mesh.marginHuber = v / 1000
+                case "shape": fo.mesh.paperByShape = v != 0
+                case "gate": fo.mesh.flatGate = v != 0
+                case "gatesigma": fo.mesh.gateSigma = v / 1000
+                case "gatequiet": fo.mesh.gateQuiet = v / 1000; fo.mesh.gateLoud = 2 * v / 1000
+                case "gatefew": fo.mesh.gateFewLoud = v; fo.mesh.gateManyLoud = max(fo.mesh.gateManyLoud, v + 0.01)
+                case "gatemany": fo.mesh.gateManyLoud = v
+                case "polish": fo.mesh.polishAfter = v != 0
                 default: fail("--mesh-opt: no option '\(kv[0])'")
                 }
             }

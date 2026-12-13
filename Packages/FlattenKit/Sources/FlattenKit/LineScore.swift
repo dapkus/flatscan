@@ -159,6 +159,73 @@ func traceLines(ink: [Bool], w: Int, h: Int, mmPerPixel: Double, options: LineSc
     }
 }
 
+/// Where a line of print begins (or ends): the last ink along it before a gap of 3 mm,
+/// in a map of ink the line runs along x in. Nil for a line that runs off the picture.
+func lineEnd(_ l: TextLine, slope: Double, mx: Double, my: Double, forward: Bool,
+             ink map: [Bool], w mw: Int, h mh: Int, mmPerPixel: Double) -> Vec2? {
+    let ppm = 1 / mmPerPixel
+    let half = Swift.max(0.6 * ppm, 0.5 * l.lastHeight), limit = Int(3 * ppm)
+    var x = Int(((forward ? l.along.last! : l.along.first!) * ppm).rounded())
+    var last: Int? = nil, gap = 0
+    while x >= 0, x < mw {
+        let yc = (my + slope * (Double(x) * mmPerPixel - mx)) * ppm
+        var any = false
+        var y = Swift.max(0, Int(yc - half))
+        while y <= Swift.min(mh - 1, Int(yc + half)) { if map[y * mw + x] { any = true; break }; y += 1 }
+        if any { last = x; gap = 0 } else { gap += 1; if gap > limit { break } }
+        x += forward ? 1 : -1
+    }
+    // A line that runs off the picture has no end to speak of.
+    guard x >= 0, x < mw, let e = last else { return nil }
+    let along = (Double(e) + 0.5) * mmPerPixel
+    return Vec2(along, my + slope * (along - mx))
+}
+
+/// The margin among line ends `p` (x along the lines, y across, mm): the ends that lie
+/// on the straight line across the lines that most of them lie on. Their places in `p`,
+/// or nil when fewer than eight do.
+func marginEnds(_ p: [Vec2]) -> [Int]? {
+    guard p.count >= 8 else { return nil }
+    func fit(_ q: [Vec2]) -> (a: Double, b: Double) {
+        let n = Double(q.count), my = q.reduce(0) { $0 + $1.y } / n, mx = q.reduce(0) { $0 + $1.x } / n
+        var syy = 0.0, sxy = 0.0
+        for v in q { syy += (v.y - my) * (v.y - my); sxy += (v.y - my) * (v.x - mx) }
+        let b = syy > 0 ? sxy / syy : 0
+        return (mx - b * my, b)
+    }
+    var best: [Int] = []
+    for i in 0..<p.count { for j in (i + 1)..<p.count where abs(p[i].y - p[j].y) > 30 {
+        let b = (p[j].x - p[i].x) / (p[j].y - p[i].y)
+        guard abs(b) < 0.05 else { continue }
+        let inl = p.indices.filter { abs(p[$0].x - (p[i].x + b * (p[$0].y - p[i].y))) < 0.8 }
+        if inl.count > best.count { best = inl }
+    } }
+    guard best.count >= 8 else { return nil }
+    // A bent margin leaves that line by degrees: take in each further end that lies
+    // within 0.8 mm of where its nearest neighbours on the margin put it. Ends on
+    // another straight line beside it (an indent, a second column) stay out.
+    let f = fit(best.map { p[$0] })
+    var inSet = [Bool](repeating: false, count: p.count)
+    for i in best { inSet[i] = true }
+    var grew = true
+    while grew {
+        grew = false
+        for (i, q) in p.enumerated() where !inSet[i] {
+            var above: Vec2?, below: Vec2?
+            for (j, r) in p.enumerated() where inSet[j] && abs(r.y - q.y) < 40 {
+                if r.y <= q.y { if above == nil || r.y > above!.y { above = r } }
+                else if below == nil || r.y < below!.y { below = r }
+            }
+            let predicted: Double
+            if let a = above, let b = below, b.y > a.y { predicted = a.x + (b.x - a.x) * (q.y - a.y) / (b.y - a.y) }
+            else if let n = above ?? below { predicted = n.x + f.b * (q.y - n.y) }
+            else { continue }
+            if abs(q.x - predicted) < 0.8 { inSet[i] = true; grew = true }
+        }
+    }
+    return p.indices.filter { inSet[$0] }
+}
+
 /// How straight and how parallel the lines of print in a picture are.
 public func scoreLines(_ image: RGB8Image, mmPerPixel: Double, options: LineScoreOptions = LineScoreOptions()) -> LineScore {
     var score = LineScore()
@@ -197,21 +264,7 @@ public func scoreLines(_ image: RGB8Image, mmPerPixel: Double, options: LineScor
     // Where each line of print begins and ends: the last ink along it before a gap of 3 mm.
     let map = useX ? ink : turned, mw = useX ? w : h, mh = useX ? h : w
     func end(_ l: TextLine, slope: Double, mx: Double, my: Double, forward: Bool) -> Vec2? {
-        let half = Swift.max(0.6 * ppm, 0.5 * l.lastHeight), limit = Int(3 * ppm)
-        var x = Int(((forward ? l.along.last! : l.along.first!) * ppm).rounded())
-        var last: Int? = nil, gap = 0
-        while x >= 0, x < mw {
-            let yc = (my + slope * (Double(x) * mmPerPixel - mx)) * ppm
-            var any = false
-            var y = Swift.max(0, Int(yc - half))
-            while y <= Swift.min(mh - 1, Int(yc + half)) { if map[y * mw + x] { any = true; break }; y += 1 }
-            if any { last = x; gap = 0 } else { gap += 1; if gap > limit { break } }
-            x += forward ? 1 : -1
-        }
-        // A line that runs off the picture has no end to speak of.
-        guard x >= 0, x < mw, let e = last else { return nil }
-        let along = (Double(e) + 0.5) * mmPerPixel
-        return Vec2(along, my + slope * (along - mx))
+        lineEnd(l, slope: slope, mx: mx, my: my, forward: forward, ink: map, w: mw, h: mh, mmPerPixel: mmPerPixel)
     }
     var starts: [Vec2] = [], ends: [Vec2] = []
     var all = 0.0, allN = 0.0, lineRms: [Double] = [], angles: [(a: Double, w: Double, across: Double)] = []
@@ -262,46 +315,13 @@ public func scoreLines(_ image: RGB8Image, mmPerPixel: Double, options: LineScor
     score.angleAcross = (0..<nAcross).map { angW[$0] > 0 ? r3(angSum[$0] / angW[$0]) : -99 }
     // The margin: the straight line across the lines that most line ends lie on.
     func margin(_ p: [Vec2]) -> (n: Int, rms: Double, max: Double, at: Vec2)? {
-        guard p.count >= 8 else { return nil }
-        func fit(_ q: [Vec2]) -> (a: Double, b: Double) {
-            let n = Double(q.count), my = q.reduce(0) { $0 + $1.y } / n, mx = q.reduce(0) { $0 + $1.x } / n
-            var syy = 0.0, sxy = 0.0
-            for v in q { syy += (v.y - my) * (v.y - my); sxy += (v.y - my) * (v.x - mx) }
-            let b = syy > 0 ? sxy / syy : 0
-            return (mx - b * my, b)
-        }
-        var best: [Vec2] = []
-        for i in 0..<p.count { for j in (i + 1)..<p.count where abs(p[i].y - p[j].y) > 30 {
-            let b = (p[j].x - p[i].x) / (p[j].y - p[i].y)
-            guard abs(b) < 0.05 else { continue }
-            let inl = p.filter { abs($0.x - (p[i].x + b * ($0.y - p[i].y))) < 0.8 }
-            if inl.count > best.count { best = inl }
-        } }
-        guard best.count >= 8 else { return nil }
-        // A bent margin leaves that line by degrees: take in each further end that lies
-        // within 0.8 mm of where its nearest neighbours on the margin put it. Ends on
-        // another straight line beside it (an indent, a second column) stay out.
-        var f = fit(best)
-        var inSet = p.map { q in best.contains { $0 == q } }
-        var grew = true
-        while grew {
-            grew = false
-            for (i, q) in p.enumerated() where !inSet[i] {
-                var above: Vec2?, below: Vec2?
-                for (j, r) in p.enumerated() where inSet[j] && abs(r.y - q.y) < 40 {
-                    if r.y <= q.y { if above == nil || r.y > above!.y { above = r } }
-                    else if below == nil || r.y < below!.y { below = r }
-                }
-                let predicted: Double
-                if let a = above, let b = below, b.y > a.y { predicted = a.x + (b.x - a.x) * (q.y - a.y) / (b.y - a.y) }
-                else if let n = above ?? below { predicted = n.x + f.b * (q.y - n.y) }
-                else { continue }
-                if abs(q.x - predicted) < 0.8 { inSet[i] = true; grew = true }
-            }
-        }
-        best = p.indices.filter { inSet[$0] }.map { p[$0] }
-        f = fit(best)
-        let dev = best.map { $0.x - f.a - f.b * $0.y }
+        guard let m = marginEnds(p) else { return nil }
+        let best = m.map { p[$0] }
+        let n = Double(best.count), my = best.reduce(0) { $0 + $1.y } / n, mx = best.reduce(0) { $0 + $1.x } / n
+        var syy = 0.0, sxy = 0.0
+        for v in best { syy += (v.y - my) * (v.y - my); sxy += (v.y - my) * (v.x - mx) }
+        let fb = syy > 0 ? sxy / syy : 0, fa = mx - fb * my
+        let dev = best.map { $0.x - fa - fb * $0.y }
         let k = dev.indices.max { abs(dev[$0]) < abs(dev[$1]) }!
         return (best.count, (dev.reduce(0) { $0 + $1 * $1 } / Double(dev.count)).squareRoot(), abs(dev[k]), best[k])
     }

@@ -86,7 +86,9 @@ public struct FlattenOptions {
     public var linePolish = LinePolishOptions()
     /// A prototype: after the folds are fitted, settle a fine net on the depth points
     /// and flatten through that instead (see SheetMesh.swift). Only when the page's
-    /// edges were found.
+    /// edges were found. Off: on 62 real captures it straightens the print on about
+    /// half and adds about a second, but on a few the worst point of a line is worse,
+    /// and a curled page whose width it reads short is named the wrong paper.
     public var sheetMesh = false
     public var mesh = SheetMeshOptions()
     /// Also return the picture the edges were looked for in, with the line candidates
@@ -960,8 +962,9 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             squared = [(q.angle * 100).rounded() / 100, (q.sides * 100).rounded() / 100]
             edgeLog.append(String(format: "page squared: its corners were up to %.1f° off, opposite sides up to %.1f%% apart", q.angle, q.sides))
         }
-        // The net held the print's lines straight itself: it is not done twice.
-        if options.polishLines, !(sheet != nil && options.mesh.lines) {
+        // The net held the print's lines straight itself; the polish still looks, and
+        // changes nothing unless the lines come out measurably straighter.
+        if options.polishLines, !(sheet != nil && options.mesh.lines && !options.mesh.polishAfter) {
             let t0 = now()
             let scale = 1000 / (layout.pixelsPerMeter * (layout.xScale + layout.yScale) / 2)
             // Each sharp crease as two points on it in the picture.

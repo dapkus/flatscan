@@ -113,9 +113,10 @@ final class SheetMeshTests: XCTestCase {
         let m = try XCTUnwrap(fine.summary.sheetMesh)
         print("fine pass on a lifted corner: \(m)")
         XCTAssertNotNil(fine.mesh)
-        // The net asked the photo, and so the print is not straightened a second time.
+        // The net asked the photo. The polish still looks afterwards, and here finds
+        // nothing worth doing.
         XCTAssertNotNil(m.printLines)
-        XCTAssertNil(fine.summary.linePolish)
+        XCTAssertFalse(fine.summary.linePolish?.passes.contains { $0.applied } ?? false)
         XCTAssertNotNil(plain.summary.linePolish)
         XCTAssertLessThanOrEqual(m.residualRmsMM, m.startRmsMM)
         XCTAssertLessThan(m.worstStretchPercent, 2)
@@ -288,5 +289,90 @@ final class SheetMeshTests: XCTestCase {
         XCTAssertLessThan(abs(r.gapEnd[0] / r.gapEnd[1] / (length / width) - 1), 0.5 * abs(r.gapStart[0] / r.gapStart[1] / (length / width) - 1))
         XCTAssertLessThan(after, 0.9 * before)
         XCTAssertLessThan(r.worstStretch, 0.02)
+    }
+
+    /// The margin is the line most line starts lie on; an indented block beside it and a
+    /// stray start are left out.
+    func testMarginEndsFindsTheMarginAndLeavesIndentsOut() throws {
+        var p: [Vec2] = []
+        for k in 0..<14 { p.append(Vec2(20 + 0.01 * Double(k) + (k % 2 == 0 ? 0.1 : -0.1), 30 + 5 * Double(k))) }
+        for k in 0..<5 { p.append(Vec2(32, 32.5 + 5 * Double(k))) }      // an indent
+        p.append(Vec2(61, 80))                                           // a stray
+        let m = try XCTUnwrap(marginEnds(p))
+        XCTAssertEqual(Set(m), Set(0..<14))
+        XCTAssertNil(marginEnds(Array(p[0..<6])))                        // too few to call a margin
+    }
+
+    /// Rows of print fix where the paper is across them, not along them. On a lifted
+    /// corner that depth reads at half its height, the rows' starts stay off their
+    /// straight line with the rows alone held, and come onto it when the margin is held too.
+    func testMarginHoldsLineStartsSquareToTheRows() throws {
+        let truth = ConeSheetSpec.liftedCorner(lift: 0.03).surface()
+        func run(margin: Bool) throws -> (start: Double, end: Double, stretch: Double) {
+            var (mesh, data, eye) = underRead(truth, share: 0.5)
+            var o = SheetMeshOptions()
+            o.spacing = mesh.spacing
+            o.iterations = 40
+            _ = relaxSheetMesh(&mesh, data: &data, creaseS: [], options: o)
+            var guides: [MeshGuide] = []
+            var starts = MeshGuide(kind: .margin, alongS: false, rays: [], sp: [], tp: [])
+            let far = truth.length - 0.012
+            var c = 0.02
+            while c < truth.width - 0.01 {
+                var g = MeshGuide(kind: .print, alongS: true, rays: [], sp: [], tp: [])
+                var a = 0.02
+                while a < far - 0.004 {
+                    g.rays.append((truth.point(a, c) - eye).normalized); g.sp.append(a); g.tp.append(c)
+                    a += 0.004
+                }
+                guides.append(g)
+                // The rows end together at the lifted end.
+                starts.rays.append((truth.point(far, c) - eye).normalized); starts.sp.append(far); starts.tp.append(c)
+                c += 0.006
+            }
+            guides.append(starts)
+            if !margin { o.marginSigma = 1 }            // seen and measured, but not held
+            o.iterations = 30
+            let r = relaxSheetMesh(&mesh, data: &data, creaseS: [], guides: &guides, eye: eye, sideGap: nil, options: o)
+            return (try XCTUnwrap(r.marginStartRms), try XCTUnwrap(r.marginEndRms), r.worstStretch)
+        }
+        let without = try run(margin: false), with = try run(margin: true)
+        print(String(format: "margin on a corner read low: line ends off straight %.2f mm; %.2f mm with rows alone, %.2f mm with the margin held; strings %.2f%%",
+                     with.start * 1000, without.end * 1000, with.end * 1000, with.stretch * 100))
+        XCTAssertGreaterThan(with.start, 0.0001)
+        XCTAssertLessThan(with.end, 0.75 * without.end)
+        XCTAssertLessThan(with.stretch, 0.02)
+    }
+
+    /// Depth that stands 0.4 mm off a flat net moves it; nodes held for want of evidence stay.
+    func testHoldKeepsNodesWithNoEvidenceWhereTheyWere() {
+        let truth = SurfaceSheet(length: 0.2, width: 0.15) { s, t in Vec3(s - 0.1, t - 0.075, 0) }
+        func moved(hold: Bool) -> Double {
+            var (mesh, data, _) = underRead(truth, share: 1)
+            for q in data.indices { data[q].p.z += 0.0004 }
+            let start = mesh.nodes
+            var o = SheetMeshOptions()
+            o.spacing = mesh.spacing
+            o.iterations = 10
+            var none: [MeshGuide] = []
+            _ = relaxSheetMesh(&mesh, data: &data, creaseS: [], guides: &none, eye: .zero, sideGap: nil,
+                               hold: hold ? (start, [Double](repeating: 1, count: start.count)) : nil, options: o)
+            var sum = 0.0
+            for k in start.indices { sum += (mesh.nodes[k] - start[k]).length }
+            return sum / Double(start.count)
+        }
+        let free = moved(hold: false), held = moved(hold: true)
+        print(String(format: "hold: nodes moved %.2f mm free, %.2f mm held", free * 1000, held * 1000))
+        XCTAssertGreaterThan(free, 0.0002)
+        XCTAssertLessThan(held, 0.5 * free)
+    }
+
+    /// The fine pass on a flat printed page that depth reads truly leaves the picture where
+    /// the quick pass put it, and is quick about it.
+    func testFinePassDefaultsAreTheQuickOnes() {
+        let o = SheetMeshOptions()
+        XCTAssertLessThanOrEqual(o.depthRounds + o.photoRounds, 20)
+        XCTAssertTrue(o.margins); XCTAssertTrue(o.flatGate); XCTAssertTrue(o.paperByShape)
+        XCTAssertLessThan(o.shapeReach, o.sizeReach)
     }
 }
