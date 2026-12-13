@@ -172,6 +172,12 @@ A switch in Settings, off by default. When on:
 - An overlay shows the fitted surface, crease lines and depth noise on the
   page.
 
+Built so far, in the capture app: every capture keeps its raw burst, is
+flattened on the phone and shown beside the plain version, and is sent on
+its way as one zip: copied to a chosen folder (iCloud Drive), uploaded to a
+private storage bucket whose files expire after a week, or shared by hand.
+The overlay is not built.
+
 A scan that flattens badly is the most useful thing the app can produce. This
 mode turns it into a test the next version must pass.
 
@@ -198,6 +204,11 @@ Exports are plain files. Nothing is locked inside the app.
 All processing happens on the device. No analytics that include document
 content. Network use is limited to the storage service the user chooses.
 
+Developer mode is the exception, by design: it sends raw captures of real
+mail off the phone, to the developer's own iCloud folder and storage bucket.
+Those captures show names, addresses and account numbers. They are kept in
+private storage only, never in the public repository.
+
 ## Open questions
 
 1. **Does LiDAR see a letter fold well enough?** The depth sensor is coarse
@@ -208,9 +219,28 @@ content. Network use is limited to the storage service the user chooses.
 3. **How much does stacking help?** In theory noise falls with the square
    root of the number of readings. In practice tracking error sets a floor.
 
+## Answers so far
+
+From real captures; details in the [plan](PLAN.md).
+
+1. LiDAR sees a fold of about 5° or more once a burst is stacked. Flatter
+   creases are below what it can see, and they hardly bend the text. Their
+   visible mark is shading.
+2. 30–40 cm (12–16 in) works. Under about 20 cm the depth fails.
+3. Stacking takes the noise from about 2 mm to under 1 mm. Apple's smoothing
+   of the depth, not tracking error, sets the floor.
+
 ## Decided
 
 - Personal use first. Polish and App Store work wait until flattening is
   proven.
 - Google Drive in v1 goes through the Files picker. Direct sign-in is v2.
 - LiDAR is required. No fallback for other phones.
+- ARKit is the capture source: it tracks the phone, which stacking needs.
+- The app is built in the cloud and installed through TestFlight.
+- Test captures go to private storage: an iCloud folder, a storage bucket
+  with a one-week expiry, and a private repository for the ones kept as test
+  cases.
+- Shading and shadow removal are part of the product, since nearly flat
+  folds show as shading. Shooting from a small angle, which flattening
+  allows, keeps the phone's shadow off the page.

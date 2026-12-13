@@ -36,7 +36,8 @@ Two candidates. Phase 0 tries both and picks one.
 | Photo | High-resolution stills on request | Full quality, one shot |
 | Suits | Stacking a burst | One clean shot |
 
-ARKit is the likely winner. Its depth is coarser per frame, but it reports
+**Chosen: ARKit.** Stacking works on real captures (see Phase 0 progress).
+The reasoning at the outset:  Its depth is coarser per frame, but it reports
 where the phone was for every frame, and that is what stacking needs. Sixty
 coarse readings, well aligned, should beat one finer reading.
 
@@ -157,6 +158,9 @@ captures of 2026-12-11, three flyers are outlined and one falls back.
 - A page that is not a rectangle (a torn corner, tear-off tabs) gets the
   rectangle around it.
 - Lens distortion is not corrected.
+- A side of the page at the rim of the photo used to pull the outline onto
+  the table; fixed 2026-12-12. One capture (`154210`) still has a side
+  placed inside the page.
 - The user cannot yet drag the corners when the search fails.
 
 ### Shadows and shading
@@ -207,13 +211,46 @@ Code, written in the cloud session:
   (`Packages/FlattenKit/`)
 - [x] CI builds the app and runs the tests on macOS
 
-On the Mac and phone:
+On the phone (through TestFlight; no Mac is needed to build):
 
-- [ ] Capture app builds and runs on a LiDAR iPhone
-- [ ] Test set captured (flat, tri-fold, half-fold, curled, wrinkled)
-- [ ] Noise and stacking measured; capture source chosen
-- [ ] Tri-fold flattened from real data
+- [x] Capture app builds and runs on a LiDAR iPhone. A GitHub workflow
+  builds, signs and uploads each version to TestFlight.
+- [x] The app flattens on the phone and shows the result beside the plain
+  version.
+- [x] Captures reach the analysis three ways: a copy to an iCloud Drive
+  folder, an upload to a private S3 bucket whose files expire after a week
+  (the bucket and upload key are built into the TestFlight build), and the
+  share sheet.
+- [x] Real captures kept as test cases, 26 so far, in a private repository
+  with the analyser's pictures and an index of what each one shows.
+- [ ] Test set complete. Have: flat sheets, tri-folds lying flat, one tented
+  tri-fold, flyers on a notice board. Missing: half-fold, curled, wrinkled.
+- [x] Noise and stacking measured; capture source chosen (ARKit). See below.
+- [ ] Tri-fold flattened from real data. One tented letter comes out as a
+  readable rectangle, but with wavy edges at the creases, panels of uneven
+  brightness and some blur. Not yet at the exit test.
 - [ ] Go or no-go decided
+
+#### What the real captures have shown (to 2026-12-13)
+
+- **Stacking works.** One depth reading is noisy by about 2 mm. A stack of
+  30–120 fits a folded sheet to 0.5–1.2 mm on a table.
+- **Tracking is good enough.** ARKit's phone positions line the readings up;
+  the fine alignment moves them by under a millimeter.
+- **Apple smooths the depth.** There are a few hundred true laser dots; the
+  rest is filled in from the photo. A scene holds only some 120–160
+  independent readings. Sharp creases are rounded off.
+- **A letter lying open on a table is nearly flat.** Its creases bend by
+  under 2° to about 10°, a few millimeters of height. Depth finds the larger
+  ones. What the eye sees as a fold there is shading, not shape, so
+  flattening alone does not remove it. Shading removal is the cure.
+- **Edge finding carries the result.** Without it the whole table is taken
+  for the page. With it, most pages are outlined within a few millimeters.
+  Known misses are listed under "Finding the edges".
+- **Size is not yet trustworthy.** Letter pages read from 268 to 293 mm
+  long; the spec asks for 2%. The cause is not found.
+- **Too close fails.** Under about 20 cm the depth jumps and the page is cut
+  off. The app warns, in inches and centimeters.
 
 **Exit test:** a tri-fold letter comes out with straight text lines across
 both folds. If it passes, proceed. If it fails, fall back to one of:
@@ -263,7 +300,7 @@ iCloud Drive in under a minute.
 
 ### Phase 4 — Ship (only if we decide to release)
 
-Until then the app is for personal use, installed from Xcode.
+Until then the app is for personal use, installed through TestFlight.
 
 - Accessibility pass, localization hooks, App Store assets, privacy labels.
 - TestFlight round with other people's mail.
@@ -280,8 +317,10 @@ Until then the app is for personal use, installed from Xcode.
 
 ## What needs a Mac and a phone
 
-The app must be built in Xcode and run on a LiDAR iPhone; the simulator has
-no camera or depth sensor. `FlattenKit` and `DocumentKit` logic can be written
+The app must run on a LiDAR iPhone; the simulator has no camera or depth
+sensor. It is built by Xcode on a GitHub runner and installed through
+TestFlight, so no Mac is needed at hand. A Mac helps for one thing: decoding
+JPEG photos in the analyser (Linux reads PPM only). `FlattenKit` and `DocumentKit` logic can be written
 and tested anywhere Swift runs.
 
 ## Risks
@@ -298,5 +337,11 @@ and tested anywhere Swift runs.
 
 ## Next step
 
-Phase 0. It needs a LiDAR iPhone and a pile of folded mail, and settles the
-main question.
+Still Phase 0. In order:
+
+1. Find why page sizes are off by up to 5%, and fix the one bad outline.
+2. Remove shading, so that a nearly flat letter stops showing its folds.
+3. Capture the missing shapes: half-fold, curled, wrinkled, and more tented
+   pages, where flattening has real work to do.
+4. Try the Text tab: recognized text as a second measure of flattening.
+5. Decide go or no-go against the exit test.
