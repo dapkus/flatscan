@@ -229,8 +229,8 @@ final class LeanFlattenTests: XCTestCase {
         let movedMaps = moved.depthMaps
         let m = try flattenCapture(manifest: moved.manifest, still: try XCTUnwrap(moved.still), options: options,
                                    depth: { movedMaps[$0.index] })
-        XCTAssertEqual(m.summary.poseMode, .singleFrame)
-        XCTAssertEqual(m.summary.framesUsed, 1)
+        // Only readings from one side of the lift are used: the photo's own and its neighbours.
+        XCTAssertLessThanOrEqual(m.summary.framesUsed, 8)
         XCTAssertTrue(m.summary.stillPoseTracked)
         XCTAssertTrue(m.summary.warnings.contains { $0.contains("moved during the capture") }, "\(m.summary.warnings)")
 

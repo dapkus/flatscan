@@ -589,7 +589,57 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                     motion.rigidFloor * 1000, opt.motion.ratioThreshold))
             }
         }
-        if moved {
+        windowed: if moved, opt.motion.fallBackToWindow, n >= 12, let corr = corrections {
+            // The burst is not one consistent view. Before settling for one reading, which is off
+            // by a millimetre in patches, try the readings taken nearest the photo: a quarter of
+            // the burst. Use them only if they agree among themselves.
+            // Grow the window outward from the photo's reading while each reading's alignment
+            // agrees with that reading's to a millimetre: a page that lifted or slid part-way
+            // through shows as a jump there, and the window stops at it.
+            let cap = max(6, n / 4)
+            let at = { (i: Int) -> Vec3 in corr[i].matrix(pivot: pivot).transformPoint(pivot) }
+            let home = at(refSlot)
+            var lo = refSlot, hi = refSlot
+            var openLo = true, openHi = true
+            while hi - lo + 1 < cap && (openLo || openHi) {
+                if openHi { if hi + 1 < n, (at(hi + 1) - home).length < 0.001 { hi += 1 } else { openHi = false } }
+                if hi - lo + 1 >= cap { break }
+                if openLo { if lo - 1 >= 0, (at(lo - 1) - home).length < 0.001 { lo -= 1 } else { openLo = false } }
+            }
+            let m = hi - lo + 1
+            let idx = m >= 4 ? Array(lo...hi) : []
+            guard !idx.isEmpty else { break windowed }
+            let sub = idx.map { stackFrames[$0] }
+            let subCorr = idx.map { corr[$0] }
+            let subPoses = idx.map { framePoses[$0] }
+            let again = checkPageMotion(frames: sub, corrections: subCorr, pivot: pivot, grid: grid,
+                                        stack: opt.stack, smoothingRadius: opt.align.smoothingRadius,
+                                        options: opt.motion,
+                                        cameraPositions: poseFree ? nil : subPoses.map { page.frame.toLocal($0.t) })
+            edgeLog.append(String(format: "burst check on the %d readings nearest the photo: shape change %.2f mm (ratio %.1f), shift %.1f mm; %@",
+                                  m, again.shapeChange * 1000, again.ratio, again.rigidShift * 1000,
+                                  again.pageMoved ? "flagged" : "not flagged"))
+            if !again.pageMoved {
+                let hfs = buildHeightField(frames: sub, grid: grid, options: opt.stack)
+                let cs = hfs.points(minCount: max(1, m / 4))
+                if let f = fitFoldModel(points: cs.points, weights: cs.weights, toward: toward, options: opt.fold) {
+                    fit = f
+                    cells = (cs.points, Optional(cs.weights))
+                    refSlot -= lo
+                    frames = idx.map { frames[$0] }
+                    stackFrames = sub
+                    corrections = subCorr
+                    framePoses = subPoses
+                    timestamps = idx.map { timestamps[$0] }
+                    warnings.append("The depth readings disagree with each other: the page or the phone moved during the capture. Only the \(m) readings nearest the photo were used.")
+                    n = m
+                    moved = false
+                }
+            }
+        }
+        if fit != nil {
+            // The window nearest the photo was used.
+        } else if moved {
             // The burst is not one consistent view. Use the reading nearest the photo.
             warnings.append("The depth readings disagree with each other: the page or the phone moved during the capture. Only the reading nearest the photo was used.")
         } else {

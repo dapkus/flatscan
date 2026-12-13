@@ -443,6 +443,9 @@ public struct MotionOptions {
     /// (RMS over 10 mm patches) on such pages, so a stack blurred by less is still the
     /// better picture of the page.
     public var movingShapeFloor = 0.0008
+    /// When the burst as a whole is flagged, try the quarter of it taken nearest the photo
+    /// before falling back to a single reading.
+    public var fallBackToWindow = true
     /// A reading is left out of the stack when it sits this many times further from the
     /// merged surface than the median reading does, and at least `misfitFloor` further.
     public var misfitRatio = 3.0
