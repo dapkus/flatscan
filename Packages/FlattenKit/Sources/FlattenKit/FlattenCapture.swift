@@ -79,6 +79,11 @@ public struct FlattenOptions {
     /// the picture (the unfolded outline is often a few degrees off square).
     public var squarePage = true
     public var shading = ShadingOptions()
+    /// Straighten what wobble is left in the flattened picture by the print's own long
+    /// lines (see LinePolish.swift). Only when the page's edges were found; the picture
+    /// is left alone unless its lines come out measurably straighter.
+    public var polishLines = true
+    public var linePolish = LinePolishOptions()
     /// Also return the picture the edges were looked for in, with the line candidates
     /// and the outline drawn on it (`FlattenResult.edgeDebug`).
     public var wantEdgeDebug = false
@@ -189,6 +194,9 @@ public struct FlattenSummary: Codable, Equatable {
     /// one before, as [worst corner's error in degrees, worst difference between
     /// opposite sides in percent].
     public var squared: [Double]? = nil
+    /// What the straightening by the print's own lines did; nil when it was not tried.
+    /// After it the layout places a point to within the largest shift made, no closer.
+    public var linePolish: LinePolishReport? = nil
     /// The page's four corners in the photo, as [x, y] in pixels of the still as stored
     /// (sensor orientation, never turned). They go clockwise as seen in the saved
     /// picture, starting from its top-left corner.
@@ -860,6 +868,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     var flattened = flattenImage(model: model, layout: layout, still: image, intrinsics: k, worldToCamera: w2c,
                                  background: options.background)
     var scaledToPaper: [Double]?, squared: [Double]?
+    var linePolish: LinePolishReport?
     if let fp = flatPage {
         let across = layout.sAlongX ? fp.lengthAlongS : fp.lengthAlongT
         let down = layout.sAlongX ? fp.lengthAlongT : fp.lengthAlongS
@@ -882,6 +891,25 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         if let q = done.squared {
             squared = [(q.angle * 100).rounded() / 100, (q.sides * 100).rounded() / 100]
             edgeLog.append(String(format: "page squared: its corners were up to %.1f° off, opposite sides up to %.1f%% apart", q.angle, q.sides))
+        }
+        if options.polishLines {
+            let t0 = now()
+            let scale = 1000 / (layout.pixelsPerMeter * (layout.xScale + layout.yScale) / 2)
+            // Each sharp crease as two points on it in the picture.
+            let mid = fp.corners.reduce(0) { $0 + $1.y } / Double(max(1, fp.corners.count))
+            let creases = model.creaseVertices.map { v -> (Vec2, Vec2) in
+                let a = layout.pixel(s: model.vertexArc[v], t: mid - 0.05), b = layout.pixel(s: model.vertexArc[v], t: mid + 0.05)
+                return (Vec2(a.x, a.y), Vec2(b.x, b.y))
+            }
+            let report = polishLines(&flattened, mmPerPixel: scale, creases: creases, options: options.linePolish)
+            linePolish = report
+            for p in report.passes {
+                let which = p.linesRunAlongX ? "across the picture" : "down the picture"
+                edgeLog.append(p.applied
+                    ? String(format: "print straightened by its own lines (%d lines %@): bend %.2f mm to %.2f mm, largest shift %.2f mm", p.linesUsed, which, p.bendBefore, p.bendAfter, p.peakShiftMM)
+                    : "print not straightened by lines \(which): \(p.why)")
+            }
+            edgeLog.append(String(format: "straightening by the print took %.2f s", now() - t0))
         }
     }
     timings.flatten = lap()
@@ -972,7 +1000,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         // s = s′·cos − t′·sin on the crease, at t′ = tMid.
         return (flatS + tMid * sinTurn) / max(0.5, cosTurn) - shown.sMin
     }
-    let summary = FlattenSummary(
+    var summary = FlattenSummary(
         stillIndex: still.index, stillFile: still.imageFile, dpi: dpi,
         widthPixels: layout.width, heightPixels: layout.height,
         widthMM: r3(Double(layout.width) / layout.pixelsPerMeter * 1000),
@@ -997,6 +1025,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         scaledToPaper: scaledToPaper,
         squared: squared,
         pageCorners: pageCorners, pageOutline: pageOutline)
+    summary.linePolish = linePolish
     return FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,
                          summary: summary, model: model, plainModel: plainModel, worldToCamera: w2c,
                          edgeDebug: edgeDebug, edgeLog: edgeLog)
