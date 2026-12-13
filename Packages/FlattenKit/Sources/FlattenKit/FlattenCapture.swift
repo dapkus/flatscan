@@ -1024,3 +1024,31 @@ func paintOutside(_ image: inout RGB8Image, polygon: [Vec2]) {
         }
     }
 }
+
+/// How a scan turned out, for someone deciding whether to move on to the next page.
+public enum ScanVerdict: String, Codable {
+    /// The page was found and nothing looks wrong. Move on.
+    case good
+    /// Usable, but something is doubtful. Worth a look before moving on.
+    case check
+    /// The page was not captured well enough to flatten. Scan it again.
+    case retake
+}
+
+extension FlattenSummary {
+    /// The verdict and its reason in a few words. Made from numbers the first quick
+    /// pass already has, so it can be shown at once; finer work can follow later.
+    public var verdict: (grade: ScanVerdict, reason: String) {
+        if let d = medianPageDistanceM, d < 0.25 {
+            return (.retake, String(format: "too close (%.0f in); hold the phone 12–16 in away", d / 0.0254))
+        }
+        if pageFound == false { return (.retake, "the page's edges were not found") }
+        if frameCount > 1, framesUsed == 1 { return (.check, "the phone or the page moved, so one depth reading was used") }
+        if let c = pageConfidence, c < 0.7 { return (.check, "the page's outline is doubtful") }
+        if let first = warnings.first {
+            let short = first.split(separator: ".").first.map(String.init) ?? first
+            return (.check, short.prefix(1).lowercased() + short.dropFirst())
+        }
+        return (.good, pageFound == true ? "page found and flattened" : "flattened")
+    }
+}

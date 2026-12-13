@@ -103,6 +103,17 @@ struct FlattenResultView: View {
                 Text(model.flattenStatus ?? "Flattening…")
                     .font(.callout)
             } else if let report = display.report {
+                if !report.verdict.isEmpty {
+                    // The quick answer first: move on, look again, or scan again.
+                    Label(report.verdict == "good" ? "Good scan"
+                            : report.verdict == "check" ? "Check: \(report.verdictReason)"
+                            : "Retake: \(report.verdictReason)",
+                          systemImage: report.verdict == "good" ? "checkmark.circle.fill"
+                            : report.verdict == "check" ? "exclamationmark.triangle.fill" : "xmark.octagon.fill")
+                        .font(.headline)
+                        .foregroundStyle(report.verdict == "good" ? Color.green
+                            : report.verdict == "check" ? Color.orange : Color.red)
+                }
                 Text(report.headline)
                     .font(.callout)
                 ForEach(report.warnings.indices, id: \.self) { index in

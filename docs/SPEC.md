@@ -63,8 +63,9 @@ Tiers 1–2 ship first. Tier 3 next. Tier 4 is the stretch goal.
    fingers and shadows. A cue shows when
    the page is found, in range, and steady.
 3. **Capture** — tap the shutter, or let auto-capture fire when steady.
-4. **Check** — the flattened page flashes up briefly as a thumbnail. No
-   blocking review screen.
+4. **Check** — within a second or two a quick, coarse result flashes up as
+   a thumbnail with a verdict: good, check, or retake, and why in a few
+   words. That is all you need to move on. No blocking review screen.
 5. **Next page** — keep shooting. A page strip along the bottom shows what you
    have.
 6. **Rescan** — tap a thumbnail, tap Retake. The new capture replaces that
@@ -72,6 +73,22 @@ Tiers 1–2 ship first. Tier 3 next. Tier 4 is the stretch goal.
 7. **Finish** — name the document, pick format and destination, save.
 
 Flattening runs in the background. Capture never waits on it.
+
+### Two passes
+
+The work is split so that scanning stays quick.
+
+- **Quick pass, at once.** Find the page, flatten it coarsely, and judge the
+  capture: was the page found, was the phone in range and steady, is the
+  outline sure. Its only job is to tell you whether to move on or retake.
+- **Fine pass, later.** Curves and puckers at creases, shading, exact trim,
+  recognized text, and anything slow or learned. It runs in the background
+  while you scan the next page, or after you finish, and replaces the quick
+  result. Everything it needs is in the saved capture, so it can also be run
+  again when the methods improve.
+
+A verdict of "good" from the quick pass must mean the fine pass will
+succeed: the quick pass judges the capture, not the finished picture.
 
 ## Handheld capture
 

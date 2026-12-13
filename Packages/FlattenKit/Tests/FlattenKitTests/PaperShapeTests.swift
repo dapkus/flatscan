@@ -34,4 +34,25 @@ final class PaperShapeTests: XCTestCase {
         s.paperSize = "Letter"
         XCTAssertTrue(s.plainWords.contains("mm (Letter)"), s.plainWords)
     }
+
+    func testVerdictSaysMoveOnLookOrRetake() {
+        var s = FlattenSummary(stillIndex: 0, stillFile: "a.jpg", dpi: 300, widthPixels: 10, heightPixels: 10,
+                               widthMM: 1, heightMM: 1, panelCount: 1, creases: [], residualRmsMM: 0.5,
+                               poseMode: .tracked, stillPoseTracked: true, framesUsed: 31, frameCount: 31,
+                               timings: FlattenTimings(), warnings: [], notes: [])
+        s.pageFound = true; s.pageConfidence = 1; s.medianPageDistanceM = 0.33
+        XCTAssertEqual(s.verdict.grade, .good)
+        s.pageConfidence = 0.6
+        XCTAssertEqual(s.verdict.grade, .check)
+        s.pageConfidence = 1; s.warnings = ["The page seems to go on beyond the outline found. More."]
+        XCTAssertEqual(s.verdict.grade, .check)
+        XCTAssertEqual(s.verdict.reason, "the page seems to go on beyond the outline found")
+        s.warnings = []; s.framesUsed = 1
+        XCTAssertEqual(s.verdict.grade, .check)
+        s.framesUsed = 31; s.pageFound = false
+        XCTAssertEqual(s.verdict.grade, .retake)
+        s.pageFound = true; s.medianPageDistanceM = 0.15
+        XCTAssertEqual(s.verdict.grade, .retake)
+        XCTAssertTrue(s.verdict.reason.contains("too close"), s.verdict.reason)
+    }
 }

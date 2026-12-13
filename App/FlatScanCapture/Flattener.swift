@@ -27,6 +27,9 @@ enum FlattenFiles {
 struct FlattenReport {
     /// "3 panels; folds of 28° and 31°; phone 14 in (35 cm) from the page; …"
     var headline: String
+    /// "good", "check" or "retake", and why in a few words.
+    var verdict: String = ""
+    var verdictReason: String = ""
     var details: [String]
     var warnings: [String]
     var notes: [String]
@@ -194,7 +197,10 @@ enum Flattener {
         details.append(String(format: "Picture: %.0f × %.0f mm at %.0f DPI (%d × %d pixels), with whatever lay around the page.",
                               summary.widthMM, summary.heightMM, summary.dpi,
                               summary.widthPixels, summary.heightPixels))
+        let verdict = summary.verdict
         return FlattenReport(headline: summary.plainWords,
+                             verdict: verdict.grade.rawValue,
+                             verdictReason: verdict.reason,
                              details: details,
                              warnings: summary.warnings,
                              notes: summary.notes,

@@ -370,6 +370,12 @@ In order:
    lists and tables, but needs iOS 26; older systems get plain lines.
 7. Decide go or no-go against the exit test.
 
+Two passes (see the spec). Built so far: a verdict (good, check, retake, with
+a reason) from numbers the flatten already has, shown on the result screen.
+To build: show it on the capture screen straight after the shutter; a quick
+pass that skips shading, trim and the plain picture; a queue that runs the
+fine pass in the background and when methods change.
+
 Later, with a hundred or more captures labelled with their true paper size:
 fit a small model (logistic regression or a tree) on numbers already in the
 summary, to decide when to trust the shape. Compare it with the two-knob
