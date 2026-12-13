@@ -828,7 +828,9 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
 
         // Full score of the most promising.
         struct Scored { var quad: Quad; var score: Double; var corners: [Vec2]; var area: Double; var depthOK: Int
-                        var numbers: [Double] }
+                        var numbers: [Double]
+                        /// For each side, whether its edge runs on past its first and its second corner.
+                        var runsOn: [Bool] }
         func colour(_ l: LineCandidate, _ ti: Int, inside: Bool) -> (Float, Float, Float)? {
             // The centre is on the +normal side of a line with negative rho.
             let plusIsInside = l.rho < 0
@@ -962,15 +964,19 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             // A side whose edge runs on well past the corner belongs to something longer
             // than this outline: a larger page, a frame, a column of print.
             var runsOn = 0
+            var runsOnAt = [Bool](repeating: false, count: 8)
             let beyond = Int((15 * scale).rounded())
             for s in 0..<4 {
                 let l = lines[s]
                 let ta = along(l, ends[s].0), tb = along(l, ends[s].1)
                 let lo = Int(min(ta, tb).rounded()), hi = Int(max(ta, tb).rounded())
-                for (a, b) in [(lo - cornerSkip - beyond, lo - cornerSkip), (hi + cornerSkip, hi + cornerSkip + beyond)] {
+                for (k, (a, b)) in [(lo - cornerSkip - beyond, lo - cornerSkip), (hi + cornerSkip, hi + cornerSkip + beyond)].enumerated() {
                     let ia = a - l.tMin, ib = b - l.tMin
                     guard ia >= 0, ib < l.offset.count else { continue }
-                    if Double(l.cum[ib + 1] - l.cum[ia]) >= 0.75 * Double(ib - ia + 1) { runsOn += 1 }
+                    if Double(l.cum[ib + 1] - l.cum[ia]) >= 0.75 * Double(ib - ia + 1) {
+                        runsOn += 1
+                        runsOnAt[s * 2 + ((k == 0) == (ta <= tb) ? 0 : 1)] = true
+                    }
                 }
             }
             var total = 0.55 * edge + 0.15 * cIn + 0.20 * cOut
@@ -985,7 +991,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             total -= 0.025 * max(0, worstAngle - 1.5)
             return Scored(quad: q, score: total, corners: ring, area: area, depthOK: confirmed,
                           numbers: [edge, cIn, cOut, Double(confirmed), Double(against), worstAngle, sideA * 1000, sideB * 1000,
-                                    paper ? 1 : 0] + cov + [Double(runsOn)])
+                                    paper ? 1 : 0] + cov + [Double(runsOn)], runsOn: runsOnAt)
         }
         func describe(_ s: Scored) -> String {
             let v = s.numbers, c = s.quad.cov
@@ -1045,20 +1051,35 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // fourth side is the better edge, the larger one is the page.
         for _ in 0..<3 {
             var better: Scored?
+            var carriedOn: Scored?
             for s in scored {
-                guard s.score >= pick.score - 0.03 else { break }
+                guard s.score >= pick.score - 0.08 else { break }
                 let a = [pick.quad.a0, pick.quad.a1, pick.quad.b0, pick.quad.b1]
                 let b = [s.quad.a0, s.quad.a1, s.quad.b0, s.quad.b1]
                 let differing = (0..<4).filter { a[$0] != b[$0] }
                 guard differing.count == 1, s.area > pick.area * 1.08 else { continue }
-                guard cliffCells(s) < 10 else { continue }
                 let side = differing[0]
-                // …and its rim is as much one colour as the shorter one's (two sheets side
-                // by side are not).
-                guard s.numbers[9 + side] >= pick.numbers[9 + side], s.numbers[1] >= pick.numbers[1] - 0.05 else { continue }
-                if s.area > (better?.area ?? 0) { better = s }
+                // The two sides that meet the one in question, and their ends there.
+                let n0 = (side < 2 ? 2 : 0) * 2 + side % 2, n1 = n0 + 2
+                if s.score >= pick.score - 0.03 {
+                    guard cliffCells(s) < 10 else { continue }
+                    // …and its rim is as much one colour as the shorter one's (two sheets side
+                    // by side are not).
+                    guard s.numbers[9 + side] >= pick.numbers[9 + side], s.numbers[1] >= pick.numbers[1] - 0.05 else { continue }
+                    if s.area > (better?.area ?? 0) { better = s }
+                } else if carriedOn == nil, pick.runsOn[n0], pick.runsOn[n1], !s.runsOn[n0], !s.runsOn[n1],
+                          s.numbers[9 + side] >= 0.6, s.numbers[1] >= pick.numbers[1] - 0.25,
+                          cliffCells(s) < 10 {
+                    // A band of print along one side of a page (a coloured margin, a header)
+                    // ends in a line as straight and long as the page's edge, and the band
+                    // makes the true rim two colours, so the whole page scores well below
+                    // the page less its band. But the two sides that meet that line give it
+                    // away: both run on past it, and stop together at the larger outline's
+                    // corners, where there is an edge with something other than paper beyond.
+                    carriedOn = s
+                }
             }
-            guard let b = better else { break }
+            guard let b = better ?? carriedOn else { break }
             result.log.append(String(format: "  the first choice looks cut short; taking the longer outline (score %.3f, not %.3f)", b.score, pick.score))
             pick = b
         }
