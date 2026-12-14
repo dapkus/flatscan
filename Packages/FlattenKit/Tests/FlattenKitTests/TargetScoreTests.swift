@@ -66,6 +66,39 @@ final class TargetScoreTests: XCTestCase {
         }
     }
 
+    func testASheetPrintedSmallScoresAsWellOnceItsPrintScaleIsGiven() throws {
+        // The printer shrank the sheet to 95% about the page's middle; the paper and the
+        // picture's scale are true.
+        let mid = Vec2(TargetGeometry.pageWidth / 2, TargetGeometry.pageHeight / 2)
+        let small = picture { p in Vec2(mid.x + (p.x - mid.x) / 0.95, mid.y + (p.y - mid.y) / 0.95) }
+        var o = TargetScoreOptions()
+        o.printScale = 0.95
+        let given = try XCTUnwrap(scoreTarget(small, mmPerPixel: mm, options: o))
+        let truth = try XCTUnwrap(scoreTarget(picture(), mmPerPixel: mm))
+        print("SCORE print 0.95, told: \(given.plainWords)")
+        XCTAssertEqual(given.dotsFound, 130)
+        XCTAssertEqual(given.quarterTurns, 0)
+        XCTAssertEqual(given.scale, 1, accuracy: 0.001)
+        XCTAssertEqual(given.printScale, 0.95)
+        XCTAssertEqual(given.sizeAgainstTrueSheet, 0.95, accuracy: 0.001)
+        XCTAssertLessThan(given.absolute.max, truth.absolute.max + 0.1)
+        XCTAssertLessThan(given.similarity.max, truth.similarity.max + 0.1)
+        XCTAssertLessThan(given.homography.max, truth.homography.max + 0.1)
+        XCTAssertLessThan(given.rowStraightness.rms, 0.04)
+        XCTAssertLessThan(abs(given.spacingAcross.worstStretchPercent), 0.7)
+        // Lengths are real millimetres: the dots are 19 mm apart on this sheet.
+        XCTAssertEqual(given.spacingAcross.mean, 19.0, accuracy: 0.05)
+        XCTAssertEqual(given.mmPerPixel, mm)
+
+        // Not told, the same picture reads 5% too small, and the scorer says what the
+        // print scale would be.
+        let untold = try XCTUnwrap(scoreTarget(small, mmPerPixel: mm))
+        XCTAssertEqual(untold.scale, 0.95, accuracy: 0.001)
+        XCTAssertEqual(untold.sizeAgainstTrueSheet, 0.95, accuracy: 0.001)
+        XCTAssertGreaterThan(untold.absolute.max, 5)
+        XCTAssertTrue(untold.plainWords.contains("--print-scale"))
+    }
+
     func testUniformScaleIsReportedAsScale() throws {
         // The picture says each pixel is 3% bigger than it is: everything reads 3% too big.
         let s = try XCTUnwrap(scoreTarget(picture(), mmPerPixel: mm * 1.03))

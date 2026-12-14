@@ -58,6 +58,10 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         the photo with its four page corners pulled square (no depth), by how
                         far the dots lie from where they were printed; prints a table, writes
                         scores.json and target-*.ppm (dots found, what is left ×5)
+      --print-scale f   with --score-target: the sheet was printed at f of true size
+                        (ruler's reading of the 200 mm bar over 200; inches x 25.4 / 200).
+                        Default 1. The dots are expected that much closer; all scores stay
+                        in real millimetres. Used by the scorer only, never by the flattener
       --score-lines     the same three pictures by how straight and how parallel their
                         lines of print are: for any printed page, no target needed
       --edge-debug file with --lean: also write the picture the edges were looked for in
@@ -65,7 +69,7 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         colour and the outline chosen in green, or red when not trusted;
                         prints what the search saw. PPM on Linux, PNG on macOS.
 
-  flatscan-analyze --score-image file --dpi n [--score-target] [--score-lines] [--out dir]
+  flatscan-analyze --score-image file --dpi n [--score-target] [--print-scale f] [--score-lines] [--out dir]
       score one picture (PPM, or PNG/JPEG on macOS) that shows the page and no more
 
   flatscan-analyze --synthetic --out dir [options]
@@ -225,6 +229,8 @@ if flags["--sweep"] != nil {
 }
 
 let wantTarget = flags["--score-target"] != nil, wantLines = flags["--score-lines"] != nil
+let printScale = double("--print-scale") ?? 1
+guard printScale > 0.5, printScale < 2 else { fail("--print-scale wants the printed size over the true size, such as 0.954") }
 
 if let path = flags["--score-image"] {
     guard let dpi = double("--dpi"), dpi > 0 else { fail("--score-image needs --dpi") }
@@ -252,7 +258,7 @@ if let path = flags["--score-image"] {
         }
         if let o = out { try FileManager.default.createDirectory(at: o, withIntermediateDirectories: true) }
         try runScores([ScoringPicture(name: "picture", image: image, mmPerPixel: 25.4 / dpi, pageFills: true)],
-                      target: wantTarget || !wantLines, lines: wantLines || !wantTarget, outDir: out)
+                      target: wantTarget || !wantLines, lines: wantLines || !wantTarget, outDir: out, printScale: printScale)
     } catch { fail("\(error)") }
     exit(0)
 }
@@ -487,7 +493,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         for n in s.notes { print("  note: \(n)") }
         if wantTarget || wantLines {
             try runScores(scoringPictures(result: r, still: image!, manifest: capture.manifest, stillIndex: index, options: fo),
-                          target: wantTarget, lines: wantLines, outDir: outDir)
+                          target: wantTarget, lines: wantLines, outDir: outDir, printScale: printScale)
         }
         print("Wrote \(outDir.path)")
     } catch {

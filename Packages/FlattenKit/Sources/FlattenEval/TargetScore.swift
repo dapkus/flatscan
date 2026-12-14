@@ -198,6 +198,14 @@ public struct TargetScore: Codable, Equatable {
     public var similarity = ScoreStats([])
     /// The picture's size against the truth: 1.03 means everything is 3% too big.
     public var scale = 1.0
+    /// The size the sheet was printed at, as given by the caller (1 is true size;
+    /// 0.954 when "fit to page" shrank it). Every millimetre here is measured against
+    /// the sheet at that size.
+    public var printScale = 1.0
+    /// The picture's size against a true-size sheet: `scale × printScale`. If the
+    /// picture's own scale can be trusted (depth gives it), this is a measure of the
+    /// printer's scale, to hold against the ruler's reading of the scale bars.
+    public var sizeAgainstTrueSheet: Double { scale * printScale }
     public var rotationDeg = 0.0
     /// After the best projective map (what a flat-page scanner could reach).
     public var homography = ScoreStats([])
@@ -215,6 +223,13 @@ public struct TargetScore: Codable, Equatable {
         p.append("off " + absolute.words + " mm as it lies" + (absoluteAnchored ? "" : " (shift taken out)"))
         p.append(String(format: "%@ mm after turn, shift and scale (picture %.1f%% %@)", similarity.words,
                         abs(scale - 1) * 100, scale >= 1 ? "too big" : "too small"))
+        if printScale != 1 {
+            p.append(String(format: "sheet taken as printed at %.1f%%; against a true-size sheet the picture is %.1f%%",
+                            printScale * 100, sizeAgainstTrueSheet * 100))
+        } else if abs(scale - 1) > 0.015 {
+            p.append(String(format: "if the picture's scale is right the sheet was printed at %.1f%%: measure its scale bars and give --print-scale",
+                            scale * 100))
+        }
         p.append("\(homography.words) mm after the best flat-page correction")
         p.append(String(format: "rows bend %.2f mm, columns %.2f mm", rowStraightness.rms, columnStraightness.rms))
         p.append(String(format: "gaps %.1f%% to %+.1f%% across, %.1f%% to %+.1f%% down",
@@ -229,6 +244,10 @@ public struct TargetScoreOptions {
     public var darkShare = 0.62
     /// Fewest dots that make a score.
     public var minDots = 12
+    /// The size the sheet was printed at: the ruler's reading of a scale bar over its
+    /// nominal length (200 mm bar reading 190.8 mm: 0.954). The grid is taken to be
+    /// that much smaller or larger, about the page's middle.
+    public var printScale = 1.0
     public init() {}
 }
 
@@ -510,6 +529,26 @@ func assignLattice(_ pts: [Vec2], pitch: Double, centre: Vec2) -> [(a: Int, b: I
 /// score has its mean shift taken out. Nil when too few dots are found to place the grid.
 public func scoreTarget(_ image: RGB8Image, mmPerPixel: Double, pageFillsPicture: Bool = true,
                         options: TargetScoreOptions = TargetScoreOptions()) -> TargetScore? {
+    let f = options.printScale
+    guard f > 0, f != 1 else { return scoreTrueSizeTarget(image, mmPerPixel: mmPerPixel, pageFillsPicture: pageFillsPicture, options: options) }
+    // A sheet printed at f, seen at m mm a pixel, is the true-size sheet seen at m / f:
+    // score that, then put every length back into real millimetres.
+    guard var s = scoreTrueSizeTarget(image, mmPerPixel: mmPerPixel / f, pageFillsPicture: pageFillsPicture, options: options) else { return nil }
+    func back(_ v: inout ScoreStats) { v.rms *= f; v.median *= f; v.max *= f }
+    func back(_ v: inout StraightnessStats) { v.rms *= f; v.worstLineRms *= f; v.max *= f }
+    func back(_ v: inout SpacingStats) { v.mean *= f; v.sd *= f; v.min *= f; v.max *= f }
+    back(&s.absolute); back(&s.similarity); back(&s.homography)
+    back(&s.rowStraightness); back(&s.columnStraightness)
+    back(&s.spacingAcross); back(&s.spacingDown)
+    for k in s.dots.indices { s.dots[k].residualX *= f; s.dots[k].residualY *= f }
+    s.mmPerPixel = mmPerPixel
+    s.printScale = f
+    return s
+}
+
+/// The score against the sheet at its true size.
+func scoreTrueSizeTarget(_ image: RGB8Image, mmPerPixel: Double, pageFillsPicture: Bool,
+                         options: TargetScoreOptions) -> TargetScore? {
     guard mmPerPixel > 0, image.width > 8, image.height > 8 else { return nil }
     typealias G = TargetGeometry
     let light = LightMap(image)

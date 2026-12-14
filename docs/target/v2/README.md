@@ -24,6 +24,17 @@ All names, addresses, numbers and shops on the sheets are invented.
 - **Measure both bars with a ruler** and record the lengths. In the app, type them on the
   Test sheets screen; they are written into each test scan's notes as `bars 150.2/199.6`.
   This separates the printer's scaling from the scanner's.
+- **A sheet that printed small is still good.** "Fit to page" shrinks a sheet by 3–6 %.
+  Do not reprint; measure the bars and tell the scorer:
+  - print scale = reading ÷ nominal. With an inch ruler: inches × 25.4 ÷ 200 for the long bar.
+  - The sheet scorer reads the `bars a/b` note and scales the truth to match.
+  - `flatscan-analyze --score-target` takes `--print-scale f` (default 1). All its scores
+    stay in real millimetres. Without the flag it prints "measured/expected size" when
+    that is more than 1.5 % off, as a hint; it never applies the scale unasked.
+  - The scale is used by the scorers only. The app and the flattener never see it.
+  - The first printed set (2026-12-14) reads 7 1/2 to 7 17/32 in on the 200 mm bar:
+    190.5–191.3 mm, print scale **0.954 ± 0.003**. Its notes should read `bars 143.1/190.8`
+    until the 150 mm bar is measured too.
 - On sheet D, a laser prints grey as sparse black dots. That is acceptable: the steps only
   need to stay in order. Check that the palest lines and the 4 pt lines printed at all.
 - Print two or three copies. Crumpling uses one up, so do it last.

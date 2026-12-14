@@ -54,12 +54,14 @@ func scoreTable(_ rows: [ScoreRow], target: Bool, lines: Bool) -> String {
 
 /// Scores the pictures, writes `scores.json` and the debug pictures to `outDir`, and
 /// prints the table.
-func runScores(_ pictures: [ScoringPicture], target: Bool, lines: Bool, outDir: URL?) throws {
+func runScores(_ pictures: [ScoringPicture], target: Bool, lines: Bool, outDir: URL?, printScale: Double = 1) throws {
+    var targetOptions = TargetScoreOptions()
+    targetOptions.printScale = printScale
     var rows: [ScoreRow] = []
     for p in pictures {
         var row = ScoreRow(picture: p.name)
         if target {
-            row.target = scoreTarget(p.image, mmPerPixel: p.mmPerPixel, pageFillsPicture: p.pageFills)
+            row.target = scoreTarget(p.image, mmPerPixel: p.mmPerPixel, pageFillsPicture: p.pageFills, options: targetOptions)
             if let t = row.target, let dir = outDir {
                 try ImageFiles.save(targetDebugPicture(p.image, score: t),
                                     to: dir.appendingPathComponent("target-\(p.name)." + ImageFiles.outputExtension))
@@ -75,6 +77,18 @@ func runScores(_ pictures: [ScoringPicture], target: Bool, lines: Bool, outDir: 
         rows.append(row)
     }
     print(scoreTable(rows, target: target, lines: lines))
+    if target {
+        // The printer's scale shows as a picture "too small" by the same share. Say so,
+        // and never apply it unasked.
+        let sizes = rows.compactMap { $0.target?.sizeAgainstTrueSheet }
+        if printScale != 1 {
+            print(String(format: "  sheet taken as printed at %.1f%% (--print-scale %.4f); measured against a true-size sheet: %@",
+                         printScale * 100, printScale, sizes.map { String(format: "%.4f", $0) }.joined(separator: ", ")))
+        } else if let worst = sizes.max(by: { abs($0 - 1) < abs($1 - 1) }), abs(worst - 1) > 0.015 {
+            print(String(format: "  measured/expected size %.4f: if the sheet was not printed at 100%%, measure its 200 mm bar and pass --print-scale reading/200",
+                         worst))
+        }
+    }
     for r in rows {
         if let t = r.target { print("  \(r.picture), target: \(t.plainWords)") }
         if let l = r.lines { print("  \(r.picture), lines: \(l.plainWords)") }
