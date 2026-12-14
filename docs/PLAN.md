@@ -8,6 +8,15 @@ Prove the hard part before building the app around it. The risk is not the
 camera screen or the PDF writer; those are well-trodden. The risk is whether
 LiDAR depth is good enough to flatten a folded letter. Phase 0 answers that.
 
+## What "good" means (set 2026-12-14)
+
+The purpose is document and receipt capture. Looks do not matter. A scan is
+good if it can be read later and if OCR pulls the right text and data from
+it. So the main score for any change is OCR accuracy on real documents;
+millimetre error and line straightness are supporting measures. A step that
+makes the page prettier but reads no better is not worth shipping, and a
+step must never erase faint ink.
+
 ## Architecture
 
 Swift and SwiftUI. Four modules, each a Swift package, so each can be built
