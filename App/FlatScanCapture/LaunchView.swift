@@ -39,20 +39,40 @@ struct LaunchView: View {
                 .opacity(drawnShown ? 0 : 1)
         }
         .ignoresSafeArea()
+        // The name and what the app is for, in the sky above the scene.
+        .overlay(alignment: .top) {
+            VStack(spacing: 6) {
+                Text("FlatScan")
+                    .font(.system(size: 40, weight: .semibold, design: .serif))
+                    .foregroundStyle(.white)
+                Text("Folded paper, scanned flat.")
+                    .font(.callout)
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            .opacity(drawnShown ? 1 : 0)
+            .padding(.top, 84)
+        }
+        // Flatland's line, and who made this.
         .overlay(alignment: .bottom) {
-            Text("Upward, not Northward.")
-                .font(.footnote.italic())
-                .fontDesign(.serif)
-                .foregroundStyle(.white.opacity(0.6))
-                .opacity(drawnShown ? 1 : 0)
-                .padding(.bottom, 56)
+            VStack(spacing: 10) {
+                Text("Upward, not Northward.")
+                    .font(.footnote.italic())
+                    .fontDesign(.serif)
+                    .foregroundStyle(.white.opacity(0.6))
+                Text("Built by Pete Dapkus and Claude")
+                    .font(.caption2)
+                    .tracking(0.6)
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+            .opacity(drawnShown ? 1 : 0)
+            .padding(.bottom, 44)
         }
         .onAppear {
             start = Date()
             withAnimation(.easeOut(duration: 0.35)) { drawnShown = true }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("FlatScan is starting")
+        .accessibilityLabel("FlatScan. Folded paper, scanned flat. Built by Pete Dapkus and Claude.")
     }
 }
 
