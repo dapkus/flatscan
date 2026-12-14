@@ -415,6 +415,34 @@ What this says:
 Next for this line: a gate (the net's residual or the line scorer), then the
 model in the app through Core ML, after checking its licence.
 
+## The reading yardstick (2026-12-14)
+
+Apple Vision on every case at 300 dpi; 27 captures of 7 documents have
+answer keys read by eye (private test repo, `experiments/ocr`). Character
+error %, lower is better; "key recall" is exact reads of amounts, dates
+and IDs.
+
+| Pages | Raw photo | Default | Net | Net + UVDoc |
+|---|---|---|---|---|
+| Flat (14) | 0.2–0.3 | same | same | same |
+| Curled (5) | 1.18 | 2.87 | 1.16 | 1.03 |
+| Zigzag (3) | 1.98 | – | 0.80 | 0.68 |
+| Crumpled receipts (2) | 9.4 | 15.0 | 8.4 | 10.6–13.4 |
+| Handwriting (2) | 29–33 | same | same | 42 |
+| All (26) | 3.87 | 4.39 | 3.49 | 4.71 |
+
+- Flattening does not matter on flat pages. On curls and folds the net
+  helps, mostly on numbers (key recall 83–86 → 90–91%).
+- The old default (no net) reads worse than the raw photo on curls.
+- Parallax adds nothing measurable by reading. UVDoc is a wash: off.
+- What fails, in order: tiny print, blur at capture, Vision dropping whole
+  lines at random (rereading at 0.9× moves receipts by 5–15 points), the
+  outline cutting a curled corner (083806), sloped lines on tight curls.
+  No shadow or glare failures in this set.
+
+So the work that pays: resolution and sharpness at capture, reading each
+page more than once and merging, and never cutting content.
+
 ## Tried 2026-12-14 (judged by reading)
 
 - **Fine evening of light and white point** (`--even-light`, off by default).
