@@ -1,0 +1,36 @@
+name: Auto-merge
+
+# Boards a pull request onto the train: asks GitHub to squash it into main as
+# soon as its required checks pass. Needs, in the repository's settings:
+# "Allow auto-merge", and a rule on main that requires the CI checks.
+# Skipped for drafts, for forks, for anyone but the owner, and for pull
+# requests labelled "hold".
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, labeled, unlabeled]
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  board:
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      HOLD: ${{ contains(github.event.pull_request.labels.*.name, 'hold') }}
+    steps:
+      - name: Ask for the merge, or take it back
+        run: |
+          if [ "$HOLD" = "true" ]; then
+            gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto || true
+          else
+            gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --auto --squash
+          fi
