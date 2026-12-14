@@ -85,16 +85,21 @@ size to the flattener and records no answer. The app remembers the last
 choice. The size you pick is the answer key: it lets us check the measured size, and later train a
 filter that decides when to trust the page's shape.
 
-"Fine pass (experimental)" is off by default. Try it on curled, creased or
-crumpled pages. With it on, the app does three more things:
+The app always flattens through a flexible net shaped by the depth and by the
+photo's print and edges (`SheetMesh.swift`). On 61 real documents it
+straightened the print on 28 and harmed one; it costs under a second on a
+desktop.
 
-- It flattens through a flexible net shaped by the depth and by the photo's
-  print and edges (`SheetMesh.swift`).
-- It reads the capture's other photos and uses the print's shift between them
-  to sharpen creases (`ParallaxRelief.swift`). This needs the phone to have
-  moved 6 mm or more during the capture; if not, the result screen's details
+"Sharpen creases from all photos (experimental)" is off by default. With it on:
+
+- The app reads the capture's other photos and uses the print's shift between
+  them to sharpen creases (`ParallaxRelief.swift`). It needs two or more other
+  photos and 6 mm or more of phone motion; if not, the result screen's details
   say why the photos were not used. The four extra photos cost about 150 MB of
-  memory while it runs.
+  memory while it runs. On ordinary mail it makes no clear difference.
+
+Either way:
+
 - A paper picked under Paper holds the page to that size, which steadies a
   curled sheet.
 

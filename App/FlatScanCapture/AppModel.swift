@@ -90,7 +90,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Run the flattener on each capture as soon as it is written.
-    /// Experimental: flatten through the flexible net (slower; better on curled pages).
+    /// Experimental: use the capture's other photos to sharpen creases (slower).
     @Published var finePass: Bool = UserDefaults.standard.bool(forKey: "finePass") {
         didSet { UserDefaults.standard.set(finePass, forKey: "finePass") }
     }

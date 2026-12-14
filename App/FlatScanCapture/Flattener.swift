@@ -146,17 +146,18 @@ enum Flattener {
 
             var options = FlattenKit.FlattenOptions()
             var extraStills: [FlattenKit.ExtraStill] = []
-            // Experimental fine pass: a flexible net shaped by depth and by the photo.
+            // Always: flatten through a flexible net shaped by depth and by the photo.
+            // On real mail it straightened print on 28 of 61 pages and harmed one.
             // A paper picked on the capture screen holds its sides to that size.
+            options.sheetMesh = true
+            switch capture.manifest.paper {
+            case "Letter": options.mesh.paper = (0.2159, 0.2794)
+            case "A4": options.mesh.paper = (0.210, 0.297)
+            case "Legal": options.mesh.paper = (0.2159, 0.3556)
+            case "Half Letter": options.mesh.paper = (0.1397, 0.2159)
+            default: break
+            }
             if UserDefaults.standard.bool(forKey: "finePass") {
-                options.sheetMesh = true
-                switch capture.manifest.paper {
-                case "Letter": options.mesh.paper = (0.2159, 0.2794)
-                case "A4": options.mesh.paper = (0.210, 0.297)
-                case "Legal": options.mesh.paper = (0.2159, 0.3556)
-                case "Half Letter": options.mesh.paper = (0.1397, 0.2159)
-                default: break
-                }
                 // The capture's other photos, for fine relief at creases from the
                 // print's shift between them. They must be the size of the first.
                 // Each is about 36 MB decoded, so four more cost about 150 MB.

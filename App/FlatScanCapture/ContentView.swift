@@ -338,7 +338,7 @@ struct ContentView: View {
             }
 
             Toggle("Flatten after capture", isOn: $model.flattenAfterCapture)
-            Toggle("Fine pass (experimental: curled or creased pages)", isOn: $model.finePass)
+            Toggle("Sharpen creases from all photos (experimental, slower)", isOn: $model.finePass)
 
             copyFolderRow
 
