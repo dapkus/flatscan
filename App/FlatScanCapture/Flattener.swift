@@ -138,9 +138,15 @@ enum Flattener {
         return try autoreleasepool { () throws -> FlattenReport in
             let began = ProcessInfo.processInfo.systemUptime
             let capture = try FlattenKit.Capture(folder: captureFolder)
-            // The first photo. Choosing the sharpest would mean decoding them all.
-            guard let still = capture.manifest.stills.first else {
+            // The photo the scan marked as taken with the least motion, if it
+            // marked one (a scan that ended itself does); otherwise the first.
+            guard let first = capture.manifest.stills.first else {
                 throw FlattenerError.noStill
+            }
+            var still = first
+            if let best = bestStillIndex(in: captureFolder),
+               let marked = capture.manifest.stills.first(where: { $0.index == best }) {
+                still = marked
             }
             progress("reading the photo")
             guard let photo = decodeRGB(captureFolder.appendingPathComponent(still.imageFile)) else {
@@ -241,6 +247,15 @@ enum Flattener {
             }
             return report
         }
+    }
+
+    /// `bestStillIndex` from capture.json, read on its own: FlattenKit's reader
+    /// does not know the key. Nil in captures that have none.
+    private static func bestStillIndex(in captureFolder: URL) -> Int? {
+        struct Peek: Decodable { var bestStillIndex: Int? }
+        guard let data = try? Data(contentsOf: captureFolder.appendingPathComponent("capture.json")),
+              let peek = try? JSONDecoder().decode(Peek.self, from: data) else { return nil }
+        return peek.bestStillIndex
     }
 
     // MARK: Ironing

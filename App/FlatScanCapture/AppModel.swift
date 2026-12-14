@@ -25,6 +25,23 @@ enum CaptureMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// Who is driving. Switchable at any time; every scan is kept either way.
+enum ScanMode: String, CaseIterable, Identifiable {
+    /// The scan as a user gets it: it ends itself when it is good.
+    case auto
+    /// The scan's settings are varied by hand.
+    case manual
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .auto: return "Scan"
+        case .manual: return "Manual"
+        }
+    }
+}
+
 final class AppModel: ObservableObject {
     static let labels = ["flat", "trifold", "halffold", "curled", "wrinkled", "other"]
     static let burstDurations: [Double] = [0.5, 1.0, 2.0]
@@ -42,6 +59,33 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(paper, forKey: "paper") }
     }
     @Published var burstSeconds = 2.0
+
+    /// "auto": scan until good, with the screen kept clean. "manual": every
+    /// control shown. Kept between launches.
+    @Published var scanMode: ScanMode = ScanMode(rawValue: UserDefaults.standard.string(forKey: "scanMode") ?? "") ?? .auto {
+        didSet { UserDefaults.standard.set(scanMode.rawValue, forKey: "scanMode") }
+    }
+    /// Manual mode: end the scan when it is good (as auto does) rather than
+    /// after a fixed burst, with the two settings below.
+    @Published var manualEndWhenGood: Bool = UserDefaults.standard.bool(forKey: "manualEndWhenGood") {
+        didSet { UserDefaults.standard.set(manualEndWhenGood, forKey: "manualEndWhenGood") }
+    }
+    static let scanTimeLimits: [Double] = [2.0, 4.0, 6.0]
+    @Published var manualMaxSeconds = ScanTuning.maxSeconds
+    @Published var manualSteadyOnlyStills = false
+
+    /// The live checks, from the ARKit recorder.
+    @Published private(set) var scan = ScanSnapshot()
+    /// After a scan that ended without all its checks: what was missing.
+    @Published private(set) var scanNote: String?
+    /// True for a moment after a scan ends itself as good, for the tick.
+    @Published private(set) var scanTick = false
+    private var scanTickGeneration = 0
+
+    /// True when the shutter starts a scan that ends itself (ARKit only).
+    var scanEndsItself: Bool {
+        mode == .arkit && (scanMode == .auto || manualEndWhenGood)
+    }
     @Published var photoCount = 3
     @Published var stillsMode: StillsMode = .all
     @Published private(set) var smoothedDepth = false
@@ -132,6 +176,8 @@ final class AppModel: ObservableObject {
         arkit.onStatus = { [weak self] status in self?.receive(status) }
         avf.onStatus = { [weak self] status in self?.receive(status) }
         arkit.onProgress = { [weak self] count in self?.receiveProgress(count) }
+        arkit.onScan = { [weak self] snapshot in self?.receiveScan(snapshot) }
+        arkit.onScanEnded = { [weak self] endedBy, endsItself in self?.scanEnded(endedBy, endsItself: endsItself) }
         avf.onProgress = { [weak self] count in self?.receiveProgress(count) }
         CaptureLibrary.ensureRoot()
         refreshCaptures()
@@ -168,6 +214,7 @@ final class AppModel: ObservableObject {
         guard newMode != mode, !isCapturing else { return }
         mode = newMode
         status = LiveStatus(source: newMode.source)
+        scan = ScanSnapshot()
         if active {
             startCurrentSession()
         }
@@ -204,16 +251,46 @@ final class AppModel: ObservableObject {
         active && !isCapturing && status.source == mode.source && status.running
     }
 
+    /// A scan that ends itself is running: a second tap ends it early.
+    var canEndScan: Bool {
+        isCapturing && scanEndsItself
+    }
+
+    /// What the ARKit recorder is told about the scan. In manual mode with a
+    /// fixed burst the checks are still watched and recorded, but decide nothing.
+    private var scanOptions: ScanOptions {
+        var options = ScanOptions()
+        options.mode = scanMode.rawValue
+        options.secondViewAlways = finePass
+        switch scanMode {
+        case .auto:
+            options.endWhenGood = true
+        case .manual:
+            options.endWhenGood = manualEndWhenGood
+            options.maxSeconds = manualMaxSeconds
+            options.steadyOnlyStills = manualSteadyOnlyStills
+        }
+        return options
+    }
+
     func shutter() {
+        if canEndScan {
+            arkit.endBurstEarly()
+            return
+        }
         guard canCapture else { return }
         let source = mode.source
+        let scanOptions = self.scanOptions
         var settings = CaptureSettingsRecord()
         switch mode {
         case .arkit:
-            settings.burstSeconds = burstSeconds
+            settings.burstSeconds = scanOptions.endWhenGood ? scanOptions.maxSeconds : burstSeconds
             settings.smoothedDepth = smoothedDepth
             settings.previewWidth = ARKitRecorder.previewWidth
             settings.stillsMode = stillsMode.rawValue
+            settings.scanMode = scanOptions.mode
+            settings.scanUntilGood = scanOptions.endWhenGood
+            if scanOptions.endWhenGood { settings.steadyOnlyStills = scanOptions.steadyOnlyStills }
         case .avfoundation:
             settings.photoCount = photoCount
         }
@@ -238,13 +315,15 @@ final class AppModel: ObservableObject {
         isCapturing = true
         progress = 0
         captureError = nil
+        scanNote = nil
+        scanTick = false
         let completion: (CaptureResult) -> Void = { [weak self] result in
             DispatchQueue.main.async { self?.captureFinished(result) }
         }
         switch mode {
         case .arkit:
             arkit.captureBurst(writer: writer, duration: burstSeconds, stillsMode: stillsMode,
-                               completion: completion)
+                               scan: scanOptions, completion: completion)
         case .avfoundation:
             avf.capturePhotos(count: photoCount, writer: writer, completion: completion)
         }
@@ -266,6 +345,15 @@ final class AppModel: ObservableObject {
         }
         // Warnings are shown on their own, under the "Last:" line.
         lastCaptureWarnings = result.warnings
+        // A scan that ended itself without everything it wanted: say what was
+        // missing. The capture is kept and delivered all the same.
+        if let scan = result.scan, scan.endWhenGood, scan.endedBy != "good", !scan.missing.isEmpty {
+            let names = scan.missing.compactMap { ScanCheck(rawValue: $0)?.title }
+            let why = scan.endedBy == "timeLimit" ? "Time limit reached" : "Ended early"
+            scanNote = "\(why) without: \(names.joined(separator: ", "))"
+        } else {
+            scanNote = nil
+        }
         captureError = problems.isEmpty ? nil : problems.joined(separator: "; ")
         refreshCaptures()
         // capture.json is on disk by now. The local capture stays either way.
@@ -537,5 +625,32 @@ final class AppModel: ObservableObject {
     private func receiveProgress(_ count: Int) {
         guard isCapturing else { return }
         progress = count
+    }
+
+    private func receiveScan(_ snapshot: ScanSnapshot) {
+        guard mode == .arkit else { return }
+        scan = snapshot
+    }
+
+    /// The recorder ended a burst. A tap of feedback for a scan that ended
+    /// itself: success when good, a warning at the time limit.
+    private func scanEnded(_ endedBy: String, endsItself: Bool) {
+        guard endsItself else { return }
+        let feedback = UINotificationFeedbackGenerator()
+        switch endedBy {
+        case "good":
+            feedback.notificationOccurred(.success)
+            scanTick = true
+            scanTickGeneration += 1
+            let generation = scanTickGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                guard let self, self.scanTickGeneration == generation else { return }
+                self.scanTick = false
+            }
+        case "timeLimit":
+            feedback.notificationOccurred(.warning)
+        default:
+            break
+        }
     }
 }

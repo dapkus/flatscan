@@ -85,6 +85,50 @@ size to the flattener and records no answer. The app remembers the last
 choice. The size you pick is the answer key: it lets us check the measured size, and later train a
 filter that decides when to trust the page's shape.
 
+### Two modes: Scan and Manual
+
+A switch at the top of the controls, changeable at any time. Every scan is
+kept, flattened and uploaded in both, good or bad; none is thrown away or
+retaken for you. The label, paper and notes fields stay in both.
+
+**Scan** is the scan as a user gets it (`ScanJudge.swift`,
+`ARKitRecorder.swift`). Tap the shutter once. The scan runs until it is good,
+at least 0.5 s and at most 4 s, then ends with a tick and a tap. A second
+press ends it early. It watches five things, each a light under the cue:
+
+- **Page in view**: the middle of the depth map reads well, 25–55 cm away.
+- **Sharp photo**: one photo was taken while the phone was nearly still. The
+  smear is estimated from the phone's turning and sliding between video
+  frames, the exposure time and the distance.
+- **Depth**: 30 frames of good depth with normal tracking.
+- **Second view**: two other photos 6 mm or more to the side. Waited for when
+  "Sharpen creases" is on, or for 2 s when the page looks bent.
+- **Light**: not too dark, no large blown-out patch. After 2 s it no longer
+  holds the scan open.
+
+A ring round the shutter fills as they are met, and one line says what is
+missing: "Point at the page", "Move closer", "Move back", "Hold steady",
+"Tilt or slide a little", "More light", "Glare — tilt the page or phone".
+Before the shutter is pressed the lights show the checks as they are that
+instant. Photos are taken at steady moments, five at most; up to three are
+taken on a clock even while the phone moves, so a scan always has some. The
+page is flattened from the photo with the least motion (`bestStillIndex`),
+not the first. A scan that ends at the time limit or by hand is saved all the
+same, and an orange line says what it lacked.
+
+**Manual** shows every control. With "End the scan when it is good" off, the
+burst is the fixed one, as before, and is flattened from its first photo; the
+checks are still watched and recorded, but decide nothing. With it on, the
+time limit (2, 4 or 6 s) and "Photos at steady moments only" can be varied.
+
+Each ARKit capture records what happened under `scan` in `capture.json`, and
+`motion` on each photo (see `CAPTURE_FORMAT.md`). All the thresholds are
+guesses, named in `ScanTuning` and copied into `scan.thresholds`; tune them
+from uploads. The settings under Manual ("Sharpen creases", "Iron out
+wrinkles", upload and copy) keep applying in Scan mode.
+
+### Flattening
+
 The app always flattens through a flexible net shaped by the depth and by the
 photo's print and edges (`SheetMesh.swift`). On 61 real documents it
 straightened the print on 28 and harmed one; it costs under a second on a

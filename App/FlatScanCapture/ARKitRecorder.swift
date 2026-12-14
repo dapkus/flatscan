@@ -26,6 +26,13 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     var onStatus: ((LiveStatus) -> Void)?
     /// Called on the main queue with the number of depth frames taken so far.
     var onProgress: ((Int) -> Void)?
+    /// Called on the main queue, a few times a second, with the live checks:
+    /// before a scan as they are this instant, during one as the scan's own.
+    var onScan: ((ScanSnapshot) -> Void)?
+    /// Called on the main queue when a burst that carried a judge ends, with
+    /// how it ended ("good", "timeLimit", "user", "fixedBurst", "interrupted")
+    /// and whether the scan was one that ends itself.
+    var onScanEnded: ((String, Bool) -> Void)?
 
     /// Serial queue for ARSession delegate calls and all burst state.
     private let queue = DispatchQueue(label: "com.flatscan.capture.arkit", qos: .userInteractive)
@@ -44,6 +51,10 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     private var lastError: String?
     private var burst: Burst?
     private var nextBurstID = 0
+    private var motionTracker = MotionTracker()
+    private var idleFrameCount = 0
+    private var lastScanPublish: TimeInterval = 0
+    private var lastScanSnapshot: ScanSnapshot?
 
     private final class Burst {
         let id: Int
@@ -59,6 +70,12 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         var lastStillRequest: TimeInterval = 0
         var finalStillRequested = false
         var finished = false
+        /// Watches the checks. Nil if the caller gave no scan options.
+        var judge: ScanJudge?
+        var stillsRequested = 0
+        var endRequestedByUser = false
+        var endedBy: String?
+        var videoWidth = 0
 
         init(id: Int, writer: CaptureWriter, duration: TimeInterval, stillsMode: StillsMode,
              completion: @escaping (CaptureResult) -> Void) {
@@ -147,8 +164,16 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
 
     /// Records `duration` seconds of frames into `writer`, then calls
     /// `completion` (on an arbitrary queue) once capture.json is written.
+    ///
+    /// With `scan` options the checks are watched and written into the capture.
+    /// If `scan.endWhenGood` is set the scan ends itself when they are met, or
+    /// after `scan.maxSeconds`; `duration` and `stillsMode` are then not used.
+    /// Otherwise the burst is the fixed one, exactly as without options.
     func captureBurst(writer: CaptureWriter, duration: TimeInterval, stillsMode: StillsMode,
+                      scan: ScanOptions? = nil,
                       completion: @escaping (CaptureResult) -> Void) {
+        let endsItself = scan?.endWhenGood ?? false
+        let duration = endsItself ? (scan?.maxSeconds ?? duration) : duration
         queue.async {
             guard self.running, self.burst == nil else {
                 writer.addWarning(self.running ? "a burst was already running" : "ARKit session was not running")
@@ -158,6 +183,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             self.nextBurstID += 1
             let burst = Burst(id: self.nextBurstID, writer: writer, duration: duration,
                               stillsMode: stillsMode, completion: completion)
+            if let scan { burst.judge = ScanJudge(options: scan) }
             self.burst = burst
 
             // If frames stop arriving, do not leave the UI waiting forever.
@@ -169,17 +195,49 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         }
     }
 
+    /// Ends a scan that ends itself before it is good. Main thread or any other.
+    /// Does nothing for a fixed burst.
+    func endBurstEarly() {
+        queue.async {
+            guard let burst = self.burst, burst.recording,
+                  burst.judge?.options.endWhenGood == true else { return }
+            burst.endRequestedByUser = true
+        }
+    }
+
     private func finish(_ burst: Burst) {
         guard !burst.finished else { return }
         burst.finished = true
         burst.recording = false
         if self.burst === burst { self.burst = nil }
+        if let judge = burst.judge {
+            // Every scan is kept, good or not, with what the checks saw.
+            let record = judge.makeRecord(endedBy: burst.endedBy ?? "interrupted")
+            burst.writer.setScan(record)
+            let endsItself = judge.options.endWhenGood
+            if endsItself, record.endedBy != "good", !record.missing.isEmpty {
+                let names = record.missing.compactMap { ScanCheck(rawValue: $0)?.title }
+                let why: String
+                switch record.endedBy {
+                case "timeLimit": why = "at the time limit"
+                case "user": why = "early, by hand"
+                default: why = "early"
+                }
+                burst.writer.addWarning("The scan ended \(why) without: \(names.joined(separator: ", ")).")
+            }
+            let endedBy = record.endedBy
+            let onScanEnded = self.onScanEnded
+            DispatchQueue.main.async { onScanEnded?(endedBy, endsItself) }
+            // Let the live reading show again at once.
+            lastScanPublish = 0
+        }
         burst.writer.finish(completion: burst.completion)
     }
 
     private func requestStill(for burst: Burst, at time: TimeInterval) {
         burst.stillInFlight = true
         burst.lastStillRequest = time
+        burst.stillsRequested += 1
         session.captureHighResolutionFrame { [weak self] frame, error in
             guard let self else { return }
             var payload: StillPayload?
@@ -221,6 +279,26 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                 cameraToWorld: Geometry.cameraToWorldRowMajor(arkitTransform: payload.transform))
             record.trackingState = payload.trackingState
             record.exposureDuration = payload.exposureDuration
+            if let judge = burst.judge {
+                // The intrinsics belong to `imageResolution`; the buffer is
+                // normally that size, but scale the focal length if not.
+                let stillWidth = CVPixelBufferGetWidth(buffer)
+                var focal = payload.intrinsics.columns.0.x
+                if payload.imageResolution.width > 0 {
+                    focal *= Float(stillWidth) / Float(payload.imageResolution.width)
+                }
+                let note = judge.noteStill(index: index,
+                                           timestamp: payload.timestamp,
+                                           transform: payload.transform,
+                                           exposure: payload.exposureDuration,
+                                           focalStillPixels: focal,
+                                           stillWidth: stillWidth,
+                                           videoWidth: burst.videoWidth,
+                                           motion: motionTracker.around(payload.timestamp))
+                record.motion = note.motion
+                record.scanSeconds = note.seconds
+                record.checksMet = note.checks
+            }
             let quality = Self.stillQuality
             burst.writer.addStill(record) {
                 PixelBufferTools.jpegData(buffer, quality: quality)
@@ -255,7 +333,18 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             publishStatus(tracking: tracking.display, depthSize: size, center: center)
         }
 
-        guard let burst, burst.recording else { return }
+        motionTracker.update(timestamp: frame.timestamp, transform: frame.camera.transform)
+
+        guard let burst, burst.recording else {
+            // Not scanning: show the checks as they are now, about ten times a second.
+            idleFrameCount += 1
+            if self.burst == nil, idleFrameCount % 6 == 0 {
+                let reading = makeReading(frame: frame, depthData: depthData,
+                                          trackingNormal: tracking.state == "normal")
+                publishScan(ScanJudge.idleSnapshot(reading), at: frame.timestamp)
+            }
+            return
+        }
 
         let start: TimeInterval
         if let known = burst.startTime {
@@ -270,9 +359,49 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             record(frame: frame, depthData: depthData, tracking: tracking, into: burst)
         }
 
+        if let judge = burst.judge {
+            burst.videoWidth = Int(frame.camera.imageResolution.width.rounded())
+            let reading = makeReading(frame: frame, depthData: depthData,
+                                      trackingNormal: tracking.state == "normal")
+            let outcome = judge.update(reading, cameraTransform: frame.camera.transform)
+            publishScan(outcome.snapshot, at: frame.timestamp)
+            if judge.options.endWhenGood {
+                var end: String?
+                if burst.endRequestedByUser {
+                    end = "user"
+                } else {
+                    switch outcome.decision {
+                    case .good: end = "good"
+                    case .timeLimit: end = "timeLimit"
+                    case .goOn: end = nil
+                    }
+                }
+                if let end {
+                    burst.recording = false
+                    burst.endedBy = end
+                    // No closing photo: the scan has the ones it wanted.
+                    burst.finalStillRequested = true
+                    if burst.nextDepthIndex == 0 {
+                        burst.writer.addWarning("no frame in the burst carried depth")
+                    }
+                    if !burst.stillInFlight {
+                        finish(burst)
+                    }
+                    // Otherwise stillArrived() finishes.
+                } else if !burst.stillInFlight,
+                          judge.wantsStill(count: burst.stillsRequested,
+                                           sinceLast: frame.timestamp - burst.lastStillRequest) {
+                    requestStill(for: burst, at: frame.timestamp)
+                }
+                return
+            }
+            // A fixed burst: the judge only watched. Carry on as before.
+        }
+
         let elapsed = frame.timestamp - start
         if elapsed >= burst.duration {
             burst.recording = false
+            burst.endedBy = "fixedBurst"
             if burst.nextDepthIndex == 0 {
                 burst.writer.addWarning("no frame in the burst carried depth")
             }
@@ -362,6 +491,29 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     }
 
     // MARK: Helpers
+
+    /// Delegate queue. Samples the frame's depth and brightness; a few thousand
+    /// pixels in all.
+    private func makeReading(frame: ARFrame, depthData: ARDepthData?, trackingNormal: Bool) -> FrameReading {
+        FrameReading(timestamp: frame.timestamp,
+                     trackingNormal: trackingNormal,
+                     exposure: frame.camera.exposureDuration,
+                     focalVideoPixels: frame.camera.intrinsics.columns.0.x,
+                     motion: motionTracker.now,
+                     depth: depthData.flatMap { ScanMeasure.depth($0.depthMap, confidence: $0.confidenceMap) },
+                     light: ScanMeasure.light(frame.capturedImage))
+    }
+
+    /// Delegate queue. Sends a snapshot to the screen if it changed, at most
+    /// about fifteen times a second.
+    private func publishScan(_ snapshot: ScanSnapshot, at time: TimeInterval) {
+        guard snapshot != lastScanSnapshot else { return }
+        guard time - lastScanPublish >= 0.066 || time < lastScanPublish else { return }
+        lastScanPublish = time
+        lastScanSnapshot = snapshot
+        let onScan = self.onScan
+        DispatchQueue.main.async { onScan?(snapshot) }
+    }
 
     private func publishStatus(tracking: String, depthSize: String?, center: Float?) {
         var status = LiveStatus(source: .arkit)

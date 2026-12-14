@@ -312,6 +312,15 @@ haptic tap end the scan. At the time limit the scan ends with what it has
 and the verdict says what was missing. The sharpest still becomes the page
 photo, not the first.
 
+*Built 2026-12-14, untried on a phone.* Two modes, switchable at any time:
+**Scan** (the above) and **Manual** (every setting by hand; the fixed burst
+or a self-ending scan with its limit varied). Every scan is kept and
+uploaded in both, with a `scan` block in `capture.json` for tuning. Not yet
+as designed: "page found" is depth in the middle of the view, not an
+outline; "sharp" is estimated from motion, not focus; a bent page holds the
+scan for a second view for 2 s only, unless "Sharpen creases" is on. All
+thresholds are guesses. See `docs/DEVELOPING.md`.
+
 ### Phase 2 — Harder paper, better files (v2)
 
 - Tier 3 flattening.

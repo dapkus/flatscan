@@ -140,6 +140,23 @@ The app also writes these. Readers may use them but must not need them.
 - Depth frame: `trackingStateReason`, `exposureDuration`, `depthFiltered`,
   `depthAccuracy`, `depthQuality`.
 - Still: `inverseLensDistortionLookup`, `trackingState`, `exposureDuration`.
+- Still (ARKit): `motion` (`angularDegreesPerSecond`, `translationMMPerSecond`,
+  and `blurPixels`, the estimated smear in the photo's own pixels),
+  `scanSeconds` (time from the scan's start) and `checksMet` (names of the
+  checks met by then).
+- Top level (ARKit): `scan`, how the scan went. `mode` is "auto" or "manual";
+  `endWhenGood` says whether the scan ended itself (then `maxSeconds` and
+  `steadyOnlyStills` are given) or was a fixed burst. `durationSeconds`;
+  `endedBy` ("good", "timeLimit", "user", "fixedBurst", "interrupted");
+  `checks` (for each of `page`, `steady`, `depth`, `secondView`, `light`:
+  `required`, `met`, `firstMetSeconds`); `missing`; `cues` (each line shown,
+  with its time); `bestStillIndex`; `planeResidualMM` and `nonFlat`;
+  `thresholds`. `settings` gains `scanMode`, `scanUntilGood` and
+  `steadyOnlyStills`; when the scan ended itself, `settings.burstSeconds` is
+  the time limit.
+- Top level: `bestStillIndex`, the photo taken with the least motion, written
+  when the scan ended itself. The app flattens from it; without it, from the
+  first photo.
 
 ## Size
 

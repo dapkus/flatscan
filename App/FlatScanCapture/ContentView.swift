@@ -96,9 +96,15 @@ struct ContentView: View {
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .background(Color.black)
-                .overlay(alignment: .center) { crosshair }
+                .overlay(alignment: .center) {
+                    // The cross marks where the Details' depth is read; a scan
+                    // that ends itself has no use for it.
+                    if !model.scanEndsItself || model.showDetails { crosshair }
+                }
                 .overlay(alignment: .topLeading) { statusOverlay }
-                .overlay(alignment: .bottom) { distanceGuide }
+                .overlay(alignment: .bottom) {
+                    if model.scanEndsItself { scanGuide } else { distanceGuide }
+                }
 
             ScrollView {
                 VStack(spacing: 10) {
@@ -149,7 +155,9 @@ struct ContentView: View {
                 }
             }
             if model.isCapturing {
-                Text("Recording… \(model.progress) frames")
+                if details || !model.scanEndsItself {
+                    Text("Recording… \(model.progress) frames")
+                }
             } else if details, let name = model.lastCaptureName {
                 Text("Last: \(name) (\(model.lastCaptureSummary))")
                 ForEach(shownWarnings.indices, id: \.self) { index in
@@ -166,6 +174,11 @@ struct ContentView: View {
             }
             if let error = model.captureError {
                 Text(error).foregroundStyle(.orange)
+            }
+            if let note = model.scanNote, !model.isCapturing {
+                Text(note)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let flattenStatus = model.flattenStatus, details || model.flattenStatusIsError {
                 Text(flattenStatus)
@@ -223,6 +236,47 @@ struct ContentView: View {
         }
     }
 
+    /// Bottom of the camera view for a scan that ends itself: one cue, and a
+    /// light for each check. Before the shutter the lights show the checks as
+    /// they are this instant; during a scan, the scan's own.
+    private var scanGuide: some View {
+        let scan = model.scan
+        return VStack(spacing: 6) {
+            if model.scanTick {
+                Label("Good scan", systemImage: "checkmark.circle.fill")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.green)
+            } else if let cue = scan.cue {
+                Text(cue)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white)
+            } else {
+                Text(model.isCapturing ? "Scanning…" : "Ready")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white)
+            }
+            HStack(spacing: 16) {
+                ForEach(ScanCheck.allCases, id: \.self) { check in
+                    Image(systemName: check.symbol)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(scanLightColor(check, in: scan))
+                        .accessibilityLabel(check.title + (scan.met.contains(check) ? ": met" : ": not met"))
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Color.black.opacity(0.65))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .padding(8)
+    }
+
+    /// Green when met; white when waited for; dim when the scan does not need it.
+    private func scanLightColor(_ check: ScanCheck, in scan: ScanSnapshot) -> Color {
+        if scan.met.contains(check) { return Color.green }
+        return scan.required.contains(check) ? Color.white : Color.white.opacity(0.35)
+    }
+
     // Bands: under 0.25 m (10 in) too close, over 0.5 m (20 in) too far,
     // 12–16 in best.
     private static let tooCloseMeters: Float = 0.25
@@ -262,11 +316,10 @@ struct ContentView: View {
 
     private var controls: some View {
         Group {
-            Picker("Mode", selection: Binding(
-                get: { model.mode },
-                set: { model.setMode($0) })
-            ) {
-                ForEach(CaptureMode.allCases) { mode in
+            // "Scan": the scan as a user gets it. "Manual": every setting by
+            // hand. Every scan is kept and uploaded in both.
+            Picker("Scan mode", selection: $model.scanMode) {
+                ForEach(ScanMode.allCases) { mode in
                     Text(mode.title).tag(mode)
                 }
             }
@@ -300,8 +353,45 @@ struct ContentView: View {
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
 
+            if model.scanMode == .manual {
+                manualControls
+            }
+        }
+        .font(.callout)
+    }
+
+    /// Everything that can be varied by hand. Shown in manual mode only.
+    @ViewBuilder
+    private var manualControls: some View {
+            Picker("Mode", selection: Binding(
+                get: { model.mode },
+                set: { model.setMode($0) })
+            ) {
+                ForEach(CaptureMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .disabled(model.isCapturing)
+
             switch model.mode {
             case .arkit:
+                Toggle("End the scan when it is good", isOn: $model.manualEndWhenGood)
+                    .disabled(model.isCapturing)
+                if model.manualEndWhenGood {
+                    HStack {
+                        Text("Time limit")
+                        Picker("Time limit", selection: $model.manualMaxSeconds) {
+                            ForEach(AppModel.scanTimeLimits, id: \.self) { seconds in
+                                Text(String(format: "%g s", seconds)).tag(seconds)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    .disabled(model.isCapturing)
+                    Toggle("Photos at steady moments only", isOn: $model.manualSteadyOnlyStills)
+                        .disabled(model.isCapturing)
+                }
                 HStack {
                     Text("Burst")
                     Picker("Burst", selection: $model.burstSeconds) {
@@ -311,6 +401,7 @@ struct ContentView: View {
                     }
                     .pickerStyle(.segmented)
                 }
+                .disabled(model.isCapturing || model.manualEndWhenGood)
                 HStack {
                     Text("Stills")
                     Picker("Stills", selection: $model.stillsMode) {
@@ -320,7 +411,7 @@ struct ContentView: View {
                     }
                     .pickerStyle(.segmented)
                 }
-                .disabled(model.isCapturing)
+                .disabled(model.isCapturing || model.manualEndWhenGood)
                 Toggle("Smoothed depth (default: raw)", isOn: Binding(
                     get: { model.smoothedDepth },
                     set: { model.setSmoothedDepth($0) }))
@@ -345,8 +436,6 @@ struct ContentView: View {
 
             s3Row
             Toggle("Delete from phone once uploaded (keeps the newest)", isOn: $model.deleteAfterUpload)
-        }
-        .font(.callout)
     }
 
     private var shutterRow: some View {
@@ -359,17 +448,39 @@ struct ContentView: View {
             } label: {
                 ZStack {
                     Circle()
-                        .fill(model.canCapture ? Color.red : Color.gray)
+                        .fill(model.canCapture || model.canEndScan ? Color.red : Color.gray)
                         .frame(width: 72, height: 72)
-                    // Too close: a heavy red ring and a warning sign. The
-                    // button still works; the capture records a warning.
-                    Circle()
-                        .stroke(tooClose ? Color.red : Color.primary, lineWidth: tooClose ? 8 : 3)
-                        .frame(width: tooClose ? 90 : 82, height: tooClose ? 90 : 82)
-                    if model.isCapturing {
+                    if model.scanEndsItself {
+                        // A ring that fills as the checks are met.
+                        Circle()
+                            .stroke(Color.primary.opacity(0.25), lineWidth: 6)
+                            .frame(width: 86, height: 86)
+                        Circle()
+                            .trim(from: 0, to: CGFloat(model.scan.fraction))
+                            .stroke(Color.green, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .frame(width: 86, height: 86)
+                            .animation(.easeOut(duration: 0.15), value: model.scan.fraction)
+                    } else {
+                        // Too close: a heavy red ring and a warning sign. The
+                        // button still works; the capture records a warning.
+                        Circle()
+                            .stroke(tooClose ? Color.red : Color.primary, lineWidth: tooClose ? 8 : 3)
+                            .frame(width: tooClose ? 90 : 82, height: tooClose ? 90 : 82)
+                    }
+                    if model.scanTick {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 30, weight: .bold))
+                            .foregroundStyle(.white)
+                    } else if model.canEndScan {
+                        // A second tap ends the scan early.
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 24))
+                            .foregroundStyle(.white)
+                    } else if model.isCapturing {
                         ProgressView()
                             .tint(.white)
-                    } else if tooClose {
+                    } else if tooClose, !model.scanEndsItself {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 30))
                             .foregroundStyle(.white)
@@ -378,8 +489,8 @@ struct ContentView: View {
                 // Fixed size, so the layout does not shift with the ring.
                 .frame(width: 98, height: 98)
             }
-            .disabled(!model.canCapture)
-            .accessibilityLabel("Shutter")
+            .disabled(!(model.canCapture || model.canEndScan))
+            .accessibilityLabel(model.canEndScan ? "End scan" : "Shutter")
 
             Color.clear
                 .frame(maxWidth: .infinity, maxHeight: 1)

@@ -184,6 +184,11 @@ struct StillRecord: Codable {
     var inverseLensDistortionLookup: [Float]?
     var trackingState: String?
     var exposureDuration: Double?
+    /// ARKit: how the phone was moving when the photo was taken,
+    /// seconds from the scan's start, and the checks that were met by then.
+    var motion: StillMotionRecord?
+    var scanSeconds: Double?
+    var checksMet: [String]?
 
     init(index: Int,
          timestamp: Double,
@@ -224,7 +229,63 @@ struct StillRecord: Codable {
         try c.encodeIfPresent(inverseLensDistortionLookup, forKey: .inverseLensDistortionLookup)
         try c.encodeIfPresent(trackingState, forKey: .trackingState)
         try c.encodeIfPresent(exposureDuration, forKey: .exposureDuration)
+        try c.encodeIfPresent(motion, forKey: .motion)
+        try c.encodeIfPresent(scanSeconds, forKey: .scanSeconds)
+        try c.encodeIfPresent(checksMet, forKey: .checksMet)
     }
+}
+
+/// How the phone was moving when a photo was taken, from the motion tracking
+/// of the video frames nearest in time.
+struct StillMotionRecord: Codable {
+    var angularDegreesPerSecond: Double
+    var translationMMPerSecond: Double
+    /// Estimated smear in the photo, in its own pixels, over the exposure.
+    var blurPixels: Double
+}
+
+/// One check of a "scan until good" scan.
+struct ScanCheckRecord: Codable {
+    var name: String
+    /// Whether the scan waited for it at the end.
+    var required: Bool
+    var met: Bool
+    /// Seconds from the scan's start to when it was first met, if ever.
+    var firstMetSeconds: Double?
+}
+
+struct ScanCueRecord: Codable {
+    var seconds: Double
+    var text: String
+}
+
+/// Extra, non-core block: how a "scan until good" scan went. For tuning the
+/// thresholds from uploaded captures. The flattener reads `bestStillIndex` only.
+struct ScanRecord: Codable {
+    /// "auto": the scan as a user gets it. "manual": settings varied by hand.
+    var mode: String
+    /// False for a fixed burst; the checks are then recorded but decided nothing.
+    var endWhenGood: Bool
+    /// Only when `endWhenGood`: the time limit, and whether photos were taken
+    /// at steady moments only.
+    var maxSeconds: Double?
+    var steadyOnlyStills: Bool?
+    var durationSeconds: Double
+    /// "good", "timeLimit", "user", "fixedBurst" or "interrupted".
+    var endedBy: String
+    var checks: [ScanCheckRecord]
+    /// Names of the required checks not met at the end.
+    var missing: [String]
+    var cues: [ScanCueRecord]
+    /// The photo taken with the least motion. When the scan ended itself the
+    /// page is made from it (see the manifest's `bestStillIndex`).
+    var bestStillIndex: Int?
+    /// Median distance of the surface from one plane while scanning, mm, and
+    /// whether that counted as "not flat".
+    var planeResidualMM: Double?
+    var nonFlat: Bool?
+    /// The thresholds in force, by name.
+    var thresholds: [String: Double]
 }
 
 /// Extra, non-core block recording how the capture was taken.
@@ -237,6 +298,11 @@ struct CaptureSettingsRecord: Codable {
     /// ARKit: which high-resolution stills were kept: "first",
     /// "firstAndLast" or "all".
     var stillsMode: String?
+    /// ARKit: "auto" or "manual", and whether the scan ended itself; if it
+    /// did, `burstSeconds` is the time limit, not the length.
+    var scanMode: String?
+    var scanUntilGood: Bool?
+    var steadyOnlyStills: Bool?
 }
 
 /// Extra, non-core block of numbers measured over the capture.
@@ -279,6 +345,11 @@ struct CaptureManifest: Codable {
     var appBuild: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
     var sharpenCreases: Bool? = UserDefaults.standard.bool(forKey: "finePass")
     var ironWrinkles: Bool? = UserDefaults.standard.bool(forKey: "ironWrinkles")
+
+    /// ARKit captures. `bestStillIndex` repeats `scan.bestStillIndex` at the
+    /// top level, where the flattener looks for it, when the scan ended itself.
+    var scan: ScanRecord? = nil
+    var bestStillIndex: Int? = nil
 }
 
 // MARK: - Writer
@@ -291,6 +362,8 @@ struct CaptureResult {
     var warnings: [String]
     /// Set when capture.json itself could not be written.
     var error: String?
+    /// "Scan until good" only.
+    var scan: ScanRecord? = nil
 }
 
 enum CaptureWriterError: Error, LocalizedError {
@@ -442,6 +515,14 @@ final class CaptureWriter {
         queue.async { self.warnings.append(text) }
     }
 
+    /// Stores how a "scan until good" scan went. Call before `finish`.
+    func setScan(_ scan: ScanRecord) {
+        queue.async {
+            guard !self.finished else { return }
+            self.manifest.scan = scan
+        }
+    }
+
     /// Writes capture.json after everything queued so far. `completion` runs
     /// on the writer queue. Later calls to the writer are ignored.
     func finish(completion: @escaping (CaptureResult) -> Void) {
@@ -452,6 +533,16 @@ final class CaptureWriter {
             self.manifest.stills.sort { $0.index < $1.index }
             // May add warnings, so it comes before they are stored.
             self.manifest.stats = self.measureCapture()
+            // The best photo, if it was written (a photo that failed to encode is
+            // dropped). The flattener is pointed at it only when the scan ended
+            // itself; a fixed burst is flattened from its first photo, as before.
+            if let scan = self.manifest.scan, let best = scan.bestStillIndex {
+                if self.manifest.stills.contains(where: { $0.index == best }) {
+                    if scan.endWhenGood { self.manifest.bestStillIndex = best }
+                } else {
+                    self.manifest.scan?.bestStillIndex = nil
+                }
+            }
             self.manifest.warnings = self.warnings.isEmpty ? nil : self.warnings
 
             var failure: String?
@@ -474,7 +565,8 @@ final class CaptureWriter {
                 depthFrameCount: self.manifest.depthFrames.count,
                 stillCount: self.manifest.stills.count,
                 warnings: self.warnings,
-                error: failure))
+                error: failure,
+                scan: self.manifest.scan))
         }
     }
 
