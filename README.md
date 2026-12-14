@@ -222,4 +222,4 @@ Tanguy Magne and Olga Sorkine-Hornung (MIT). See
 [THIRD_PARTY.md](THIRD_PARTY.md). The launch screen is drawn after Edwin
 Abbott's *Flatland* (1884).
 
-Licence: to be decided.
+Licence: [PolyForm Strict 1.0.0](LICENSE.md). The source may be read and the app used for noncommercial purposes; it may not be distributed or changed. See [NOTICE.md](NOTICE.md), which also says whom to ask for other terms.
