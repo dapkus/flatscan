@@ -18,7 +18,7 @@ struct FlatScanCaptureApp: App {
                     }
                 }
                 .task {
-                    // Long enough for one sweep of the laser, no longer.
+                    // Long enough to be seen, no longer.
                     try? await Task.sleep(nanoseconds: 1_300_000_000)
                     withAnimation(.easeOut(duration: 0.35)) { launching = false }
                 }

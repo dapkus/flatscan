@@ -1,40 +1,33 @@
-// What shows while the app starts: the system's launch picture, carried on
-// with a laser sweeping the page. The picture and the colour are the same
-// ones the system shows first (project.yml, UILaunchScreen), in the same
-// place, so the change from one to the other is not seen.
+// What shows while the app starts: the system's launch picture, held a moment
+// longer with a line under it, then faded to the camera. The picture and the
+// colour are the ones the system shows first (project.yml, UILaunchScreen),
+// in the same place, so the change from one to the other is not seen.
+//
+// The picture: a folded sheet in space, read by a line of light, and the same
+// sheet flat on the plane below, among the plane's own people. After Edwin
+// Abbott's Flatland (1884), whose line is under it.
 
 import SwiftUI
 
 struct LaunchView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var swept = false
+    @State private var shown = false
 
     var body: some View {
         ZStack {
             Color("LaunchBackground").ignoresSafeArea()
             Image("Launch")
-                .overlay {
-                    // A bright line crossing the page at the foot of the picture.
-                    GeometryReader { box in
-                        Capsule()
-                            .fill(Color(red: 0.49, green: 1, blue: 0.70))
-                            .frame(width: 3, height: box.size.height * 0.17)
-                            .shadow(color: Color(red: 0.49, green: 1, blue: 0.70), radius: 6)
-                            .position(x: box.size.width * (swept ? 0.80 : 0.22), y: box.size.height * 0.75)
-                            .opacity(reduceMotion ? 0 : 0.9)
-                    }
-                }
                 .accessibilityHidden(true)
         }
         .overlay(alignment: .bottom) {
-            Text("Warming up the lasers…")
-                .font(.footnote.monospaced())
-                .foregroundStyle(.white.opacity(0.7))
-                .padding(.bottom, 48)
+            Text("Upward, not Northward.")
+                .font(.footnote.italic())
+                .fontDesign(.serif)
+                .foregroundStyle(.white.opacity(0.6))
+                .opacity(shown ? 1 : 0)
+                .padding(.bottom, 56)
         }
         .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 1.1)) { swept = true }
+            withAnimation(.easeIn(duration: 0.5)) { shown = true }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("FlatScan is starting")
