@@ -304,6 +304,10 @@ Until then the app is for personal use, installed through TestFlight.
 
 - Accessibility pass, localization hooks, App Store assets, privacy labels.
 - TestFlight round with other people's mail.
+- Licences before any paid release: UVDoc's code and weights are MIT, but
+  its training data carries third-party terms (DTD textures, Doc3D
+  sources). Check those terms, or retrain on clean data. Do the same for
+  any model added later.
 
 ## Testing
 
