@@ -325,6 +325,20 @@ Either way:
   read by itself, and its lines are merged by the same rules (`pass` 2). At
   most six blocks and six seconds. `ocr.json` (version 3) records the blocks
   and how many lines they gave under `smallPrint`.
+- Skipped lines are read back. Vision now and then skips a whole clean
+  line, and reading the same picture again does not bring it back; reading
+  the line's own strip does. `LineRecovery.swift` (pixels and boxes only, no
+  Vision, builds on Linux) finds ink that no line covers: darker than its
+  surroundings, ruled lines removed, each read line masked along its own
+  corners with a margin, then letter-sized pieces grouped by baseline (four
+  or more, spanning four line heights). Each row is cut across the whole
+  column of print with a line height of margin, bordered in the paper's own
+  colour, and read alone; a row that gives nothing is read once more at
+  1.5×. A reading is added (`pass` 3) only if it has three letters or
+  digits, is not already in the text, has no letters from outside ASCII and
+  no "|", and holds an English word or mostly digits. At most twelve rows
+  and three seconds. `ocr.json` (version 4) records the search under
+  `missingLines`, and each line's own `corners`.
 - The way up is picked by a quick look at a small copy at all four quarter
   turns. Vision reads upside-down print, so the score also weighs which way
   each line runs; "no turn" stays unless another turn wins by 15%. The four

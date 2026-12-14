@@ -33,8 +33,14 @@ struct TextLine: Codable {
     var box: TextBox
     /// Which reading of the picture this line was kept from: 0 the first, at
     /// full size; 1 the second, at nine tenths; 2 the second look at a block
-    /// of small print. Absent in files from version 1.
+    /// of small print; 3 a line the readings skipped, read back from its own
+    /// strip. Absent in files from version 1.
     var pass: Int?
+    /// The line's own four corners where Vision gave them: x then y of the
+    /// top left, top right, bottom right and bottom left, in fractions of
+    /// the turned picture from its top left. A slanted line's box is tall;
+    /// its corners follow the slant. Absent before version 4.
+    var corners: [Double]?
 }
 
 /// The count for one picture.
@@ -96,6 +102,27 @@ struct SmallPrintLook: Codable {
     var seconds: Double
 }
 
+/// The search for lines the readings skipped. Vision now and then skips a
+/// whole clean line, and reading the same picture again does not bring it
+/// back; reading the line's own strip does.
+struct MissingLinesLook: Codable {
+    /// The line height the search worked with, in pixels of the page.
+    var lineHeightPixels: Double
+    /// The search ran on a grey copy this many times the page's size.
+    var workScale: Double
+    /// Rows of uncovered, letter-like ink found, and those read (the rest
+    /// fell to the limits).
+    var rowsFound: Int
+    var rowsRead: Int
+    /// Rows read a second time, larger, because the first gave nothing.
+    var retries: Int
+    /// Readings turned away: already in the text, or not like text.
+    var turnedAway: Int
+    /// The lines added. They are in `lines` too, with `pass` 3.
+    var added: [TextLine]
+    var seconds: Double
+}
+
 /// How well the page read at one quarter turn, in the quick look that picks
 /// the way up.
 struct TurnScore: Codable {
@@ -114,8 +141,8 @@ struct TurnScore: Codable {
 
 /// What `ocr.json` holds.
 struct TextReading: Codable {
-    var version = 3
-    var engine = "Apple Vision VNRecognizeTextRequest, accurate, language correction on; readings at two sizes merged line by line; blocks of small print read again alone"
+    var version = 4
+    var engine = "Apple Vision VNRecognizeTextRequest, accurate, language correction on; readings at two sizes merged line by line; blocks of small print read again alone; skipped lines read back from their own strips"
     var revision: Int
     /// The merged text's count for the flattened picture. Its lines follow.
     /// `seconds` covers everything: the quick look, both readings, the merge.
@@ -136,6 +163,9 @@ struct TextReading: Codable {
     /// The second look at small print. Absent before version 3, and when the
     /// page had no small print or there was no time.
     var smallPrint: SmallPrintLook?
+    /// The search for skipped lines. Absent before version 4, and when no
+    /// uncovered print was found or there was no time.
+    var missingLines: MissingLinesLook?
 
     /// The text in reading order. Pieces on one row are joined on one line.
     var plainText: String {
@@ -153,6 +183,9 @@ struct TextReading: Codable {
         }
         if let smallPrint, smallPrint.linesKept > 0 {
             words += String(format: "; a closer look at small print gave %d", smallPrint.linesKept)
+        }
+        if let missingLines, !missingLines.added.isEmpty {
+            words += String(format: "; %d skipped lines read back", missingLines.added.count)
         }
         if let other = others.first {
             words += String(format: " (%@: %d words, %.2f", other.source, other.words, other.meanConfidence)
@@ -210,6 +243,21 @@ enum TextReader {
     private static let blockGapLinesDown = 1.0
     private static let blockGapLinesAcross = 3.0
 
+    /// The search for skipped lines works on a grey copy in which a line is
+    /// about this many pixels high.
+    private static let recoveryLineHeight = 12.0
+    /// At most this many rows are read back, and none is begun after this
+    /// many seconds.
+    private static let recoveryRowsMost = 12
+    private static let recoveryBudget = 3.0
+    /// The search is skipped with less than this much of the caller's time left.
+    private static let recoveryNeeds = 4.0
+    /// A reading is kept when its middle lies in the row, give or take this
+    /// much of a line height.
+    private static let recoverySlack = 0.3
+    /// A row that gives nothing is read once more at this size.
+    private static let recoveryRetryScale = 1.5
+
     struct PictureReading {
         var totals: TextTotals
         var lines: [TextLine]
@@ -217,6 +265,7 @@ enum TextReader {
         var passes: [TextPass]
         var orientation: [TurnScore]?
         var smallPrint: SmallPrintLook?
+        var missingLines: MissingLinesLook?
     }
 
     /// Reads one picture file. Blocks; call it off the main thread. Nil if
@@ -229,7 +278,8 @@ enum TextReader {
     /// small print is cut out and read again alone.
     static func read(pictureAt url: URL, turns fixedTurns: Int? = nil,
                      secondReading: () -> Bool = { true },
-                     smallPrintLook: () -> Bool = { true }) -> PictureReading? {
+                     smallPrintLook: () -> Bool = { true },
+                     lineRecovery: () -> Bool = { true }) -> PictureReading? {
         let started = ProcessInfo.processInfo.systemUptime
         let name = url.lastPathComponent
         var result: PictureReading?
@@ -274,6 +324,12 @@ enum TextReader {
                 merged = result.lines
                 look = result.look
             }
+            var recovery: MissingLinesLook?
+            if lineRecovery() {
+                let result = recoverLines(image, turnsClockwise: turns, lines: merged, goOn: lineRecovery)
+                merged = result.lines
+                recovery = result.look
+            }
             for index in passes.indices {
                 passes[index].linesKept = merged.filter { ($0.pass ?? 0) == index }.count
             }
@@ -282,7 +338,8 @@ enum TextReader {
             let seconds = ProcessInfo.processInfo.systemUptime - started
             let totals = makeTotals(ordered, source: name, seconds: seconds, turns: turns)
             result = PictureReading(totals: totals, lines: ordered, revision: first.revision,
-                                    passes: passes, orientation: scores, smallPrint: look)
+                                    passes: passes, orientation: scores, smallPrint: look,
+                                    missingLines: recovery)
         }
         return result
     }
@@ -308,7 +365,8 @@ enum TextReader {
 
         guard let main = read(pictureAt: captureFolder.appendingPathComponent(flattened),
                               secondReading: { secondsLeft() > secondReadingNeeds && stillWanted() },
-                              smallPrintLook: { secondsLeft() > smallPrintNeeds && stillWanted() }) else {
+                              smallPrintLook: { secondsLeft() > smallPrintNeeds && stillWanted() },
+                              lineRecovery: { secondsLeft() > recoveryNeeds && stillWanted() }) else {
             return nil
         }
         var others: [TextTotals] = []
@@ -319,7 +377,8 @@ enum TextReader {
             // One reading, the same way up as the flattened picture.
             if fm.fileExists(atPath: plainURL.path),
                let other = read(pictureAt: plainURL, turns: main.totals.turnsClockwise,
-                                secondReading: { false }, smallPrintLook: { false }) {
+                                secondReading: { false }, smallPrintLook: { false },
+                                lineRecovery: { false }) {
                 others.append(other.totals)
                 passes.append(contentsOf: other.passes.map { pass -> TextPass in
                     var counted = pass
@@ -334,7 +393,8 @@ enum TextReader {
         guard stillWanted() else { return nil }
         let reading = TextReading(revision: main.revision, totals: main.totals, others: others,
                                   lines: main.lines, passes: passes, orientation: main.orientation,
-                                  plainOnly: plainOnly, smallPrint: main.smallPrint)
+                                  plainOnly: plainOnly, smallPrint: main.smallPrint,
+                                  missingLines: main.missingLines)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
@@ -405,13 +465,16 @@ enum TextReader {
             if text.isEmpty { continue }
             // Vision measures from the bottom left; we keep the top left.
             let box = observation.boundingBox
-            let line = TextLine(text: text,
+            var line = TextLine(text: text,
                                 confidence: Double(candidate.confidence),
                                 box: TextBox(x: Double(box.minX), y: Double(1 - box.maxY),
                                              width: Double(box.width), height: Double(box.height)),
                                 pass: nil)
             var run: (dx: Double, dy: Double)?
             if let corners = try? candidate.boundingBox(for: string.startIndex..<string.endIndex) {
+                // Vision's y runs upward; ours runs downward.
+                line.corners = [corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft]
+                    .flatMap { [Double($0.x), 1 - Double($0.y)] }
                 let dx = Double(corners.topRight.x - corners.topLeft.x) * turnedWidth
                 // Vision's y runs upward; ours runs downward.
                 let dy = -Double(corners.topRight.y - corners.topLeft.y) * turnedHeight
@@ -690,6 +753,14 @@ enum TextReader {
                 width: box.width * block.width, height: box.height * block.height)
     }
 
+    /// Corners given in fractions of a block, as corners of the whole picture.
+    static func pageCorners(of corners: [Double]?, inBlock block: TextBox) -> [Double]? {
+        guard let corners, corners.count == 8 else { return nil }
+        return corners.enumerated().map { index, value in
+            index % 2 == 0 ? block.x + value * block.width : block.y + value * block.height
+        }
+    }
+
     /// Cuts each block of small print out of the picture, reads it alone, and
     /// merges what it gives into `lines` by the same rules as a second
     /// reading: a line replaces the one it lies on only when Vision is surer
@@ -739,6 +810,7 @@ enum TextReader {
                     if touchesTop || touchesBottom { continue }
                     var placed = line
                     placed.box = pageBox(of: line.box, inBlock: cut)
+                    placed.corners = pageCorners(of: line.corners, inBlock: cut)
                     fresh.append(placed)
                 }
                 merged = merge(merged, with: fresh, pass: 2)
@@ -750,6 +822,196 @@ enum TextReader {
                                   blocksFound: found.count, blocks: done,
                                   linesKept: merged.filter { $0.pass == 2 }.count,
                                   seconds: ProcessInfo.processInfo.systemUptime - started)
+        return (merged, look)
+    }
+
+    // MARK: Lines the readings skipped
+
+    /// A grey copy of the stored picture, `scale` of its size, top row first.
+    private static func greyCopy(_ image: CGImage, scale: Double) -> (pixels: [UInt8], width: Int, height: Int)? {
+        let width = Int((Double(image.width) * scale).rounded())
+        let height = Int((Double(image.height) * scale).rounded())
+        guard width > 8, height > 8 else { return nil }
+        var pixels = [UInt8](repeating: 255, count: width * height)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height,
+                                          bitsPerComponent: 8, bytesPerRow: width,
+                                          space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        return drawn ? (pixels, width, height) : nil
+    }
+
+    /// The piece with a border `pad` pixels wide all round, in the paper's
+    /// own colour: the middle value of each of red, green and blue over the
+    /// piece. A white border on grey paper made Vision read nothing.
+    private static func padded(_ piece: CGImage, by pad: Int) -> CGImage? {
+        // The colour, from a small copy.
+        let sampleWidth = min(piece.width, 256)
+        let sampleHeight = max(1, min(piece.height, Int((Double(piece.height) * Double(sampleWidth) / Double(piece.width)).rounded())))
+        var sample = [UInt8](repeating: 255, count: sampleWidth * sampleHeight * 4)
+        let space = CGColorSpaceCreateDeviceRGB()
+        let sampled = sample.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: sampleWidth, height: sampleHeight,
+                                          bitsPerComponent: 8, bytesPerRow: sampleWidth * 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            context.draw(piece, in: CGRect(x: 0, y: 0, width: sampleWidth, height: sampleHeight))
+            return true
+        }
+        var paper: [CGFloat] = [1, 1, 1]
+        if sampled {
+            for channel in 0..<3 {
+                var counts = [Int](repeating: 0, count: 256)
+                for index in stride(from: channel, to: sample.count, by: 4) { counts[Int(sample[index])] += 1 }
+                var seen = 0
+                let half = sampleWidth * sampleHeight / 2
+                for value in 0..<256 {
+                    seen += counts[value]
+                    if seen > half {
+                        paper[channel] = CGFloat(value) / 255
+                        break
+                    }
+                }
+            }
+        }
+        let width = piece.width + 2 * pad
+        let height = piece.height + 2 * pad
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.setFillColor(red: paper[0], green: paper[1], blue: paper[2], alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.interpolationQuality = .none
+        context.draw(piece, in: CGRect(x: pad, y: pad, width: piece.width, height: piece.height))
+        return context.makeImage()
+    }
+
+    /// True for an English word, by the phone's own word list; by a rough
+    /// rule when the phone has none.
+    private static func wordTest() -> (String) -> Bool {
+        let checker = UITextChecker()
+        let language = UITextChecker.availableLanguages.first { $0 == "en_US" }
+            ?? UITextChecker.availableLanguages.first { $0.hasPrefix("en") }
+        guard let language else { return LineRecovery.roughWord }
+        return { word in
+            let range = NSRange(location: 0, length: (word as NSString).length)
+            let missed = checker.rangeOfMisspelledWord(in: word, range: range, startingAt: 0,
+                                                       wrap: false, language: language)
+            return missed.location == NSNotFound
+        }
+    }
+
+    /// Looks for print that no line covers, reads each such row alone, and
+    /// adds what is new. Nothing already in `lines` is changed or removed.
+    ///
+    /// The search is `LineRecovery`'s: ink that stands apart from the lines
+    /// read, in letter-sized pieces on one baseline. Each row is cut across
+    /// the whole column of print with a line height of margin, bordered in
+    /// the paper's colour, and read; only readings whose middle lies in the
+    /// row are kept. A reading joins the text when it is not there already
+    /// and looks like text.
+    private static func recoverLines(_ image: CGImage, turnsClockwise: Int, lines: [TextLine],
+                                     goOn: () -> Bool) -> (lines: [TextLine], look: MissingLinesLook?) {
+        let started = ProcessInfo.processInfo.systemUptime
+        let odd = ((turnsClockwise % 2) + 2) % 2 == 1
+        let turnedWidth = Double(odd ? image.height : image.width)
+        let turnedHeight = Double(odd ? image.width : image.height)
+        // Line height on the page: the low quarter of the heights of lines
+        // that hold real text.
+        let real = lines.filter { LineRecovery.lettersAndDigits($0.text) >= 3 }
+        guard let fullHeight = LineRecovery.quartile(real.map { $0.box.height * turnedHeight }),
+              fullHeight >= 6 else { return (lines, nil) }
+        let scale = min(1, recoveryLineHeight / fullHeight)
+        guard let stored = greyCopy(image, scale: scale) else { return (lines, nil) }
+        let grey = LineRecovery.turned(stored.pixels, width: stored.width, height: stored.height,
+                                       turnsClockwise: turnsClockwise)
+        let w = Double(grey.width), h = Double(grey.height)
+        let marks = lines.map { line -> LineRecovery.Mark in
+            var corners: [LineRecovery.Point]?
+            if let c = line.corners, c.count == 8 {
+                corners = (0..<4).map { LineRecovery.Point(x: c[2 * $0] * w, y: c[2 * $0 + 1] * h) }
+            }
+            return LineRecovery.Mark(x: line.box.x * w, y: line.box.y * h,
+                                     width: line.box.width * w, height: line.box.height * h, corners: corners)
+        }
+        guard let found = LineRecovery.find(grey: grey.pixels, width: grey.width, height: grey.height,
+                                            marks: marks, heights: real.map { $0.box.height * h }),
+              !found.rows.isEmpty else { return (lines, nil) }
+
+        let isWord = wordTest()
+        var already = LineRecovery.plain(lines.map { $0.text }.joined(separator: " "))
+        var merged = lines
+        var added: [TextLine] = []
+        var rowsRead = 0, retries = 0, turnedAway = 0
+        let lineHeight = found.lineHeight
+        // The column of print, in fractions of the turned picture.
+        let columnLeft = found.columnLeft / w
+        let columnRight = found.columnRight / w
+        for row in found.rows {
+            if rowsRead >= recoveryRowsMost { break }
+            if ProcessInfo.processInfo.systemUptime - started > recoveryBudget || !goOn() { break }
+            autoreleasepool {
+                // The strip, in the turned picture, then as stored pixels.
+                let top = max(0, (row.y0 - lineHeight) / h)
+                let bottom = min(1, (row.y1 + lineHeight) / h)
+                let strip = TextBox(x: columnLeft, y: top, width: columnRight - columnLeft, height: bottom - top)
+                let storedStrip = storedBox(ofTurned: strip, turnsClockwise: turnsClockwise)
+                let left = max(0, (storedStrip.x * Double(image.width)).rounded(.down))
+                let upper = max(0, (storedStrip.y * Double(image.height)).rounded(.down))
+                let right = min(Double(image.width), ((storedStrip.x + storedStrip.width) * Double(image.width)).rounded(.up))
+                let lower = min(Double(image.height), ((storedStrip.y + storedStrip.height) * Double(image.height)).rounded(.up))
+                let pad = Int((lineHeight / scale).rounded())
+                guard right - left >= 16, lower - upper >= 8,
+                      let piece = image.cropping(to: CGRect(x: left, y: upper, width: right - left, height: lower - upper)),
+                      let framed = padded(piece, by: pad) else { return }
+                rowsRead += 1
+                // The framed strip, back in the turned picture. It may reach
+                // past the page's edge by the border.
+                let cutStored = TextBox(x: (left - Double(pad)) / Double(image.width),
+                                        y: (upper - Double(pad)) / Double(image.height),
+                                        width: Double(framed.width) / Double(image.width),
+                                        height: Double(framed.height) / Double(image.height))
+                let cut = storedBox(ofTurned: cutStored, turnsClockwise: (4 - ((turnsClockwise % 4) + 4) % 4) % 4)
+                let slack = recoverySlack * lineHeight / h
+                let bandTop = row.y0 / h - slack
+                let bandBottom = row.y1 / h + slack
+                func inBand(_ read: [TextLine]) -> [TextLine] {
+                    read.compactMap { line -> TextLine? in
+                        var placed = line
+                        placed.box = pageBox(of: line.box, inBlock: cut)
+                        placed.corners = pageCorners(of: line.corners, inBlock: cut)
+                        let middle = placed.box.y + placed.box.height / 2
+                        return middle >= bandTop && middle <= bandBottom ? placed : nil
+                    }
+                }
+                var kept = inBand(recognise(framed, turnsClockwise: turnsClockwise, careful: true)?.lines ?? [])
+                if kept.isEmpty, let larger = scaled(framed, by: recoveryRetryScale) {
+                    retries += 1
+                    kept = inBand(recognise(larger, turnsClockwise: turnsClockwise, careful: true)?.lines ?? [])
+                }
+                for var line in kept {
+                    guard LineRecovery.isNew(line.text, already: already, isWord: isWord) else {
+                        turnedAway += 1
+                        continue
+                    }
+                    line.pass = 3
+                    // Keep the box on the page.
+                    let x0 = max(0, line.box.x), y0 = max(0, line.box.y)
+                    let x1 = min(1, line.box.x + line.box.width), y1 = min(1, line.box.y + line.box.height)
+                    guard x1 > x0, y1 > y0 else { continue }
+                    line.box = TextBox(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+                    merged.append(line)
+                    added.append(line)
+                    already += " " + LineRecovery.plain(line.text)
+                }
+            }
+        }
+        let look = MissingLinesLook(lineHeightPixels: fullHeight, workScale: scale, rowsFound: found.rows.count,
+                                    rowsRead: rowsRead, retries: retries, turnedAway: turnedAway, added: added,
+                                    seconds: ProcessInfo.processInfo.systemUptime - started)
         return (merged, look)
     }
 
