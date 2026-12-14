@@ -1005,6 +1005,40 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         flattenImage(mesh: $0.mesh, layout: layout, still: image, intrinsics: k, worldToCamera: w2c, background: options.background)
     } ?? flattenImage(model: model, layout: layout, still: image, intrinsics: k, worldToCamera: w2c,
                       background: options.background)
+    // A curled-up corner or a lifted edge can bow out past the outline further than the
+    // table shown round it. Where the paper is still paper at the picture's end, the
+    // picture is made again with more room on that side (Trim.swift follows it there).
+    if let fp = flatPage, options.trim.followOverhang {
+        let q = fp.corners.map { c -> Vec2 in let p = layout.pixel(s: c.x, t: c.y); return Vec2(p.x, p.y) }
+        if let probe = findPageTrim(flattened, page: q, pixelsPerMeter: layout.pixelsPerMeter, options: options.trim) {
+            let cr = cos(turn), sr = sin(turn)
+            let turned = fp.corners.map { Vec2($0.x * cr + $0.y * sr, -$0.x * sr + $0.y * cr) }
+            let mid = Vec2(turned.reduce(0) { $0 + $1.x } / 4, turned.reduce(0) { $0 + $1.y } / 4)
+            var wider = shown
+            var sidesCut = 0
+            let more = options.trim.overhangReach
+            for (i, side) in probe.sides.enumerated() where side.overhangCut >= 5 {
+                let a = turned[i], b = turned[(i + 1) % 4]
+                let dx = (a.x + b.x) / 2 - mid.x, dy = (a.y + b.y) / 2 - mid.y
+                if abs(dx) >= abs(dy) {
+                    if dx >= 0 { wider.sMax = shown.sMax + more } else { wider.sMin = shown.sMin - more }
+                } else {
+                    if dy >= 0 { wider.tMax = shown.tMax + more } else { wider.tMin = shown.tMin - more }
+                }
+                sidesCut += 1
+            }
+            if sidesCut > 0 {
+                shown = wider
+                layout = makeFlattenLayout(model: model, bounds: shown, dpi: dpi, margin: workMargin,
+                                           intrinsics: k, worldToCamera: w2c, rotation: turn)
+                flattened = sheet.map {
+                    flattenImage(mesh: $0.mesh, layout: layout, still: image, intrinsics: k, worldToCamera: w2c, background: options.background)
+                } ?? flattenImage(model: model, layout: layout, still: image, intrinsics: k, worldToCamera: w2c,
+                                  background: options.background)
+                edgeLog.append("trim: the paper runs past the picture on \(sidesCut) side\(sidesCut == 1 ? "" : "s") (a curled or lifted edge); the picture was made again with \(Int(more * 1000)) mm more room there")
+            }
+        }
+    }
     var scaledToPaper: [Double]?, squared: [Double]?
     var linePolish: LinePolishReport?
     if let fp = flatPage {
@@ -1023,6 +1057,10 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         }
         edgeLog.append(contentsOf: done.notes)
         edgeLog.append("trim: the paper's edge was seen at \(done.edgeStations) of \(done.stations) stations along the sides")
+        if done.overhangSides > 0 {
+            edgeLog.append(String(format: "trim: paper runs past the outline on %d side%@, %.1f mm at most; it is kept", done.overhangSides, done.overhangSides == 1 ? "" : "s", done.overhangMost * 1000))
+            notes.append(String(format: "The paper bows out past its straight outline (a curled or lifted edge), by up to %.0f mm. That part is kept, so the picture is a little larger than the page.", done.overhangMost * 1000))
+        }
         if let f = done.scale {
             scaledToPaper = [(f.x * 1e4).rounded() / 1e4, (f.y * 1e4).rounded() / 1e4]
             edgeLog.append(String(format: "picture stretched to the paper's size: %.3f across, %.3f down", f.x, f.y))

@@ -46,6 +46,27 @@ public struct TrimOptions {
     /// A side is followed only when at least this share of what lies outside it is one
     /// plain colour (the table), give or take its shade.
     public var minPlainShare = 0.6
+    /// A curled-up corner or a lifted edge bows out past the outline's straight side,
+    /// further than `reachOut`. Where what lies past the trimmed edge is not the table,
+    /// the paper is followed outward this much further at most, meters, and kept.
+    public var followOverhang = true
+    public var overhangReach = 0.035
+    /// Paper must run this far past the trimmed edge to count as overhang, meters.
+    public var overhangMin = 0.0015
+    /// ... and over this length of the side, meters.
+    public var overhangRun = 0.005
+    /// Overhang is looked for only when some side lies this plainly on one colour (the
+    /// table is then known), and on a side of which at least `overhangTableShare`
+    /// shows that table at the end of the ordinary reach (a page lying on a larger
+    /// sheet has no table to stop at).
+    public var overhangPlainShare = 0.8
+    public var overhangTableShare = 0.3
+    /// Paper past the edge may be this much more coloured than the page (largest less
+    /// smallest channel, 0…255), and print on it this long across, meters.
+    public var overhangTint = 30.0
+    public var overhangInk = 0.006
+    /// Overhang that does not reach a corner may stand out this far at most, meters.
+    public var overhangLoose = 0.008
     public init() {}
 }
 
@@ -63,14 +84,32 @@ public struct TrimSide: Equatable {
     public var found: Int
     /// Share of the side that lies on one plain surface, 0…1.
     public var plainShare: Double
+    /// The table's colour along this side (r, g, b), when it was read.
+    public var table: [Double] = []
+    /// Where the paper runs on past the ordinary reach (a curled-up corner): the edge's
+    /// offset at each station, never inside `offsets`. Empty when there is none. The
+    /// page's size and its four corners are still taken from `offsets` alone.
+    public var overhang: [Double] = []
+    /// Stations at which the overhang was still paper where the picture ends.
+    public var overhangCut = 0
 
     func offset(at u: Double) -> Double {
         guard !offsets.isEmpty else { return 0 }
         let f = u / spacing
-        if f <= 0 { return offsets[0] }
-        if f >= Double(offsets.count - 1) { return offsets[offsets.count - 1] }
-        let i = Int(f), w = f - Double(i)
-        return offsets[i] * (1 - w) + offsets[i + 1] * w
+        var i = 0, w = 0.0
+        if f <= 0 { i = 0 } else if f >= Double(offsets.count - 1) { i = offsets.count - 1 } else { i = Int(f); w = f - Double(i) }
+        let j = min(offsets.count - 1, i + 1)
+        let base = offsets[i] * (1 - w) + offsets[j] * w
+        guard overhang.count == offsets.count else { return base }
+        return max(base, overhang[i] * (1 - w) + overhang[j] * w)
+    }
+
+    /// The farthest the overhang stands past the ordinary trimmed edge, pixels.
+    var overhangMost: Double {
+        guard overhang.count == offsets.count else { return 0 }
+        var m = 0.0
+        for j in 0..<offsets.count { m = max(m, overhang[j] - offsets[j]) }
+        return m
     }
 }
 
@@ -201,7 +240,8 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
             // is left straight: there is no telling table from page there.
             guard plain >= o.minPlainShare else {
                 sides.append(TrimSide(a: a, d: d, n: n, length: len, spacing: spacing,
-                                      offsets: [Double](repeating: 0, count: stations), found: 0, plainShare: plain))
+                                      offsets: [Double](repeating: 0, count: stations), found: 0, plainShare: plain,
+                                      table: sideTable.map { [$0.0, $0.1, $0.2] } ?? []))
                 continue
             }
             var seen = 0
@@ -260,10 +300,160 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
                 let inset = o.inset * ppm
                 for j in 0..<stations where med[j] != nil || bridged[j] != 0 { offs[j] = max(-inn, min(out, offs[j] - inset)) }
             }
-            sides.append(TrimSide(a: a, d: d, n: n, length: len, spacing: spacing, offsets: offs, found: found, plainShare: plain))
+            sides.append(TrimSide(a: a, d: d, n: n, length: len, spacing: spacing, offsets: offs, found: found, plainShare: plain,
+                                  table: sideTable.map { [$0.0, $0.1, $0.2] } ?? []))
         }
     }
-    return PageTrim(sides: sides)
+    var trim = PageTrim(sides: sides)
+    if o.followOverhang { followOverhang(image, trim: &trim, pixelsPerMeter: ppm, options: o) }
+    return trim
+}
+
+/// Paper that runs on past the trimmed edge: a curled-up corner, or an edge lifted off
+/// the table, shows in the flat picture as a bulge beyond the outline's straight side,
+/// and it carries print like the rest of the page. At each station the picture is read
+/// outward from the trimmed edge until the table shows for a millimetre. What lies
+/// between is kept when it is as bright as paper for the most part, stands at least
+/// `overhangMin` out, and neighbouring stations agree. The table must be known (one
+/// side at least lies plainly on it) and must show along the side elsewhere.
+func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm: Double, options o: TrimOptions) {
+    guard trim.sides.count == 4, o.overhangReach > 0 else { return }
+    // The table: from the side that lies most plainly on one colour.
+    guard let best = trim.sides.filter({ $0.table.count == 3 }).max(by: { $0.plainShare < $1.plainShare }),
+          best.plainShare >= o.overhangPlainShare else { return }
+    let t = (best.table[0], best.table[1], best.table[2])
+    let tl = t.0 + t.1 + t.2
+    let w = image.width, h = image.height
+    let step = max(0.5, o.sample * ppm)
+    let out = o.reachOut * ppm, far = o.overhangReach * ppm
+    let tableRun = max(2, Int((0.001 * ppm / step).rounded()))
+    func dist(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> Double {
+        max(abs(a.0 - b.0), abs(a.1 - b.1), abs(a.2 - b.2))
+    }
+    image.pixels.withUnsafeBufferPointer { px in
+        func read(_ x: Double, _ y: Double) -> (Double, Double, Double)? {
+            let xi = Int(x.rounded()), yi = Int(y.rounded())
+            guard xi >= 0, yi >= 0, xi < w, yi < h else { return nil }
+            let i = (yi * w + xi) * 3
+            return (Double(px[i]), Double(px[i + 1]), Double(px[i + 2]))
+        }
+        for si in 0..<4 {
+            let s = trim.sides[si]
+            let n = s.offsets.count
+            guard n >= 8, s.n.x != 0 || s.n.y != 0 else { continue }
+            func at(_ j: Int, _ v: Double) -> (Double, Double, Double)? {
+                var r = 0.0, g = 0.0, b = 0.0, m = 0.0
+                for e in -1...1 {
+                    let u = Double(j) * s.spacing + Double(e) * s.spacing / 3
+                    if let c = read(s.a.x + s.d.x * u + s.n.x * v, s.a.y + s.d.y * u + s.n.y * v) { r += c.0; g += c.1; b += c.2; m += 1 }
+                }
+                return m == 3 ? (r / 3, g / 3, b / 3) : nil
+            }
+            // The paper's brightness: the brighter half of what lies 3 mm inside the side.
+            var lums: [Double] = [], tints: [Double] = []
+            for j in 0..<n {
+                if let c = at(j, -0.003 * ppm) {
+                    lums.append(c.0 + c.1 + c.2)
+                    tints.append(max(c.0, c.1, c.2) - min(c.0, c.1, c.2))
+                }
+            }
+            guard lums.count >= 8 else { continue }
+            lums.sort(); tints.sort()
+            let pageL = lums[lums.count * 3 / 4]
+            // Paper past the edge must look like the page: as bright for the most part,
+            // and no more coloured (a second surface under the page, wood say, is not it).
+            let pageTint = tints[tints.count / 2]
+            func isPaper(_ c: (Double, Double, Double)) -> Bool {
+                c.0 + c.1 + c.2 >= 0.55 * pageL && max(c.0, c.1, c.2) - min(c.0, c.1, c.2) <= pageTint + o.overhangTint
+            }
+            let inkRun = max(2, Int((o.overhangInk * ppm / step).rounded()))
+            let seam = 0.002 * ppm
+            // A darker shade of the table is its shadow, when the page is the brighter.
+            let shade = pageL > tl + 3 * o.minContrast && tl > 60
+            guard dist((pageL / 3, pageL / 3, pageL / 3), t) > o.minContrast || abs(pageL - tl) > 3 * o.minContrast else { continue }
+            func isTable(_ c: (Double, Double, Double)) -> Bool {
+                if dist(c, t) <= o.tableTolerance { return true }
+                guard shade else { return false }
+                let cl = c.0 + c.1 + c.2
+                guard cl < tl else { return false }
+                let k = cl / tl
+                guard k > 0.35 else { return false }
+                return dist(c, (t.0 * k, t.1 * k, t.2 * k)) <= o.tableTolerance * 0.8
+            }
+            // The table must show along this side at the end of the ordinary reach.
+            var shows = 0, looked = 0
+            for j in 0..<n { if let c = at(j, out + 0.0005 * ppm) { looked += 1; if isTable(c) { shows += 1 } } }
+            guard looked >= 8, Double(shows) >= o.overhangTableShare * Double(looked) else { continue }
+            var ext = [Double?](repeating: nil, count: n)
+            var cut = [Bool](repeating: false, count: n)
+            for j in 0..<n {
+                let start = s.offsets[j]
+                // The edge is the last sample that looks like paper. Print on it is let
+                // by (a few millimetres of dark), but a long stretch that is neither
+                // paper nor table ends the walk: something else lies there.
+                var v = start, last = start, run = 0, other = 0, seen = 0, bright = 0, seenAtLast = 0, brightAtLast = 0
+                while v + step <= out + far {
+                    v += step
+                    guard let c = at(j, v) else { cut[j] = other == 0; break }
+                    if isTable(c) {
+                        run += 1
+                        // Table right at the edge, however thin a line of it, is the
+                        // page's own edge: what lies past it is another sheet.
+                        if run >= tableRun || v - start <= seam { break }
+                    } else {
+                        run = 0; seen += 1
+                        if isPaper(c) {
+                            other = 0; bright += 1
+                            last = v; seenAtLast = seen; brightAtLast = bright
+                        } else {
+                            other += 1
+                            if other >= inkRun { break }
+                        }
+                    }
+                }
+                guard last - start >= o.overhangMin * ppm, brightAtLast * 2 >= seenAtLast else { cut[j] = false; continue }
+                ext[j] = last
+            }
+            // Neighbours must agree: most stations over `overhangRun` show it.
+            let half = max(1, Int((o.overhangRun / 2 / o.station).rounded()))
+            var smooth = [Double](repeating: 0, count: n)
+            var any = false, cutCount = 0
+            for j in 0..<n {
+                smooth[j] = s.offsets[j]
+                var win: [Double] = []
+                let lo = max(0, j - half), hi = min(n - 1, j + half)
+                for q in lo...hi { if let e = ext[q] { win.append(e) } }
+                guard win.count * 5 >= (hi - lo + 1) * 3 else { continue }
+                win.sort()
+                let e = ext[j] ?? win[win.count / 2]
+                if e > smooth[j] { smooth[j] = e; any = true; if cut[j] { cutCount += 1 } }
+            }
+            // A curl starts at a corner. Paper standing well out along the middle of a
+            // side only, with the page's own edge straight to both ends, is another
+            // sheet lying beside or under the page: it is not followed.
+            if any {
+                let ends = max(1, n * 2 / 25), big = o.overhangLoose * ppm
+                any = false; cutCount = 0
+                var j = 0
+                while j < n {
+                    guard smooth[j] > s.offsets[j] else { j += 1; continue }
+                    var e = j, most = 0.0
+                    while e < n, smooth[e] > s.offsets[e] { most = max(most, smooth[e] - s.offsets[e]); e += 1 }
+                    if most > big, j >= ends, e <= n - ends {
+                        for q in j..<e { smooth[q] = s.offsets[q] }
+                    } else {
+                        any = true
+                        for q in j..<e where cut[q] { cutCount += 1 }
+                    }
+                    j = e
+                }
+            }
+            if any {
+                trim.sides[si].overhang = smooth
+                trim.sides[si].overhangCut = cutCount
+            }
+        }
+    }
 }
 
 /// Where table gives way to something else along one profile across a side. Samples run
@@ -314,7 +504,18 @@ private func edgeOffset(_ p: [(Double, Double, Double)], sideTable: (Double, Dou
     // Table all the way in: the edge is further in than was looked. The innermost place
     // looked at stands for it (the caller uses it only on a side whose other stations
     // show a clear edge, so a page of the table's own colour is not cut).
-    if first == nil { return (v(limit - 1), false) }
+    //
+    // Not so when the outermost samples are not the side's table at all: that is the
+    // paper itself running on past the reach (a curled-up corner), taken for table only
+    // because it is one plain colour. Nothing is cut there.
+    if first == nil {
+        if let t = sideTable, !tables.dropLast().isEmpty {
+            let tl = t.0 + t.1 + t.2, ll = local.0 + local.1 + local.2
+            let k = min(1.0, max(0.35, ll / max(1, tl)))
+            if dist(local, (t.0 * k, t.1 * k, t.2 * k)) > o.tableTolerance { return nil }
+        }
+        return (v(limit - 1), false)
+    }
     guard var f = first, f > refSpan else { return nil }
     // Something lying beside the page is not the page: if, further in, the table shows
     // again for two millimetres (its own colour, not a shade), look for the edge again
@@ -393,8 +594,10 @@ func paintOutside(_ image: inout RGB8Image, trim: PageTrim) -> (x: Int, y: Int, 
         return v[min(v.count - 1, max(0, Int((Double(v.count - 1) * share).rounded())))]
     }
     let rows = (0..<h).filter { rowMax[$0] >= 0 }, cols = (0..<w).filter { colMax[$0] >= 0 }
-    guard let x0 = level(rows.map { rowMin[$0] }, 0.05), let x1 = level(rows.map { rowMax[$0] }, 0.95),
-          let y0 = level(cols.map { colMin[$0] }, 0.05), let y1 = level(cols.map { colMax[$0] }, 0.95),
+    // With paper kept past the outline (a curled corner) nothing is left out as a tab.
+    let lowShare = trim.sides.contains { !$0.overhang.isEmpty } ? 0.0 : 0.05
+    guard let x0 = level(rows.map { rowMin[$0] }, lowShare), let x1 = level(rows.map { rowMax[$0] }, 1 - lowShare),
+          let y0 = level(cols.map { colMin[$0] }, lowShare), let y1 = level(cols.map { colMax[$0] }, 1 - lowShare),
           x1 > x0, y1 > y0 else { return nil }
     return (x0, y0, x1 - x0 + 1, y1 - y0 + 1)
 }
@@ -565,13 +768,40 @@ extension PageTrim {
                 // Leave out the ends, where the next side's edge is read.
                 let lo = n / 20, hi = n - 1 - n / 20
                 let gap = (hi - lo) / 2
-                var slopes: [Double] = []
-                for j in lo...(hi - gap) { slopes.append((s.offsets[j + gap] - s.offsets[j]) / (Double(gap) * s.spacing)) }
-                slopes.sort()
-                slope = slopes[slopes.count / 2]
-                var rest = (lo...hi).map { s.offsets[$0] - slope * Double($0) * s.spacing }
-                rest.sort()
-                level = rest[min(rest.count - 1, Int(Double(rest.count - 1) * 0.9))]
+                // Where paper bows out past the side (a curled-up corner) the side itself
+                // is read from the stations without it, at their middle level: the bulge
+                // is kept by a larger picture, not by moving the page's side.
+                var straight: [Int] = []
+                if s.overhang.count == n {
+                    // The bulge's foot, where it tapers back to the side, belongs to it.
+                    var bulge = (0..<n).map { s.overhang[$0] > s.offsets[$0] }
+                    let e = (0..<n).map { max(s.overhang[$0], s.offsets[$0]) }
+                    let fall = 0.05 * s.spacing
+                    for j in 1..<n where bulge[j - 1] && !bulge[j] && e[j - 1] - e[j] > fall { bulge[j] = true }
+                    for j in stride(from: n - 2, through: 0, by: -1) where bulge[j + 1] && !bulge[j] && e[j + 1] - e[j] > fall { bulge[j] = true }
+                    straight = (lo...hi).filter { !bulge[$0] }
+                }
+                if straight.count >= max(6, (hi - lo + 1) / 4) {
+                    let g = straight.count / 2
+                    var slopes: [Double] = []
+                    for q in 0..<(straight.count - g) {
+                        let j0 = straight[q], j1 = straight[q + g]
+                        slopes.append((s.offsets[j1] - s.offsets[j0]) / (Double(j1 - j0) * s.spacing))
+                    }
+                    slopes.sort()
+                    slope = slopes[slopes.count / 2]
+                    var rest = straight.map { s.offsets[$0] - slope * Double($0) * s.spacing }
+                    rest.sort()
+                    level = rest[rest.count / 2]
+                } else {
+                    var slopes: [Double] = []
+                    for j in lo...(hi - gap) { slopes.append((s.offsets[j + gap] - s.offsets[j]) / (Double(gap) * s.spacing)) }
+                    slopes.sort()
+                    slope = slopes[slopes.count / 2]
+                    var rest = (lo...hi).map { s.offsets[$0] - slope * Double($0) * s.spacing }
+                    rest.sort()
+                    level = rest[min(rest.count - 1, Int(Double(rest.count - 1) * 0.9))]
+                }
             }
             // The line: a + d·u + n·(level + slope·u).
             let p = Vec2(s.a.x + s.n.x * level, s.a.y + s.n.y * level)
@@ -602,6 +832,10 @@ struct PageFinish {
     /// Set when the page was made a true rectangle: how far its worst corner was from a
     /// right angle (degrees) and its worst pair of opposite sides from equal (percent).
     var squared: (angle: Double, sides: Double)?
+    /// Paper kept past the outline's straight sides (a curled-up corner): the number of
+    /// sides, and the farthest it stands out, meters. Zero when there is none.
+    var overhangSides = 0
+    var overhangMost = 0.0
     var notes: [String] = []
 }
 
@@ -632,10 +866,18 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
             }
         }
     }
+    var beyond = trimOptions.reachOut * work.pixelsPerMeter
+    if let t = trim {
+        for s in t.sides where !s.overhang.isEmpty {
+            done.overhangSides += 1
+            done.overhangMost = max(done.overhangMost, s.overhangMost / work.pixelsPerMeter)
+            beyond = max(beyond, (s.overhang.max() ?? 0) + 1)
+        }
+    }
     if let so = shading {
         let folds = creaseS.map { (px($0, 0), px($0, 0.1)) }
         done.shading = evenShading(&image, page: quad, creases: folds, pixelsPerMeter: work.pixelsPerMeter,
-                                   options: so, applyBeyond: trimOptions.reachOut * work.pixelsPerMeter)
+                                   options: so, applyBeyond: beyond)
     }
     guard let t = trim else { return done }
     var box: (x: Int, y: Int, width: Int, height: Int)?
@@ -695,7 +937,28 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
                     if cost < bestCost { bestCost = cost; best = to }
                 }
             }
-            if let to = best, let h = homography(from: q, to: to), let back = invert3(h) {
+            if let to = best, var h = homography(from: q, to: to), var back = invert3(h) {
+                // Paper kept past a side (a curled-up corner) falls outside the page's
+                // rectangle: the picture is made that much larger on that side, so the
+                // page keeps its size and nothing printed is cut off.
+                var x0 = -0.5, y0 = -0.5, x1 = W, y1 = H
+                for s in t.sides where s.overhang.count == s.offsets.count {
+                    for j in 0..<s.offsets.count {
+                        let u = Double(j) * s.spacing, e = max(s.overhang[j], s.offsets[j])
+                        let p = applyHomography(h, s.a.x + s.d.x * u + s.n.x * e, s.a.y + s.d.y * u + s.n.y * e)
+                        x0 = min(x0, p.x); y0 = min(y0, p.y); x1 = max(x1, p.x); y1 = max(y1, p.y)
+                    }
+                }
+                let most = 0.06 * work.pixelsPerMeter
+                let padL = Int(min(most, (-0.5 - x0).rounded(.up))), padT = Int(min(most, (-0.5 - y0).rounded(.up)))
+                let padR = Int(min(most, (x1 - W).rounded(.up))), padB = Int(min(most, (y1 - H).rounded(.up)))
+                if padL > 0 || padT > 0 {
+                    let dx = Double(max(0, padL)), dy = Double(max(0, padT))
+                    h = [h[0] + dx * h[6], h[1] + dx * h[7], h[2] + dx * h[8],
+                         h[3] + dy * h[6], h[4] + dy * h[7], h[5] + dy * h[8], h[6], h[7], h[8]]
+                    if let b2 = invert3(h) { back = b2 }
+                }
+                tw += max(0, padL) + max(0, padR); th += max(0, padT) + max(0, padB)
                 image = image.warped(width: tw, height: th, toSource: back)
                 layout = work
                 layout.warp = h; layout.unwarp = back

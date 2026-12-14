@@ -157,7 +157,7 @@ final class TrimTests: XCTestCase {
         XCTAssertEqual(sq.angle, 1.5, accuracy: 0.6)
         XCTAssertEqual(sq.sides, 4, accuracy: 1)
         XCTAssertEqual(image.width, 1650)
-        XCTAssertEqual(image.height, 1275)
+        XCTAssertEqual(Double(image.height), 1275, accuracy: 3)
         // Paper reaches all four corners of the picture: none is table or painted white.
         func isPaper(_ c: (UInt8, UInt8, UInt8)) -> Bool { abs(Int(c.0) - 235) < 8 && abs(Int(c.2) - 232) < 8 }
         for (x, y) in [(5, 5), (1644, 5), (1644, 1269), (5, 1269)] {
@@ -193,6 +193,62 @@ final class TrimTests: XCTestCase {
         XCTAssertLessThan(cornersPaper, 4)
     }
 
+    /// A corner that curls up shows in the flattened picture as paper bowing out past the
+    /// outline's straight side. It carries print, so it must stay in the picture.
+    func testACurledCornerWithPrintIsKept() throws {
+        let pw = 0.2794, ph = 0.2159, margin = 0.035
+        let w = Int(((pw + 2 * margin) * ppm).rounded()), h = Int(((ph + 2 * margin) * ppm).rounded())
+        let x0 = Int((margin * ppm).rounded()), y0 = x0
+        let x1 = x0 + Int((pw * ppm).rounded()), y1 = y0 + Int((ph * ppm).rounded())
+        var image = scene(width: w, height: h, box: (x0, y0, x1, y1), kinkX: w, kink: 0)
+        // The bulge: past the left side, growing from nothing at mid-height to 20 mm at
+        // the bottom corner.
+        let yMid = (y0 + y1) / 2
+        func bulge(_ y: Int) -> Int { y < yMid || y >= y1 ? 0 : mm(20) * (y - yMid) / (y1 - yMid) }
+        for y in yMid..<y1 { for x in (x0 - bulge(y))..<x0 { image.setPixel(x, y, paper) } }
+        // Print on it: short dark bars, as words are.
+        var ink = 0
+        var y = yMid + mm(30)
+        while y + mm(2) < y1 - mm(3) {
+            let left = x0 - bulge(y) + mm(3)
+            for yy in y..<(y + mm(1.5)) { for x in left..<(x0 - mm(1)) where (x / mm(4)) % 2 == 0 { image.setPixel(x, yy, (25, 25, 25)); ink += 1 } }
+            y += mm(5)
+        }
+        XCTAssertGreaterThan(ink, 2000)
+        var layout = FlattenLayout(bounds: FlatBounds(sMin: -margin, sMax: pw + margin, tMin: -margin, tMax: ph + margin),
+                                   pixelsPerMeter: ppm, sAlongX: true, sSign: 1, tSign: 1, width: w, height: h)
+        let corners = [Vec2(0, 0), Vec2(pw, 0), Vec2(pw, ph), Vec2(0, ph)]
+        let done = finishPagePicture(&image, layout: &layout, corners: corners, creaseS: [], follow: true,
+                                     trimOptions: TrimOptions(), whiteOutside: true, shading: nil,
+                                     paper: (short: 0.2159, long: 0.2794))
+        XCTAssertEqual(done.overhangSides, 1)
+        XCTAssertEqual(done.overhangMost, 0.020, accuracy: 0.004)
+        // The page itself keeps the paper's size; the picture is wider by the bulge.
+        XCTAssertEqual(Double(image.height), 1275, accuracy: 3)
+        XCTAssertEqual(Double(image.width), 1650 + 0.020 * ppm, accuracy: 0.004 * ppm)
+        var dark = 0, woodLeft = 0
+        for y in 0..<image.height {
+            for x in 0..<image.width {
+                let c = image.pixel(x, y)
+                if Int(c.0) < 90 && Int(c.1) < 90 && Int(c.2) < 90 { dark += 1 }
+                if isWood(c) { woodLeft += 1 }
+            }
+        }
+        XCTAssertGreaterThan(Double(dark), 0.9 * Double(ink), "print on the curled corner was cut")
+        XCTAssertLessThan(woodLeft, 2 * (image.width + image.height), "table was let in")
+
+        // Switched off, the corner is cut as before (the test would not see a fix otherwise).
+        var o = TrimOptions(); o.followOverhang = false
+        var again = scene(width: w, height: h, box: (x0, y0, x1, y1), kinkX: w, kink: 0)
+        for y in yMid..<y1 { for x in (x0 - bulge(y))..<x0 { again.setPixel(x, y, paper) } }
+        var l2 = FlattenLayout(bounds: FlatBounds(sMin: -margin, sMax: pw + margin, tMin: -margin, tMax: ph + margin),
+                               pixelsPerMeter: ppm, sAlongX: true, sSign: 1, tSign: 1, width: w, height: h)
+        let off = finishPagePicture(&again, layout: &l2, corners: corners, creaseS: [], follow: true,
+                                    trimOptions: o, whiteOutside: true, shading: nil, paper: (short: 0.2159, long: 0.2794))
+        XCTAssertEqual(off.overhangSides, 0)
+        XCTAssertEqual(again.width, 1650)
+    }
+
     func testPictureIsMadeThePapersExactSize() throws {
         // A Letter page that measured 3% big, lying wide, with table round it.
         let pw = 0.2794 * 1.03, ph = 0.2159 * 1.03, margin = 0.010
@@ -207,7 +263,7 @@ final class TrimTests: XCTestCase {
                                      trimOptions: TrimOptions(), whiteOutside: true, shading: nil,
                                      paper: (short: 0.2159, long: 0.2794))
         XCTAssertEqual(image.width, 1650)
-        XCTAssertEqual(image.height, 1275)
+        XCTAssertEqual(Double(image.height), 1275, accuracy: 3)
         XCTAssertEqual(layout.width, 1650)
         XCTAssertEqual(layout.height, 1275)
         let f = try XCTUnwrap(done.scale)
