@@ -7,8 +7,10 @@ def pt(p): return f"{p[0]:.1f},{p[1]:.1f}"
 BG="#0C1220"; INK="#E8ECF4"; DIM="#5D6B8A"; ACC="#F2B441"; FAINT="#27324C"
 o=[f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360" width="360" height="360">',
  '<defs><filter id="g" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2"/></filter>',
+ '<radialGradient id="mg" cx="0.5" cy="0.56" r="0.5"><stop offset="0.55" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient><mask id="m"><rect width="360" height="360" fill="url(#mg)"/></mask>',
  f'<linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{ACC}" stop-opacity="0.0"/><stop offset="1" stop-color="{ACC}" stop-opacity="0.16"/></linearGradient></defs>']
 # the plane: a grid fading at the rim
+o.append('<g mask="url(#m)">')
 R=9
 for i in range(-R,R+1):
     for (a,b) in ((P(i,-R),P(i,R)),(P(-R,i),P(R,i))):
@@ -39,6 +41,7 @@ def poly(cx,cy,n,r,rot=0):
 for (cx,cy,n,r,rot) in ((-5.6,2.2,4,0.62,0.5),(4.9,-4.6,3,0.6,0.2),(5.4,3.6,6,0.6,0),(-3.0,6.2,5,0.52,0.3),(-1.5,-6.6,24,0.5,0)):
     o.append(f'<polygon points="{poly(cx,cy,n,r,rot)}" fill="{BG}" stroke="{DIM}" stroke-width="1.3" stroke-linejoin="round"/>')
 a,b=P(1.6,6.6),P(2.9,6.2); o.append(f'<line x1="{a[0]:.1f}" y1="{a[1]:.1f}" x2="{b[0]:.1f}" y2="{b[1]:.1f}" stroke="{DIM}" stroke-width="1.5" stroke-linecap="round"/>')
+o.append('</g>')
 # projection: corners of the sheet down to the page
 for (u,v) in ((0,0),(1,0),(1,1),(0,1)):
     x,y=flat(u,v); a=P(x,y,height(u,v)); b=P(x,y)
@@ -85,8 +88,10 @@ def sq(r,dx=0,dy=0): return [(hx+dx-r,hy+dy-r),(hx+dx+r,hy+dy-r),(hx+dx+r,hy+dy+
 A,B=sq(r1),sq(r2,5,-4)
 for s_ in (A,B): o.append(f'<polygon points="{" ".join(pt(p) for p in s_)}" fill="none" stroke="{DIM}" stroke-width="0.9"/>')
 for p,q in zip(A,B): o.append(f'<line x1="{p[0]}" y1="{p[1]}" x2="{q[0]}" y2="{q[1]}" stroke="{DIM}" stroke-width="0.9"/>')
+o.append('<g mask="url(#m)">')
 for _ in range(26):
     x,y=random.uniform(8,352),random.uniform(8,150); o.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{random.choice([0.6,0.8,1.1])}" fill="{INK}" opacity="{random.uniform(0.25,0.7):.2f}"/>')
+o.append('</g>')
 # the robot: a small hovering scanner, one lens, looking down at its work
 x,y=EM[0],EM[1]-24
 o.append(f'<g transform="translate({x:.1f} {y:.1f}) rotate(-6)">')
