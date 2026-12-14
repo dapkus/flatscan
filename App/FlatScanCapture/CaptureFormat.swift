@@ -272,6 +272,12 @@ struct CaptureManifest: Codable {
     /// What the person said the paper is ("Letter", "A4", …, "other"). Nil when
     /// they did not say.
     var paper: String? = nil
+
+    /// The app build that made the capture (the TestFlight build number), and
+    /// whether "Sharpen creases" was on. For telling captures apart later;
+    /// the flattener does not read them.
+    var appBuild: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+    var sharpenCreases: Bool? = UserDefaults.standard.bool(forKey: "finePass")
 }
 
 // MARK: - Writer
