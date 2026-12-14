@@ -121,6 +121,19 @@ public struct StillRecord: Codable, Equatable {
     /// layout; we keep a flat list of numbers and tolerate anything else as nil.
     public var lensDistortionLookup: [Double]?
     public var lensDistortionCenter: [Double]?
+    /// What the phone noted of the photo when it took it, when it did: how sharp it
+    /// measured and how the phone was moving. Read only; never written back.
+    public var sharpness: StillSharpness? = nil
+    public var motion: StillMotion? = nil
+
+    /// The width of the photo's edges in its own pixels (1 is crisp).
+    public struct StillSharpness: Codable, Equatable {
+        public var edgeWidthPixels: Double?
+    }
+    /// The smear the phone's motion would leave in the photo, in its pixels.
+    public struct StillMotion: Codable, Equatable {
+        public var blurPixels: Double?
+    }
 
     public init(index: Int, timestamp: Double, imageFile: String, imageWidth: Int, imageHeight: Int,
                 intrinsics: [Double], intrinsicsReferenceWidth: Int, intrinsicsReferenceHeight: Int,
@@ -139,6 +152,7 @@ public struct StillRecord: Codable, Equatable {
         case index, timestamp, imageFile, imageWidth, imageHeight, intrinsics
         case intrinsicsReferenceWidth, intrinsicsReferenceHeight, cameraToWorld
         case lensDistortionLookup, lensDistortionCenter
+        case sharpness, motion
     }
 
     public init(from decoder: Decoder) throws {
@@ -154,6 +168,8 @@ public struct StillRecord: Codable, Equatable {
         cameraToWorld = try c.decodeIfPresent([Double].self, forKey: .cameraToWorld)
         lensDistortionLookup = (try? c.decodeIfPresent([Double].self, forKey: .lensDistortionLookup)) ?? nil
         lensDistortionCenter = (try? c.decodeIfPresent([Double].self, forKey: .lensDistortionCenter)) ?? nil
+        sharpness = (try? c.decodeIfPresent(StillSharpness.self, forKey: .sharpness)) ?? nil
+        motion = (try? c.decodeIfPresent(StillMotion.self, forKey: .motion)) ?? nil
         guard intrinsics.count == 9 else {
             throw CaptureError.badManifest("still \(index): intrinsics needs 9 numbers, has \(intrinsics.count)")
         }
