@@ -95,6 +95,9 @@ public struct FlattenOptions {
     /// reads the flattened picture only and changes nothing. Never likely when the
     /// page's edges were not found: the table is then in the picture.
     public var reportWrinkles = true
+    /// Even the light finely and set the white point, last of all (EvenLight.swift).
+    /// Off unless `evenLight.enabled`.
+    public var evenLight = EvenLightOptions()
     public var wrinkles = WrinkleOptions()
     /// Fine relief from parallax between the capture's photos (ParallaxRelief.swift). It
     /// needs the other photos handed to `flattenCapture` as `extraStills`. Off by default.
@@ -234,6 +237,8 @@ public struct FlattenSummary: Codable, Equatable {
     /// What the model's ironing step did, when it was switched on (Ironing.swift). The
     /// app runs the model and sets this; `flattenCapture` leaves it nil.
     public var ironing: IroningReport? = nil
+    /// What the fine evening of the light did, when it was switched on (EvenLight.swift).
+    public var evenLight: EvenLightReport? = nil
 
     /// The summary of the same pictures after `RGB8Image.rotatedClockwise()`: widths and
     /// heights change places.
@@ -1172,6 +1177,13 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         summary.wrinkles = wrinkleSignal(flattened, mmPerPixel: 1000 / layout.pixelsPerMeter,
                                          background: options.background, options: options.wrinkles)
         if summary.pageFound == false { summary.wrinkles?.likely = false }
+    }
+    // Last, so that the wrinkle report still reads the light as it fell.
+    if options.evenLight.enabled {
+        let report = evenLight(&flattened, pixelsPerMeter: layout.pixelsPerMeter,
+                               ignore: [(255, 255, 255), options.background], options: options.evenLight)
+        summary.evenLight = report
+        edgeLog.append(report.plainWords)
     }
     return FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,
                          summary: summary, model: model, plainModel: plainModel, worldToCamera: w2c,

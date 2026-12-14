@@ -46,6 +46,9 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         40: keep only relief finer than this; --parallax-dump FILE)
       --wrinkles        with --lean or --score-image: say whether fine wrinkles look to be
                         left in the flattened picture, from its shading and its print (a report only)
+      --even-light      with --lean or --score-image (then with --out): even the light on the
+                        flattened page finely (shadows, wrinkle shading) and set its white
+                        point; print is scaled with the paper under it, never clipped away
       --paper NAME      with --mesh: the paper is letter, a4 or legal; its sides are held
                         that shape apart
       --light-creases   with --lean: place the creases by the light on the paper as well as by
@@ -98,7 +101,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -228,6 +231,16 @@ if let path = flags["--score-image"] {
     guard let image = ImageFiles.load(URL(fileURLWithPath: path)) else { fail("cannot read \(path)") }
     do {
         let out = flags["--out"].map { URL(fileURLWithPath: $0) }
+        if flags["--even-light"] != nil {
+            var evened = image
+            let report = evenLight(&evened, pixelsPerMeter: dpi / 0.0254, ignore: [(255, 255, 255)])
+            print(report.plainWords)
+            if let o = out {
+                try FileManager.default.createDirectory(at: o, withIntermediateDirectories: true)
+                try ImageFiles.save(evened, to: o.appendingPathComponent("evened." + ImageFiles.outputExtension))
+            }
+            exit(0)
+        }
         if flags["--wrinkles"] != nil {
             if let wr = wrinkleSignal(image, mmPerPixel: 25.4 / dpi) {
                 let bend = wr.printBendMM.map { ", print bend \($0) mm RMS, \(wr.printMedianBendMM ?? 0) median, \(wr.linesMeasured ?? 0) lines" } ?? ", print not measured"
@@ -304,6 +317,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--no-square"] != nil { fo.squarePage = false }
         if flags["--no-polish"] != nil { fo.polishLines = false }
         if flags["--mesh"] != nil { fo.sheetMesh = true }
+        if flags["--even-light"] != nil { fo.evenLight.enabled = true }
         var extraStills: [ExtraStill] = []
         if flags["--parallax"] != nil {
             fo.parallax.enabled = true
@@ -467,6 +481,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 print("  wrinkles: too little blank paper to tell")
             }
         }
+        if let e = s.evenLight { print("  \(e.plainWords)") }
         if let e = t.edges { print(String(format: "  of which edge finding: %.3f", e)) }
         for w in s.warnings { print("  warning: \(w)") }
         for n in s.notes { print("  note: \(n)") }
