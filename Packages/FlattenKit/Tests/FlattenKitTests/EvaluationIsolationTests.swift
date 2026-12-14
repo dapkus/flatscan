@@ -48,4 +48,32 @@ final class EvaluationIsolationTests: XCTestCase {
             }
         }
     }
+
+    /// The app carries the test sheets as a PDF for testers to print. The screen that
+    /// shows them may set a capture's label and notes, and nothing else. Capture and
+    /// flattening code must not refer to it: a test sheet is scanned like any page.
+    func testCaptureAndFlatteningDoNotReferToTheTestSheets() throws {
+        var files = swiftFiles(under: packageRoot.appendingPathComponent("Sources/FlattenKit"))
+        let app = packageRoot.appendingPathComponent("../../App/FlatScanCapture").standardizedFileURL
+        let pipeline = ["Flattener.swift", "Ironer.swift", "TextReader.swift", "ScanJudge.swift",
+                        "ARKitRecorder.swift", "AVFRecorder.swift", "PageFinder.swift",
+                        "CaptureFormat.swift", "PixelBufferTools.swift", "Geometry.swift"]
+        if FileManager.default.fileExists(atPath: app.path) {
+            files += swiftFiles(under: app).filter { pipeline.contains($0.lastPathComponent) }
+            // The sheets' own code may not hold their layout: only the PDF knows it.
+            let own = swiftFiles(under: app.appendingPathComponent("TestSheets"))
+            for f in own {
+                let s = text(f)
+                for word in ["corners", "marker", "squareSize", "pitch", "layout-"] where s.contains(word) {
+                    XCTFail("\(f.path) mentions \(word): the app must not carry the sheets' layout")
+                }
+            }
+        }
+        for f in files {
+            let s = text(f)
+            for word in ["TestSheet", "testSheets."] where s.contains(word) {
+                XCTFail("\(f.path) mentions \(word): capture and flattening must not know the test sheets")
+            }
+        }
+    }
 }

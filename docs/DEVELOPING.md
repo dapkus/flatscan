@@ -288,6 +288,38 @@ folders to the Mac with Finder (select the phone, open the Files tab, drag out
 `Captures`) or with the Files app (On My iPhone, FlatScan Capture, Captures).
 Put them in a top-level `captures/` folder in your clone. Git ignores it.
 
+## Test sheets in the app
+
+The app carries four printable sheets so that people it is shared with can make
+test data. They are described in `docs/target/v2/README.md`; the PDFs (Letter and
+A4, four pages each) are in `App/FlatScanCapture/TestSheets/` and are copied into
+the app bundle as resources.
+
+The **Test sheets** screen (`TestSheetsView`) does four things:
+
+- **Print or share** the PDF. iOS has no "actual size" switch for a PDF, so the
+  screen asks for paper of the page's own size and tells the tester to choose
+  100 % where a scale is offered.
+- **Record the ruler check.** The tester types what the 150 mm and 200 mm bars
+  measure, and optionally their initials.
+- **Ask for consent.** "Share my scans for testing" is off until switched on
+  (`TestSheets.sharingAllowed`, UserDefaults key `testSheets.shareScans`).
+- **List the scans to make**, 24 in all: each sheet flat, folded in thirds, folded
+  in half, curled and crumpled, plus poor light and a shadow for sheets B and D.
+  "Scan this" sets the next capture's label (`sheetB_thirds`) and notes
+  (`sheet B; thirds; bars 150.2/199.6; paper Letter; by PD`) and returns to the
+  camera. A row is ticked once a capture with its label exists.
+
+That is all it may do. The sheets are for scoring only: capture and flattening
+code must not refer to `TestSheets`, and the test-sheet code holds none of the
+sheets' layout. `EvaluationIsolationTests` checks both. The flattener never reads
+label or notes.
+
+To change the sheets, edit the generators in `docs/target/v2/`, run both for each
+paper, join the two PDFs per paper, and replace the files in
+`App/FlatScanCapture/TestSheets/`. The layouts and texts in `docs/target/v2/`
+must be regenerated in the same step, since scoring depends on them.
+
 ## Uploading captures to S3
 
 The app can also upload each capture's zip to an S3 bucket, so that captures

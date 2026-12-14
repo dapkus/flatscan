@@ -1,0 +1,102 @@
+## size-helvetica
+Claim 54847 paid 01/08/2025: $711.10 to Ludlow
+Batch 36134 sent 07/16/2026: $9,880.82 to Hume
+Refund 28539 due 10/10/2029: $510.41 to Ashby
+Batch 89873 due 01/23/2026: $433.28 to Ivers
+Batch 94324 sent 06/01/2026: $496.72 to Marrow
+Refund 34184 sent 04/20/2029: $13.10 to Lorne
+Order 37080 paid 03/02/2027: $275.18 to Mabry
+Permit 92901 paid 12/23/2025: $89.54 to Jarrow
+
+## size-courier
+Ludlow logged $1,252.25 on 27 Jun 2025
+Galt paid $9,035.64 on 28 Feb 2024
+Transfer 42818: $8,188.04 logged
+Ticket WY-78887 voided 10/04/2027
+Permit 51083: $8,428.65 closed
+Order 32578: $7,804.52 voided
+Marrow logged $365.69 on 7 Jul 2028
+Deposit 73496: $7,217.06 due
+
+## faint-ink
+Elgin closed receipt SG-90158 on 22 Jul 2029 for $94.35
+Hume cleared meter GZ-92812 on 5 Sep 2029 for $484.36
+Ashby due parcel BX-62678 on 18 Dec 2025 for $3,975.44
+Ref BY-49660: folio of $6,451.86 held 06/18/2027 by Ivers
+Ref LS-21607: balance of $248.48 logged 04/18/2025 by Voss
+Claim 27027 voided 08/03/2029: $469.05 to Kemble
+Meter 13660 logged 05/28/2025: $3,953.83 to Ashby
+
+## on-grey
+Permit 83169 posted 02/18/2025: $886.70 to Dunmore
+Jarrow paid permit TQ-89881 on 18 Oct 2029 for $683.83
+Batch 21500 closed 05/21/2024: $713.63 to Corwin
+
+## receipt
+PINEBROOK MARKET #0417
+2290 Alder Street, Riverton OR
+Tel (555) 013-7742
+Date 11/09/2026        Time 17:42:08
+Cashier 12 Dana               Reg 03
+------------------------------------
+01 OAT MILK 1L                  3.49
+02 RYE LOAF                     4.25
+03 BUTTER UNSALTED 250G         5.10
+04 EGGS LARGE DOZ               4.79
+05 TOMATO VINE KG               2.86
+06 COFFEE BEANS 340G           11.99
+07 DISH SOAP                    3.15
+08 PAPER TOWEL 6PK              8.40
+09 APPLES GALA KG               3.62
+10 BLACK TEA 40CT               6.05
+------------------------------------
+SUBTOTAL                       53.70
+TAX 7.25%                       3.89
+TOTAL                         $57.59
+VISA ****4471                  57.59
+Ref 8841-2096-5530-7718-0362
+Auth 05B7K2   Seq 000419
+Thank you. Keep this receipt.
+
+## table
+Item
+Qty
+Unit
+Amount
+Code
+Hume
+281
+88.60
+3361.63
+XK-78854
+Kemble
+286
+12.61
+4392.65
+RQ-16247
+Farrow
+176
+39.19
+6080.75
+GQ-19969
+Galt
+29
+9.38
+329.14
+KL-97864
+Farrow
+457
+38.85
+7345.30
+WN-95283
+Hume
+382
+24.68
+8114.43
+BR-33240
+Lorne
+48
+48.04
+7869.60
+TT-20631
+
