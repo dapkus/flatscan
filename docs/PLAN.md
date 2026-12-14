@@ -289,6 +289,29 @@ both folds. If it passes, proceed. If it fails, fall back to one of:
 **Exit test:** scan a ten-page stack of folded mail and save it as one PDF to
 iCloud Drive in under a minute.
 
+#### Scan until good (asked 2026-12-14)
+
+A fixed 2 s burst is wrong both ways: too long for a flat page held
+steady, too short for a shaky hand. The scan should end itself when it has
+what it needs, keep going while it does not (up to about 4 s), and tell the
+user what it is waiting for.
+
+Checked live, each a light on the screen:
+
+- **Page found**: an outline holds for several frames.
+- **Sharp photo**: at least one still taken while the phone was nearly
+  still (gyro rate and pose change during the exposure) and in focus.
+- **Depth settled**: enough confident depth frames over the page.
+- **Second view** (when the page is not flat): two more photos at least
+  6 mm to the side, for crease sharpening.
+- **Light**: not too dark; no large blown-out patch.
+
+Cues are one short line at a time: "hold steady", "tilt a little", "move
+closer", "more light". A ring fills as the lights come on; a tick and a
+haptic tap end the scan. At the time limit the scan ends with what it has
+and the verdict says what was missing. The sharpest still becomes the page
+photo, not the first.
+
 ### Phase 2 — Harder paper, better files (v2)
 
 - Tier 3 flattening.
