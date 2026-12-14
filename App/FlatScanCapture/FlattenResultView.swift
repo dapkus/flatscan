@@ -8,6 +8,7 @@ enum FlattenPicture: String, CaseIterable, Identifiable {
     case flattened
     case plain
     case photo
+    case text
 
     var id: String { rawValue }
 
@@ -16,6 +17,7 @@ enum FlattenPicture: String, CaseIterable, Identifiable {
         case .flattened: return "Flattened"
         case .plain: return "Plain"
         case .photo: return "Photo"
+        case .text: return "Text"
         }
     }
 }
@@ -30,6 +32,9 @@ struct FlattenResultView: View {
     @State private var loading = true
     /// Extra quarter turns clockwise, for viewing only.
     @State private var quarterTurns = 0
+    @State private var sharedPDF: SharedPDF?
+    @State private var makingPDF = false
+    @State private var pdfFailed = false
 
     private var name: String { captureFolder.lastPathComponent }
 
@@ -46,6 +51,10 @@ struct FlattenResultView: View {
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
 
+                if picture == .text {
+                    textPane
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
                 ZStack {
                     Color.black
                     if let image = shownImage {
@@ -60,6 +69,7 @@ struct FlattenResultView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
 
                 ScrollView {
                     words
@@ -87,8 +97,85 @@ struct FlattenResultView: View {
                     }
                 }
             }
+            .sheet(item: $sharedPDF) { shared in
+                ActivityView(items: [shared.url])
+            }
             .onAppear { reload() }
             .onChange(of: model.flattenGeneration) { _, _ in reload() }
+        }
+    }
+
+    /// The text read from the flattened picture, to select, copy or share, and
+    /// the PDF that carries it.
+    @ViewBuilder
+    private var textPane: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let reading = display.text, reading.totals.words > 0 {
+                let text = reading.plainText
+                HStack(spacing: 16) {
+                    Button {
+                        UIPasteboard.general.string = text
+                    } label: {
+                        Label("Copy", systemImage: "doc.on.doc")
+                    }
+                    ShareLink(item: text) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                    Button {
+                        sharePDF()
+                    } label: {
+                        Label(makingPDF ? "Making…" : "PDF", systemImage: "doc.richtext")
+                    }
+                    .disabled(makingPDF)
+                    Spacer()
+                }
+                .font(.callout)
+                Text(String(format: "%d words in %d lines, read in %.1f s.",
+                            reading.totals.words, reading.totals.lines, reading.totals.seconds))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if reading.isDoubtful {
+                    Label("The reader was unsure of much of this. Check it against the picture.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                if pdfFailed {
+                    Text("The PDF could not be made.")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+                ScrollView {
+                    Text(text)
+                        .font(.system(.footnote, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else if loading || redoing {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Text(display.text == nil
+                     ? "No text has been read for this capture. Tap Redo to flatten and read it."
+                     : "No text could be read on this page.")
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding(.horizontal)
+    }
+
+    private func sharePDF() {
+        guard !makingPDF else { return }
+        makingPDF = true
+        pdfFailed = false
+        SearchablePDF.makeShareFile(captureFolder: captureFolder, picture: FlattenFiles.flattened) { url in
+            makingPDF = false
+            if let url {
+                sharedPDF = SharedPDF(url: url)
+            } else {
+                pdfFailed = true
+            }
         }
     }
 
@@ -148,6 +235,7 @@ struct FlattenResultView: View {
         case .flattened: return "Flattened: the photo with the folds found in the depth data unrolled."
         case .plain: return "Plain: the same photo corrected as one flat plane, as an ordinary scanner would."
         case .photo: return "Photo: as taken."
+        case .text: return "Text: what the phone read on the flattened picture. The PDF shows the picture and can be searched."
         }
     }
 
@@ -156,6 +244,7 @@ struct FlattenResultView: View {
         case .flattened: return "No flattened picture. Tap Redo to try again."
         case .plain: return "No plain picture."
         case .photo: return "The photo could not be read."
+        case .text: return ""
         }
     }
 
@@ -165,6 +254,7 @@ struct FlattenResultView: View {
         case .flattened: base = display.flattened
         case .plain: base = display.plain
         case .photo: base = display.photo
+        case .text: base = nil
         }
         guard let base else { return nil }
         return FlattenResultView.turned(base, quarterTurns: quarterTurns)
@@ -193,6 +283,12 @@ struct FlattenResultView: View {
         guard !redoing else { return }
         model.flatten(captureFolder: captureFolder, copyAfter: false)
     }
+}
+
+/// A PDF ready for the share sheet.
+struct SharedPDF: Identifiable {
+    let url: URL
+    var id: String { url.path }
 }
 
 /// An image that can be pinched to zoom and dragged about. Double-tap zooms

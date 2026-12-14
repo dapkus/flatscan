@@ -119,6 +119,18 @@ Either way:
 
 - A paper picked under Paper holds the page to that size, which steadies a
   curled sheet.
+- Once the pictures are saved, the phone reads the print on the flattened one
+  with Apple Vision (`TextReader.swift`), and on the plain one to compare. It
+  saves `ocr.json` (each line's text, confidence and box, with word counts and
+  confidence for both pictures) and `text.txt` (the text in reading order) in
+  the capture folder, so they travel in the zip. If the text reads poorly
+  upright, the three other quarter turns are tried and the best kept. Reading
+  is skipped when flattening has left under 15 s of its minute.
+- The result screen's Text tab shows the text, to select, copy or share, and
+  warns when the reader was unsure. Its PDF button shares one page: the
+  flattened picture with the text laid over it unseen, so the PDF can be
+  searched. Captures flattened by older builds have no text until Redo.
+- The reader is given pixels only, never the capture's tag or remarks.
 
 Each capture is a folder under the app's `Documents/Captures/`. Copy the
 folders to the Mac with Finder (select the phone, open the Files tab, drag out

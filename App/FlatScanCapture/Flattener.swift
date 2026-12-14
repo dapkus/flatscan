@@ -43,6 +43,8 @@ struct FlattenDisplay {
     var plain: UIImage?
     var photo: UIImage?
     var report: FlattenReport?
+    /// The text read from the flattened picture, if it has been read.
+    var text: TextReading?
 }
 
 enum FlattenerError: Error, LocalizedError {
@@ -134,6 +136,7 @@ enum Flattener {
                                    state: FlattenRunState,
                                    progress: @escaping (String) -> Void) throws -> FlattenReport {
         return try autoreleasepool { () throws -> FlattenReport in
+            let began = ProcessInfo.processInfo.systemUptime
             let capture = try FlattenKit.Capture(folder: captureFolder)
             // The first photo. Choosing the sharpest would mean decoding them all.
             guard let still = capture.manifest.stills.first else {
@@ -216,7 +219,27 @@ enum Flattener {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(summary).write(to: captureFolder.appendingPathComponent(FlattenFiles.summary),
                                               options: .atomic)
-            return makeReport(summary)
+            var report = makeReport(summary)
+
+            // Last: read the print. It is skipped when time is short, and never
+            // fails the flattening; the pictures are saved by now.
+            let spent = ProcessInfo.processInfo.systemUptime - began
+            if spent < timeoutSeconds - 15, !state.isFinished {
+                progress("reading the text")
+                let reading = TextReader.readAndSave(captureFolder: captureFolder,
+                                                     flattened: FlattenFiles.flattened,
+                                                     plain: result.plain == nil ? nil : FlattenFiles.plain,
+                                                     comparePlain: spent < timeoutSeconds - 30,
+                                                     stillWanted: { !state.isFinished })
+                if let reading {
+                    report.details.insert(reading.plainWords, at: 0)
+                }
+            } else {
+                // Text from an earlier run would not match the new picture.
+                try? FileManager.default.removeItem(at: captureFolder.appendingPathComponent(TextFiles.ocr))
+                try? FileManager.default.removeItem(at: captureFolder.appendingPathComponent(TextFiles.text))
+            }
+            return report
         }
     }
 
@@ -307,7 +330,11 @@ enum Flattener {
             var stillFile: String?
             if let data = try? Data(contentsOf: captureFolder.appendingPathComponent(FlattenFiles.summary)),
                let summary = try? JSONDecoder().decode(FlattenKit.FlattenSummary.self, from: data) {
-                let report = makeReport(summary)
+                var report = makeReport(summary)
+                display.text = TextReader.load(captureFolder: captureFolder)
+                if let text = display.text {
+                    report.details.insert(text.plainWords, at: 0)
+                }
                 display.report = report
                 stillFile = report.stillFile
             }
