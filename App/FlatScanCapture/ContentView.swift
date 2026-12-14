@@ -14,6 +14,7 @@ struct ContentView: View {
     @State private var finishedDocument: FinishedDocument?
     @State private var choosingCopyFolder = false
     @State private var showingS3Settings = false
+    @AppStorage(TestSheets.Key.shareScans) private var shareScans = false
     @State private var showingTestSheets = false
     @State private var askingToShare = false
 
@@ -150,12 +151,17 @@ struct ContentView: View {
 
     /// "Upload captures to S3: On" with a button that opens the form.
     private var s3Row: some View {
-        HStack {
-            Text("Upload captures to S3: \(model.s3Summary)")
-            Spacer()
-            Button("Set up…") { showingS3Settings = true }
+        VStack(alignment: .leading, spacing: 8) {
+            // The one switch for sharing, here beside the upload status it
+            // governs. The Test sheets screen shows the same switch.
+            Toggle("Share my scans for testing", isOn: $shareScans)
+            HStack {
+                Text("Upload captures to S3: \(model.s3Summary)")
+                Spacer()
+                Button("Set up…") { showingS3Settings = true }
+            }
+            .buttonStyle(.borderless)
         }
-        .buttonStyle(.borderless)
     }
 
     /// Opens the sheets to print and the list of test scans to make.
