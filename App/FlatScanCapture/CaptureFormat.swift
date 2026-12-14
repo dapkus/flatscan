@@ -286,6 +286,17 @@ struct ScanRecord: Codable {
     var nonFlat: Bool?
     /// The thresholds in force, by name.
     var thresholds: [String: Double]
+    /// Time held still with the page in view, less what moving took back.
+    var heldSeconds: Double? = nil
+    /// Share of the scan's frames in which Vision saw the page's outline, and
+    /// the mean share of the view it covered when seen.
+    var outlineSeenShare: Double? = nil
+    var pageAreaShare: Double? = nil
+    /// The scan started by itself, without a tap.
+    var autoStarted: Bool? = nil
+    /// After a scan that ran out of time in Scan mode: "retake" or "keep",
+    /// as the person chose. The capture is kept either way.
+    var afterTimeLimit: String? = nil
 }
 
 /// Extra, non-core block recording how the capture was taken.

@@ -9,6 +9,7 @@
 // saw into capture.json (`scan`, and `motion` on each photo) so that they can
 // be set from uploaded captures.
 
+import CoreGraphics
 import CoreVideo
 import Foundation
 import simd
@@ -29,6 +30,14 @@ enum ScanCheck: String, CaseIterable {
         case .secondView: return "second view"
         case .light: return "light"
         }
+    }
+
+    /// Name for a missing check as the capture records it. "hold" is not a
+    /// check of its own: every check was met, but the phone was never held
+    /// still for long enough.
+    static func title(forMissing name: String) -> String {
+        if name == ScanJudge.holdName { return "a steady hold" }
+        return ScanCheck(rawValue: name)?.title ?? name
     }
 
     /// SF Symbol for the row of lights.
@@ -93,6 +102,23 @@ enum ScanTuning {
     static let stillGapSeconds: Double = 0.3
     static let fallbackGapSeconds: Double = 0.8
 
+    /// Hold to fill: the ring fills over this much time held still with the
+    /// page in view (the scan's shortest length), and runs back at this share
+    /// of real time while the phone moves.
+    static var holdSeconds: Double { minSeconds }
+    static let holdBackOff: Double = 0.5
+
+    /// The page's outline, from Vision. A corner this near the view's edge
+    /// (share of the view) means the page is not all in view. A page smaller
+    /// than `outlineMinAreaShare` of the view is too far, if the phone is
+    /// more than `outlineCloserBeyondMeters` from it and so can come closer.
+    static let outlineEdgeMargin: Double = 0.02
+    static let outlineMinAreaShare: Float = 0.30
+    static let outlineCloserBeyondMeters: Float = 0.30
+
+    /// "Start by itself": the page seen, whole and still for this long.
+    static let autoStartSeconds: Double = 0.6
+
     /// Used for the smear estimate until the first photo shows the real ratio
     /// of photo width to video width (4032 / 1920).
     static let defaultStillScale: Float = 2.1
@@ -118,7 +144,13 @@ enum ScanTuning {
             "maxStills": Double(maxStills),
             "fallbackStills": Double(fallbackStills),
             "stillGapSeconds": stillGapSeconds,
-            "fallbackGapSeconds": fallbackGapSeconds
+            "fallbackGapSeconds": fallbackGapSeconds,
+            "holdSeconds": holdSeconds,
+            "holdBackOff": holdBackOff,
+            "outlineEdgeMargin": outlineEdgeMargin,
+            "outlineMinAreaShare": Double(outlineMinAreaShare),
+            "outlineCloserBeyondMeters": Double(outlineCloserBeyondMeters),
+            "autoStartSeconds": autoStartSeconds
         ]
     }
 }
@@ -129,10 +161,39 @@ struct ScanSnapshot: Equatable {
     var scanning = false
     var met: Set<ScanCheck> = []
     var required: Set<ScanCheck> = []
-    /// The most important thing still missing, or nil.
+    /// The one instruction to show: what to do now.
     var cue: String?
+    /// An SF Symbol to show beside it, or nil.
+    var cueSymbol: String?
     /// Share of the required checks that are met, 0…1.
     var fraction: Double = 0
+    /// The ring: how far the hold has come, 0…1. It rises while the phone is
+    /// held still over the page, runs back while it moves, and is 1 when the
+    /// scan is good.
+    var progress: Double = 0
+    /// The phone is still and the page is in view, this instant.
+    var holding = false
+    /// The page's outline in the camera view, if Vision sees one. Set by the
+    /// recorder, not the judge.
+    var outline: PageOutline?
+}
+
+/// The page's outline as the screen draws it. Corners are in the camera view,
+/// 0…1 each way from its top-left, in order round the page.
+struct PageOutline: Equatable {
+    var corners: [CGPoint]
+    /// Share of the view the page covers.
+    var areaShare: Double
+    /// A corner is at the view's edge: the page is not all in view.
+    var touchesEdge: Bool
+}
+
+/// What the page finder told the judge about one moment. `found` false means
+/// Vision looked and saw no page.
+struct OutlineReading {
+    var found: Bool
+    var areaShare: Float
+    var touchesEdge: Bool
 }
 
 // MARK: - Measurements
@@ -417,6 +478,8 @@ struct FrameReading {
     var motion: MotionSample?
     var depth: DepthReading?
     var light: LightReading?
+    /// Nil when the page finder is off or has no recent answer.
+    var outline: OutlineReading? = nil
 }
 
 enum ScanDecision {
@@ -437,6 +500,8 @@ struct ScanOptions {
     var steadyOnlyStills = false
     /// "Sharpen creases" is on: the second view is used, so it is always waited for.
     var secondViewAlways = false
+    /// The scan started by itself, without a tap.
+    var autoStarted = false
 }
 
 /// One scan's state. Recorder queue only.
@@ -456,6 +521,15 @@ final class ScanJudge {
     private var firstMet: [ScanCheck: Double] = [:]
     private var cues: [ScanCueRecord] = []
     private var lastCue: String?
+    /// Time held still with the page in view, less what moving took back.
+    private var held: Double = 0
+    private var lastFrameTime: TimeInterval?
+    private var frames = 0
+    private var outlineFrames = 0
+    private var outlineAreaSum: Double = 0
+
+    /// Recorded under `missing` when every check was met but the hold was not.
+    static let holdName = "hold"
 
     private struct StillNote {
         var index: Int
@@ -484,19 +558,25 @@ final class ScanJudge {
         elapsed = max(0, reading.timestamp - start)
         lastPosition = simd_make_float3(cameraTransform.columns.3)
 
-        var pageMet = false
-        var pageCue: String? = "Point at the page"
+        let dt: Double
+        if let before = lastFrameTime {
+            dt = min(0.1, max(0, reading.timestamp - before))
+        } else {
+            dt = 0
+        }
+        lastFrameTime = reading.timestamp
+        frames += 1
+        if let outline = reading.outline, outline.found {
+            outlineFrames += 1
+            outlineAreaSum += Double(outline.areaShare)
+        }
+
+        let page = Self.pageState(reading)
+        let pageMet = page.met
+        let pageCue = page.cue
         if let depth = reading.depth {
             if let median = depth.medianMeters {
                 distance = median
-                if median < ScanTuning.nearMeters {
-                    pageCue = "Move back"
-                } else if median > ScanTuning.farMeters {
-                    pageCue = "Move closer"
-                } else if depth.validShare >= ScanTuning.pageValidShare {
-                    pageMet = true
-                    pageCue = nil
-                }
             }
             if depth.validShare >= ScanTuning.pageValidShare, reading.trackingNormal {
                 depthGoodFrames += 1
@@ -523,7 +603,7 @@ final class ScanJudge {
                 lightCue = "More light"
             } else if light.blownShare > ScanTuning.maxBlownShare {
                 lightMet = false
-                lightCue = "Glare — tilt the page or phone"
+                lightCue = "Tilt to lose the glare"
             }
         }
 
@@ -545,18 +625,33 @@ final class ScanJudge {
         }
         required = needed
 
-        // One cue: the most important thing still missing.
+        // Hold to fill. Holding still over the page adds to the hold; moving
+        // takes some back. Moving to the side for the second view, when the
+        // page photo is already in hand, is asked for and costs nothing.
+        let steadyNow = (lastMotionBlur ?? .infinity) <= ScanTuning.sharpBlurPixels
+        let needSide = needed.contains(.secondView) && !now.contains(.secondView) && hasSharpStill
+        if pageMet, steadyNow {
+            held += dt
+        } else if !needSide {
+            held = max(0, held - dt * ScanTuning.holdBackOff)
+        }
+        let holdShare = min(1, held / ScanTuning.holdSeconds)
+        let unmet = needed.subtracting(now)
+
+        // One instruction: the most important thing to do now.
         var cue: String?
+        var cueSymbol: String?
         if !pageMet {
-            cue = pageCue
-        } else if !now.contains(.steady) {
-            cue = "Hold steady"
-        } else if !now.contains(.depth) {
-            cue = "Reading depth…"
-        } else if needed.contains(.secondView), !now.contains(.secondView) {
-            cue = "Tilt or slide a little"
-        } else if !lightMet {
+            cue = pageCue ?? "Point at the page"
+        } else if needSide {
+            cue = "Now move a little to the side"
+            cueSymbol = "arrow.left.and.right"
+        } else if !steadyNow, lastMotionBlur != nil {
+            cue = "Too fast — hold still"
+        } else if holdShare >= 1, now.contains(.steady), now.contains(.depth), !lightMet {
             cue = lightCue
+        } else {
+            cue = "Hold still"
         }
         if cue != lastCue {
             lastCue = cue
@@ -565,21 +660,83 @@ final class ScanJudge {
             }
         }
 
-        let unmet = needed.subtracting(now)
         var snapshot = ScanSnapshot()
         snapshot.scanning = true
         snapshot.met = now
         snapshot.required = needed
         snapshot.cue = cue
+        snapshot.cueSymbol = cueSymbol
         snapshot.fraction = needed.isEmpty ? 1 : Double(needed.count - unmet.count) / Double(needed.count)
+        snapshot.holding = pageMet && steadyNow
+        // The ring stops short of full until every check is met as well.
+        snapshot.progress = unmet.isEmpty ? holdShare : min(0.9, holdShare)
 
         var decision = ScanDecision.goOn
-        if unmet.isEmpty, elapsed >= ScanTuning.minSeconds {
+        if unmet.isEmpty, elapsed >= ScanTuning.minSeconds, held >= ScanTuning.holdSeconds {
             decision = .good
+            snapshot.progress = 1
         } else if elapsed >= options.maxSeconds {
             decision = .timeLimit
         }
         return (snapshot, decision)
+    }
+
+    /// Whether the page is in view, and what to say if it is not. With an
+    /// outline from Vision: the page must be whole and not too small. Without
+    /// one: something at a sane distance fills the middle of the depth map.
+    static func pageState(_ reading: FrameReading) -> (met: Bool, cue: String?) {
+        var depthMet = false
+        var cue: String? = "Point at the page"
+        var median: Float?
+        if let depth = reading.depth, let meters = depth.medianMeters {
+            median = meters
+            if meters < ScanTuning.nearMeters {
+                cue = "Move back"
+            } else if meters > ScanTuning.farMeters {
+                cue = "Move closer"
+            } else if depth.validShare >= ScanTuning.pageValidShare {
+                depthMet = true
+                cue = nil
+            }
+        }
+        if let outline = reading.outline, outline.found {
+            if let meters = median, meters < ScanTuning.nearMeters {
+                return (false, "Move back")
+            }
+            if outline.touchesEdge {
+                return (false, "Move back to show the whole page")
+            }
+            if let meters = median, meters > ScanTuning.farMeters {
+                return (false, "Move closer")
+            }
+            if outline.areaShare < ScanTuning.outlineMinAreaShare,
+               (median ?? 1) > ScanTuning.outlineCloserBeyondMeters {
+                return (false, "Move closer")
+            }
+            return (true, nil)
+        }
+        return (depthMet, cue)
+    }
+
+    /// One plain sentence for a scan that ran out of time: what went wrong
+    /// and what to do. `missing` is the record's list.
+    static func problemSentence(missing: [String]) -> String {
+        if missing.contains(ScanCheck.page.rawValue) {
+            return "I could not see the whole page. Point at it and try again."
+        }
+        if missing.contains(ScanCheck.steady.rawValue) || missing.contains(holdName) {
+            return "The phone was moving. Hold it still and try again."
+        }
+        if missing.contains(ScanCheck.depth.rawValue) {
+            return "I could not measure the page. Hold the phone a little higher and try again."
+        }
+        if missing.contains(ScanCheck.secondView.rawValue) {
+            return "The page is bent. Move the phone a little to the side while it scans."
+        }
+        if missing.contains(ScanCheck.light.rawValue) {
+            return "The light was poor. Add light, or tilt away from glare, and try again."
+        }
+        return "The scan ran out of time. Hold the phone still and try again."
     }
 
     private var hasSharpStill: Bool {
@@ -693,8 +850,11 @@ final class ScanJudge {
             ScanCheckRecord(name: check.rawValue, required: required.contains(check),
                             met: final.contains(check), firstMetSeconds: firstMet[check])
         }
-        let missing = ScanCheck.allCases.filter { required.contains($0) && !final.contains($0) }.map(\.rawValue)
-        return ScanRecord(mode: options.mode,
+        var missing = ScanCheck.allCases.filter { required.contains($0) && !final.contains($0) }.map(\.rawValue)
+        if missing.isEmpty, options.endWhenGood, endedBy != "good", held < ScanTuning.holdSeconds {
+            missing.append(Self.holdName)
+        }
+        var record = ScanRecord(mode: options.mode,
                           endWhenGood: options.endWhenGood,
                           maxSeconds: options.endWhenGood ? options.maxSeconds : nil,
                           steadyOnlyStills: options.endWhenGood ? options.steadyOnlyStills : nil,
@@ -707,40 +867,46 @@ final class ScanJudge {
                           planeResidualMM: medianResidual.map { Double($0) },
                           nonFlat: medianResidual == nil ? nil : nonFlat,
                           thresholds: ScanTuning.record)
+        record.heldSeconds = held
+        record.autoStarted = options.autoStarted
+        if frames > 0 {
+            record.outlineSeenShare = Double(outlineFrames) / Double(frames)
+        }
+        if outlineFrames > 0 {
+            record.pageAreaShare = outlineAreaSum / Double(outlineFrames)
+        }
+        return record
     }
 
     // MARK: Before a scan
 
     /// The live reading shown before the shutter is pressed: page, distance,
     /// steadiness and light as they are this instant. Nothing is remembered.
-    static func idleSnapshot(_ reading: FrameReading) -> ScanSnapshot {
+    static func idleSnapshot(_ reading: FrameReading, autoStart: Bool = false) -> ScanSnapshot {
         var snapshot = ScanSnapshot()
-        var cue: String? = "Point at the page"
+        let page = pageState(reading)
         var distance = ScanTuning.defaultDistanceMeters
         if let depth = reading.depth, let median = depth.medianMeters {
             distance = median
-            if median < ScanTuning.nearMeters {
-                cue = "Move back"
-            } else if median > ScanTuning.farMeters {
-                cue = "Move closer"
-            } else if depth.validShare >= ScanTuning.pageValidShare {
-                snapshot.met.insert(.page)
-                cue = nil
-                if reading.trackingNormal { snapshot.met.insert(.depth) }
+            if page.met, reading.trackingNormal, depth.validShare >= ScanTuning.pageValidShare {
+                snapshot.met.insert(.depth)
             }
         }
+        if page.met { snapshot.met.insert(.page) }
+        var steadyNow = false
         if let motion = reading.motion {
             let blur = MotionTracker.blurPixels(motion, exposure: reading.exposure,
                                                 focalVideoPixels: reading.focalVideoPixels,
                                                 stillScale: ScanTuning.defaultStillScale, distanceMeters: distance)
-            if blur <= ScanTuning.sharpBlurPixels { snapshot.met.insert(.steady) }
+            steadyNow = blur <= ScanTuning.sharpBlurPixels
+            if steadyNow { snapshot.met.insert(.steady) }
         }
         var lightCue: String?
         if let light = reading.light {
             if light.meanLuma < ScanTuning.minMeanLuma {
                 lightCue = "More light"
             } else if light.blownShare > ScanTuning.maxBlownShare {
-                lightCue = "Glare — tilt the page or phone"
+                lightCue = "Tilt to lose the glare"
             } else {
                 snapshot.met.insert(.light)
             }
@@ -748,7 +914,16 @@ final class ScanJudge {
             snapshot.met.insert(.light)
         }
         snapshot.required = [.page, .steady, .depth, .light]
-        snapshot.cue = cue ?? lightCue
+        // Before the tap the instruction says what to do next, in order: find
+        // the page, fix the light, then hold still and tap.
+        if !page.met {
+            snapshot.cue = page.cue ?? "Point at the page"
+        } else if let lightCue {
+            snapshot.cue = lightCue
+        } else {
+            snapshot.cue = autoStart ? "Hold still to scan" : "Hold still, then tap"
+        }
+        snapshot.holding = page.met && steadyNow
         let unmet = snapshot.required.subtracting(snapshot.met)
         snapshot.fraction = Double(snapshot.required.count - unmet.count) / Double(snapshot.required.count)
         return snapshot

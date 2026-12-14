@@ -321,6 +321,21 @@ outline; "sharp" is estimated from motion, not focus; a bent page holds the
 scan for a second view for 2 s only, unless "Sharpen creases" is on. All
 thresholds are guesses. See `docs/DEVELOPING.md`.
 
+*Feedback redesigned 2026-12-14, after build 29; untried on a phone.* The
+first user of the lights did not know the phone had to be still, and found
+the lights and ring hard to read. In Norman's terms: the lights showed the
+system's insides, not the user's goal; nothing on screen pointed at the page;
+the instruction came only after the tap; the ring mapped to nothing the hand
+does. Scan mode now has: the page's outline drawn on the page (Vision
+document segmentation, generic, screen only); one large instruction, shown
+before the tap ("Hold still, then tap"); a ring that fills while the phone is
+held still and drains when it moves; a frozen frame with a tick at a good
+end; and at the time limit one plain sentence with Retake and Keep. The
+lights, now labelled, remain in Manual mode and under Details. "Page found"
+is now the outline, with depth as the fallback. An optional "Start by itself
+when the page is still" is off by default. Every scan is still kept and
+uploaded, whatever the user chooses.
+
 ### Phase 2 — Harder paper, better files (v2)
 
 - Tier 3 flattening.

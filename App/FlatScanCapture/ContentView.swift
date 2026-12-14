@@ -39,6 +39,9 @@ struct ContentView: View {
             S3SettingsView()
                 .environmentObject(model)
         }
+        .onChange(of: showingCaptures) { _, _ in noteSheets() }
+        .onChange(of: showingS3Settings) { _, _ in noteSheets() }
+        .onChange(of: choosingCopyFolder) { _, _ in noteSheets() }
         .fileImporter(isPresented: $choosingCopyFolder,
                       allowedContentTypes: [.folder],
                       allowsMultipleSelection: false) { result in
@@ -51,6 +54,17 @@ struct ContentView: View {
                 model.reportCopyFailure("Cannot use that folder: \(error.localizedDescription)")
             }
         }
+    }
+
+    /// Tells the model whether a sheet covers the camera, so that no scan
+    /// starts by itself under it.
+    private func noteSheets() {
+        model.sheetShowing = showingCaptures || showingS3Settings || choosingCopyFolder
+    }
+
+    /// Scan mode's own feedback: outline, one instruction, hold-to-fill ring.
+    private var scanFeedback: Bool {
+        model.scanMode == .auto && model.mode == .arkit
     }
 
     /// "Copy captures to: <folder>" with Choose… and, when set, Clear.
@@ -96,14 +110,43 @@ struct ContentView: View {
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .background(Color.black)
+                .overlay {
+                    // The last frame of a scan, held while its ending shows.
+                    if let frozen = model.frozenFrame {
+                        Image(uiImage: frozen)
+                            .resizable()
+                            .accessibilityHidden(true)
+                    }
+                }
+                .overlay {
+                    if scanFeedback, model.showOutline { pageOutline }
+                }
                 .overlay(alignment: .center) {
                     // The cross marks where the Details' depth is read; a scan
                     // that ends itself has no use for it.
                     if !model.scanEndsItself || model.showDetails { crosshair }
                 }
+                .overlay(alignment: .center) {
+                    if scanFeedback, let ending = model.scanEnding { endingCard(ending) }
+                }
                 .overlay(alignment: .topLeading) { statusOverlay }
+                // The instruction sits at the top, clear of the folded Details
+                // button; with Details open it moves to the bottom.
+                .overlay(alignment: model.showDetails ? .bottom : .top) {
+                    if scanFeedback, model.scanEnding == nil {
+                        instruction
+                            .padding(.top, model.showDetails ? 0 : 40)
+                            .padding(.bottom, model.showDetails ? 8 : 0)
+                    }
+                }
                 .overlay(alignment: .bottom) {
-                    if model.scanEndsItself { scanGuide } else { distanceGuide }
+                    if scanFeedback {
+                        EmptyView()
+                    } else if model.scanEndsItself {
+                        scanGuide
+                    } else {
+                        distanceGuide
+                    }
                 }
 
             ScrollView {
@@ -123,10 +166,108 @@ struct ContentView: View {
     private var preview: some View {
         switch model.mode {
         case .arkit:
-            ARPreviewView(session: model.arkit.session)
+            ARPreviewView(session: model.arkit.session, holder: model.previewHolder)
         case .avfoundation:
             AVPreviewView(session: model.avf.session)
         }
+    }
+
+    /// The page's edge, drawn on the page. White while the scan is live, green
+    /// when it ends well, amber when it does not. With no page found: a dim
+    /// dashed frame that shows where to put one.
+    @ViewBuilder
+    private var pageOutline: some View {
+        let ending = model.scanEnding
+        let outline = ending == nil ? model.scan.outline : model.frozenOutline
+        if let outline, outline.corners.count == 4 {
+            QuadShape(corners: outline.corners)
+                .stroke(outlineColor(ending), style: StrokeStyle(lineWidth: ending == nil ? 3 : 5, lineJoin: .round))
+                .shadow(color: .black.opacity(0.6), radius: 2)
+                .animation(.linear(duration: 0.12), value: outline.corners)
+                .accessibilityHidden(true)
+        } else if ending == nil {
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(Color.white.opacity(0.45), style: StrokeStyle(lineWidth: 2, dash: [10, 8]))
+                .padding(.horizontal, 30)
+                .padding(.vertical, 44)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func outlineColor(_ ending: ScanEnding?) -> Color {
+        switch ending {
+        case .none: return Color.white
+        case .some(.problem): return Color.orange
+        case .some(.good), .some(.kept): return Color.green
+        }
+    }
+
+    /// The one instruction: large, plain, and there before the tap.
+    private var instruction: some View {
+        let text = model.shownCue ?? (model.isCapturing ? "Hold still" : "Point at the page")
+        return VStack(spacing: 4) {
+            HStack(spacing: 10) {
+                if let symbol = model.shownCueSymbol {
+                    Image(systemName: symbol)
+                }
+                Text(text)
+                    .multilineTextAlignment(.center)
+            }
+            .font(.title2.weight(.bold))
+            if model.showFirstRunHint, !model.isCapturing {
+                Text("Lay the page down, hold the phone above it, keep still.")
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color.black.opacity(0.7))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    /// How the scan ended, over its frozen last frame.
+    @ViewBuilder
+    private func endingCard(_ ending: ScanEnding) -> some View {
+        VStack(spacing: 10) {
+            switch ending {
+            case .good, .kept:
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 56, weight: .bold))
+                    .foregroundStyle(.green)
+                Text(ending == .good ? "Got it" : "Kept")
+                    .font(.title2.weight(.bold))
+                if model.isFlattening {
+                    Text("Making the page…")
+                        .font(.footnote)
+                }
+            case .problem(let sentence):
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 44, weight: .bold))
+                    .foregroundStyle(.orange)
+                Text(sentence)
+                    .font(.title3.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 14) {
+                    Button("Retake") { model.chooseAfterTimeLimit(keep: false) }
+                        .buttonStyle(.borderedProminent)
+                    Button("Keep") { model.chooseAfterTimeLimit(keep: true) }
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                }
+                .font(.headline)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(16)
+        .background(Color.black.opacity(0.75))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .padding(20)
     }
 
     /// Marks the pixel whose depth the status line reports.
@@ -152,6 +293,16 @@ struct ContentView: View {
                 Text(statusLine)
                 if !model.status.detail.isEmpty {
                     Text(model.status.detail)
+                }
+                if scanFeedback {
+                    // The checks behind the instruction, by name.
+                    Text(checksLine)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(model.showOutline ? "Page outline: on" : "Page outline: off") {
+                        model.showOutline.toggle()
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.white)
                 }
             }
             if model.isCapturing {
@@ -255,12 +406,19 @@ struct ContentView: View {
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.white)
             }
-            HStack(spacing: 16) {
+            HStack(alignment: .top, spacing: 10) {
                 ForEach(ScanCheck.allCases, id: \.self) { check in
-                    Image(systemName: check.symbol)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(scanLightColor(check, in: scan))
-                        .accessibilityLabel(check.title + (scan.met.contains(check) ? ": met" : ": not met"))
+                    // A tick as well as green, and the name under the sign.
+                    VStack(spacing: 2) {
+                        Image(systemName: scan.met.contains(check) ? "checkmark.circle.fill" : check.symbol)
+                            .font(.system(size: 17, weight: .semibold))
+                        Text(check.title)
+                            .font(.caption2)
+                            .multilineTextAlignment(.center)
+                    }
+                    .foregroundStyle(scanLightColor(check, in: scan))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(check.title + (scan.met.contains(check) ? ": met" : ": not met"))
                 }
             }
         }
@@ -269,6 +427,15 @@ struct ContentView: View {
         .background(Color.black.opacity(0.65))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .padding(8)
+    }
+
+    /// Each check by name: "✓" met, "–" waited for, "·" not needed.
+    private var checksLine: String {
+        let scan = model.scan
+        return ScanCheck.allCases.map { check -> String in
+            let mark = scan.met.contains(check) ? "✓" : (scan.required.contains(check) ? "–" : "·")
+            return "\(mark) \(check.title)"
+        }.joined(separator: "  ")
     }
 
     /// Green when met; white when waited for; dim when the scan does not need it.
@@ -352,6 +519,11 @@ struct ContentView: View {
             TextField("Notes (optional)", text: $model.notes)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
+
+            if model.scanMode == .auto {
+                Toggle("Start by itself when the page is still", isOn: $model.autoStart)
+                    .disabled(model.isCapturing)
+            }
 
             if model.scanMode == .manual {
                 manualControls
@@ -451,16 +623,17 @@ struct ContentView: View {
                         .fill(model.canCapture || model.canEndScan ? Color.red : Color.gray)
                         .frame(width: 72, height: 72)
                     if model.scanEndsItself {
-                        // A ring that fills as the checks are met.
+                        // A ring that fills while the phone is held still on
+                        // the page, and backs off when it moves.
                         Circle()
                             .stroke(Color.primary.opacity(0.25), lineWidth: 6)
                             .frame(width: 86, height: 86)
                         Circle()
-                            .trim(from: 0, to: CGFloat(model.scan.fraction))
-                            .stroke(Color.green, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                            .trim(from: 0, to: CGFloat(ringProgress))
+                            .stroke(ringColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                             .frame(width: 86, height: 86)
-                            .animation(.easeOut(duration: 0.15), value: model.scan.fraction)
+                            .animation(.linear(duration: 0.12), value: ringProgress)
                     } else {
                         // Too close: a heavy red ring and a warning sign. The
                         // button still works; the capture records a warning.
@@ -468,7 +641,11 @@ struct ContentView: View {
                             .stroke(tooClose ? Color.red : Color.primary, lineWidth: tooClose ? 8 : 3)
                             .frame(width: tooClose ? 90 : 82, height: tooClose ? 90 : 82)
                     }
-                    if model.scanTick {
+                    if case .some(.problem) = model.scanEnding {
+                        Image(systemName: "exclamationmark")
+                            .font(.system(size: 30, weight: .bold))
+                            .foregroundStyle(.white)
+                    } else if model.scanTick || model.scanEnding != nil {
                         Image(systemName: "checkmark")
                             .font(.system(size: 30, weight: .bold))
                             .foregroundStyle(.white)
@@ -491,10 +668,45 @@ struct ContentView: View {
             }
             .disabled(!(model.canCapture || model.canEndScan))
             .accessibilityLabel(model.canEndScan ? "End scan" : "Shutter")
+            .accessibilityValue(model.scanEndsItself
+                                ? "\(Int((ringProgress * 100).rounded())) percent held still" : "")
 
             Color.clear
                 .frame(maxWidth: .infinity, maxHeight: 1)
         }
+    }
+}
+
+extension ContentView {
+    /// How full the ring is: the steady hold so far, full at a good ending.
+    fileprivate var ringProgress: Double {
+        switch model.scanEnding {
+        case .some(.good), .some(.kept): return 1
+        default: return min(1, max(0, model.scan.progress))
+        }
+    }
+
+    /// Plain while filling, dim while the hold is paused, green when full.
+    fileprivate var ringColor: Color {
+        if case .some(.problem) = model.scanEnding { return Color.orange }
+        if ringProgress >= 1 { return Color.green }
+        return model.scan.holding ? Color.primary : Color.primary.opacity(0.4)
+    }
+}
+
+/// A four-cornered outline. Corners are fractions of the view, from the top left.
+private struct QuadShape: Shape {
+    var corners: [CGPoint]
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard corners.count == 4 else { return path }
+        let points = corners.map {
+            CGPoint(x: rect.minX + $0.x * rect.width, y: rect.minY + $0.y * rect.height)
+        }
+        path.addLines(points)
+        path.closeSubpath()
+        return path
     }
 }
 

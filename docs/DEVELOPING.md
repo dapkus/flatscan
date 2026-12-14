@@ -92,11 +92,55 @@ kept, flattened and uploaded in both, good or bad; none is thrown away or
 retaken for you. The label, paper and notes fields stay in both.
 
 **Scan** is the scan as a user gets it (`ScanJudge.swift`,
-`ARKitRecorder.swift`). Tap the shutter once. The scan runs until it is good,
-at least 0.5 s and at most 4 s, then ends with a tick and a tap. A second
-press ends it early. It watches five things, each a light under the cue:
+`ARKitRecorder.swift`, `PageFinder.swift`). Tap the shutter once. The scan
+runs until it is good, at least 0.8 s and at most 4 s. A second press ends it
+early. What the screen shows:
 
-- **Page in view**: the middle of the depth map reads well, 25–55 cm away.
+- **The page's outline**, drawn on the page in the camera view. Vision's
+  document segmentation finds it about six times a second
+  (`VNDetectDocumentSegmentationRequest`; plain rectangles if that fails),
+  off the main thread, one picture at a time. It finds any sheet of paper and
+  knows nothing of what is printed on it; it is for the screen and the page
+  check only and is never handed to the flattener. With no page found, a dim
+  dashed frame shows where one goes. "Page outline: on/off" under Details
+  turns it off, should it ever sit wrong; the page check then uses depth
+  alone.
+- **One instruction**, large, at the top, there before the tap: "Point at the
+  page", "Move closer", "Move back to show the whole page", "Hold still, then
+  tap", "Hold still", "Too fast — hold still", "Now move a little to the
+  side", "More light", "Tilt to lose the glare". One at a time, each held at
+  least 0.7 s. VoiceOver speaks each change. For the first three scans a hint
+  sits under it: "Lay the page down, hold the phone above it, keep still."
+- **A ring round the shutter that fills while the phone is held still on the
+  page** (`ScanSnapshot.progress`, `holding`). It stops and backs off when
+  the phone moves, except while the scan has asked for a move to the side.
+  The scan is good when every check is met and the ring is full.
+- **A clear ending.** Good: a tap, the picture freezes with a green outline
+  and a tick, then the result. Out of time: the picture freezes with an amber
+  outline and one sentence ("The phone was moving. Hold it still and try
+  again."), with **Retake** and **Keep**. Either way the scan is saved,
+  flattened and uploaded; Retake only skips its result screen. The choice is
+  written to `scan.afterTimeLimit`.
+- **"Start by itself when the page is still"** (off unless switched on): a
+  whole, still page in view for 0.6 s starts the scan without a tap. The same
+  page is not scanned twice; take it out of view for a second to arm it
+  again. The shutter always works.
+
+Why this shape, in Norman's terms. The first design showed the system's
+insides: five lights for five checks, and a ring that counted them. The
+signifier now sits on the object itself, an outline on the page. There is one
+instruction, in plain verbs, and it is there before the tap, so nobody has to
+guess that the phone must be still. The ring maps to the one thing the hand
+does: hold still and it fills, move and it drains. The state of the system
+shows without its internals. The end is unmistakable, and a bad end says what
+went wrong and offers the way back.
+
+Behind the instruction the scan still watches five checks. They show by name
+under Details, and as labelled lights in Manual mode:
+
+- **Page in view**: the outline is whole (clear of the view's edges) and
+  fills 30 % of the view or more, 25–55 cm away. With no outline: the middle
+  of the depth map reads well at that distance.
 - **Sharp photo**: one photo was taken while the phone was nearly still. The
   smear is estimated from the phone's turning and sliding between video
   frames, the exposure time and the distance.
@@ -106,15 +150,10 @@ press ends it early. It watches five things, each a light under the cue:
 - **Light**: not too dark, no large blown-out patch. After 2 s it no longer
   holds the scan open.
 
-A ring round the shutter fills as they are met, and one line says what is
-missing: "Point at the page", "Move closer", "Move back", "Hold steady",
-"Tilt or slide a little", "More light", "Glare — tilt the page or phone".
-Before the shutter is pressed the lights show the checks as they are that
-instant. Photos are taken at steady moments, five at most; up to three are
-taken on a clock even while the phone moves, so a scan always has some. The
-page is flattened from the photo with the least motion (`bestStillIndex`),
-not the first. A scan that ends at the time limit or by hand is saved all the
-same, and an orange line says what it lacked.
+Photos are taken at steady moments, five at most; up to three are taken on a
+clock even while the phone moves, so a scan always has some. The page is
+flattened from the photo with the least motion (`bestStillIndex`), not the
+first. A scan that ends at the time limit or by hand is saved all the same.
 
 **Manual** shows every control. With "End the scan when it is good" off, the
 burst is the fixed one, as before, and is flattened from its first photo; the

@@ -42,6 +42,17 @@ enum ScanMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// How a Scan-mode scan ended, while the screen is frozen on its last frame.
+enum ScanEnding: Equatable {
+    /// It ended itself as good. The page is being made.
+    case good
+    /// It ran out of time. The sentence says what went wrong and what to do;
+    /// the person chooses Retake or Keep.
+    case problem(String)
+    /// It ran out of time and the person chose Keep. The page is being made.
+    case kept
+}
+
 final class AppModel: ObservableObject {
     static let labels = ["flat", "trifold", "halffold", "curled", "wrinkled", "other"]
     static let burstDurations: [Double] = [0.5, 1.0, 2.0]
@@ -63,8 +74,51 @@ final class AppModel: ObservableObject {
     /// "auto": scan until good, with the screen kept clean. "manual": every
     /// control shown. Kept between launches.
     @Published var scanMode: ScanMode = ScanMode(rawValue: UserDefaults.standard.string(forKey: "scanMode") ?? "") ?? .auto {
-        didSet { UserDefaults.standard.set(scanMode.rawValue, forKey: "scanMode") }
+        didSet {
+            UserDefaults.standard.set(scanMode.rawValue, forKey: "scanMode")
+            arkit.setAutoStart(autoStart && scanMode == .auto)
+        }
     }
+    /// Scan mode: start the scan without a tap once the page is seen and still.
+    @Published var autoStart: Bool = UserDefaults.standard.bool(forKey: "autoStart") {
+        didSet {
+            UserDefaults.standard.set(autoStart, forKey: "autoStart")
+            arkit.setAutoStart(autoStart && scanMode == .auto)
+        }
+    }
+    /// Draw the page's outline over the camera view and use it for the page
+    /// check. On unless switched off under Details.
+    @Published var showOutline: Bool = (UserDefaults.standard.object(forKey: "showOutline") as? Bool) ?? true {
+        didSet {
+            UserDefaults.standard.set(showOutline, forKey: "showOutline")
+            arkit.setOutlineEnabled(showOutline)
+        }
+    }
+    /// The one instruction on screen, held for a moment so it does not flicker.
+    @Published private(set) var shownCue: String?
+    @Published private(set) var shownCueSymbol: String?
+    private var cueChangedAt = Date.distantPast
+    private var pendingCue: (text: String?, symbol: String?)?
+    private var cueGeneration = 0
+    private static let cueHoldSeconds: TimeInterval = 0.7
+
+    /// Scan mode, after a scan ends: the screen is frozen on the last frame
+    /// until the page is made or the person chooses what to do.
+    @Published private(set) var scanEnding: ScanEnding?
+    @Published private(set) var frozenFrame: UIImage?
+    @Published private(set) var frozenOutline: PageOutline?
+    private var endingGeneration = 0
+    /// A scan that ran out of time, waiting for Retake or Keep.
+    private var awaitingChoice: CaptureResult?
+    /// Retake or Keep, tapped before the capture had finished writing.
+    private var earlyChoice: Bool?
+    /// Scans started in Scan mode, for the first-run hint.
+    @Published private(set) var scansStarted = UserDefaults.standard.integer(forKey: "scansStarted")
+    var showFirstRunHint: Bool { scansStarted < 3 }
+    /// A sheet covers the camera: no scan starts by itself. Set by the view.
+    var sheetShowing = false
+    /// Lets the model freeze the camera view at the end of a scan.
+    let previewHolder = PreviewHolder()
     /// Manual mode: end the scan when it is good (as auto does) rather than
     /// after a fixed burst, with the two settings below.
     @Published var manualEndWhenGood: Bool = UserDefaults.standard.bool(forKey: "manualEndWhenGood") {
@@ -177,7 +231,12 @@ final class AppModel: ObservableObject {
         avf.onStatus = { [weak self] status in self?.receive(status) }
         arkit.onProgress = { [weak self] count in self?.receiveProgress(count) }
         arkit.onScan = { [weak self] snapshot in self?.receiveScan(snapshot) }
-        arkit.onScanEnded = { [weak self] endedBy, endsItself in self?.scanEnded(endedBy, endsItself: endsItself) }
+        arkit.onScanEnded = { [weak self] endedBy, endsItself, missing in
+            self?.scanEnded(endedBy, endsItself: endsItself, missing: missing)
+        }
+        arkit.onAutoStart = { [weak self] in self?.autoStartWanted() }
+        arkit.setOutlineEnabled(showOutline)
+        arkit.setAutoStart(autoStart && scanMode == .auto)
         avf.onProgress = { [weak self] count in self?.receiveProgress(count) }
         CaptureLibrary.ensureRoot()
         refreshCaptures()
@@ -206,6 +265,8 @@ final class AppModel: ObservableObject {
         guard active else { return }
         active = false
         UIApplication.shared.isIdleTimerDisabled = false
+        // A scan waiting for Retake or Keep is kept, so that it is delivered.
+        if awaitingChoice != nil { chooseAfterTimeLimit(keep: true) }
         arkit.stop()
         avf.stop()
     }
@@ -215,6 +276,7 @@ final class AppModel: ObservableObject {
         mode = newMode
         status = LiveStatus(source: newMode.source)
         scan = ScanSnapshot()
+        showCue(nil, nil)
         if active {
             startCurrentSession()
         }
@@ -248,7 +310,7 @@ final class AppModel: ObservableObject {
     // MARK: Capture
 
     var canCapture: Bool {
-        active && !isCapturing && status.source == mode.source && status.running
+        active && !isCapturing && status.source == mode.source && status.running && scanEnding == nil
     }
 
     /// A scan that ends itself is running: a second tap ends it early.
@@ -262,6 +324,7 @@ final class AppModel: ObservableObject {
         var options = ScanOptions()
         options.mode = scanMode.rawValue
         options.secondViewAlways = finePass
+        options.autoStarted = false
         switch scanMode {
         case .auto:
             options.endWhenGood = true
@@ -273,14 +336,28 @@ final class AppModel: ObservableObject {
         return options
     }
 
-    func shutter() {
+    /// "Start by itself" saw a still page. Start, or let the recorder ask again.
+    private func autoStartWanted() {
+        if autoStart, scanMode == .auto, mode == .arkit, canCapture, !sheetShowing, presentedFlatten == nil {
+            shutter(autoStarted: true)
+        } else {
+            arkit.rearmAutoStart()
+        }
+    }
+
+    func shutter(autoStarted: Bool = false) {
         if canEndScan {
             arkit.endBurstEarly()
             return
         }
         guard canCapture else { return }
         let source = mode.source
-        let scanOptions = self.scanOptions
+        var scanOptions = self.scanOptions
+        scanOptions.autoStarted = autoStarted
+        if scanMode == .auto {
+            scansStarted += 1
+            UserDefaults.standard.set(scansStarted, forKey: "scansStarted")
+        }
         var settings = CaptureSettingsRecord()
         switch mode {
         case .arkit:
@@ -348,7 +425,7 @@ final class AppModel: ObservableObject {
         // A scan that ended itself without everything it wanted: say what was
         // missing. The capture is kept and delivered all the same.
         if let scan = result.scan, scan.endWhenGood, scan.endedBy != "good", !scan.missing.isEmpty {
-            let names = scan.missing.compactMap { ScanCheck(rawValue: $0)?.title }
+            let names = scan.missing.map { ScanCheck.title(forMissing: $0) }
             let why = scan.endedBy == "timeLimit" ? "Time limit reached" : "Ended early"
             scanNote = "\(why) without: \(names.joined(separator: ", "))"
         } else {
@@ -360,18 +437,91 @@ final class AppModel: ObservableObject {
         copyStatus = nil
         uploadStatus = nil
         guard result.error == nil else {
+            earlyChoice = nil
+            clearEnding()
             return
         }
+        // Scan mode, out of time: the person chooses Retake or Keep first.
+        // The capture is kept and delivered whichever they choose.
+        if case .problem = scanEnding {
+            awaitingChoice = result
+            return
+        }
+        if let keep = earlyChoice {
+            earlyChoice = nil
+            awaitingChoice = result
+            chooseAfterTimeLimit(keep: keep)
+            return
+        }
+        proceed(result, present: true, generation: endingGeneration)
+    }
+
+    /// Flattens (if that is on) and delivers a finished capture. `present`:
+    /// show its result when flattened. `generation` names the frozen screen
+    /// this capture put up, so that a later scan's is not taken down.
+    private func proceed(_ result: CaptureResult, present: Bool, generation: Int) {
         if flattenAfterCapture, result.depthFrameCount > 0, result.stillCount > 0 {
             // Flatten first, so that the zip holds the results too. The copy
             // and the upload follow whether or not flattening worked.
             let folder = result.folderURL
             flatten(captureFolder: folder, copyAfter: true) { [weak self] succeeded in
-                if succeeded { self?.presentedFlatten = FlattenTarget(folder: folder) }
+                guard let self else { return }
+                self.clearEnding(ifGeneration: generation)
+                if succeeded, present { self.presentedFlatten = FlattenTarget(folder: folder) }
             }
         } else {
             deliver(captureFolder: result.folderURL)
+            // Nothing to wait for: show the tick a moment, then the camera.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+                self?.clearEnding(ifGeneration: generation)
+            }
         }
+    }
+
+    /// Retake or Keep, after a scan that ran out of time. Either way the
+    /// capture is kept, flattened and uploaded with the choice written in it;
+    /// Retake goes straight back to the camera and does not show the result.
+    func chooseAfterTimeLimit(keep: Bool) {
+        let generation = endingGeneration
+        if keep {
+            scanEnding = .kept
+        } else {
+            let waiting = awaitingChoice
+            clearEnding()
+            awaitingChoice = waiting
+        }
+        guard let result = awaitingChoice else {
+            // The capture is still being written; it is dealt with when done.
+            if isCapturing { earlyChoice = keep }
+            return
+        }
+        awaitingChoice = nil
+        let folder = result.folderURL
+        DispatchQueue.global(qos: .utility).async {
+            CaptureLibrary.recordScanChoice(keep ? "keep" : "retake", in: folder)
+            DispatchQueue.main.async { [weak self] in
+                self?.proceed(result, present: keep, generation: generation)
+            }
+        }
+    }
+
+    /// Takes the frozen screen down. With a generation: only if it is still
+    /// the one that capture put up.
+    private func clearEnding(ifGeneration generation: Int? = nil) {
+        if let generation, generation != endingGeneration { return }
+        guard scanEnding != nil || frozenFrame != nil else { return }
+        scanEnding = nil
+        frozenFrame = nil
+        frozenOutline = nil
+        awaitingChoice = nil
+    }
+
+    /// Freezes the camera view on its current frame and outline.
+    private func freeze(_ ending: ScanEnding) {
+        endingGeneration += 1
+        frozenFrame = previewHolder.snapshot()
+        frozenOutline = scan.outline
+        scanEnding = ending
     }
 
     // MARK: Flatten
@@ -630,13 +780,71 @@ final class AppModel: ObservableObject {
     private func receiveScan(_ snapshot: ScanSnapshot) {
         guard mode == .arkit else { return }
         scan = snapshot
+        proposeCue(snapshot.cue, snapshot.cueSymbol)
+    }
+
+    /// Shows a new instruction, but not sooner than a moment after the last
+    /// change, so that two instructions never trade places many times a second.
+    private func proposeCue(_ text: String?, _ symbol: String?) {
+        if text == shownCue {
+            pendingCue = nil
+            cueGeneration += 1
+            if symbol != shownCueSymbol { shownCueSymbol = symbol }
+            return
+        }
+        let since = Date().timeIntervalSince(cueChangedAt)
+        if shownCue == nil || since >= Self.cueHoldSeconds {
+            showCue(text, symbol)
+            return
+        }
+        pendingCue = (text, symbol)
+        cueGeneration += 1
+        let generation = cueGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + (Self.cueHoldSeconds - since)) { [weak self] in
+            guard let self, self.cueGeneration == generation, let pending = self.pendingCue else { return }
+            self.showCue(pending.text, pending.symbol)
+        }
+    }
+
+    private func showCue(_ text: String?, _ symbol: String?) {
+        pendingCue = nil
+        cueGeneration += 1
+        shownCue = text
+        shownCueSymbol = symbol
+        cueChangedAt = Date()
+        // Spoken for VoiceOver; the instruction is the whole of the feedback.
+        if let text, scanMode == .auto, scanEnding == nil, UIAccessibility.isVoiceOverRunning {
+            UIAccessibility.post(notification: .announcement, argument: text)
+        }
     }
 
     /// The recorder ended a burst. A tap of feedback for a scan that ended
     /// itself: success when good, a warning at the time limit.
-    private func scanEnded(_ endedBy: String, endsItself: Bool) {
+    private func scanEnded(_ endedBy: String, endsItself: Bool, missing: [String]) {
         guard endsItself else { return }
         let feedback = UINotificationFeedbackGenerator()
+        // Scan mode: freeze on the last frame. Good: a tick while the page is
+        // made. Out of time: what went wrong, with Retake and Keep.
+        if scanMode == .auto, mode == .arkit {
+            switch endedBy {
+            case "good":
+                feedback.notificationOccurred(.success)
+                freeze(.good)
+                if UIAccessibility.isVoiceOverRunning {
+                    UIAccessibility.post(notification: .announcement, argument: "Got it")
+                }
+            case "timeLimit":
+                feedback.notificationOccurred(.warning)
+                let sentence = ScanJudge.problemSentence(missing: missing)
+                freeze(.problem(sentence))
+                if UIAccessibility.isVoiceOverRunning {
+                    UIAccessibility.post(notification: .announcement, argument: sentence)
+                }
+            default:
+                break
+            }
+            return
+        }
         switch endedBy {
         case "good":
             feedback.notificationOccurred(.success)

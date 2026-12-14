@@ -88,6 +88,24 @@ enum CaptureLibrary {
         return count
     }
 
+    /// Writes what the person chose after a scan that ran out of time
+    /// ("retake" or "keep") into the capture's `scan` block. Blocking; call it
+    /// off the main thread, before the capture is zipped. A capture.json that
+    /// cannot be read back is left as it is.
+    static func recordScanChoice(_ choice: String, in folder: URL) {
+        let url = folder.appendingPathComponent(CaptureFormat.manifestFileName)
+        guard let data = try? Data(contentsOf: url),
+              var manifest = try? JSONDecoder().decode(CaptureManifest.self, from: data),
+              manifest.scan != nil else { return }
+        manifest.scan?.afterTimeLimit = choice
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted]
+        encoder.nonConformingFloatEncodingStrategy = .convertToString(
+            positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN")
+        guard let out = try? encoder.encode(manifest) else { return }
+        try? out.write(to: url, options: .atomic)
+    }
+
     static func delete(_ info: CaptureInfo) {
         try? FileManager.default.removeItem(at: info.url)
     }

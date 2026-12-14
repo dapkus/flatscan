@@ -31,8 +31,13 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     var onScan: ((ScanSnapshot) -> Void)?
     /// Called on the main queue when a burst that carried a judge ends, with
     /// how it ended ("good", "timeLimit", "user", "fixedBurst", "interrupted")
-    /// and whether the scan was one that ends itself.
-    var onScanEnded: ((String, Bool) -> Void)?
+    /// whether the scan was one that ends itself, and the names of what was
+    /// still missing.
+    var onScanEnded: ((String, Bool, [String]) -> Void)?
+    /// Called on the main queue when "start by itself" is on and the page has
+    /// been seen, whole and still, for long enough. The receiver starts the
+    /// scan, or calls `rearmAutoStart()` if it cannot.
+    var onAutoStart: (() -> Void)?
 
     /// Serial queue for ARSession delegate calls and all burst state.
     private let queue = DispatchQueue(label: "com.flatscan.capture.arkit", qos: .userInteractive)
@@ -55,6 +60,15 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     private var idleFrameCount = 0
     private var lastScanPublish: TimeInterval = 0
     private var lastScanSnapshot: ScanSnapshot?
+    private var autoStartEnabled = false
+    /// False from the end of a scan until the page has been out of view for a
+    /// second, so that one page is not scanned over and over.
+    private var autoArmed = true
+    private var idleSteadySince: TimeInterval?
+    private var pageLostSince: TimeInterval?
+
+    /// Finds the page's outline for the screen. Safe from any thread.
+    private let pageFinder = PageFinder()
 
     private final class Burst {
         let id: Int
@@ -124,6 +138,30 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                 burst.writer.addWarning("session stopped during the burst")
                 self.finish(burst)
             }
+        }
+    }
+
+    /// Any thread. Off: no outline is looked for or drawn, and the page check
+    /// falls back to depth alone.
+    func setOutlineEnabled(_ value: Bool) {
+        pageFinder.setEnabled(value)
+    }
+
+    /// Any thread.
+    func setAutoStart(_ value: Bool) {
+        queue.async {
+            self.autoStartEnabled = value
+            self.autoArmed = true
+            self.idleSteadySince = nil
+            self.pageLostSince = nil
+        }
+    }
+
+    /// Any thread. The receiver of `onAutoStart` could not start a scan.
+    func rearmAutoStart() {
+        queue.async {
+            self.autoArmed = true
+            self.idleSteadySince = nil
         }
     }
 
@@ -216,7 +254,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             burst.writer.setScan(record)
             let endsItself = judge.options.endWhenGood
             if endsItself, record.endedBy != "good", !record.missing.isEmpty {
-                let names = record.missing.compactMap { ScanCheck(rawValue: $0)?.title }
+                let names = record.missing.map { ScanCheck.title(forMissing: $0) }
                 let why: String
                 switch record.endedBy {
                 case "timeLimit": why = "at the time limit"
@@ -226,8 +264,13 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                 burst.writer.addWarning("The scan ended \(why) without: \(names.joined(separator: ", ")).")
             }
             let endedBy = record.endedBy
+            let missing = record.missing
             let onScanEnded = self.onScanEnded
-            DispatchQueue.main.async { onScanEnded?(endedBy, endsItself) }
+            DispatchQueue.main.async { onScanEnded?(endedBy, endsItself, missing) }
+            // The same page is not scanned again by itself.
+            autoArmed = false
+            idleSteadySince = nil
+            pageLostSince = nil
             // Let the live reading show again at once.
             lastScanPublish = 0
         }
@@ -335,13 +378,26 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
 
         motionTracker.update(timestamp: frame.timestamp, transform: frame.camera.transform)
 
+        // The page's outline, a few times a second. Only the pixel buffer is
+        // handed on, and only when the finder is free.
+        if pageFinder.wantsFrame(at: frame.timestamp) {
+            // The camera view is upright and 3:4, the shape of the picture
+            // turned upright, so nothing is cropped.
+            let toView = frame.displayTransform(for: .portrait, viewportSize: CGSize(width: 3, height: 4))
+            pageFinder.submit(frame.capturedImage, timestamp: frame.timestamp, toView: toView)
+        }
+
         guard let burst, burst.recording else {
             // Not scanning: show the checks as they are now, about ten times a second.
             idleFrameCount += 1
             if self.burst == nil, idleFrameCount % 6 == 0 {
+                let page = pageFinder.current(at: frame.timestamp)
                 let reading = makeReading(frame: frame, depthData: depthData,
-                                          trackingNormal: tracking.state == "normal")
-                publishScan(ScanJudge.idleSnapshot(reading), at: frame.timestamp)
+                                          trackingNormal: tracking.state == "normal", outline: page.reading)
+                var snapshot = ScanJudge.idleSnapshot(reading, autoStart: autoStartEnabled)
+                snapshot.outline = page.outline
+                publishScan(snapshot, at: frame.timestamp)
+                considerAutoStart(snapshot, pageSeen: page.reading?.found == true, at: frame.timestamp)
             }
             return
         }
@@ -361,10 +417,13 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
 
         if let judge = burst.judge {
             burst.videoWidth = Int(frame.camera.imageResolution.width.rounded())
+            let page = pageFinder.current(at: frame.timestamp)
             let reading = makeReading(frame: frame, depthData: depthData,
-                                      trackingNormal: tracking.state == "normal")
+                                      trackingNormal: tracking.state == "normal", outline: page.reading)
             let outcome = judge.update(reading, cameraTransform: frame.camera.transform)
-            publishScan(outcome.snapshot, at: frame.timestamp)
+            var snapshot = outcome.snapshot
+            snapshot.outline = page.outline
+            publishScan(snapshot, at: frame.timestamp)
             if judge.options.endWhenGood {
                 var end: String?
                 if burst.endRequestedByUser {
@@ -494,14 +553,51 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
 
     /// Delegate queue. Samples the frame's depth and brightness; a few thousand
     /// pixels in all.
-    private func makeReading(frame: ARFrame, depthData: ARDepthData?, trackingNormal: Bool) -> FrameReading {
+    private func makeReading(frame: ARFrame, depthData: ARDepthData?, trackingNormal: Bool,
+                             outline: OutlineReading?) -> FrameReading {
         FrameReading(timestamp: frame.timestamp,
                      trackingNormal: trackingNormal,
                      exposure: frame.camera.exposureDuration,
                      focalVideoPixels: frame.camera.intrinsics.columns.0.x,
                      motion: motionTracker.now,
                      depth: depthData.flatMap { ScanMeasure.depth($0.depthMap, confidence: $0.confidenceMap) },
-                     light: ScanMeasure.light(frame.capturedImage))
+                     light: ScanMeasure.light(frame.capturedImage),
+                     outline: outline)
+    }
+
+    /// Delegate queue, before a scan. Starts one by itself when that is on and
+    /// Vision has seen the page, whole and still, for long enough.
+    private func considerAutoStart(_ snapshot: ScanSnapshot, pageSeen: Bool, at time: TimeInterval) {
+        guard autoStartEnabled else {
+            idleSteadySince = nil
+            return
+        }
+        if !pageSeen {
+            idleSteadySince = nil
+            // Gone for a second: the next page may start by itself.
+            if let lost = pageLostSince, time >= lost {
+                if time - lost >= 1.0 { autoArmed = true }
+            } else {
+                pageLostSince = time
+            }
+            return
+        }
+        pageLostSince = nil
+        let ready: Set<ScanCheck> = [.page, .steady, .depth]
+        guard autoArmed, snapshot.met.isSuperset(of: ready) else {
+            idleSteadySince = nil
+            return
+        }
+        guard let since = idleSteadySince, time >= since else {
+            idleSteadySince = time
+            return
+        }
+        if time - since >= ScanTuning.autoStartSeconds {
+            autoArmed = false
+            idleSteadySince = nil
+            let onAutoStart = self.onAutoStart
+            DispatchQueue.main.async { onAutoStart?() }
+        }
     }
 
     /// Delegate queue. Sends a snapshot to the screen if it changed, at most

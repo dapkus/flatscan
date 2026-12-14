@@ -151,7 +151,13 @@ The app also writes these. Readers may use them but must not need them.
   `checks` (for each of `page`, `steady`, `depth`, `secondView`, `light`:
   `required`, `met`, `firstMetSeconds`); `missing`; `cues` (each line shown,
   with its time); `bestStillIndex`; `planeResidualMM` and `nonFlat`;
-  `thresholds`. `settings` gains `scanMode`, `scanUntilGood` and
+  `thresholds`. Also, when known: `heldSeconds` (steady time on the page);
+  `outlineSeenShare` (share of the scan's frames in which the page's outline
+  was found) and `pageAreaShare` (the outline's mean share of the view);
+  `autoStarted` (the scan began without a tap); `afterTimeLimit` ("retake" or
+  "keep", the user's choice after a Scan-mode scan that ran out of time).
+  `missing` may hold "hold": every check was met, but the phone was not held
+  still for long enough. `settings` gains `scanMode`, `scanUntilGood` and
   `steadyOnlyStills`; when the scan ended itself, `settings.burstSeconds` is
   the time limit.
 - Top level: `bestStillIndex`, the photo taken with the least motion, written
