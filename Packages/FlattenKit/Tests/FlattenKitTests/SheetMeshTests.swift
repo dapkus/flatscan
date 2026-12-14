@@ -223,6 +223,107 @@ final class SheetMeshTests: XCTestCase {
         XCTAssertLessThan(r.worstStretch, 0.02)
     }
 
+    /// A sheet folded lengthwise and laid open: the fold stands as a ridge, steep on one
+    /// side, and depth reads it at a quarter of its height. The rows of print cross the
+    /// fold. On the net depth gives they come out bent at the fold; the print itself
+    /// says how high the paper stands, the net is raised to it, and the rows come out
+    /// straight across the fold: no step, no kink.
+    func testPrintCrossingALengthwiseFoldThatDepthReadsLowComesOutStraight() {
+        let length = 0.2794, width = 0.2159, top = 0.105, height = 0.008, left = 0.02, right = 0.04
+        let armL = (left * left + height * height).squareRoot(), armR = (right * right + height * height).squareRoot()
+        // The paper's width runs flat, up the steep side, down the long one, flat again.
+        let truth = SurfaceSheet(length: length, width: width) { s, t in
+            var y = t, z = 0.0
+            if t > top - armL, t <= top { let f = (t - (top - armL)) / armL; y = top - armL + f * left; z = f * height }
+            else if t > top, t <= top + armR { let f = (t - top) / armR; y = top - armL + left + f * right; z = (1 - f) * height }
+            else if t > top + armR { y = t - armL - armR + left + right }
+            return Vec3(s - 0.14, y - 0.108, z)
+        }
+        var (mesh, data, eye) = underRead(truth, share: 0.25, h: 0.006)
+        var o = SheetMeshOptions()
+        o.spacing = mesh.spacing
+        o.iterations = 40
+        _ = relaxSheetMesh(&mesh, data: &data, creaseS: [], options: o)
+        // Rows of print across the fold, a point every 2 mm, as sight lines to the true paper.
+        var guides: [MeshGuide] = []
+        var c = 0.012
+        while c < length - 0.01 {
+            var g = MeshGuide(kind: .print, alongS: false, rays: [], sp: [], tp: [])
+            var a = 0.02
+            while a < width - 0.02 { g.rays.append((truth.point(c, a) - eye).normalized); g.sp.append(c); g.tp.append(a); a += 0.002 }
+            guides.append(g)
+            c += 0.008
+        }
+        /// How far the rows are from straight on the flat sheet, at most, as the net places them.
+        func bend(_ mesh: SheetMesh) -> Double {
+            var copy = mesh, none: [MeshDatum] = [], g = guides
+            var still = SheetMeshOptions()
+            still.iterations = 0
+            _ = relaxSheetMesh(&copy, data: &none, creaseS: [], guides: &g, eye: eye, sideGap: nil, options: still)
+            var worst = 0.0
+            for q in g {
+                let n = Double(q.tp.count), ma = q.tp.reduce(0, +) / n, mc = q.sp.reduce(0, +) / n
+                var sxx = 0.0, sxy = 0.0
+                for i in q.tp.indices { sxx += (q.tp[i] - ma) * (q.tp[i] - ma); sxy += (q.tp[i] - ma) * (q.sp[i] - mc) }
+                for i in q.tp.indices { worst = max(worst, abs(q.sp[i] - mc - sxy / sxx * (q.tp[i] - ma))) }
+            }
+            return worst
+        }
+        let before = bend(mesh)
+        var home = mesh.nodes
+        var free: [Double]?
+        var raised = 0.0
+        o.iterations = o.photoRounds
+        for pass in 0..<o.reliefPasses {
+            var placed = guides, none: [MeshDatum] = [], copy = mesh
+            var still = o
+            still.iterations = 0
+            _ = relaxSheetMesh(&copy, data: &none, creaseS: [], guides: &placed, eye: eye, sideGap: nil, options: still)
+            if let found = liftPrintRelief(mesh: &mesh, home: &home, data: &data, guides: placed, eye: eye,
+                                           minHeight: pass == 0 ? o.reliefMinHeight : o.reliefMoreHeight, options: o) {
+                raised += found.relief.height
+                free = free.map { zip($0, found.free).map { max($0, $1) } } ?? found.free
+            }
+            guides = placed
+            _ = relaxSheetMesh(&mesh, data: &data, creaseS: [], guides: &guides, eye: eye, sideGap: nil, bendFree: free, options: o)
+        }
+        let after = bend(mesh)
+        var stretch = 0.0
+        for j in 0..<mesh.ny { for i in 0..<(mesh.nx - 1) {
+            stretch = max(stretch, abs((mesh.nodes[j * mesh.nx + i + 1] - mesh.nodes[j * mesh.nx + i]).length / mesh.spacing - 1))
+        } }
+        print(String(format: "print across a lengthwise fold read low: rows off straight by %.2f mm at most, then %.2f mm; net raised %.1f mm in all (the fold stands %.1f mm above what depth read)",
+                     before * 1000, after * 1000, raised * 1000, height * 0.75 * 1000))
+        XCTAssertGreaterThan(before, 0.0015)
+        XCTAssertLessThan(after, 0.0003)
+        XCTAssertGreaterThan(raised, 0.003)
+        XCTAssertLessThan(stretch, 0.02)
+    }
+
+    /// Print that is straight on a net that is right raises nothing.
+    func testPrintReliefLeavesATrueNetAlone() {
+        let truth = SurfaceSheet(length: 0.2794, width: 0.2159) { s, t in Vec3(s - 0.14, t - 0.108, 0) }
+        var (mesh, data, eye) = underRead(truth, share: 1, h: 0.006)
+        var guides: [MeshGuide] = []
+        var c = 0.012
+        while c < truth.length - 0.01 {
+            var g = MeshGuide(kind: .print, alongS: false, rays: [], sp: [], tp: [])
+            var a = 0.02
+            // A traced line's own noise: a tenth of a millimetre, this way and that.
+            while a < truth.width - 0.02 {
+                let wob = 0.0001 * sin(a * 900 + c * 300)
+                g.rays.append((truth.point(c + wob, a) - eye).normalized); g.sp.append(c + wob); g.tp.append(a); a += 0.004
+            }
+            guides.append(g)
+            c += 0.008
+        }
+        var home = mesh.nodes
+        let start = mesh.nodes
+        XCTAssertNil(liftPrintRelief(mesh: &mesh, home: &home, data: &data, guides: guides, eye: eye,
+                                     minHeight: SheetMeshOptions().reliefMinHeight, options: SheetMeshOptions()))
+        XCTAssertEqual(mesh.nodes, start)
+    }
+
     /// Straight print on a flat sheet that depth reads truly leaves the net where it is.
     func testPrintedLinesLeaveATrueNetAlone() {
         let truth = SurfaceSheet(length: 0.2794, width: 0.2159) { s, t in Vec3(s - 0.14, t - 0.108, 0) }

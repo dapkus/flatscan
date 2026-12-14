@@ -848,7 +848,11 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         struct Scored { var quad: Quad; var score: Double; var corners: [Vec2]; var area: Double; var depthOK: Int
                         var numbers: [Double]
                         /// For each side, whether its edge runs on past its first and its second corner.
-                        var runsOn: [Bool] }
+                        var runsOn: [Bool]
+                        /// The paper's colour along the inside of the rim, and the colour of
+                        /// what lies outside it where that is not paper (nil when too little is).
+                        var paperColour: (Float, Float, Float) = (0, 0, 0)
+                        var tableColour: (Float, Float, Float)? = nil }
         func colour(_ l: LineCandidate, _ ti: Int, inside: Bool) -> (Float, Float, Float)? {
             // The centre is on the +normal side of a line with negative rho.
             let plusIsInside = l.rho < 0
@@ -911,6 +915,16 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             }
             let cIn = Double(same) / Double(inner.count)
             let cOut = outerSeen > 0 ? Double(differs) / Double(outerSeen) : 0
+            // What lies around the page: the median of the outside colours that are not paper.
+            var table: (Float, Float, Float)?
+            do {
+                var t0: [Float] = [], t1: [Float] = [], t2: [Float] = []
+                for o in outer { if let o = o, dist(o, m) > 0.16 * unit { t0.append(o.0); t1.append(o.1); t2.append(o.2) } }
+                if t0.count >= 8 {
+                    t0.sort(); t1.sort(); t2.sort()
+                    table = (t0[t0.count / 2], t1[t1.count / 2], t2[t2.count / 2])
+                }
+            }
             // Depth: a page stands at or above what is around it.
             var confirmed = 0, against = 0
             var stepDown = [Bool](repeating: false, count: 4)
@@ -1009,7 +1023,8 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             total -= 0.025 * max(0, worstAngle - 1.5)
             return Scored(quad: q, score: total, corners: ring, area: area, depthOK: confirmed,
                           numbers: [edge, cIn, cOut, Double(confirmed), Double(against), worstAngle, sideA * 1000, sideB * 1000,
-                                    paper ? 1 : 0] + cov + [Double(runsOn)], runsOn: runsOnAt)
+                                    paper ? 1 : 0] + cov + [Double(runsOn)], runsOn: runsOnAt,
+                          paperColour: m, tableColour: table)
         }
         func describe(_ s: Scored) -> String {
             let v = s.numbers, c = s.quad.cov
@@ -1023,15 +1038,16 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         scored.sort { $0.score > $1.score }
         // One sheet has no cliffs in it. An outline with a long step in height inside it
         // takes in more than one thing (a page and the sheet behind its edge, say).
-        func cliffCells(_ q: Scored) -> Int {
+        func cliffCells(_ q: Scored) -> Int { cliffCells(corners: q.corners) }
+        func cliffCells(corners: [Vec2]) -> Int {
             guard let hm = heights else { return 0 }
             let inset = 6 * scale
             var sides: [(Double, Double, Double)] = []
             var mx = 0.0, my = 0.0
-            for p in q.corners { mx += p.x / 4; my += p.y / 4 }
+            for p in corners { mx += p.x / 4; my += p.y / 4 }
             var x0 = Double.infinity, x1 = -Double.infinity, y0 = Double.infinity, y1 = -Double.infinity
             for i in 0..<4 {
-                let a = q.corners[i], b = q.corners[(i + 1) % 4]
+                let a = corners[i], b = corners[(i + 1) % 4]
                 var nx = -(b.y - a.y), ny = b.x - a.x
                 let len = max(1e-9, (nx * nx + ny * ny).squareRoot())
                 nx /= len; ny /= len
@@ -1101,6 +1117,135 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             result.log.append(String(format: "  the first choice looks cut short; taking the longer outline (score %.3f, not %.3f)", b.score, pick.score))
             pick = b
         }
+        // MARK: the whole sheet, not one panel of it
+        //
+        // A folded sheet's crease is as straight and as long as an edge, and the panel
+        // beyond it, tilted to the light another way, is another shade. So one panel can
+        // outscore the whole sheet. What tells them apart: beyond a crease there is more
+        // paper and the surface carries on, bent; beyond an edge there is the table.
+
+        /// Signed distance of a point inside a convex ring from its nearest side (pixels;
+        /// negative outside). Ring in centred pixel coordinates, either winding.
+        func depthInside(_ p: Vec2, _ ring: [Vec2]) -> Double {
+            var mx = 0.0, my = 0.0
+            for c in ring { mx += c.x / 4; my += c.y / 4 }
+            var least = Double.infinity
+            for i in 0..<4 {
+                let a = ring[i], b = ring[(i + 1) % 4]
+                var nx = -(b.y - a.y), ny = b.x - a.x
+                let len = max(1e-9, (nx * nx + ny * ny).squareRoot())
+                nx /= len; ny /= len
+                if nx * (mx - a.x) + ny * (my - a.y) < 0 { nx = -nx; ny = -ny }
+                least = min(least, nx * (p.x - a.x) + ny * (p.y - a.y))
+            }
+            return least
+        }
+        /// Whether a colour could be the page's paper in another light: about the paper's
+        /// tint, and not much darker than half of it.
+        func paperInAnyLight(_ c: (Float, Float, Float), paper m: (Float, Float, Float)) -> Bool {
+            let lc = 0.299 * c.0 + 0.587 * c.1 + 0.114 * c.2, lm = 0.299 * m.0 + 0.587 * m.1 + 0.114 * m.2
+            guard lm > 1, lc >= 0.35 * lm, lc <= 1.3 * lm else { return false }
+            let k = lm / max(1, lc)
+            return max(abs(c.0 * k - m.0), abs(c.1 * k - m.1), abs(c.2 * k - m.2)) < 0.12 * max(50, lm)
+        }
+        /// Of the picture between a smaller outline and a larger one around it: the share
+        /// that could be the page's paper, the share that is the table's colour, and how
+        /// many pixels were looked at. Nil when the table cannot be told from paper.
+        func between(_ small: [Vec2], _ large: [Vec2], paper m: (Float, Float, Float),
+                     table: (Float, Float, Float)?) -> (paper: Double, table: Double, count: Int)? {
+            guard let tb = table, !paperInAnyLight(tb, paper: m) else { return nil }
+            let lt = max(50, 0.299 * tb.0 + 0.587 * tb.1 + 0.114 * tb.2)
+            var x0 = Double.infinity, x1 = -Double.infinity, y0 = Double.infinity, y1 = -Double.infinity
+            for c in large { x0 = min(x0, c.x + cx); x1 = max(x1, c.x + cx); y0 = min(y0, c.y + cy); y1 = max(y1, c.y + cy) }
+            let ix0 = max(0, Int(x0)), ix1 = min(w - 1, Int(x1)), iy0 = max(0, Int(y0)), iy1 = min(h - 1, Int(y1))
+            guard ix0 < ix1, iy0 < iy1 else { return nil }
+            let margin = 3 * scale
+            var count = 0, paperLike = 0, tableLike = 0
+            var y = iy0
+            while y <= iy1 {
+                var x = ix0
+                while x <= ix1 {
+                    let p = Vec2(Double(x) - cx, Double(y) - cy)
+                    if ok[y * w + x], depthInside(p, large) >= margin, depthInside(p, small) <= -margin {
+                        let i = (y * w + x) * 3
+                        let c = (blur[i], blur[i + 1], blur[i + 2])
+                        count += 1
+                        if max(abs(c.0 - tb.0), abs(c.1 - tb.1), abs(c.2 - tb.2)) < 0.2 * lt { tableLike += 1 }
+                        else if paperInAnyLight(c, paper: m) { paperLike += 1 }
+                    }
+                    x += 2
+                }
+                y += 2
+            }
+            guard count >= 40 else { return nil }
+            return (Double(paperLike) / Double(count), Double(tableLike) / Double(count), count)
+        }
+        /// How sharply the surface bends across a side of an outline (the change in slope
+        /// from just inside to just outside, as a tangent), and whether it steps there.
+        /// Nil where depth does not reach both sides.
+        func bend(across a: Vec2, _ b: Vec2, ring: [Vec2]) -> (bend: Double, step: Double)? {
+            guard let hm = heights else { return nil }
+            var dx = b.x - a.x, dy = b.y - a.y
+            let len = (dx * dx + dy * dy).squareRoot()
+            guard len > 1 else { return nil }
+            dx /= len; dy /= len
+            var nx = -dy, ny = dx      // toward the inside
+            var mx = 0.0, my = 0.0
+            for c in ring { mx += c.x / 4; my += c.y / 4 }
+            if nx * (mx - a.x) + ny * (my - a.y) < 0 { nx = -nx; ny = -ny }
+            let d = max(6.0, 9 * scale)
+            var bends: [Double] = [], steps: [Double] = []
+            var t = 2 * d, total = 0
+            while t <= len - 2 * d {
+                total += 1
+                let px = a.x + dx * t + cx, py = a.y + dy * t + cy
+                if let hi = hm.height(x: px + nx * d, y: py + ny * d), let hi2 = hm.height(x: px + nx * 2 * d, y: py + ny * 2 * d),
+                   let ho = hm.height(x: px - nx * d, y: py - ny * d), let ho2 = hm.height(x: px - nx * 2 * d, y: py - ny * 2 * d) {
+                    // Going outward: the slope inside, then outside, in metres per metre.
+                    let run = d / rect.pixelsPerMeter
+                    bends.append((ho2 - ho) / run - (hi - hi2) / run)
+                    steps.append((2 * hi - hi2) - (2 * ho - ho2))
+                }
+                t += Double(hm.cell)
+            }
+            guard total > 0, bends.count * 2 >= total, bends.count >= 4 else { return nil }
+            return (median(bends), median(steps))
+        }
+        // One panel of a folded sheet: a larger outline holds this one, the picture between
+        // them is paper and not table, the surface bends where this one stops and does
+        // not step anywhere inside the larger, and the larger one's own sides are edges.
+        // The score of a part set aside for the whole: its evidence is the whole's too.
+        var partScore = 0.0
+        for _ in 0..<3 {
+            var whole: Scored?
+            for s in scored {
+                guard s.score >= pick.score - 0.10 else { break }
+                guard s.area > pick.area * 1.08, s.area > (whole?.area ?? 0) else { continue }
+                guard pick.corners.allSatisfy({ depthInside($0, s.corners) >= -8 * scale }) else { continue }
+                guard s.numbers[9...12].min()! >= 0.4, s.numbers[1] >= pick.numbers[1] - 0.25 else { continue }
+                // The sides of the smaller one that the larger leaves behind.
+                var creased = 0, left = 0
+                for i in 0..<4 {
+                    let a = pick.corners[i], b = pick.corners[(i + 1) % 4]
+                    let mid = Vec2((a.x + b.x) / 2, (a.y + b.y) / 2)
+                    guard depthInside(mid, s.corners) > 8 * scale else { continue }
+                    left += 1
+                    if let k = bend(across: a, b, ring: pick.corners), abs(k.bend) >= 0.07, abs(k.step) < 0.004 + 0.012 * abs(k.bend) { creased += 1 }
+                }
+                guard left > 0, creased == left else { continue }
+                guard let strip = between(pick.corners, s.corners, paper: pick.paperColour, table: pick.tableColour ?? s.tableColour),
+                      strip.table <= 0.12, strip.paper >= 0.6 else { continue }
+                guard cliffCells(s) < 10 else { continue }
+                whole = s
+            }
+            guard let s = whole else { break }
+            result.log.append(String(format: "  the first choice stops at a fold with more of the sheet beyond it; taking the whole sheet (score %.3f, not %.3f)", s.score, pick.score))
+            partScore = max(partScore, pick.score)
+            pick = s
+        }
+        // The first search's outline, kept as it is when this search would stop short of it
+        // with nothing but the sheet's own paper between the two.
+        var keepPrior: [Vec2]?
         // The outline the first search chose, as it lies in this picture: of the outlines
         // that come near all four of its corners, the nearest.
         if let prior = prior, prior.count == 4 {
@@ -1143,7 +1288,28 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     result.log.append(String(format: "  the first search's outline is here too (score %.3f), but this search finds a larger or better one (score %.3f)", s.score, pick.score))
                 }
             } else {
-                result.log.append("  nothing here matches the outline of the first search; choosing afresh")
+                // No outline scoring near the best lies where the first search's did. It
+                // still stands if this search's choice is a part of it and what lies
+                // between them is the sheet's own paper, with no step in height: then
+                // this search stopped at a line on the page (print, a crease, the foot of
+                // a panel that stands up steeply).
+                let first = prior.map { Vec2($0.x - cx, $0.y - cy) }
+                func area(_ r: [Vec2]) -> Double {
+                    var a = 0.0
+                    for i in 0..<4 { a += r[i].x * r[(i + 1) % 4].y - r[(i + 1) % 4].x * r[i].y }
+                    return abs(a) / 2
+                }
+                let pickRing = pick.corners
+                if area(first) > area(pickRing) * 1.05,
+                   pickRing.allSatisfy({ depthInside($0, first) >= -8 * scale }),
+                   let strip = between(pickRing, first, paper: pick.paperColour, table: pick.tableColour),
+                   strip.table <= 0.12, strip.paper >= 0.6, cliffCells(corners: first) < 10 {
+                    result.log.append(String(format: "  this search stops short of the first one's outline, with paper between them (%.0f%% paper, %.0f%% table); the first stands",
+                                             strip.paper * 100, strip.table * 100))
+                    keepPrior = first
+                } else {
+                    result.log.append("  nothing here matches the outline of the first search; choosing afresh")
+                }
             }
         }
         // For the log: the best few outlines that are really different from each other.
@@ -1198,10 +1364,11 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
            let p11 = intersect(lines[1], lines[3]), let p01 = intersect(lines[0], lines[3]) {
             ring = [p00, p10, p11, p01]
         }
+        if let first = keepPrior { ring = first }
         let pixels = ring.map { Vec2($0.x + cx, $0.y + cy) }
         let planeCorners = pixels.map { rect.plane(px: $0.x, py: $0.y) }
         // Confidence: how far the score is above what clutter reaches.
-        let confidence = max(0, min(1, (pick.score - 0.50) / 0.30))
+        let confidence = max(0, min(1, (max(pick.score, partScore) - 0.50) / 0.30))
         let page = CoarsePage(cornersPixel: pixels, cornersPlane: planeCorners, cornersWorld: planeCorners.map { rect.world($0) },
                               confidence: (confidence * 100).rounded() / 100, coverage: pick.quad.cov,
                               depthConfirmed: pick.depthOK, score: pick.score)

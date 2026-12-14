@@ -67,6 +67,8 @@ public struct LineScoreOptions {
     /// Tallest band of ink still taken for a line of print, mm. Taller is a box, a
     /// logo, a chart.
     public var maxHeightMM = 6.0
+    /// How far a line may step across itself from one strip to the next, mm.
+    public var joinMM = 0.7
     public init() {}
 }
 
@@ -94,7 +96,7 @@ func traceLines(ink: [Bool], w: Int, h: Int, mmPerPixel: Double, options: LineSc
     }
     let smooth = max(0, Int((0.2 * ppm).rounded()))
     let minH = 0.2 * ppm, maxH = options.maxHeightMM * ppm
-    let tol = 0.7 * ppm
+    let tol = options.joinMM * ppm
     var live: [TextLine] = [], done: [TextLine] = []
     var k = 0, x0 = 0
     var profile = [Double](repeating: 0, count: h), sm = [Double](repeating: 0, count: h)
