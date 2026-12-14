@@ -469,3 +469,26 @@ Check these on the first run. Record the answers in the repo.
 4. Does ARKit deliver scene depth with the high-resolution video format? The
    app retries with the default format if it does not. Read `settings.videoFormat`
    and `warnings` in `capture.json` to see which one ran.
+
+## LLM judge (blind scan comparison)
+
+`tools/judge/` lets a vision model compare scan variants without knowing
+which is which. It is for evaluation only: nothing in the app or FlattenKit
+uses it. Python 3 with numpy and Pillow.
+
+```bash
+python3 tools/judge/selftest.py                      # synthetic pages, a few seconds
+python3 tools/judge/make_panels.py ROOT --variants before,after --out OUT --seed 1
+# a judge follows tools/judge/JUDGE.md and writes OUT/verdicts.jsonl
+python3 tools/judge/tally.py OUT/private/key.json OUT/verdicts.jsonl [second.jsonl]
+```
+
+`ROOT` holds `<case>/<variant>.png`. Each panel shows one region from every
+variant, side by side, in random order, labelled A/B/C/D. The judge reads
+only `OUT/panels/` and `OUT/tasks.jsonl`; `OUT/private/key.json` is for the
+tally alone. A second judge's file gives Cohen's kappa.
+
+To draft truth text for a new page, see `tools/judge/truth_from_llm.md`.
+Drafts start with `# LLM draft, unreviewed`; a person must check them.
+
+Keep real mail out of the repo: write `OUT` to a scratch folder.
