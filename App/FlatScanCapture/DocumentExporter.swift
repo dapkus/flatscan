@@ -29,6 +29,26 @@ enum DocumentExporter {
         }
     }
 
+    /// Makes one PDF for each document, for sharing several at once. The note
+    /// says how many had nothing to share. `completion` runs on the main queue.
+    static func makePDFs(of documents: [ScanDocument], completion: @escaping (ExportResult) -> Void) {
+        queue.async {
+            var all = ExportResult()
+            var empty = 0
+            for (index, document) in documents.enumerated() {
+                // Only the first clears the last export's files.
+                let one = makeNow(.pdf, document: document, clearingOld: index == 0)
+                if one.urls.isEmpty { empty += 1 }
+                all.urls += one.urls
+            }
+            if empty > 0 {
+                all.note = empty == 1 ? "1 document has no flattened page yet and was left out."
+                                      : "\(empty) documents have no flattened page yet and were left out."
+            }
+            DispatchQueue.main.async { completion(all) }
+        }
+    }
+
     /// A name that is safe as a file name anywhere.
     static func fileName(_ name: String) -> String {
         let banned = CharacterSet(charactersIn: "/\\:*?\"<>|\n\r\t")
@@ -37,10 +57,10 @@ enum DocumentExporter {
         return cleaned.isEmpty ? "Scan" : String(cleaned.prefix(80))
     }
 
-    private static func makeNow(_ kind: ExportKind, document: ScanDocument) -> ExportResult {
+    private static func makeNow(_ kind: ExportKind, document: ScanDocument, clearingOld: Bool = true) -> ExportResult {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("FlatScanExport", isDirectory: true)
-        try? fm.removeItem(at: root)
+        if clearingOld { try? fm.removeItem(at: root) }
         let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         do {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
