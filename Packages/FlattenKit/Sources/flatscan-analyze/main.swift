@@ -1,5 +1,6 @@
 import Foundation
 import FlattenKit
+import FlattenEval
 
 let usage = """
 flatscan-analyze: measure a FlatScan capture, or make a synthetic one.

@@ -216,6 +216,10 @@ Fix a red build. Do not skip it.
   axes are +x right, +y down, +z forward.
 - Keep the Phase 0 capture code. It becomes the app's developer mode later.
 - Update the checklist in [PLAN.md](PLAN.md) when work lands.
+- The printed target is for evaluation only. The scorers live in `FlattenEval`,
+  which the app does not link. Flattening may use printed marks only in a
+  generic way (edges, lines, text rows, texture, parallax), never the target
+  itself. `EvaluationIsolationTests` enforces this.
 
 ## Working with Claude
 

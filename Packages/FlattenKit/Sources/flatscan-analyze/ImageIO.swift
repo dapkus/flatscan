@@ -1,5 +1,6 @@
 import Foundation
 import FlattenKit
+import FlattenEval
 
 #if canImport(ImageIO) && canImport(CoreGraphics)
 import ImageIO

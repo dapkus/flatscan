@@ -1,4 +1,5 @@
 import Foundation
+import FlattenKit
 
 // The yardstick. A printed page of dots at known places (docs/target), scanned and
 // flattened, says how good the flattening is: each dot should land where it was printed.
@@ -314,50 +315,6 @@ func fitSimilarity(from a: [Vec2], to b: [Vec2]) -> (scale: Double, angle: Doubl
         let x = p.x - ca.x, y = p.y - ca.y
         return Vec2(c * x - s * y + cb.x, s * x + c * y + cb.y)
     })
-}
-
-/// Luminance of every pixel, and the mean light in a square window round each.
-struct LightMap {
-    let width: Int, height: Int
-    var lum: [Double]
-    private var integral: [Double]
-
-    init(_ image: RGB8Image) {
-        width = image.width; height = image.height
-        let w = image.width, h = image.height
-        var l = [Double](repeating: 0, count: w * h)
-        image.pixels.withUnsafeBufferPointer { p in
-            for i in 0..<(w * h) {
-                l[i] = 0.299 * Double(p[i * 3]) + 0.587 * Double(p[i * 3 + 1]) + 0.114 * Double(p[i * 3 + 2])
-            }
-        }
-        var integ = [Double](repeating: 0, count: (w + 1) * (h + 1))
-        for y in 0..<h {
-            var row = 0.0
-            for x in 0..<w {
-                row += l[y * w + x]
-                integ[(y + 1) * (w + 1) + x + 1] = integ[y * (w + 1) + x + 1] + row
-            }
-        }
-        lum = l; integral = integ
-    }
-
-    func mean(x: Int, y: Int, radius r: Int) -> Double {
-        let x0 = max(0, x - r), x1 = min(width, x + r + 1), y0 = max(0, y - r), y1 = min(height, y + r + 1)
-        let w = width + 1
-        let sum = integral[y1 * w + x1] - integral[y0 * w + x1] - integral[y1 * w + x0] + integral[y0 * w + x0]
-        return sum / Double(max(1, (x1 - x0) * (y1 - y0)))
-    }
-
-    /// Bilinear luminance; nil outside.
-    func at(_ x: Double, _ y: Double) -> Double? {
-        guard x >= 0, y >= 0, x <= Double(width - 1), y <= Double(height - 1) else { return nil }
-        let x0 = min(Int(x), max(0, width - 2)), y0 = min(Int(y), max(0, height - 2))
-        let x1 = min(x0 + 1, width - 1), y1 = min(y0 + 1, height - 1)
-        let tx = x - Double(x0), ty = y - Double(y0)
-        return (lum[y0 * width + x0] * (1 - tx) + lum[y0 * width + x1] * tx) * (1 - ty)
-            + (lum[y1 * width + x0] * (1 - tx) + lum[y1 * width + x1] * tx) * ty
-    }
 }
 
 // MARK: - Finding the dots

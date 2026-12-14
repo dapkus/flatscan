@@ -1,5 +1,6 @@
 import Foundation
 import FlattenKit
+import FlattenEval
 
 // The yardsticks, from the command line: the dot target and the straightness of lines
 // of print, on one picture or on the three pictures of a capture.

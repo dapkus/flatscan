@@ -10,7 +10,10 @@ let package = Package(
     ],
     targets: [
         .target(name: "FlattenKit"),
-        .executableTarget(name: "flatscan-analyze", dependencies: ["FlattenKit"]),
-        .testTarget(name: "FlattenKitTests", dependencies: ["FlattenKit"]),
+        // Evaluation only: the printed-target scorers. Deliberately not in the FlattenKit
+        // library product, so the app cannot link it.
+        .target(name: "FlattenEval", dependencies: ["FlattenKit"]),
+        .executableTarget(name: "flatscan-analyze", dependencies: ["FlattenKit", "FlattenEval"]),
+        .testTarget(name: "FlattenKitTests", dependencies: ["FlattenKit", "FlattenEval"]),
     ]
 )

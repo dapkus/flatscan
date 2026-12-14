@@ -1,5 +1,6 @@
 import Foundation
 import FlattenKit
+import FlattenEval
 
 // Accuracy tables over synthetic conditions. This is how the numbers in the README
 // were produced. It answers "what would we see if LiDAR noise looked like this", not

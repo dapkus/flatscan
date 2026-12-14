@@ -1,5 +1,6 @@
 import XCTest
 @testable import FlattenKit
+@testable import FlattenEval
 
 final class LineScoreTests: XCTestCase {
     private let dpi = 150.0
