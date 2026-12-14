@@ -45,6 +45,9 @@ public struct ParallaxOptions {
     public var bendScale = 0.0003
     /// The farthest photo must be at least this far from the one being flattened.
     public var minBaseline = 0.006
+    /// Other photos needed. One pair has nothing to check it: on real mail a
+    /// single extra photo moved the surface by up to 20 mm and lost the page.
+    public var minOthers = 2
     /// Turns taken between placing the photos and solving the heights.
     public var rounds = 10
     /// How far a photo's camera is expected to be from where tracking put it: metres, radians.
@@ -348,6 +351,9 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         return (nil, report)
     }
     guard !others.isEmpty else { return giveUp("no other photos") }
+    guard others.count >= opt.minOthers else {
+        return giveUp("only \(others.count) other photo(s); \(opt.minOthers) are needed to cross-check")
+    }
     guard (baselines.max() ?? 0) >= opt.minBaseline else {
         return giveUp(String(format: "the phone moved %.1f mm between photos; %.0f mm is needed",
                              (baselines.max() ?? 0) * 1000, opt.minBaseline * 1000))
