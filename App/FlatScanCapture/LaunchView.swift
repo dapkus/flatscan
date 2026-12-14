@@ -145,7 +145,7 @@ private struct LaunchDrawing {
         drawCitizens(in: &context)
         drawSheet(in: &context)
         if settled < 1 { drawLaser(in: &context) }
-        drawHypercube(in: &context)
+        drawDimensions(in: &context)
         drawRobot(in: &context)
     }
 
@@ -303,21 +303,29 @@ private struct LaunchDrawing {
                        with: .color(LaunchDrawing.accent.opacity(strength)), lineWidth: 1.4)
     }
 
-    /// A cube within a cube, far off: space, folded.
-    private func drawHypercube(in context: inout GraphicsContext) {
-        let x = centreX + 126, y = centreY - 140
-        func square(_ r: Double, _ dx: Double, _ dy: Double) -> [CGPoint] {
-            [CGPoint(x: x + dx - r, y: y + dy - r), CGPoint(x: x + dx + r, y: y + dy - r),
-             CGPoint(x: x + dx + r, y: y + dy + r), CGPoint(x: x + dx - r, y: y + dy + r)]
+    /// The book's ladder of dimensions, rising in the sky: a point, a line, a
+    /// square, a cube, and the step beyond, a cube within a cube.
+    private func drawDimensions(in context: inout GraphicsContext) {
+        let dim = LaunchDrawing.dim
+        func at(_ dx: Double, _ dy: Double) -> CGPoint { CGPoint(x: centreX + dx, y: centreY + dy) }
+        func square(_ centre: CGPoint, _ r: Double) -> [CGPoint] {
+            let x = Double(centre.x), y = Double(centre.y)
+            return [CGPoint(x: x - r, y: y - r), CGPoint(x: x + r, y: y - r),
+                    CGPoint(x: x + r, y: y + r), CGPoint(x: x - r, y: y + r)]
         }
+        func pair(_ outer: [CGPoint], _ inner: [CGPoint]) {
+            context.stroke(closed(outer), with: .color(dim), lineWidth: 0.9)
+            context.stroke(closed(inner), with: .color(dim), lineWidth: 0.9)
+            for k in 0..<4 {
+                context.stroke(line(outer[k], inner[k]), with: .color(dim), lineWidth: 0.9)
+            }
+        }
+        context.fill(dot(at(48, -144), 1.6), with: .color(dim))
+        context.stroke(line(at(63, -150), at(74, -154)), with: .color(dim), style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
+        context.stroke(closed(square(at(93, -163), 5.5)), with: .color(dim), lineWidth: 0.9)
+        pair(square(at(121, -177), 6.5), square(at(125, -181), 6.5))
         // The inner cube drifts, as if the whole were turning.
-        let outer = square(14, 0, 0)
-        let inner = square(7.5, 5 * cos(time * 0.9), -4 * sin(time * 0.9))
-        context.stroke(closed(outer), with: .color(LaunchDrawing.dim), lineWidth: 0.9)
-        context.stroke(closed(inner), with: .color(LaunchDrawing.dim), lineWidth: 0.9)
-        for k in 0..<4 {
-            context.stroke(line(outer[k], inner[k]), with: .color(LaunchDrawing.dim), lineWidth: 0.9)
-        }
+        pair(square(at(153, -197), 11), square(at(153 + 4 * cos(time * 0.9), -197 - 3 * sin(time * 0.9)), 5.5))
     }
 
     /// The robot: a small hovering scanner with one lens, looking down.

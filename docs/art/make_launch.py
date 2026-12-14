@@ -82,12 +82,14 @@ a,b=base[0],base[-1]; o.append(f'<line x1="{a[0]:.1f}" y1="{a[1]:.1f}" x2="{b[0]
 for j in range(0,SCAN):
     for i in range(nx+1):
         p=P(*nodes[j][i][:2],nodes[j][i][2]+0.03); o.append(f'<circle cx="{p[0]:.1f}" cy="{p[1]:.1f}" r="0.9" fill="{ACC}" opacity="0.85"/>')
-# a hypercube, far off: space, folded
-hx,hy,r1,r2=306,96,14,7.5
-def sq(r,dx=0,dy=0): return [(hx+dx-r,hy+dy-r),(hx+dx+r,hy+dy-r),(hx+dx+r,hy+dy+r),(hx+dx-r,hy+dy+r)]
-A,B=sq(r1),sq(r2,5,-4)
-for s_ in (A,B): o.append(f'<polygon points="{" ".join(pt(p) for p in s_)}" fill="none" stroke="{DIM}" stroke-width="0.9"/>')
-for p,q in zip(A,B): o.append(f'<line x1="{p[0]}" y1="{p[1]}" x2="{q[0]}" y2="{q[1]}" stroke="{DIM}" stroke-width="0.9"/>')
+# the book's ladder of dimensions, rising in the sky: point, line, square, cube, and the step beyond
+def rect(cx,cy,r): return f'<rect x="{cx-r:.1f}" y="{cy-r:.1f}" width="{2*r:.1f}" height="{2*r:.1f}" fill="none" stroke="{DIM}" stroke-width="0.9"/>'
+def link(cx,cy,r,dx,dy,r2): return "".join(f'<line x1="{cx+sx*r:.1f}" y1="{cy+sy*r:.1f}" x2="{cx+dx+sx*r2:.1f}" y2="{cy+dy+sy*r2:.1f}" stroke="{DIM}" stroke-width="0.9"/>' for sx in (-1,1) for sy in (-1,1))
+o.append(f'<circle cx="228" cy="92" r="1.6" fill="{DIM}"/>')
+o.append(f'<line x1="243" y1="86" x2="254" y2="82" stroke="{DIM}" stroke-width="1.1" stroke-linecap="round"/>')
+o.append(rect(273,73,5.5))
+o.append(rect(301,59,6.5)+rect(305,55,6.5)+link(301,59,6.5,4,-4,6.5))
+o.append(rect(333,39,11)+rect(337,36,5.5)+link(333,39,11,4,-3,5.5))
 o.append('<g mask="url(#m)">')
 for _ in range(26):
     x,y=random.uniform(8,352),random.uniform(8,150); o.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{random.choice([0.6,0.8,1.1])}" fill="{INK}" opacity="{random.uniform(0.25,0.7):.2f}"/>')
