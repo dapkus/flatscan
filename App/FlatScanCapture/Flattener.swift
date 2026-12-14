@@ -183,12 +183,21 @@ enum Flattener {
                                                        progress: progress)
             extraStills.removeAll()
 
+            // Optional last step: a model irons out what wrinkles are left. Its picture
+            // is used only if the page's own print says it is straighter.
+            var flattened = result.flattened
+            var ironing: FlattenKit.IroningReport?
+            if UserDefaults.standard.bool(forKey: "ironWrinkles"), !state.isFinished {
+                progress("ironing wrinkles")
+                ironing = iron(&flattened, dpi: result.summary.dpi)
+            }
+
             // Given up meanwhile: write nothing, the folder may be being zipped.
             if state.isFinished { throw FlattenerError.timedOut }
             progress("saving")
             let flattenedURL = captureFolder.appendingPathComponent(FlattenFiles.flattened)
             let plainURL = captureFolder.appendingPathComponent(FlattenFiles.plain)
-            guard let flattenedData = jpegData(result.flattened.rotatedClockwise(), colorSpace: photo.colorSpace, dpi: result.summary.dpi) else {
+            guard let flattenedData = jpegData(flattened.rotatedClockwise(), colorSpace: photo.colorSpace, dpi: result.summary.dpi) else {
                 throw FlattenerError.cannotEncode(FlattenFiles.flattened)
             }
             try flattenedData.write(to: flattenedURL, options: .atomic)
@@ -201,13 +210,46 @@ enum Flattener {
                 try? FileManager.default.removeItem(at: plainURL)
             }
 
-            let summary = result.summary.turnedClockwise()
+            var summary = result.summary.turnedClockwise()
+            summary.ironing = ironing
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(summary).write(to: captureFolder.appendingPathComponent(FlattenFiles.summary),
                                               options: .atomic)
             return makeReport(summary)
         }
+    }
+
+    // MARK: Ironing
+
+    /// Runs the model on the flattened picture and puts its version in place of ours
+    /// if the rule keeps it. Never throws: whatever goes wrong, ours stays and the
+    /// report says why.
+    private static func iron(_ picture: inout FlattenKit.RGB8Image, dpi: Double) -> FlattenKit.IroningReport {
+        let started = ProcessInfo.processInfo.systemUptime
+        var report = FlattenKit.IroningReport(ran: false, kept: false, reason: "")
+        guard dpi > 0, picture.width > 0, picture.height > 0 else {
+            report.reason = "the picture's scale is not known"
+            return report
+        }
+        do {
+            let prepared = FlattenKit.Ironing.prepare(picture)
+            let answer = try Ironer.grid(for: prepared.floats,
+                                         inputShape: [1, 3, FlattenKit.Ironing.inputHeight, FlattenKit.Ironing.inputWidth],
+                                         gridShape: [2, FlattenKit.Ironing.gridHeight, FlattenKit.Ironing.gridWidth])
+            if let done = FlattenKit.Ironing.finish(flattened: picture, prepared: prepared,
+                                                    grid: answer.grid, mmPerPixel: 25.4 / dpi) {
+                report = FlattenKit.IroningReport(done.verdict)
+                if done.verdict.keep { picture = done.ironed }
+            } else {
+                report.reason = "the model's answer could not be used"
+            }
+            report.modelSeconds = answer.seconds
+        } catch {
+            report.reason = "the model could not be run (\(error.localizedDescription))"
+        }
+        report.totalSeconds = ProcessInfo.processInfo.systemUptime - started
+        return report
     }
 
     // MARK: Words
@@ -236,6 +278,9 @@ enum Flattener {
             } else {
                 details.append("The other photos were not used: \(parallax.reason ?? "no reason given").")
             }
+        }
+        if let ironing = summary.ironing {
+            details.append(ironing.plainWords)
         }
         details.append(String(format: "Picture: %.0f × %.0f mm at %.0f DPI (%d × %d pixels), with whatever lay around the page.",
                               summary.widthMM, summary.heightMM, summary.dpi,

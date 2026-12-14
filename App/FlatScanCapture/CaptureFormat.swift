@@ -274,10 +274,11 @@ struct CaptureManifest: Codable {
     var paper: String? = nil
 
     /// The app build that made the capture (the TestFlight build number), and
-    /// whether "Sharpen creases" was on. For telling captures apart later;
+    /// whether "Sharpen creases" and "Iron out wrinkles" were on. For telling captures apart later;
     /// the flattener does not read them.
     var appBuild: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
     var sharpenCreases: Bool? = UserDefaults.standard.bool(forKey: "finePass")
+    var ironWrinkles: Bool? = UserDefaults.standard.bool(forKey: "ironWrinkles")
 }
 
 // MARK: - Writer

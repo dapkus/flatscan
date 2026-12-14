@@ -98,6 +98,23 @@ desktop.
   say why the photos were not used. The four extra photos cost about 150 MB of
   memory while it runs. On ordinary mail it makes no clear difference.
 
+"Iron out wrinkles (experimental)" is off by default. With it on:
+
+- After flattening, a small model (UVDoc) looks at the flattened picture and
+  proposes a smoother one, like an iron passed over a shirt already laid flat
+  (`Ironing.swift` in FlattenKit, `Ironer.swift` in the app).
+- The model's picture is kept only if the page's own print says it is
+  straighter: both pictures must show 12 or more lines of print, and the spread
+  of their directions must fall below 0.6 of ours. Otherwise ours stays. On 91
+  of our captures the rule kept the model's picture for about one in five; of
+  the 35 whose error we can measure, it made none worse.
+- The result screen's details say which picture was used and why, and
+  `flatten.json` records it under `ironing`, with the model's run time. If the
+  model cannot run, flattening goes on without it.
+- The model adds 16 MB to the app. Its code and weights are MIT (see
+  `THIRD_PARTY.md`); the terms of its training data are still to be checked
+  before any release.
+
 Either way:
 
 - A paper picked under Paper holds the page to that size, which steadies a

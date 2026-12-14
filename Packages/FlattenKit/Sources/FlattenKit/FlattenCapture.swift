@@ -231,6 +231,9 @@ public struct FlattenSummary: Codable, Equatable {
     /// shading and its print (Wrinkles.swift). A report only: nothing in flattening acts on it. Nil
     /// when too little blank paper could be read.
     public var wrinkles: WrinkleReport? = nil
+    /// What the model's ironing step did, when it was switched on (Ironing.swift). The
+    /// app runs the model and sets this; `flattenCapture` leaves it nil.
+    public var ironing: IroningReport? = nil
 
     /// The summary of the same pictures after `RGB8Image.rotatedClockwise()`: widths and
     /// heights change places.
