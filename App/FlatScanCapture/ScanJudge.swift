@@ -46,7 +46,7 @@ enum ScanCheck: String, CaseIterable {
 /// All untuned guesses; see the note at the top of the file.
 enum ScanTuning {
     /// A scan never ends itself sooner than this, nor runs longer than `maxSeconds`.
-    static let minSeconds: Double = 0.5
+    static let minSeconds: Double = 0.8
     static let maxSeconds: Double = 4.0
     /// After this long, poor light no longer holds the scan open; it becomes a warning.
     static let lightPatienceSeconds: Double = 2.0
@@ -62,7 +62,9 @@ enum ScanTuning {
 
     /// A photo counts as sharp when its estimated smear is at most this many of
     /// its own pixels. The same limit decides "the phone is steady now".
-    static let sharpBlurPixels: Float = 2.5
+    /// Was 2.5 in build 29: a hand moving 16-36 mm/s read 2.6-5.0 and never
+    /// passed in 4 s. The 150 dpi page has one pixel per 2.3 photo pixels.
+    static let sharpBlurPixels: Float = 4.0
     /// Two smears within this of each other count as equal; the later photo wins.
     static let blurTiePixels: Float = 0.25
 
