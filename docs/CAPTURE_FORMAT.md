@@ -143,7 +143,15 @@ The app also writes these. Readers may use them but must not need them.
 - Still (ARKit): `motion` (`angularDegreesPerSecond`, `translationMMPerSecond`,
   and `blurPixels`, the estimated smear in the photo's own pixels),
   `scanSeconds` (time from the scan's start) and `checksMet` (names of the
-  checks met by then).
+  checks met by then). `sharpness`: `method` ("edgeWidth8"),
+  `edgeWidthPixels` (the width of the photo's edges in its own pixels, the
+  worse of `across` and `down`; 1 is crisp, lower is sharper) and `edges`
+  (the edge pixels it rests on). Absent when the photo showed too little
+  print to measure; that is not a verdict of "blurry". `lensPosition` (0
+  near to 1 far, when the photo was asked for) and `iso`, when known.
+  `distanceMeters` (the depth map's median when the photo came) and
+  `pixelsPerMM` (the photo's pixels to the millimeter of paper there: focal
+  length over distance; 11.8 is 300 dpi), in a scan that judged itself.
 - Top level (ARKit): `scan`, how the scan went. `mode` is "auto" or "manual";
   `endWhenGood` says whether the scan ended itself (then `maxSeconds` and
   `steadyOnlyStills` are given) or was a fixed burst. `durationSeconds`;
@@ -157,11 +165,19 @@ The app also writes these. Readers may use them but must not need them.
   `autoStarted` (the scan began without a tap); `afterTimeLimit` ("retake" or
   "keep", the user's choice after a Scan-mode scan that ran out of time).
   `missing` may hold "hold": every check was met, but the phone was not held
-  still for long enough. `settings` gains `scanMode`, `scanUntilGood` and
+  still for long enough; or "focus", beside "steady": the phone was still
+  but no photo measured sharp. `sharpnessMethod`; `focusWaitSeconds` (time
+  the ring waited for the lens); `liveEdgeWidthBest` and
+  `liveEdgeWidthMedian` (the video picture's edge width, video pixels);
+  `pagePixelsPerMM` (photo pixels to the millimeter of paper, from focal
+  length and distance) and `pageLongPixels`, `pageShortPixels` (the page
+  outline's sides in photo pixels). `scan.bestStillIndex` is the photo with
+  the narrowest measured edges when two or more were measured, else the one
+  with the least motion. `settings` gains `scanMode`, `scanUntilGood` and
   `steadyOnlyStills`; when the scan ended itself, `settings.burstSeconds` is
   the time limit.
-- Top level: `bestStillIndex`, the photo taken with the least motion, written
-  when the scan ended itself. The app flattens from it; without it, from the
+- Top level: `bestStillIndex`, the sharpest photo (`scan.bestStillIndex`),
+  written when the scan ended itself. The app flattens from it; without it, from the
   first photo.
 - Top level: `document`, written when the capture became a page of a
   document in Scan mode. `id` is the document's id, `page` the page's place
@@ -180,7 +196,7 @@ burst (about 31 depth frames of 256 × 192), measured on one capture:
 | Depth, `float32` (version 1) | 6.1 MB | 4.6 MB |
 | Confidence | 1.5 MB | under 0.1 MB |
 | Previews | 1.9 MB | 1.9 MB |
-| One full-size still | 3.5–5 MB | 3.5–5 MB |
+| One full-size still (JPEG quality 0.9; 3.5 MB at 0.8 before) | about 5 MB | about 5 MB |
 
 With one still (the app's default) that is about 7–9 MB zipped. A second
 still, or a longer burst, can take it past 10 MB: depth, confidence and

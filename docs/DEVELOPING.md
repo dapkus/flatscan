@@ -106,8 +106,9 @@ early. What the screen shows:
   turns it off, should it ever sit wrong; the page check then uses depth
   alone.
 - **One instruction**, large, at the top, there before the tap: "Point at the
-  page", "Move closer", "Move back to show the whole page", "Hold still, then
-  tap", "Hold still", "Too fast — hold still", "Now move a little to the
+  page", "Move closer", "Move back a little", "Move back to show the whole
+  page", "Hold still, then tap", "Hold still", "Focusing…", "Too fast — hold
+  still", "Now move a little to the
   side", "More light", "Tilt to lose the glare". One at a time, each held at
   least 0.7 s. VoiceOver speaks each change. For the first three scans a hint
   sits under it: "Lay the page down, hold the phone above it, keep still."
@@ -141,9 +142,11 @@ under Details, and as labelled lights in Manual mode:
 - **Page in view**: the outline is whole (clear of the view's edges) and
   fills 30 % of the view or more, 25–55 cm away. With no outline: the middle
   of the depth map reads well at that distance.
-- **Sharp photo**: one photo was taken while the phone was nearly still. The
-  smear is estimated from the phone's turning and sliding between video
-  frames, the exposure time and the distance.
+- **Sharp photo**: one photo measured sharp. Each photo's edges are measured
+  (below); 2.4 px wide or less counts as sharp, over 3.0 px as soft. Between
+  the two, or with too little print to measure, the old estimate decides: the smear worked out from the
+  phone's turning and sliding between video frames, the exposure time and
+  the distance, 4 px or less.
 - **Depth**: 30 frames of good depth with normal tracking.
 - **Second view**: two other photos 6 mm or more to the side. Waited for when
   "Sharpen creases" is on, or for 2 s when the page looks bent.
@@ -152,8 +155,50 @@ under Details, and as labelled lights in Manual mode:
 
 Photos are taken at steady moments, five at most; up to three are taken on a
 clock even while the phone moves, so a scan always has some. The page is
-flattened from the photo with the least motion (`bestStillIndex`), not the
-first. A scan that ends at the time limit or by hand is saved all the same.
+flattened from the sharpest photo (`bestStillIndex`), not the first: the one
+with the narrowest measured edges when two or more could be measured, else
+the one with the least motion. A scan that ends at the time limit or by hand
+is saved all the same.
+
+**Measured sharpness** (`ScanMeasure.sharpness`, method `edgeWidth8`). The
+motion estimate is a guess about the hand; it cannot see focus, and the
+phone's stabiliser makes it too gloomy. So each photo is measured, like
+running a fingernail across the print to feel how crisp the edges are. On a
+grid of full-resolution patches over the page, every pixel on a strong edge
+(brightness changes by 24 of 255 over 8 pixels) compares that change with the
+single-pixel steps inside it. A crisp edge makes the change in one step; a
+soft one spreads it. The result is the edge's width in photo pixels, the
+worse of across and down: 1 is crisp, 8 is the ceiling, lower is sharper. It
+does not depend on how dark the print is. A blank page has no strong edges
+and gives no number, not a bad one. Photos from ten real scans ran 1.4 to
+3.4 px within a single scan, and the first photo was the sharpest in half of
+them. It takes about 10 ms a photo, on a side queue.
+
+**Focus, live.** The same measure runs on the video picture five times a
+second (`FocusWatch`), beside the best seen on this page. A picture 1.3 times
+wider-edged than that best, or a lens that reports it is moving, shows
+"Focusing…": the ring neither fills nor drains and no photo is asked for,
+for 1.5 s in a scan at most. Autofocus is switched on explicitly. Closer
+than 25 cm the instruction is "Move back a little": the lens cannot focus
+much nearer. A scan that ran out of time with a still phone but no sharp
+photo lists "focus" under `missing` and says so.
+
+**Enough pixels.** Fine print needs about 10 photo pixels to the millimeter
+(254 dpi); the page gets focal length ÷ distance, about 9.7 at 30 cm and
+11.6 at 25 cm. Under 10, with the page spanning less than 80 % of the view
+and the phone more than 28 cm away, the instruction is "Move closer": for
+4 s before a scan and 1.5 s into one, then it gives way. Both distance cues
+hold on a little past their limits so they do not flicker: "Move back a
+little" clears at 27 cm, "Move closer" at 10.5 pixels to the millimeter. The
+aim is a page that fills the view, no nearer than 25 cm: about 300 dpi at
+25 cm, 250 at 30, 215 at 35. Each photo records its distance and pixels to
+the millimeter. `scan` records the
+page's pixels per millimeter and the outline's sides in photo pixels.
+
+**The photos themselves** are the camera's full picture, 4032 × 3024, from
+`captureHighResolutionFrame` on the video format ARKit recommends for it,
+saved as JPEG at quality 0.9 (0.8 before, about 3.6 MB a photo; now about
+half as much again).
 
 **Manual** shows every control. With "End the scan when it is good" off, the
 burst is the fixed one, as before, and is flattened from its first photo; the

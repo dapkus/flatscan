@@ -189,6 +189,15 @@ struct StillRecord: Codable {
     var motion: StillMotionRecord?
     var scanSeconds: Double?
     var checksMet: [String]?
+    /// ARKit: how sharp the photo measured, or absent when it showed too
+    /// little print to tell. Lens position (0 near … 1 far) and ISO when known.
+    var sharpness: StillSharpnessRecord?
+    var lensPosition: Double?
+    var iso: Double?
+    /// ARKit, in a scan: distance to the page when the photo came (the depth
+    /// map's median), and the photo's pixels to the millimeter of paper there.
+    var distanceMeters: Double?
+    var pixelsPerMM: Double?
 
     init(index: Int,
          timestamp: Double,
@@ -232,7 +241,24 @@ struct StillRecord: Codable {
         try c.encodeIfPresent(motion, forKey: .motion)
         try c.encodeIfPresent(scanSeconds, forKey: .scanSeconds)
         try c.encodeIfPresent(checksMet, forKey: .checksMet)
+        try c.encodeIfPresent(sharpness, forKey: .sharpness)
+        try c.encodeIfPresent(lensPosition, forKey: .lensPosition)
+        try c.encodeIfPresent(iso, forKey: .iso)
+        try c.encodeIfPresent(distanceMeters, forKey: .distanceMeters)
+        try c.encodeIfPresent(pixelsPerMM, forKey: .pixelsPerMM)
     }
+}
+
+/// Measured sharpness of a photo: the width of its edges in its own pixels
+/// (1 is crisp; lower is sharper), the worse of the two directions, by the
+/// named method. `across` and `down` are the picture's x and y.
+struct StillSharpnessRecord: Codable {
+    var method: String
+    var edgeWidthPixels: Double
+    var across: Double?
+    var down: Double?
+    /// Edge pixels the measure rested on.
+    var edges: Int
 }
 
 /// How the phone was moving when a photo was taken, from the motion tracking
@@ -277,8 +303,9 @@ struct ScanRecord: Codable {
     /// Names of the required checks not met at the end.
     var missing: [String]
     var cues: [ScanCueRecord]
-    /// The photo taken with the least motion. When the scan ended itself the
-    /// page is made from it (see the manifest's `bestStillIndex`).
+    /// The sharpest photo: by measurement when two or more could be measured,
+    /// else the one taken with the least motion. When the scan ended itself
+    /// the page is made from it (see the manifest's `bestStillIndex`).
     var bestStillIndex: Int?
     /// Median distance of the surface from one plane while scanning, mm, and
     /// whether that counted as "not flat".
@@ -297,6 +324,18 @@ struct ScanRecord: Codable {
     /// After a scan that ran out of time in Scan mode: "retake" or "keep",
     /// as the person chose. The capture is kept either way.
     var afterTimeLimit: String? = nil
+    /// How photo sharpness was measured (see `StillSharpnessRecord`).
+    var sharpnessMethod: String? = nil
+    /// Time the ring waited for focus; the video picture's edge width, best
+    /// and median over the scan, in video pixels.
+    var focusWaitSeconds: Double? = nil
+    var liveEdgeWidthBest: Double? = nil
+    var liveEdgeWidthMedian: Double? = nil
+    /// Photo pixels to the millimeter of paper (median over the scan), and
+    /// the page outline's long and short sides in photo pixels.
+    var pagePixelsPerMM: Double? = nil
+    var pageLongPixels: Double? = nil
+    var pageShortPixels: Double? = nil
 }
 
 /// Extra, non-core block recording how the capture was taken.

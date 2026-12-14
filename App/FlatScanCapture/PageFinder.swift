@@ -39,6 +39,9 @@ final class PageFinder {
     private var lastAnswer: TimeInterval = -1
     private var lastSeen: TimeInterval = -1
     private var outline: PageOutline?
+    /// The same sheet's corners in the camera picture as the sensor delivers
+    /// it (0…1 from its top-left), as Vision last gave them, not smoothed.
+    private var imageCorners: [CGPoint] = []
     /// Document segmentation failed outright once; use plain rectangles.
     private var useRectangles = false
 
@@ -47,6 +50,7 @@ final class PageFinder {
         enabled = value
         if !value {
             outline = nil
+            imageCorners = []
             lastAnswer = -1
             lastSeen = -1
         }
@@ -93,6 +97,7 @@ final class PageFinder {
                 self.lastSeen = timestamp
                 let inView = corners.map { $0.applying(toView) }
                 self.outline = Self.makeOutline(inView, after: self.outline)
+                self.imageCorners = corners
             }
         }
     }
@@ -106,8 +111,14 @@ final class PageFinder {
             return (nil, nil)
         }
         if let outline, lastSeen >= 0, abs(timestamp - lastSeen) <= Self.lingerSeconds {
+            // The larger of the outline's width and height in the view.
+            let xs = outline.corners.map(\.x)
+            let ys = outline.corners.map(\.y)
+            let extent = max((xs.max() ?? 0) - (xs.min() ?? 0), (ys.max() ?? 0) - (ys.min() ?? 0))
             return (outline, OutlineReading(found: true, areaShare: Float(outline.areaShare),
-                                            touchesEdge: outline.touchesEdge))
+                                            touchesEdge: outline.touchesEdge,
+                                            extentShare: Float(extent),
+                                            imageCorners: imageCorners))
         }
         return (nil, OutlineReading(found: false, areaShare: 0, touchesEdge: false))
     }
@@ -185,5 +196,87 @@ final class PageFinder {
             $0.x < margin || $0.y < margin || $0.x > 1 - margin || $0.y > 1 - margin
         }
         return PageOutline(corners: points, areaShare: Double(abs(twice) / 2), touchesEdge: touches)
+    }
+}
+
+/// Watches the live picture's sharpness for the "Focusing…" cue.
+///
+/// A few times a second one video frame's edge width is measured (the same
+/// measure as the photos', ScanMeasure.sharpness) on its own queue, and kept
+/// beside the best seen on this page. A picture much softer than that best
+/// means the lens has not settled. The best creeps up with every reading, so
+/// a page that simply got harder to see stops counting as soft in a few
+/// seconds. Only the frame's pixel buffer is held, for the length of one
+/// measurement.
+final class FocusWatch {
+    /// The best width relaxes by this factor at every reading.
+    private static let relax: Float = 1.03
+    /// A reading older than this says nothing.
+    private static let freshSeconds: TimeInterval = 0.7
+
+    private let work = DispatchQueue(label: "com.flatscan.capture.focuswatch", qos: .userInitiated)
+    private let lock = NSLock()
+
+    // Guarded by `lock`.
+    private var busy = false
+    private var lastSubmit: TimeInterval = -1
+    private var lastAnswer: TimeInterval = -1
+    private var width: Float?
+    private var best: Float?
+
+    /// True when a picture offered now would be measured.
+    func wantsFrame(at timestamp: TimeInterval) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !busy else { return false }
+        return timestamp - lastSubmit >= ScanTuning.focusIntervalSeconds || timestamp < lastSubmit
+    }
+
+    /// Measures one camera picture. `corners` is the page in it, or empty.
+    func submit(_ pixelBuffer: CVPixelBuffer, timestamp: TimeInterval, corners: [CGPoint]) {
+        lock.lock()
+        guard !busy else {
+            lock.unlock()
+            return
+        }
+        busy = true
+        lastSubmit = timestamp
+        lock.unlock()
+
+        work.async {
+            let reading = ScanMeasure.sharpness(pixelBuffer, corners: corners, columns: 4, rows: 3)
+            self.lock.lock()
+            defer { self.lock.unlock() }
+            self.busy = false
+            self.lastAnswer = timestamp
+            self.width = reading?.edgeWidthPixels
+            if let measured = reading?.edgeWidthPixels {
+                if let known = self.best {
+                    self.best = min(measured, known * Self.relax)
+                } else {
+                    self.best = measured
+                }
+            }
+        }
+    }
+
+    /// The page went away: the next one starts afresh.
+    func reset() {
+        lock.lock()
+        width = nil
+        best = nil
+        lastAnswer = -1
+        lock.unlock()
+    }
+
+    /// The last measured width, if recent, and whether it is soft beside the
+    /// best seen on this page.
+    func current(at timestamp: TimeInterval) -> (width: Float?, soft: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard lastAnswer >= 0, abs(timestamp - lastAnswer) <= Self.freshSeconds,
+              let width, let best else { return (nil, false) }
+        let soft = width > best * ScanTuning.focusSlack && width > best + ScanTuning.focusSlackPixels
+        return (width, soft)
     }
 }
