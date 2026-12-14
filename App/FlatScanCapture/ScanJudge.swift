@@ -33,10 +33,10 @@ enum ScanCheck: String, CaseIterable {
     }
 
     /// Name for a missing check as the capture records it. "hold" is not a
-    /// check of its own: every check was met, but the phone was never held
-    /// still for long enough.
+    /// check of its own: every check was met at the end, but no sharp photo
+    /// was taken while the whole page was in view.
     static func title(forMissing name: String) -> String {
-        if name == ScanJudge.holdName { return "a steady hold" }
+        if name == ScanJudge.holdName { return "a sharp photo of the whole page" }
         if name == ScanJudge.focusName { return "focus" }
         return ScanCheck(rawValue: name)?.title ?? name
     }
@@ -762,7 +762,9 @@ final class ScanJudge {
     private var lastImageCorners: [CGPoint] = []
     private var stillSize: (width: Int, height: Int)?
 
-    /// Recorded under `missing` when every check was met but the hold was not.
+    /// Recorded under `missing` when every check was met at the end but no
+    /// sharp photo was taken with the whole page in view. `pageLostSeconds`
+    /// and `movingSeconds` on the record say which it was.
     static let holdName = "hold"
     /// Recorded under `missing`, beside "steady", when the phone was held
     /// still enough but no photo came out sharp: focus, not motion.
@@ -775,6 +777,8 @@ final class ScanJudge {
         var blur: Float?
         /// Measured edge width, photo pixels. Nil when it could not be measured.
         var edgeWidth: Float?
+        /// The whole page was in view on the frame nearest the photo.
+        var pageInView = false
 
         /// Sharp by measurement when there is one, else by the motion estimate.
         var sharp: Bool {
@@ -787,6 +791,17 @@ final class ScanJudge {
     }
     private var stills: [StillNote] = []
     private var lastPosition: SIMD3<Float>?
+
+    /// Whether the page was in view, frame by frame, so a photo that arrives
+    /// later can be matched to the frame it was taken on.
+    private var pageHistory: [(time: TimeInterval, met: Bool)] = []
+    /// Time in the scan with the page not whole in view, and with the page
+    /// in view but the phone moving. Recorded, so a scan that ran out of
+    /// time says why.
+    private var pageLostSeconds: Double = 0
+    private var movingSeconds: Double = 0
+    /// When the page photo was first in hand: sharp, with the page in view.
+    private var photoInHandAt: Double?
 
     init(options: ScanOptions) {
         self.options = options
@@ -832,6 +847,8 @@ final class ScanJudge {
         let page = Self.pageState(reading, scanSeconds: elapsed)
         let pageMet = page.met
         let pageCue = page.cue
+        pageHistory.append((reading.timestamp, pageMet))
+        if pageHistory.count > 600 { pageHistory.removeFirst(pageHistory.count - 600) }
         if let depth = reading.depth {
             if let median = depth.medianMeters {
                 distance = median
@@ -866,8 +883,14 @@ final class ScanJudge {
             }
         }
 
+        // The page photo is in hand: a sharp photo taken with the whole page
+        // in view. From then on the page need not stay in view, nor the phone
+        // stay still, for the scan to end well; the photo is already taken.
+        let photoInHand = hasPagePhoto
+        if photoInHand, photoInHandAt == nil { photoInHandAt = elapsed }
+
         var now: Set<ScanCheck> = []
-        if pageMet { now.insert(.page) }
+        if pageMet || photoInHand { now.insert(.page) }
         if hasSharpStill { now.insert(.steady) }
         if depthGoodFrames >= ScanTuning.depthFrames { now.insert(.depth) }
         if sideViews >= ScanTuning.secondViewOthers { now.insert(.secondView) }
@@ -891,23 +914,39 @@ final class ScanJudge {
         let needSide = needed.contains(.secondView) && !now.contains(.secondView) && hasSharpStill
         // The lens is still settling: the ring waits, neither filling nor
         // running back, but not for long.
-        let focusing = pageMet && steadyNow && reading.softFocus
+        let focusing = pageMet && steadyNow && reading.softFocus && !photoInHand
             && focusWait < ScanTuning.focusPatienceSeconds
         waitingForFocus = focusing
         if focusing {
             focusWait += dt
         } else if pageMet, steadyNow {
             held += dt
-        } else if !needSide {
+        } else if !needSide, !photoInHand {
+            // With the page photo in hand, moving takes nothing back.
             held = max(0, held - dt * ScanTuning.holdBackOff)
         }
-        let holdShare = min(1, held / ScanTuning.holdSeconds)
+        if !pageMet {
+            pageLostSeconds += dt
+        } else if !steadyNow, !focusing {
+            movingSeconds += dt
+        }
+        // The ring. Before the page photo it is the steady hold. Once the
+        // photo is in hand the hold has done its work, and the ring runs out
+        // the short minimum time instead, so it never falls back.
+        var holdShare = min(1, held / ScanTuning.holdSeconds)
+        if photoInHand {
+            holdShare = max(holdShare, min(1, elapsed / ScanTuning.minSeconds))
+        }
         let unmet = needed.subtracting(now)
 
         // One instruction: the most important thing to do now.
         var cue: String?
         var cueSymbol: String?
-        if !pageMet {
+        if photoInHand, !needSide, unmet.subtracting([.light]).isEmpty {
+            // Photo taken and the page measured: nothing more to ask of the
+            // hand. Only the light, or the last instant, is waited for.
+            cue = lightMet ? "Hold still" : lightCue
+        } else if !pageMet {
             cue = pageCue ?? "Point at the page"
         } else if needSide {
             cue = "Now move a little to the side"
@@ -941,7 +980,12 @@ final class ScanJudge {
         snapshot.progress = unmet.isEmpty ? holdShare : min(0.9, holdShare)
 
         var decision = ScanDecision.goOn
-        if unmet.isEmpty, elapsed >= ScanTuning.minSeconds, held >= ScanTuning.holdSeconds {
+        // Good: every check met and either the page photo is in hand or the
+        // hold is full. The hold alone used to be required as well, so a
+        // scan with its sharp photo taken at 0.3 s still ran to the time
+        // limit if the hand then moved or the page slipped to the edge.
+        if unmet.isEmpty, elapsed >= ScanTuning.minSeconds,
+           photoInHand || held >= ScanTuning.holdSeconds {
             decision = .good
             snapshot.progress = 1
         } else if elapsed >= options.maxSeconds {
@@ -1057,6 +1101,23 @@ final class ScanJudge {
         stills.contains { $0.sharp }
     }
 
+    /// A sharp photo taken with the whole page in view.
+    private var hasPagePhoto: Bool {
+        stills.contains { $0.sharp && $0.pageInView }
+    }
+
+    /// Whether the page was in view on the frame nearest `timestamp`.
+    private func pageWasInView(at timestamp: TimeInterval) -> Bool {
+        var nearest: (gap: TimeInterval, met: Bool)?
+        for entry in pageHistory {
+            let gap = abs(entry.time - timestamp)
+            if nearest == nil || gap < nearest!.gap { nearest = (gap, entry.met) }
+        }
+        // No frame yet, or none near: fall back on the latest reading.
+        guard let nearest, nearest.gap <= 0.25 else { return met.contains(.page) && !hasPagePhoto }
+        return nearest.met
+    }
+
     /// True while the ring waits for the lens. Photos are not asked for then.
     private var waitingForFocus = false
 
@@ -1139,7 +1200,7 @@ final class ScanJudge {
         if needSecondView, let best, let position = lastPosition {
             newSideView = sideways(position, from: best) >= ScanTuning.secondViewBaselineMeters
         }
-        if hasSharpStill {
+        if hasPagePhoto {
             // The page photo is in hand. Further photos are for the second
             // view; a few are taken anyway, as the fixed burst did.
             if newSideView { return true }
@@ -1181,7 +1242,8 @@ final class ScanJudge {
         let length = simd_length(forward)
         forward = length > 0 ? forward / length : SIMD3<Float>(0, 0, 1)
         stills.append(StillNote(index: index, position: simd_make_float3(transform.columns.3),
-                                forward: forward, blur: blur, edgeWidth: sharpness?.edgeWidthPixels))
+                                forward: forward, blur: blur, edgeWidth: sharpness?.edgeWidthPixels,
+                                pageInView: pageWasInView(at: timestamp)))
         let seconds = startTime.map { timestamp - $0 }
         // Distance to the page when the photo came, and the photo's pixels to
         // the millimeter of paper there (focal length over distance).
@@ -1203,12 +1265,15 @@ final class ScanJudge {
         var final = met
         if hasSharpStill { final.insert(.steady) }
         if sideViews >= ScanTuning.secondViewOthers { final.insert(.secondView) }
+        if hasPagePhoto { final.insert(.page) }
         let checks = ScanCheck.allCases.map { check in
             ScanCheckRecord(name: check.rawValue, required: required.contains(check),
                             met: final.contains(check), firstMetSeconds: firstMet[check])
         }
         var missing = ScanCheck.allCases.filter { required.contains($0) && !final.contains($0) }.map(\.rawValue)
-        if missing.isEmpty, options.endWhenGood, endedBy != "good", held < ScanTuning.holdSeconds {
+        // Every check met at the end, yet the scan did not end well: there
+        // were sharp photos and the page was seen, but never both at once.
+        if missing.isEmpty, options.endWhenGood, endedBy == "timeLimit", !hasPagePhoto {
             missing.append(Self.holdName)
         }
         // No sharp photo although one was taken with the phone still: the
@@ -1231,6 +1296,9 @@ final class ScanJudge {
                           nonFlat: medianResidual == nil ? nil : nonFlat,
                           thresholds: ScanTuning.record)
         record.heldSeconds = held
+        record.pageLostSeconds = pageLostSeconds
+        record.movingSeconds = movingSeconds
+        record.pagePhotoSeconds = photoInHandAt
         record.autoStarted = options.autoStarted
         if frames > 0 {
             record.outlineSeenShare = Double(outlineFrames) / Double(frames)

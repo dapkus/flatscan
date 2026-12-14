@@ -315,6 +315,13 @@ struct ScanRecord: Codable {
     var thresholds: [String: Double]
     /// Time held still with the page in view, less what moving took back.
     var heldSeconds: Double? = nil
+    /// Time in the scan with the page not whole in view, and with the page
+    /// in view but the phone moving too fast for a sharp photo.
+    var pageLostSeconds: Double? = nil
+    var movingSeconds: Double? = nil
+    /// When a sharp photo taken with the whole page in view was first in
+    /// hand. From then on the scan no longer needs the hand to stay still.
+    var pagePhotoSeconds: Double? = nil
     /// Share of the scan's frames in which Vision saw the page's outline, and
     /// the mean share of the view it covered when seen.
     var outlineSeenShare: Double? = nil

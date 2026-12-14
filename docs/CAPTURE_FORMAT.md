@@ -164,9 +164,14 @@ The app also writes these. Readers may use them but must not need them.
   was found) and `pageAreaShare` (the outline's mean share of the view);
   `autoStarted` (the scan began without a tap); `afterTimeLimit` ("retake" or
   "keep", the user's choice after a Scan-mode scan that ran out of time).
-  `missing` may hold "hold": every check was met, but the phone was not held
-  still for long enough; or "focus", beside "steady": the phone was still
-  but no photo measured sharp. `sharpnessMethod`; `focusWaitSeconds` (time
+  `pageLostSeconds` (time with the page not whole in view), `movingSeconds`
+  (page in view, phone moving too fast) and `pagePhotoSeconds` (when a sharp
+  photo taken with the whole page in view was first in hand; from then on
+  the scan ends as soon as the other checks and the minimum time are met,
+  whatever the hand does).
+  `missing` may hold "hold": every check was met at the end, but no sharp
+  photo was taken while the whole page was in view; or "focus", beside
+  "steady": the phone was still but no photo measured sharp. `sharpnessMethod`; `focusWaitSeconds` (time
   the ring waited for the lens); `liveEdgeWidthBest` and
   `liveEdgeWidthMedian` (the video picture's edge width, video pixels);
   `pagePixelsPerMM` (photo pixels to the millimeter of paper, from focal
