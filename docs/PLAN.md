@@ -415,6 +415,24 @@ What this says:
 Next for this line: a gate (the net's residual or the line scorer), then the
 model in the app through Core ML, after checking its licence.
 
+## Tried 2026-12-14 (judged by reading)
+
+- **Fine evening of light and white point** (`--even-light`, off by default).
+  Nine real captures, Tesseract at 300 dpi: confidently read words 1488 →
+  1547 (+4%), mean confidence unchanged; better on 7, worse on 2. Too small
+  and mixed to ship. The shading step we already ship does the real work
+  (1233 → 1488), but it cost reading on one receipt (083208: 205 → 160
+  words). That needs a look.
+- **Crease-aware net** (after You, Matsushita and Sinha's multiview folded
+  documents). Works on clean synthetic folds (0.22 → 0.07 mm) and changes
+  nothing on real captures: within ±0.05 mm on the dot target, mixed on mail.
+  The net already lets creases through; depth data is the limit. Not merged;
+  commit 36a258d is kept in a worktree. Side finding: the net's eight
+  settling rounds are not converged, and more rounds swing results both ways.
+- **Scan until good** shipped in build 29. First two real scans: one never
+  met "steady" in 4 s, the next ended in 0.5 s with one photo. Thresholds
+  need tuning.
+
 ## Next step
 
 Still Phase 0.
