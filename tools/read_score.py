@@ -12,9 +12,10 @@ with other variants read by the same engine.
 The case name is taken from --case, or else from the first path part that
 starts a truth file's name. Without a truth file only the proxies are given.
 
-Each picture is read at full size and at 0.9x, and the two scores averaged:
-OCR drops lines at random, and one reading of a receipt can be 5-15 points
-off. The spread between the two readings is printed as the noise.
+Each picture is read several times (--readings, default 5), each at a
+slightly smaller size from 1.0x down to 0.8x; the score is the mean and the
+± is the spread. Copies of one case are all read the same way up: the first
+copy's turn is kept for the rest.
 
 Measures (the Mac yardstick's definitions):
   cer   for each reference line, the fewest edits to match some stretch of
@@ -120,11 +121,15 @@ def main():
     ap.add_argument("--truth", help="folder of <case>.txt reference transcripts (private)")
     ap.add_argument("--case", help="case name, when the path does not show it")
     ap.add_argument("--turn", type=int, choices=(0, 90, 180, 270), help="skip the search for which way is up")
+    ap.add_argument("--readings", type=int, default=5,
+                    help="readings per picture, each at a slightly smaller size (default 5); "
+                         "one reading of a receipt is worth about ±5 points")
     ap.add_argument("--json", help="also write the rows here")
     a = ap.parse_args()
 
     names = [f[:-4] for f in os.listdir(a.truth) if f.endswith(".txt")] if a.truth else []
     rows = []
+    turns = {}      # one turn per case, so copies of one page are read the same way up
     for path in a.pictures:
         case = a.case
         if not case:
@@ -137,15 +142,28 @@ def main():
         if case and a.truth and os.path.exists(os.path.join(a.truth, case + ".txt")):
             truth = [ns(l) for l in open(os.path.join(a.truth, case + ".txt")) if ns(l) and not l.startswith("#")]
         image = Image.open(path).convert("RGB")
-        turn = a.turn if a.turn is not None else upright(image)
+        if a.turn is not None:
+            turn = a.turn
+        elif case in turns:
+            turn = turns[case]
+        else:
+            turn = upright(image)
+            if case:
+                turns[case] = turn
         if turn:
             image = image.rotate(turn, expand=True)
-        small = image.resize((round(image.width * 0.9), round(image.height * 0.9)), Image.LANCZOS)
-        one, two = score(tesseract(image), truth), score(tesseract(small), truth)
-        row = {"picture": path, "case": case, "turn": turn, "truth": truth is not None}
-        for k in one:
-            row[k] = round((one[k] + two.get(k, one[k])) / 2, 2)
-            row[k + "_noise"] = round(abs(one[k] - two.get(k, one[k])), 2)
+        n = max(1, a.readings)
+        reads = []
+        for i in range(n):
+            f = 1.0 - 0.2 * i / max(1, n - 1) if n > 1 else 1.0     # 1.0 down to 0.8
+            im = image if f == 1.0 else image.resize((round(image.width * f), round(image.height * f)), Image.LANCZOS)
+            reads.append(score(tesseract(im), truth))
+        row = {"picture": path, "case": case, "turn": turn, "truth": truth is not None, "readings": n}
+        for k in reads[0]:
+            vals = [r.get(k, reads[0][k]) for r in reads]
+            mean = sum(vals) / len(vals)
+            row[k] = round(mean, 2)
+            row[k + "_noise"] = round((sum((v - mean) ** 2 for v in vals) / len(vals)) ** 0.5, 2)
         rows.append(row)
         parts = [f"good {row['good']:.0f}±{row['good_noise']:.0f}", f"conf {row['conf']:.1f}"]
         if "cer" in row:

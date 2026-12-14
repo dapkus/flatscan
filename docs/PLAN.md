@@ -510,6 +510,29 @@ side, so paper gets about 300 dpi at 25 cm, 250 at 30 cm, 215 at 35 cm.
 25 cm is the nearest the lens and depth sensor work. Rule for the cues:
 fill the frame, no nearer than 25 cm.
 
+## Tried 2026-12-14, second round
+
+- **Combining a scan's photos.** Picking the sharpest photo is what
+  matters: within one burst single photos read from 3% to 75% error, and
+  the sharpest was best or near it each time. A sharpness-weighted merge
+  added little (mean 7.5% → 7.2% over five captures) for 12–27 s a page.
+  Not adopted; `--stack-dump` and `tools/stack_merge.py` remain for later.
+- **Shading on receipts.** The loss seen earlier was one noisy reading;
+  over twelve it vanishes. One real fault fixed: paper brighter than paper
+  white was cut at 255; it is now squeezed in under white (`softWhite`).
+- **Net settling.** On curls the photo rounds never settle. Taking back a
+  step that raises the cost calms the net (worst stretch 9% → 2%) but
+  shows no gain in reading or accuracy. Kept on a side branch (`6f47a6e`).
+- **Small print.** Apple's reader shrinks a big page by width, so 4–6 pt
+  print reads badly. Reading each block of small lines alone fixes it
+  (Mac: receipts 6.0 → 2.5% and 8.2 → 6.2%). In the app from build 34.
+- **Outside models (Mac).** UVDoc, best of four turns with a keep rule,
+  is the best looks candidate and safe for reading. DocRes is not safe:
+  it crops text, bends rows, and takes 33 s a page.
+- **Scoring lesson.** One Tesseract reading of a receipt is worth ±5
+  points. `tools/read_score.py` now takes five readings and holds one
+  turn per page.
+
 ## Next step
 
 Still Phase 0.
