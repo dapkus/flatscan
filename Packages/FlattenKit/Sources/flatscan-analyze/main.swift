@@ -43,6 +43,8 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         sharp crease) from how the print shifts between them. Needs the
                         phone to have moved 6 mm or more. (--parallax-opt floor=MM, default 1.5: drop corrections smaller; detail=MM, default
                         40: keep only relief finer than this; --parallax-dump FILE)
+      --wrinkles        with --lean or --score-image: say whether fine wrinkles look to be
+                        left in the flattened picture, from its shading and its print (a report only)
       --paper NAME      with --mesh: the paper is letter, a4 or legal; its sides are held
                         that shape apart
       --light-creases   with --lean: place the creases by the light on the paper as well as by
@@ -95,7 +97,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -225,6 +227,15 @@ if let path = flags["--score-image"] {
     guard let image = ImageFiles.load(URL(fileURLWithPath: path)) else { fail("cannot read \(path)") }
     do {
         let out = flags["--out"].map { URL(fileURLWithPath: $0) }
+        if flags["--wrinkles"] != nil {
+            if let wr = wrinkleSignal(image, mmPerPixel: 25.4 / dpi) {
+                let bend = wr.printBendMM.map { ", print bend \($0) mm RMS, \(wr.printMedianBendMM ?? 0) median, \(wr.linesMeasured ?? 0) lines" } ?? ", print not measured"
+                print("wrinkles: \(wr.likely ? "likely left" : "not likely"); score \(wr.score), typical \(wr.typicalPercent)%, strong \(wr.strongPercent)%, blank paper \(wr.blankShare)\(bend)")
+            } else {
+                print("wrinkles: too little blank paper to tell")
+            }
+            if !wantTarget && !wantLines { exit(0) }
+        }
         if let o = out { try FileManager.default.createDirectory(at: o, withIntermediateDirectories: true) }
         try runScores([ScoringPicture(name: "picture", image: image, mmPerPixel: 25.4 / dpi, pageFills: true)],
                       target: wantTarget || !wantLines, lines: wantLines || !wantTarget, outDir: out)
@@ -445,6 +456,14 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                                        "photoWidth": image!.width, "photoHeight": image!.height]
             try JSONSerialization.data(withJSONObject: dump).write(to: URL(fileURLWithPath: path))
             print("  mesh: wrote \(path)")
+        }
+        if flags["--wrinkles"] != nil {
+            if let wr = s.wrinkles {
+                print("  wrinkles: \(wr.likely ? "likely left" : "not likely"); \(Int((wr.score * 100).rounded()))% of the blank paper is shaded more than 1% off its surroundings (typical \(wr.typicalPercent)%, strong \(wr.strongPercent)%; blank paper read: \(Int((wr.blankShare * 100).rounded()))% of the picture)"
+                      + (wr.printBendMM.map { "; print bend \($0) mm RMS, \(wr.printMedianBendMM ?? 0) median, \(wr.linesMeasured ?? 0) lines" } ?? "; print not measured"))
+            } else {
+                print("  wrinkles: too little blank paper to tell")
+            }
         }
         if let e = t.edges { print(String(format: "  of which edge finding: %.3f", e)) }
         for w in s.warnings { print("  warning: \(w)") }

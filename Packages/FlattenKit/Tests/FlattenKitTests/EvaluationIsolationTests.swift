@@ -38,7 +38,7 @@ final class EvaluationIsolationTests: XCTestCase {
         let files = swiftFiles(under: kit).filter { f in
             let n = f.lastPathComponent
             return ["FlattenCapture.swift", "SheetMesh.swift", "PageEdges.swift",
-                    "LinePolish.swift", "Trim.swift"].contains(n) || n.hasPrefix("FoldFit")
+                    "LinePolish.swift", "Trim.swift", "Wrinkles.swift", "LineScore.swift"].contains(n) || n.hasPrefix("FoldFit")
         }
         XCTAssertGreaterThanOrEqual(files.count, 6)
         for f in files {

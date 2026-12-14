@@ -91,6 +91,11 @@ public struct FlattenOptions {
     /// and a curled page whose width it reads short is named the wrong paper.
     public var sheetMesh = false
     public var mesh = SheetMeshOptions()
+    /// Say in the summary whether fine wrinkles look to be left (Wrinkles.swift). It
+    /// reads the flattened picture only and changes nothing. Never likely when the
+    /// page's edges were not found: the table is then in the picture.
+    public var reportWrinkles = true
+    public var wrinkles = WrinkleOptions()
     /// Fine relief from parallax between the capture's photos (ParallaxRelief.swift). It
     /// needs the other photos handed to `flattenCapture` as `extraStills`. Off by default.
     public var parallax = ParallaxOptions()
@@ -222,6 +227,10 @@ public struct FlattenSummary: Codable, Equatable {
     public var sheetMesh: SheetMeshSummary? = nil
     /// Relief from parallax between photos, when it was looked for.
     public var parallax: ParallaxReport? = nil
+    /// Whether fine wrinkles look to be left in the flattened picture, read from its
+    /// shading and its print (Wrinkles.swift). A report only: nothing in flattening acts on it. Nil
+    /// when too little blank paper could be read.
+    public var wrinkles: WrinkleReport? = nil
 
     /// The summary of the same pictures after `RGB8Image.rotatedClockwise()`: widths and
     /// heights change places.
@@ -1156,6 +1165,11 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         pageCorners: pageCorners, pageOutline: pageOutline, sheetMesh: sheet?.summary)
     summary.linePolish = linePolish
     summary.parallax = parallaxReport
+    if options.reportWrinkles {
+        summary.wrinkles = wrinkleSignal(flattened, mmPerPixel: 1000 / layout.pixelsPerMeter,
+                                         background: options.background, options: options.wrinkles)
+        if summary.pageFound == false { summary.wrinkles?.likely = false }
+    }
     return FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,
                          summary: summary, model: model, plainModel: plainModel, worldToCamera: w2c,
                          edgeDebug: edgeDebug, edgeLog: edgeLog, mesh: sheet?.mesh, relief: reliefField)
