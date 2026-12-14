@@ -488,6 +488,28 @@ page more than once and merging, and never cutting content.
   met "steady" in 4 s, the next ended in 0.5 s with one photo. Thresholds
   need tuning.
 
+## Blind judge, first run (2026-12-14)
+
+A reader who did not know which copy was which compared 68 panels from
+nine real captures: the plain photo, the shipped shading, and shading
+plus even-light.
+
+| Copy | Reads best | Ties | Looks (1–5) | Stain or shadow flags |
+|---|---|---|---|---|
+| Plain photo | 1 | 57 | 2.30 | 51 |
+| Shipped shading | 0 | 57 | 2.90 | 20 |
+| Plus even-light | 0 | 57 | 2.90 | 22 |
+
+Shading makes the page look cleaner and costs the reader nothing.
+Even-light adds nothing a reader sees; it stays off. The judge also
+caught the cut address block on 083806 in all three copies — the outline
+fault, not a lighting one.
+
+Distance: the main camera sees about 1.375 × distance across its long
+side, so paper gets about 300 dpi at 25 cm, 250 at 30 cm, 215 at 35 cm.
+25 cm is the nearest the lens and depth sensor work. Rule for the cues:
+fill the frame, no nearer than 25 cm.
+
 ## Next step
 
 Still Phase 0.
