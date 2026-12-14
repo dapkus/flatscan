@@ -85,10 +85,18 @@ size to the flattener and records no answer. The app remembers the last
 choice. The size you pick is the answer key: it lets us check the measured size, and later train a
 filter that decides when to trust the page's shape.
 
-"Fine pass (experimental)" flattens through a flexible net shaped by the depth
-and by the photo's print and edges (`SheetMesh.swift`). It is off by default.
-Try it on curled or crumpled pages. With it on, a paper picked under Paper
-also holds the page to that size, which steadies a curled sheet.
+"Fine pass (experimental)" is off by default. Try it on curled, creased or
+crumpled pages. With it on, the app does three more things:
+
+- It flattens through a flexible net shaped by the depth and by the photo's
+  print and edges (`SheetMesh.swift`).
+- It reads the capture's other photos and uses the print's shift between them
+  to sharpen creases (`ParallaxRelief.swift`). This needs the phone to have
+  moved 6 mm or more during the capture; if not, the result screen's details
+  say why the photos were not used. The four extra photos cost about 150 MB of
+  memory while it runs.
+- A paper picked under Paper holds the page to that size, which steadies a
+  curled sheet.
 
 Each capture is a folder under the app's `Documents/Captures/`. Copy the
 folders to the Mac with Finder (select the phone, open the Files tab, drag out

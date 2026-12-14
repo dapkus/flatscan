@@ -145,6 +145,7 @@ enum Flattener {
             }
 
             var options = FlattenKit.FlattenOptions()
+            var extraStills: [FlattenKit.ExtraStill] = []
             // Experimental fine pass: a flexible net shaped by depth and by the photo.
             // A paper picked on the capture screen holds its sides to that size.
             if UserDefaults.standard.bool(forKey: "finePass") {
@@ -156,12 +157,30 @@ enum Flattener {
                 case "Half Letter": options.mesh.paper = (0.1397, 0.2159)
                 default: break
                 }
+                // The capture's other photos, for fine relief at creases from the
+                // print's shift between them. They must be the size of the first.
+                // Each is about 36 MB decoded, so four more cost about 150 MB.
+                options.parallax.enabled = true
+                if capture.manifest.stills.count > 1 {
+                    progress("reading the other photos")
+                }
+                for other in capture.manifest.stills where other.index != still.index {
+                    autoreleasepool {
+                        if let decoded = decodeRGB(captureFolder.appendingPathComponent(other.imageFile)),
+                           decoded.image.width == photo.image.width,
+                           decoded.image.height == photo.image.height {
+                            extraStills.append(FlattenKit.ExtraStill(record: other, image: decoded.image))
+                        }
+                    }
+                }
             }
             let result = try FlattenKit.flattenCapture(folder: captureFolder,
                                                        still: photo.image,
                                                        stillIndex: still.index,
                                                        options: options,
+                                                       extraStills: extraStills,
                                                        progress: progress)
+            extraStills.removeAll()
 
             // Given up meanwhile: write nothing, the folder may be being zipped.
             if state.isFinished { throw FlattenerError.timedOut }
@@ -205,6 +224,17 @@ enum Flattener {
         if let plane = summary.singlePlaneRmsMM {
             details.append(String(format: "The surface is %.1f mm from one flat plane on average, and %.1f mm from the fold model. If the two are close, the folds changed little.",
                                   plane, summary.residualRmsMM))
+        }
+        if let mesh = summary.sheetMesh {
+            details.append(String(format: "Fine pass: a net of %d points, %.1f s.", mesh.nodes, mesh.seconds))
+        }
+        if let parallax = summary.parallax {
+            if parallax.used {
+                details.append(String(format: "Creases sharpened from %d photos; the surface moved %.1f mm at most.",
+                                      parallax.stills, parallax.changeMaxMM ?? 0))
+            } else {
+                details.append("The other photos were not used: \(parallax.reason ?? "no reason given").")
+            }
         }
         details.append(String(format: "Picture: %.0f × %.0f mm at %.0f DPI (%d × %d pixels), with whatever lay around the page.",
                               summary.widthMM, summary.heightMM, summary.dpi,
