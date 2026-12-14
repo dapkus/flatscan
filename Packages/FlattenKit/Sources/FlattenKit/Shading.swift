@@ -18,7 +18,8 @@ import Foundation
 //      over a few millimetres there, since a crease is never placed to the pixel.
 //
 // Print keeps its colour and contrast against the paper: every channel of a pixel is
-// scaled by the paper's level there, nothing more.
+// scaled by the paper's level there, nothing more. Only what comes out brighter than
+// paper white is squeezed, so that it does not all end at 255 (see `softWhite`).
 
 public struct ShadingOptions {
     /// Side of a grid cell, meters.
@@ -27,6 +28,12 @@ public struct ShadingOptions {
     public var percentile = 0.8
     /// What bare paper is brought to, 0…255, every channel.
     public var paperWhite = 240.0
+    /// Paper brighter than its surroundings (a facet of a crumple turned to the light)
+    /// comes out above `paperWhite`. Rather than cut everything there off at 255, which
+    /// wipes out faint print lying on such a facet, the levels above `paperWhite` are
+    /// squeezed into what room is left below 255: lighter stays lighter than darker.
+    /// Levels up to `paperWhite` are not touched.
+    public var softWhite = true
     /// The most and least a pixel may be scaled by.
     public var maxGain = 3.0
     public var minGain = 0.6
@@ -333,6 +340,8 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     // MARK: 3. divide
     let blend = max(1.0, options.creaseBlend * pixelsPerMeter)
     let white = options.paperWhite
+    // Room above paper white for what is brighter than paper; none when it is not wanted.
+    let room = options.softWhite ? 254.5 - white : 0
     let flat = field.flatMap { $0 }
     let foldCount = folds.count
     flat.withUnsafeBufferPointer { fld in
@@ -384,7 +393,8 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                         }
                         l = max(l, 1)
                         let gain = min(options.maxGain, max(options.minGain, white / l))
-                        let v = Double(px[i + ch]) * gain
+                        var v = Double(px[i + ch]) * gain
+                        if v > white, room > 0 { v = white + room * (1 - exp((white - v) / room)) }
                         px[i + ch] = v >= 255 ? 255 : UInt8(v + 0.5)
                     }
                 }

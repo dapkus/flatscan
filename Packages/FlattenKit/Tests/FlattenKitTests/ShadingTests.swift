@@ -118,6 +118,55 @@ final class ShadingTests: XCTestCase {
         XCTAssertGreaterThan(abs(paper(im, 225..<290, 230..<340) - 240), 20)
     }
 
+    /// A small facet of the paper turned to the light, 18% brighter than the paper round
+    /// it, with faint print on it (8% under the facet's own paper). The light map cannot
+    /// follow so small a patch, so the facet comes out above paper white. Its faint print
+    /// must stay darker than its paper, not vanish with it into 255.
+    func testFaintPrintOnABrightFacetIsNotWipedOut() throws {
+        func facet(_ x: Int, _ y: Int) -> Bool { x >= 400 && x < 424 && y >= 250 && y < 274 }
+        func faint(_ x: Int, _ y: Int) -> Bool { facet(x, y) && x >= 408 && x < 416 }
+        func make() -> RGB8Image {
+            var im = RGB8Image(width: w, height: h)
+            for y in 0..<h { for x in 0..<w {
+                var l = 200.0
+                if facet(x, y) { l *= 1.18 }
+                if faint(x, y) { l *= 0.92 }
+                let v = UInt8(l)
+                im.setPixel(x, y, (v, v, v))
+            } }
+            return im
+        }
+        var soft = make()
+        XCTAssertNotNil(evenShading(&soft, page: outline, creases: [], pixelsPerMeter: ppm))
+        let paperOn = mean(soft, 400..<424, 250..<274) { x, y in !faint(x, y) }.1
+        let printOn = mean(soft, 400..<424, 250..<274) { x, y in faint(x, y) }.1
+        XCTAssertGreaterThanOrEqual(paperOn - printOn, 3, "faint print \(printOn) against its paper \(paperOn)")
+        XCTAssertLessThan(paperOn, 255)
+        // Paper at the common level is where it always was.
+        XCTAssertEqual(paper(soft, 100..<300, 100..<200), 240, accuracy: 3)
+
+        // Cut off at 255, as it used to be, the print is gone.
+        var hard = make()
+        var o = ShadingOptions(); o.softWhite = false
+        XCTAssertNotNil(evenShading(&hard, page: outline, creases: [], pixelsPerMeter: ppm, options: o))
+        let hardPaper = mean(hard, 400..<424, 250..<274) { x, y in !faint(x, y) }.1
+        let hardPrint = mean(hard, 400..<424, 250..<274) { x, y in faint(x, y) }.1
+        XCTAssertLessThan(hardPaper - hardPrint, 1)
+    }
+
+    /// Nothing at or below paper white is changed by the squeeze above it.
+    func testSoftWhiteLeavesPaperAndPrintAlone() throws {
+        var a = page(), b = page()
+        var o = ShadingOptions(); o.softWhite = false
+        XCTAssertNotNil(evenShading(&a, page: outline, creases: creases(at: creaseX), pixelsPerMeter: ppm))
+        XCTAssertNotNil(evenShading(&b, page: outline, creases: creases(at: creaseX), pixelsPerMeter: ppm, options: o))
+        for y in stride(from: 0, to: h, by: 3) { for x in stride(from: 0, to: w, by: 3) {
+            let p = a.pixel(x, y), q = b.pixel(x, y)
+            if q.0 <= 240 { XCTAssertEqual(p.0, q.0) } else { XCTAssertGreaterThanOrEqual(p.0, 240); XCTAssertLessThanOrEqual(p.0, q.0) }
+            if q.1 <= 240 { XCTAssertEqual(p.1, q.1) } else { XCTAssertGreaterThanOrEqual(p.1, 240); XCTAssertLessThanOrEqual(p.1, q.1) }
+        } }
+    }
+
     func testColouredPaperIsLeftAlone() {
         let before = page(paper: (1.0, 0.92, 0.3))
         var im = before
