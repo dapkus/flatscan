@@ -342,7 +342,31 @@ Either way:
 - The way up is picked by a quick look at a small copy at all four quarter
   turns. Vision reads upside-down print, so the score also weighs which way
   each line runs; "no turn" stays unless another turn wins by 15%. The four
-  scores are in `ocr.json` under `orientation`.
+  scores are in `ocr.json` under `orientation`. Lines of under three letters
+  or digits do not count, a turn needs six words that read its way, and a
+  line whose box stands taller than wide counts against the turn. The careful
+  reading then checks the pick by each line's corners: if most words still
+  run the wrong way, the page is turned the rest of the way and read once
+  more.
+- A page whose print reads another way up is stood upright for good:
+  `flattened.jpg` and `plain.jpg` are written again turned (from the pixels
+  in hand, so they are packed once), `flatten.json` is turned with them
+  (`quarterTurnsClockwise` counts every turn), and `ocr.json` gets
+  `turnedBy` (degrees clockwise) with `totals.turnsClockwise` back at 0.
+  Every screen and export then shows the stored picture as it is. To undo,
+  turn the pictures back by `turnedBy`; the photos as taken are never
+  touched. The person can turn a page by hand (Rotate left / right in the
+  page's menu, the turn button on the page screen); the page is then read
+  again the new way up. Code: `PageTurn.swift`, pure parts in
+  `PageTurnGeometry.swift`.
+- On a page that is overwhelmingly Latin, a line of one or two characters
+  in another script is dropped: a printed square read as a stray letter.
+- The unseen text in the PDF is set without ligatures, so "first" is found
+  and copied as "first" (check: `pdftotext` on an exported PDF).
+- A document is named from its first page: the first line in the top two
+  fifths that is not small print and holds a real word, never a line in the
+  bottom 15%. The name follows when the first page is rescanned, turned,
+  moved or deleted, until the person names the document.
 - The plain picture is read once, to compare. Its lines that fall where the
   flattened picture has none are listed under `plainOnly`: a sign that
   flattening lost something. They are not merged into the text, because the

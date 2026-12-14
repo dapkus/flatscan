@@ -253,8 +253,41 @@ enum Flattener {
                                                          timeoutSeconds - 15 - (ProcessInfo.processInfo.systemUptime - began)
                                                      },
                                                      stillWanted: { !state.isFinished })
-                if let reading {
-                    report.details.insert(reading.plainWords, at: 0)
+                if var reading {
+                    // The print reads another way up: stand the page so, in
+                    // every saved file, from the pixels in hand (so the
+                    // pictures are packed once, not twice).
+                    let turns = PageTurnGeometry.quarter(reading.totals.turnsClockwise)
+                    if turns != 0, !state.isFinished {
+                        progress("standing the page upright")
+                        var upright = flattened.rotatedClockwise()
+                        var uprightPlain = result.plain?.rotatedClockwise()
+                        for _ in 0..<turns {
+                            upright = upright.rotatedClockwise()
+                            uprightPlain = uprightPlain?.rotatedClockwise()
+                            summary = summary.turnedClockwise()
+                        }
+                        if let data = jpegData(upright, colorSpace: photo.colorSpace, dpi: result.summary.dpi),
+                           (try? data.write(to: flattenedURL, options: .atomic)) != nil {
+                            if let uprightPlain,
+                               let plainData = jpegData(uprightPlain, colorSpace: photo.colorSpace, dpi: result.summary.dpi) {
+                                try? plainData.write(to: plainURL, options: .atomic)
+                            }
+                            try? encoder.encode(summary).write(to: captureFolder.appendingPathComponent(FlattenFiles.summary),
+                                                               options: .atomic)
+                            report = makeReport(summary)
+                            report.details.insert(turns == 2 ? "The page was upside down and has been turned."
+                                                             : "The page was on its side and has been turned.", at: 0)
+                            if let marked = PageTurn.markStoodUpright(captureFolder: captureFolder, turns: turns) {
+                                reading = marked
+                                report.details.insert(reading.plainWords, at: 0)
+                            }
+                        } else {
+                            report.details.insert(reading.plainWords, at: 0)
+                        }
+                    } else {
+                        report.details.insert(reading.plainWords, at: 0)
+                    }
                 }
             } else {
                 // Text from an earlier run would not match the new picture.
@@ -263,6 +296,19 @@ enum Flattener {
             }
             return report
         }
+    }
+
+    /// Turns the saved numbers of a capture with its pictures.
+    static func turnSavedSummary(in captureFolder: URL, quarterTurnsClockwise: Int) {
+        let url = captureFolder.appendingPathComponent(FlattenFiles.summary)
+        guard let data = try? Data(contentsOf: url),
+              var summary = try? JSONDecoder().decode(FlattenKit.FlattenSummary.self, from: data) else { return }
+        for _ in 0..<PageTurnGeometry.quarter(quarterTurnsClockwise) {
+            summary = summary.turnedClockwise()
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? encoder.encode(summary).write(to: url, options: .atomic)
     }
 
     /// `bestStillIndex` from capture.json, read on its own: FlattenKit's reader

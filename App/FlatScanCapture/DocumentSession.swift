@@ -23,6 +23,11 @@ final class DocumentSession: ObservableObject {
     @Published var problem: String?
 
     private static let currentKey = "currentDocument"
+    private var turnWatch: NSObjectProtocol?
+
+    deinit {
+        if let turnWatch { NotificationCenter.default.removeObserver(turnWatch) }
+    }
 
     init() {
         documents = DocumentStore.loadAll()
@@ -30,6 +35,33 @@ final class DocumentSession: ObservableObject {
         if let saved, documents.contains(where: { $0.id == saved }) {
             currentID = saved
         }
+        // A page was turned, or read again: its thumbnail and, if it is a
+        // first page, the document's name follow.
+        turnWatch = NotificationCenter.default.addObserver(forName: PageTurn.didChange, object: nil,
+                                                           queue: .main) { [weak self] note in
+            guard let self, let capture = note.object as? String else { return }
+            for document in self.documents {
+                guard let at = document.pages.firstIndex(where: { $0.capture == capture }) else { continue }
+                self.finishPage(documentID: document.id, capture: capture, isFirst: at == 0)
+            }
+        }
+    }
+
+    /// Turns a page a quarter turn, in every file it has. Its thumbnail and
+    /// text follow when the turn is done.
+    func turnPage(_ target: PageTarget, clockwise: Bool) {
+        guard let page = page(target), page.state == .done else { return }
+        PageTurn.turnByHand(captureFolder: DocumentStore.captureFolder(page.capture), clockwise: clockwise) { [weak self] done in
+            if !done { self?.problem = "The page could not be turned. The phone may be out of space." }
+        }
+    }
+
+    /// Names the document again from the page now first, if the person has
+    /// not named it. Called when the first page changes.
+    private func nameFromFirstPage(_ documentID: String) {
+        guard let document = document(documentID), document.nameIsDefault,
+              let first = document.pages.first, first.state == .done else { return }
+        finishPage(documentID: documentID, capture: first.capture, isFirst: true)
     }
 
     var current: ScanDocument? {
@@ -190,15 +222,8 @@ final class DocumentSession: ObservableObject {
     /// cannot be trusted that far.
     static func title(from reading: TextReading) -> String? {
         guard !reading.isDoubtful else { return nil }
-        for line in reading.lines.prefix(4) where line.confidence >= 0.8 {
-            let banned = CharacterSet(charactersIn: "/\\:*?\"<>|\n\r\t")
-            let cleaned = line.text.components(separatedBy: banned).joined(separator: " ")
-                .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ".")))
-            let letters = cleaned.unicodeScalars.filter { CharacterSet.letters.contains($0) }.count
-            guard letters >= 4, cleaned.count >= 4 else { continue }
-            return String(cleaned.prefix(60)).trimmingCharacters(in: .whitespaces)
-        }
-        return nil
+        // Top of the page first; not small print, not the footer.
+        return PageTitle.pick(from: reading.lines)
     }
 
     func rename(_ id: String, to name: String) {
@@ -217,6 +242,7 @@ final class DocumentSession: ObservableObject {
         try? FileManager.default.removeItem(at: DocumentStore.thumbnailURL(documentID: document.id, capture: page.capture))
         if rescanTarget == target { rescanTarget = nil }
         store(document)
+        if at == 0 { nameFromFirstPage(document.id) }
     }
 
     /// Moves a page one place: -1 earlier, +1 later.
@@ -227,6 +253,7 @@ final class DocumentSession: ObservableObject {
         guard to >= 0, to < document.pages.count else { return }
         document.pages.swapAt(at, to)
         store(document)
+        if min(at, to) == 0 { nameFromFirstPage(document.id) }
     }
 
     /// Moves a page to the start or the end.
@@ -236,13 +263,16 @@ final class DocumentSession: ObservableObject {
         let page = document.pages.remove(at: at)
         document.pages.insert(page, at: toStart ? 0 : document.pages.count)
         store(document)
+        if toStart || at == 0 { nameFromFirstPage(document.id) }
     }
 
     /// For a list's drag to reorder.
     func movePages(in id: String, from source: IndexSet, to destination: Int) {
         guard var document = document(id) else { return }
+        let first = document.pages.first?.id
         document.pages.move(fromOffsets: source, toOffset: destination)
         store(document)
+        if document.pages.first?.id != first { nameFromFirstPage(document.id) }
     }
 
     /// Scan into this document from now on; new pages join the end.

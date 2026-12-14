@@ -256,6 +256,15 @@ struct DocumentView: View {
         Button { retake(page.id) } label: {
             Label("Retake", systemImage: "camera")
         }
+        if page.state == .done {
+            Divider()
+            Button { documents.turnPage(target, clockwise: false) } label: {
+                Label("Rotate left", systemImage: "rotate.left")
+            }
+            Button { documents.turnPage(target, clockwise: true) } label: {
+                Label("Rotate right", systemImage: "rotate.right")
+            }
+        }
         if count > 1 {
             Divider()
             Button { documents.movePage(target, by: -1) } label: {

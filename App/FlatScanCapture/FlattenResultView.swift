@@ -3,6 +3,7 @@
 
 import SwiftUI
 import UIKit
+import Combine
 
 enum FlattenPicture: String, CaseIterable, Identifiable {
     case flattened
@@ -30,8 +31,11 @@ struct FlattenResultView: View {
     @State private var picture: FlattenPicture = .flattened
     @State private var display = FlattenDisplay()
     @State private var loading = true
-    /// Extra quarter turns clockwise, for viewing only.
+    /// Extra quarter turns clockwise, for viewing only: used when there is no
+    /// flattened page to turn for good.
     @State private var quarterTurns = 0
+    /// A turn of the saved page is under way.
+    @State private var turning = false
     @State private var sharedPDF: SharedPDF?
     @State private var makingPDF = false
     @State private var pdfFailed = false
@@ -88,11 +92,12 @@ struct FlattenResultView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack {
                         Button {
-                            quarterTurns = (quarterTurns + 1) % 4
+                            turn()
                         } label: {
                             Image(systemName: "rotate.right")
                         }
-                        .accessibilityLabel("Turn the picture")
+                        .disabled(turning || redoing)
+                        .accessibilityLabel("Turn the page a quarter turn")
                         Button("Done") { dismiss() }
                     }
                 }
@@ -102,6 +107,10 @@ struct FlattenResultView: View {
             }
             .onAppear { reload() }
             .onChange(of: model.flattenGeneration) { _, _ in reload() }
+            .onReceive(NotificationCenter.default.publisher(for: PageTurn.didChange)) { note in
+                // The page was turned, or its text read again the new way up.
+                if (note.object as? String) == name { reload() }
+            }
         }
     }
 
@@ -276,6 +285,19 @@ struct FlattenResultView: View {
         Flattener.loadDisplay(captureFolder: captureFolder) { loaded in
             display = loaded
             loading = false
+        }
+    }
+
+    /// A flattened page is turned for good: its pictures, its text and its
+    /// place in any document. With none, only the view turns.
+    private func turn() {
+        guard display.flattened != nil else {
+            quarterTurns = (quarterTurns + 1) % 4
+            return
+        }
+        turning = true
+        PageTurn.turnByHand(captureFolder: captureFolder, clockwise: true) { _ in
+            turning = false
         }
     }
 

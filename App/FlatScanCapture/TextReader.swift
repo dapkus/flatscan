@@ -166,6 +166,10 @@ struct TextReading: Codable {
     /// The search for skipped lines. Absent before version 4, and when no
     /// uncovered print was found or there was no time.
     var missingLines: MissingLinesLook?
+    /// Degrees clockwise the stored pictures were turned after they were
+    /// made, to stand the page the way its print reads (or by hand). The
+    /// boxes here fit the pictures as they now are. Absent: never turned.
+    var turnedBy: Int?
 
     /// The text in reading order. Pieces on one row are joined on one line.
     var plainText: String {
@@ -213,6 +217,8 @@ enum TextReader {
     private static let quickSide = 1600.0
     /// A turn must score this many times "no turn" to be chosen.
     private static let turnMargin = 1.15
+    /// A turn is taken only on this many words that read that way.
+    private static let minTurnWords = 6
     /// Two boxes are the same line when they overlap this much (area shared
     /// over area covered).
     private static let sameLineOverlap = 0.4
@@ -296,7 +302,18 @@ enum TextReader {
             }
 
             let firstStarted = ProcessInfo.processInfo.systemUptime
-            guard let first = recognise(image, turnsClockwise: turns, careful: true) else { return }
+            guard var first = recognise(image, turnsClockwise: turns, careful: true) else { return }
+            if fixedTurns == nil {
+                // The careful reading says which way each line runs. If most
+                // of the print runs the wrong way, the quick look chose
+                // badly: turn the rest of the way and read once more.
+                let owed = turnsOwed(first.lines, image: image, turnsClockwise: turns)
+                if owed != 0, let again = recognise(image, turnsClockwise: turns + owed, careful: true),
+                   turnsOwed(again.lines, image: image, turnsClockwise: turns + owed) == 0 {
+                    turns = PageTurnGeometry.quarter(turns + owed)
+                    first = again
+                }
+            }
             let firstSeconds = ProcessInfo.processInfo.systemUptime - firstStarted
             var passes = [makePass(first.lines, source: name, scale: 1, seconds: firstSeconds)]
             var merged = first.lines.map { line -> TextLine in
@@ -334,7 +351,7 @@ enum TextReader {
                 passes[index].linesKept = merged.filter { ($0.pass ?? 0) == index }.count
             }
 
-            let ordered = rows(merged).flatMap { $0 }
+            let ordered = rows(TextTidy.withoutStrayScripts(merged)).flatMap { $0 }
             let seconds = ProcessInfo.processInfo.systemUptime - started
             let totals = makeTotals(ordered, source: name, seconds: seconds, turns: turns)
             result = PictureReading(totals: totals, lines: ordered, revision: first.revision,
@@ -354,6 +371,7 @@ enum TextReader {
     /// reading and the plain picture are each skipped when too little is left.
     @discardableResult
     static func readAndSave(captureFolder: URL, flattened: String, plain: String?,
+                            turns: Int? = nil,
                             secondsLeft: () -> Double = { .infinity },
                             stillWanted: () -> Bool = { true }) -> TextReading? {
         let fm = FileManager.default
@@ -363,7 +381,7 @@ enum TextReader {
         try? fm.removeItem(at: ocrURL)
         try? fm.removeItem(at: textURL)
 
-        guard let main = read(pictureAt: captureFolder.appendingPathComponent(flattened),
+        guard let main = read(pictureAt: captureFolder.appendingPathComponent(flattened), turns: turns,
                               secondReading: { secondsLeft() > secondReadingNeeds && stillWanted() },
                               smallPrintLook: { secondsLeft() > smallPrintNeeds && stillWanted() },
                               lineRecovery: { secondsLeft() > recoveryNeeds && stillWanted() }) else {
@@ -517,7 +535,10 @@ enum TextReader {
             let small = longest > quickSide ? (scaled(image, by: quickSide / longest) ?? image) : image
             for turns in 0...3 {
                 guard let result = recogniseSeen(small, turnsClockwise: turns, careful: false) else { continue }
-                scores.append(turnScore(result.seen, turns: turns))
+                let odd = turns % 2 == 1
+                scores.append(turnScore(result.seen, turns: turns,
+                                        width: Double(odd ? small.height : small.width),
+                                        height: Double(odd ? small.width : small.height)))
             }
         }
         guard let upright = scores.first(where: { $0.turnsClockwise == 0 }) else {
@@ -527,19 +548,55 @@ enum TextReader {
         }
         var chosen = upright
         for other in scores where other.turnsClockwise != 0 {
-            if other.score > upright.score * turnMargin, other.score > chosen.score {
+            // A turn needs print to stand on: a few stray marks read as
+            // letters must not turn a page.
+            if other.words >= minTurnWords, other.score > upright.score * turnMargin,
+               other.score > chosen.score {
                 chosen = other
             }
         }
         return (chosen.turnsClockwise, scores)
     }
 
-    private static func turnScore(_ seen: [Seen], turns: Int) -> TurnScore {
+    /// Lines of under three letters or digits are left out: marks and
+    /// patterns read as a letter or two say nothing of which way is up.
+    /// `width` and `height` are the turned picture's, in pixels.
+    /// Quarter turns clockwise still owed to a reading, from the way its
+    /// lines run by their corners. Zero unless a clear majority of enough
+    /// words runs one wrong way.
+    private static func turnsOwed(_ lines: [TextLine], image: CGImage, turnsClockwise: Int) -> Int {
+        let odd = PageTurnGeometry.quarter(turnsClockwise) % 2 == 1
+        let width = Double(odd ? image.height : image.width)
+        let height = Double(odd ? image.width : image.height)
+        var words: [PageTurnGeometry.Run: Int] = [:]
+        for line in lines {
+            guard let c = line.corners, c.count == 8 else { continue }
+            let solid = line.text.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.count
+            if solid < 3 { continue }
+            // Top left to top right: the way the print runs.
+            let run = PageTurnGeometry.run(dx: (c[2] - c[0]) * width, dy: (c[3] - c[1]) * height)
+            words[run, default: 0] += wordCount(line.text)
+        }
+        return PageTurnGeometry.turnsOwed(words: words)
+    }
+
+    private static func turnScore(_ seen: [Seen], turns: Int, width: Double, height: Double) -> TurnScore {
         var words = 0
         var weighted = 0.0
         var leftToRight = 0.0
         var wide = 0.0
         for item in seen {
+            let solid = item.line.text.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.count
+            if solid < 3 { continue }
+            // A line of several letters whose box stands taller than it is
+            // wide runs up or down the page, whatever Vision says of it.
+            let stands = solid >= 4 && item.line.box.height * height > 1.5 * item.line.box.width * width
+            if stands {
+                let count = wordCount(item.line.text)
+                words += count
+                weighted += Double(count) * item.line.confidence
+                continue
+            }
             let count = Double(wordCount(item.line.text))
             words += Int(count)
             weighted += count * item.line.confidence
@@ -1193,8 +1250,12 @@ enum SearchablePDF {
         guard box.width > 0.5, box.height > 0.5 else { return }
         let size = max(1, box.height * 0.8)
         let font = CTFontCreateWithName("Helvetica" as CFString, size, nil)
-        let attributed = NSAttributedString(string: line.text,
-                                            attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+        // No ligatures: an "fi" set as one glyph has no letters behind it in
+        // the PDF, and "first" would be found and copied as "rst".
+        let attributed = NSAttributedString(string: line.text, attributes: [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTLigatureAttributeName as String): 0,
+        ])
         let typeset = CTLineCreateWithAttributedString(attributed)
         var ascent: CGFloat = 0
         var descent: CGFloat = 0
