@@ -2,6 +2,11 @@
 
 Read [SPEC.md](SPEC.md) first.
 
+Where this stands (2026-12-14): still Phase 0 by the checklist, with much of
+Phases 1 and 2 built around it. The newest measurements are under
+[Third round, 2026-12-14](#third-round-2026-12-14). Sections are dated; an
+older section is left as written unless a note says otherwise.
+
 ## Approach
 
 Prove the hard part before building the app around it. The risk is not the
@@ -39,6 +44,14 @@ and tested alone.
 | `StorageKit` | Destinations: local, iCloud Drive, Google Drive | FileManager, Drive API |
 | App | Screens that tie it together | All of the above |
 
+*As built (2026-12-14):* only `FlattenKit` is a package. Capture, documents,
+export and upload all live in the app target, `App/FlatScanCapture`
+(`ARKitRecorder.swift`, `ScanJudge.swift`, `DocumentStore.swift`,
+`DocumentExporter.swift`, `S3Uploader.swift` and others). `CaptureKit`,
+`DocumentKit` and `StorageKit` do not exist yet. Saving goes through the
+system's Files picker; there is no Google Drive code. The package also holds
+`FlattenEval`, the scorers for the dot target, which the app does not link.
+
 `FlattenKit` is pure Swift with no device dependency. Its tests run on
 synthetic pages — a virtual sheet folded in a known way — so the math can be
 checked without a phone in hand, and on CI.
@@ -61,8 +74,10 @@ coarse readings, well aligned, should beat one finer reading.
 
 ### Stacking a burst
 
-1. **Record.** About half a second: depth and pose at 60 per second, plus a
-   few high-resolution stills.
+1. **Record.** Depth and pose for every frame, plus a few high-resolution
+   stills. First planned as half a second; as built, a scan runs 0.8 to 4 s
+   and ends itself (see "Scan until good"), with five photos at most. The
+   fixed burst in Manual mode is 0.5, 1 or 2 s.
 2. **Align, coarse.** ARKit's pose places each depth frame in a shared 3D
    space.
 3. **Align, fine.** ARKit's tracking is good to a few millimeters, which is
@@ -74,8 +89,9 @@ coarse readings, well aligned, should beat one finer reading.
    cleaner and denser than any single frame.
 5. **Check.** If frames disagree after alignment, the page moved. Use the
    best single frame instead.
-6. **Photo.** Choose the sharpest still. Merging several stills for lower
-   noise is a later refinement.
+6. **Photo.** Choose the sharpest still. *Built:* each photo's sharpness is
+   measured and the sharpest is flattened. Merging several stills was tried
+   and not adopted (second round, below).
 
 ### Flattening pipeline
 
@@ -97,7 +113,16 @@ coarse readings, well aligned, should beat one finer reading.
 6. **Enhance.** Even out lighting, whiten the paper, sharpen text. See
    [Shadows and shading](#shadows-and-shading).
 
-Steps 2–5 run on the GPU (Metal) once the CPU version is correct.
+Steps 2–5 run on the GPU (Metal) once the CPU version is correct. *Not
+done: everything runs on the CPU.*
+
+*As built (2026-12-14):* the tiers have run together. The fold fit gives flat
+panels or a smooth curve with kinks (`FoldFit.swift`, `SmoothProfile.swift`).
+The app then always settles a fine net on the depth and the photo and
+flattens through it (`SheetMesh.swift`); the library's own default leaves the
+net off, and the app switches it on. After resampling come the trim
+(`Trim.swift`), the shading (`Shading.swift`) and a straightening by the
+print's own lines (`LinePolish.swift`). The app asks for 300 dpi.
 
 ### Finding the edges
 
@@ -232,7 +257,8 @@ Code, written in the cloud session:
 On the phone (through TestFlight; no Mac is needed to build):
 
 - [x] Capture app builds and runs on a LiDAR iPhone. A GitHub workflow
-  builds, signs and uploads each version to TestFlight.
+  builds, signs and uploads each version to TestFlight. (The scheduled
+  release train is merged but not yet in effect. See the third round.)
 - [x] The app flattens on the phone and shows the result beside the plain
   version.
 - [x] Captures reach the analysis three ways: a copy to an iCloud Drive
@@ -243,10 +269,15 @@ On the phone (through TestFlight; no Mac is needed to build):
   with the analyser's pictures and an index of what each one shows.
 - [ ] Test set complete. Have: flat sheets, tri-folds lying flat, one tented
   tri-fold, flyers on a notice board. Missing: half-fold, curled, wrinkled.
+  (As of 2026-12-13. Since then the dot target and the reading yardstick
+  have added half folds, curls, zigzags and crumpled sheets, and the third
+  round has tri-folded and crumpled test sheets. No count is kept here.)
 - [x] Noise and stacking measured; capture source chosen (ARKit). See below.
 - [ ] Tri-fold flattened from real data. One tented letter comes out as a
   readable rectangle, but with wavy edges at the creases, panels of uneven
-  brightness and some blur. Not yet at the exit test.
+  brightness and some blur. Not yet at the exit test. (2026-12-14: a
+  tri-folded test sheet now comes out within 1.47 mm RMS, but short at each
+  crease. See the third round.)
 - [ ] Go or no-go decided
 
 #### What the real captures have shown (to 2026-12-13)
@@ -282,8 +313,9 @@ both folds. If it passes, proceed. If it fails, fall back to one of:
 - Burst capture and stacking, using whichever source Phase 0 chose.
 - Capture screen: live outline, steadiness cue, auto-capture, shutter.
 - [x] Background flattening queue; page strip; rescan, delete, reorder.
-  (Written 2026-12-14, not yet run on a phone. Reorder is by buttons and by
-  the document screen's list, not by dragging in the strip.)
+  (Written 2026-12-14. Reorder is by buttons and by the document screen's
+  list, not by dragging in the strip. Used on a phone since: the third
+  round's 14 pages came from a PDF the app exported.)
 - Enhancement modes and lighting cleanup. *Still missing: no colour, grey or
   black-and-white choice per page or per document.*
 - Edge finding from photo and depth together.
@@ -292,8 +324,8 @@ both folds. If it passes, proceed. If it fails, fall back to one of:
 - Developer mode: keep raw bursts, export a page as a test case, debug
   overlay. Built from the Phase 0 capture code, which is therefore kept, not
   thrown away.
-- [x] Document library and on-disk format. (Written 2026-12-14, not yet run
-  on a phone.)
+- [x] Document library and on-disk format. (Written 2026-12-14. Since then:
+  select several documents, share their PDFs or delete them, #4.)
 - [x] Export PDF and JPEG, and the text. Save through the Files picker
   (local, iCloud Drive, Google Drive). Share sheet for the PDF. *Still
   missing: PNG; sharing JPEGs or text; choosing a page size.*
@@ -324,7 +356,7 @@ haptic tap end the scan. At the time limit the scan ends with what it has
 and the verdict says what was missing. The sharpest still becomes the page
 photo, not the first.
 
-*Built 2026-12-14, untried on a phone.* Two modes, switchable at any time:
+*Built 2026-12-14; shipped in build 29.* Two modes, switchable at any time:
 **Scan** (the above) and **Manual** (every setting by hand; the fixed burst
 or a self-ending scan with its limit varied). Every scan is kept and
 uploaded in both, with a `scan` block in `capture.json` for tuning. Not yet
@@ -333,7 +365,7 @@ outline; "sharp" is estimated from motion, not focus; a bent page holds the
 scan for a second view for 2 s only, unless "Sharpen creases" is on. All
 thresholds are guesses. See `docs/DEVELOPING.md`.
 
-*Feedback redesigned 2026-12-14, after build 29; untried on a phone.* The
+*Feedback redesigned 2026-12-14, after build 29.* The
 first user of the lights did not know the phone had to be still, and found
 the lights and ring hard to read. In Norman's terms: the lights showed the
 system's insides, not the user's goal; nothing on screen pointed at the page;
@@ -347,6 +379,13 @@ lights, now labelled, remain in Manual mode and under Details. "Page found"
 is now the outline, with depth as the fallback. An optional "Start by itself
 when the page is still" is off by default. Every scan is still kept and
 uploaded, whatever the user chooses.
+
+*Since then, same day:* each photo's sharpness is measured from its edges and
+the scan ends once a sharp photo of the whole page is in hand; cues ask the
+user to fill the frame from no nearer than 25 cm. The third round's scans
+show what still gets through: a sheet saved as two partial pages, a page
+saved upside down, a blurred page accepted. Warnings for these are in
+progress on the `capture-guidance` branch.
 
 *After the scan: how it was shot (2026-12-14; untried on a phone).* Fourteen
 test pages showed four ways a poor capture got a "good": hard side light on
@@ -377,17 +416,23 @@ for them then).
 
 ### Phase 2 — Harder paper, better files (v2)
 
-- Tier 3 flattening.
+- Tier 3 flattening. *Built early: a smooth curve in the fold fit, and the
+  net.*
 - Text recognition and searchable PDF. Use Vision's document recognition,
   which returns paragraphs, lists and tables rather than loose lines, and
   write Markdown from it. Check the current API before building. A first
   trial goes into the capture app early, as a Text tab on the flatten
   result, because it costs little and recognized text is a second measure of
-  flattening: straighter pages read better.
-- HEIC, TIFF, plain-text export.
+  flattening: straighter pages read better. *Built: the Text tab, the
+  searchable PDF and a plain-text export, on Vision's line reader
+  (`VNRecognizeTextRequest`). Not built: document recognition, structure,
+  Markdown. Structure is in progress on the `text-structure` branch.*
+- HEIC, TIFF, plain-text export. *Plain text is built.*
 - Direct Google Drive sign-in, default folder, auto-upload.
 - Naming rules, default destination.
 - Post-capture edit: rotate, crop, re-enhance, flattened/original toggle.
+  *Built: rotate, and the page stood the way its print reads by itself (a v3
+  item in the spec). The result screen shows flattened, plain and photo.*
 - Move the pipeline to Metal if speed targets are missed.
 
 ### Phase 3 — Parity (v3)
@@ -415,7 +460,12 @@ Until then the app is for personal use, installed through TestFlight.
   developer mode adds to it whenever a scan goes wrong. Each
   change to the pipeline is scored against it: text-line straightness, and
   characters recognized correctly.
-- **App:** UI tests for the capture → rescan → export loop.
+- **App:** UI tests for the capture → rescan → export loop. *None written.*
+- **Test sheets** (added 2026-12-14): four printed sheets, carried in the
+  app, with their answers in `docs/target/v2`. `tools/sheets` scores shape
+  on sheets A and C and the straightness of outlines; `tools/read_score.py`
+  scores reading; `tools/judge` compares variants blind. The app must not
+  know the sheets; `EvaluationIsolationTests` checks it.
 
 ## What needs a Mac and a phone
 
@@ -560,9 +610,108 @@ fill the frame, no nearer than 25 cm.
   points. `tools/read_score.py` now takes five readings and holds one
   turn per page.
 
+## Third round, 2026-12-14
+
+### Merged to `main`, by pull request
+
+- **#2 Page screen.** The arrows under a document's page now turn pages;
+  they used to move the page within the document. Swipe between pages. Page
+  and result screens open full screen, so pinch-to-zoom is not taken by a
+  sheet's swipe-to-close.
+- **#3 Camera screen.** Label, paper, notes and test sheets fold behind one
+  "Label and paper" row. The label only tags captures for testing; nothing
+  in the flattening reads it.
+- **#4 Documents list.** Select several, then share their PDFs or delete
+  them.
+- **#5 Launch.** A drawn scene after Abbott's *Flatland* instead of a blank
+  white screen: a still picture for the system's launch screen, then the app
+  draws and animates the same scene.
+- **#9 Launch.** The app's name, a line saying what it is for, and "Built by
+  Pete Dapkus and Claude" on that screen.
+- **#6 `tools/sheets`.** Python scorers for sheet A (ChArUco corners), sheet
+  C (dense speckle displacement) and outline straightness, with a first run,
+  below.
+- **#7 CI.** A release train: the TestFlight workflow looks at `main` twice
+  an hour and builds only if `main` has moved since the last
+  `testflight/N` tag. And an Auto-merge workflow that asks GitHub to squash
+  a pull request in once its checks pass.
+
+**The release train is not yet in effect.** It needs three settings on
+GitHub that are not made: `main` as the default branch (it is still the
+session branch `claude/sleepy-cerf-efr527`), "Allow auto-merge" switched on,
+and a rule on `main` that requires the three CI checks. GitHub runs a
+schedule from the default branch only, so until then the train does not run
+from `main`. No `testflight/N` tag exists yet.
+`docs/DEVELOPING.md` describes the train as it will be, not as it is.
+
+What went wrong, for the record: with those settings absent there were no
+required checks to wait for, so the Auto-merge workflow merged its own pull
+request (#7) at once, untested by CI. A guard that makes the workflow do
+nothing unless `main` is protected and auto-merge is allowed is in pull
+request #8, open and not merged at the time of writing.
+
+### Measured with the sheet scorers
+
+The first full run: 14 flattened test pages from one exported PDF, print
+scale 0.954. The table is in `tools/sheets/README.md`. Error is after a
+turn, shift and scale; "local" is after a fit over 30 mm, the wrinkle part
+alone.
+
+- **Fine wrinkle error is small on most pages:** 0.15–0.3 mm local RMS.
+- **Tri-folded sheet A:** 1.47 mm RMS, 3.25 mm worst over the whole page.
+  Rows beside each crease are 8.3–9.1 mm apart where 9.54 mm is true. Paper
+  is lost at the creases.
+- **Crumpled sheet C, five scans:** 0.85 to 3.12 mm RMS (worst points 2.9 to
+  12.8 mm). Three have patches 5–10 mm out.
+- **Outlines:** 0.6–0.8 mm RMS off a rectangle on three of the four folded
+  pages (2.5 on the fourth), and 0.9–3.8 mm on the crumpled ones.
+- **Paper white:** on crumpled pages it runs from about 175 to 255 where a
+  flat page holds 239–247, with clipped highlights.
+- **Reading, by Tesseract, not by the app's reader:** the letter (sheet B)
+  reads at 1.7% character error folded and 30% crumpled.
+- **The text export has no structure:** no tables, headings or paragraphs.
+
+Capture problems seen in the same run: a crumpled sheet captured as two
+partial pages, one page saved upside down, one blurred page accepted.
+
+The paper-white and Tesseract figures, and the count of pages with patches,
+are from the day's working notes; the scorers in `tools/sheets` do not
+produce them.
+
+What this says: folds are close, and the error left on them is at the
+creases and the edges. Crumpled paper is where flattening, light and reading
+all fail together.
+
+### In progress, on branches
+
+Not merged. No results yet.
+
+| Branch | Aim |
+|---|---|
+| `edge-straightening` | Pin the outline to a rectangle |
+| `crease-length` | The paper lost at creases |
+| `text-structure` | Headings, paragraphs, lists and tables in the text export |
+| `capture-guidance` | Warnings for hard side light, blur, and a page not wholly in view |
+| `crease-shadows` | Take out crease shadows without erasing faint print |
+
+### Proposed only
+
+Nothing new this round. Older proposals stand where they are written: the
+gate for UVDoc, the quick pass, the trust model, and the leads from
+published work under "Next step".
+
+### Working method
+
+One branch and one git worktree per change, merged to `main` by pull request
+after CI. Before today all work went straight onto a session branch,
+`claude/sleepy-cerf-efr527`, which is still the repository's default branch.
+
 ## Next step
 
-Still Phase 0.
+Still Phase 0. This list was written on 2026-12-13 and predates the three
+rounds of 2026-12-14; of its numbered steps, the Text tab (6) is built, and
+the target scans (1) have been overtaken by the v2 test sheets. The work
+now under way is listed under "In progress, on branches" above.
 
 Done since the last list (to 2026-12-13, builds 19 to 24):
 

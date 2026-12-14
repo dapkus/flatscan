@@ -106,6 +106,12 @@ struct FlattenResultView: View {
                 ActivityView(items: [shared.url])
             }
             .onAppear { reload() }
+            // In a document's pager, pages off screen let go of their pictures;
+            // they load again when swiped back.
+            .onDisappear {
+                display = FlattenDisplay()
+                loading = true
+            }
             .onChange(of: model.flattenGeneration) { _, _ in reload() }
             .onReceive(NotificationCenter.default.publisher(for: PageTurn.didChange)) { note in
                 // The page was turned, or its text read again the new way up.

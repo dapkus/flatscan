@@ -15,6 +15,8 @@ struct ContentView: View {
     @State private var choosingCopyFolder = false
     @State private var showingS3Settings = false
     @AppStorage(TestSheets.Key.shareScans) private var shareScans = false
+    /// The label, paper, notes and test sheets rows are shown.
+    @AppStorage("showLabels") private var showLabels = false
     @State private var showingTestSheets = false
     @State private var askingToShare = false
 
@@ -40,7 +42,7 @@ struct ContentView: View {
             CapturesView()
                 .environmentObject(model)
         }
-        .sheet(item: $model.presentedFlatten) { target in
+        .fullScreenCover(item: $model.presentedFlatten) { target in
             FlattenResultView(captureFolder: target.folder)
                 .environmentObject(model)
         }
@@ -72,7 +74,7 @@ struct ContentView: View {
                 .environmentObject(model)
                 .environmentObject(documents)
         }
-        .sheet(item: $openedPage) { target in
+        .fullScreenCover(item: $openedPage) { target in
             PageSheet(target: target, onRescan: {})
                 .environmentObject(model)
                 .environmentObject(documents)
@@ -588,36 +590,56 @@ struct ContentView: View {
             .pickerStyle(.segmented)
             .disabled(model.isCapturing)
 
-            HStack {
-                Text("Label")
-                Spacer()
-                Picker("Label", selection: $model.label) {
-                    // A label set from Test sheets is not in the list; show it too.
-                    ForEach(AppModel.labels.contains(model.label) ? AppModel.labels : AppModel.labels + [model.label],
-                            id: \.self) { label in
-                        Text(label).tag(label)
-                    }
+            // What a scan is filed under. The label and notes only tag the
+            // capture for testing; nothing in the flattening reads them. Folded
+            // away unless asked for, with the current choice shown on the row.
+            Button {
+                withAnimation { showLabels.toggle() }
+            } label: {
+                HStack {
+                    Label("Label and paper", systemImage: showLabels ? "chevron.down" : "chevron.right")
+                    Spacer()
+                    Text("\(model.label) · \(model.paper)")
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                .pickerStyle(.menu)
             }
+            .buttonStyle(.plain)
+            .accessibilityHint(showLabels ? "Hides the label, paper, notes and test sheets"
+                                          : "Shows the label, paper, notes and test sheets")
 
-            HStack {
-                Text("Paper")
-                Spacer()
-                Picker("Paper", selection: $model.paper) {
-                    ForEach(AppModel.papers, id: \.self) { paper in
-                        Text(paper).tag(paper)
+            if showLabels {
+                HStack {
+                    Text("Label")
+                    Spacer()
+                    Picker("Label", selection: $model.label) {
+                        // A label set from Test sheets is not in the list; show it too.
+                        ForEach(AppModel.labels.contains(model.label) ? AppModel.labels : AppModel.labels + [model.label],
+                                id: \.self) { label in
+                            Text(label).tag(label)
+                        }
                     }
+                    .pickerStyle(.menu)
                 }
-                .pickerStyle(.menu)
+
+                HStack {
+                    Text("Paper")
+                    Spacer()
+                    Picker("Paper", selection: $model.paper) {
+                        ForEach(AppModel.papers, id: \.self) { paper in
+                            Text(paper).tag(paper)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+                .disabled(model.isCapturing)
+
+                TextField("Notes (optional)", text: $model.notes)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+
+                testSheetsRow
             }
-            .disabled(model.isCapturing)
-
-            TextField("Notes (optional)", text: $model.notes)
-                .textFieldStyle(.roundedBorder)
-                .autocorrectionDisabled()
-
-            testSheetsRow
 
             if model.scanMode == .auto {
                 Toggle("Start by itself when the page is still", isOn: $model.autoStart)
@@ -934,7 +956,7 @@ struct CapturesView: View {
             .sheet(item: $sharedZip) { zip in
                 ActivityView(items: [zip.url])
             }
-            .sheet(item: $openedFlatten) { target in
+            .fullScreenCover(item: $openedFlatten) { target in
                 FlattenResultView(captureFolder: target.folder)
                     .environmentObject(model)
             }
