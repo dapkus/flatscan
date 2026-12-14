@@ -4,7 +4,7 @@
 // in the same place, so the change from one to the other is not seen.
 //
 // The picture: a folded sheet in space, read by a line of light, and the same
-// sheet flat on the plane below, among the plane's own people. After Edwin
+// sheet flat on the plane below; the reader is a small hovering robot, the app itself. The flat sheet lies, among the plane's own people. After Edwin
 // Abbott's Flatland (1884), whose line is under it.
 
 import SwiftUI

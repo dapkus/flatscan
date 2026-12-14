@@ -67,6 +67,11 @@ v=SCAN/ny
 line=[P(*flat(u/40,v),height(u/40,v)+0.03) for u in range(41)]
 base=[P(*flat(u/40,v)) for u in range(40,-1,-1)]
 o.append(f'<polygon points="{" ".join(pt(p) for p in line+base)}" fill="url(#fade)"/>')
+# the laser: a fan from the robot's emitter to the line it draws
+EM=(line[20][0]-6, 66)
+o.append(f'<polygon points="{pt(EM)} {" ".join(pt(p) for p in line)}" fill="{ACC}" opacity="0.13"/>')
+for k in (0,10,20,30,40):
+    o.append(f'<line x1="{EM[0]:.1f}" y1="{EM[1]:.1f}" x2="{line[k][0]:.1f}" y2="{line[k][1]:.1f}" stroke="{ACC}" stroke-width="{1.3 if k in (0,40) else 0.7}" opacity="{0.9 if k in (0,40) else 0.45}"/>')
 o.append(f'<polyline points="{" ".join(pt(p) for p in line)}" fill="none" stroke="{ACC}" stroke-width="5" filter="url(#g)" opacity="0.9"/>')
 o.append(f'<polyline points="{" ".join(pt(p) for p in line)}" fill="none" stroke="#FFE9B8" stroke-width="1.6" stroke-linecap="round"/>')
 a,b=base[0],base[-1]; o.append(f'<line x1="{a[0]:.1f}" y1="{a[1]:.1f}" x2="{b[0]:.1f}" y2="{b[1]:.1f}" stroke="{ACC}" stroke-width="1.4"/>')
@@ -75,12 +80,25 @@ for j in range(0,SCAN):
     for i in range(nx+1):
         p=P(*nodes[j][i][:2],nodes[j][i][2]+0.03); o.append(f'<circle cx="{p[0]:.1f}" cy="{p[1]:.1f}" r="0.9" fill="{ACC}" opacity="0.85"/>')
 # a hypercube, far off: space, folded
-hx,hy,r1,r2=304,58,15,8
+hx,hy,r1,r2=306,96,14,7.5
 def sq(r,dx=0,dy=0): return [(hx+dx-r,hy+dy-r),(hx+dx+r,hy+dy-r),(hx+dx+r,hy+dy+r),(hx+dx-r,hy+dy+r)]
 A,B=sq(r1),sq(r2,5,-4)
 for s_ in (A,B): o.append(f'<polygon points="{" ".join(pt(p) for p in s_)}" fill="none" stroke="{DIM}" stroke-width="0.9"/>')
 for p,q in zip(A,B): o.append(f'<line x1="{p[0]}" y1="{p[1]}" x2="{q[0]}" y2="{q[1]}" stroke="{DIM}" stroke-width="0.9"/>')
 for _ in range(26):
     x,y=random.uniform(8,352),random.uniform(8,150); o.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{random.choice([0.6,0.8,1.1])}" fill="{INK}" opacity="{random.uniform(0.25,0.7):.2f}"/>')
+# the robot: a small hovering scanner, one lens, looking down at its work
+x,y=EM[0],EM[1]-24
+o.append(f'<g transform="translate({x:.1f} {y:.1f}) rotate(-6)">')
+o.append(f'<line x1="0" y1="-13" x2="0" y2="-24" stroke="{INK}" stroke-width="1.4"/><circle cx="0" cy="-25.5" r="2.2" fill="{ACC}"/>')
+o.append(f'<path d="M-27 -3 l-9 -5 v12 l9 -3z M27 -3 l9 -5 v12 l-9 -3z" fill="#8792AD" stroke="{BG}" stroke-width="1"/>')
+o.append(f'<rect x="-27" y="-13" width="54" height="27" rx="11" fill="{INK}" stroke="{BG}" stroke-width="1.2"/>')
+o.append(f'<path d="M-27 3 a11 11 0 0 0 11 11 h32 a11 11 0 0 0 11 -11z" fill="#B9C2D8"/>')
+o.append(f'<rect x="-20" y="-8" width="40" height="13" rx="6.5" fill="{BG}"/>')
+o.append(f'<circle cx="0" cy="-1.5" r="4.4" fill="{ACC}"/><circle cx="0" cy="-1.5" r="8" fill="{ACC}" opacity="0.25" filter="url(#g)"/><circle cx="-1.4" cy="-2.9" r="1.3" fill="#FFF3D6"/>')
+o.append(f'<circle cx="-13" cy="-1.5" r="1.1" fill="{DIM}"/><circle cx="13" cy="-1.5" r="1.1" fill="{DIM}"/>')
+o.append(f'<path d="M-7 14 h14 l-3 8 h-8z" fill="#6E7A99" stroke="{BG}" stroke-width="1"/>')
+o.append('</g>')
+o.append(f'<circle cx="{EM[0]:.1f}" cy="{EM[1]:.1f}" r="7" fill="{ACC}" opacity="0.7" filter="url(#g)"/><circle cx="{EM[0]:.1f}" cy="{EM[1]:.1f}" r="2" fill="#FFF3D6"/>')
 o.append('</svg>')
 open('splash.svg','w').write("\n".join(o))
