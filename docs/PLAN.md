@@ -281,16 +281,22 @@ both folds. If it passes, proceed. If it fails, fall back to one of:
 - `FlattenKit` tiers 1–2, with synthetic-page tests.
 - Burst capture and stacking, using whichever source Phase 0 chose.
 - Capture screen: live outline, steadiness cue, auto-capture, shutter.
-- Background flattening queue; page strip; rescan, delete, reorder.
-- Enhancement modes and lighting cleanup.
+- [x] Background flattening queue; page strip; rescan, delete, reorder.
+  (Written 2026-12-14, not yet run on a phone. Reorder is by buttons and by
+  the document screen's list, not by dragging in the strip.)
+- Enhancement modes and lighting cleanup. *Still missing: no colour, grey or
+  black-and-white choice per page or per document.*
 - Edge finding from photo and depth together.
-- Manual edge adjustment.
+- Manual edge adjustment. *Still missing: a page whose outline is wrong can
+  only be rescanned.*
 - Developer mode: keep raw bursts, export a page as a test case, debug
   overlay. Built from the Phase 0 capture code, which is therefore kept, not
   thrown away.
-- Document library and on-disk format.
-- Export PDF, JPEG, PNG. Save to local, iCloud Drive, Files picker. Share
-  sheet.
+- [x] Document library and on-disk format. (Written 2026-12-14, not yet run
+  on a phone.)
+- [x] Export PDF and JPEG, and the text. Save through the Files picker
+  (local, iCloud Drive, Google Drive). Share sheet for the PDF. *Still
+  missing: PNG; sharing JPEGs or text; choosing a page size.*
 
 **Exit test:** scan a ten-page stack of folded mail and save it as one PDF to
 iCloud Drive in under a minute.

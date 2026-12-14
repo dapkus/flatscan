@@ -361,6 +361,20 @@ struct CaptureManifest: Codable {
     /// top level, where the flattener looks for it, when the scan ended itself.
     var scan: ScanRecord? = nil
     var bestStillIndex: Int? = nil
+
+    /// The document this scan was a page of, if any. Ids only; the flattener
+    /// does not read it.
+    var document: CaptureDocumentRef? = nil
+}
+
+/// Which document a capture belonged to when it was scanned, and where.
+struct CaptureDocumentRef: Codable {
+    /// The document's id (see DocumentModel.swift).
+    var id: String
+    /// The page's place in the document when scanned, from 0.
+    var page: Int
+    /// The capture this one was scanned to take the place of, if any.
+    var replaces: String? = nil
 }
 
 // MARK: - Writer

@@ -166,6 +166,57 @@ guesses, named in `ScanTuning` and copied into `scan.thresholds`; tune them
 from uploads. The settings under Manual ("Sharpen creases", "Iron out
 wrinkles", upload and copy) keep applying in Scan mode.
 
+### Documents (Scan mode)
+
+In Scan mode a scan is a page of a document. Manual mode is the harness as
+before: one capture, its result sheet, and it joins no document.
+
+- **Scanning.** A good scan (or one kept after the time limit) joins the open
+  document; the first starts one. No result sheet: the camera is ready at
+  once. A scan sent back with Retake joins nothing, but is still flattened
+  and uploaded.
+- **The strip** under the camera shows the pages. A spinner means the page is
+  not flattened yet; an orange triangle means the verdict was "check" or
+  "retake", the scan ran out of time, or flattening failed. Tap a page for
+  the result screen, with Rescan (the next scan replaces that page), Delete
+  and Move earlier/later under it.
+- **Done** shows the document: name, pages (Edit to drag or delete), Save
+  PDF / JPEGs / text through the system's Files picker, Share PDF. Closing
+  that screen ends the document; "Scan more pages" reopens it.
+- **Documents** (left of the shutter) lists past documents.
+
+How it is built:
+
+| File | Job |
+| --- | --- |
+| `DocumentModel.swift` | `ScanDocument`, `DocumentPage`: plain Codable values |
+| `DocumentStore.swift` | Disk: `Application Support/Documents/<id>/document.json` and `thumb-<capture>.jpg` |
+| `DocumentSession.swift` | What the screens observe; every change is saved at once |
+| `FlattenQueue.swift` | One flattening at a time |
+| `DocumentExporter.swift` | PDF, JPEGs, text into the temporary folder |
+| `PageStripView.swift`, `DocumentView.swift`, `LibraryView.swift` | The screens |
+
+Things to know before changing it:
+
+- A page is a capture folder, named in `document.json`. The document holds
+  no pictures but thumbnails. A rescanned page keeps the names of the
+  captures it replaced in `replaced`; those captures stay on disk and in S3.
+- Each capture's `capture.json` gains `document` (id, page index, what it
+  replaced), written before flattening so the uploaded zip carries it.
+- "Delete from phone once uploaded" now spares every capture that is a page
+  of a saved document (`CaptureLibrary.deleteUploaded`). Replaced captures
+  and those of deleted documents or pages are purged as before. Deleting a
+  capture by hand in Captures still removes it; the page then says its scan
+  is gone and export leaves it out.
+- `Flattener.run` starts its time limit when called, so `AppModel.flatten`
+  goes through `FlattenQueue`, which hands over one job at a time. Only one
+  page's full pictures are in memory at once; export also works a page at a
+  time.
+- Pages still "waiting" at launch are flattened again (`DocumentSession.resume`).
+  Nothing runs while the app is in the background.
+- The document's name is the date until the first page's text gives a
+  confident first line; a name typed by hand is never replaced.
+
 ### Flattening
 
 The app always flattens through a flexible net shaped by the depth and by the

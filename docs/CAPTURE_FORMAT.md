@@ -163,6 +163,11 @@ The app also writes these. Readers may use them but must not need them.
 - Top level: `bestStillIndex`, the photo taken with the least motion, written
   when the scan ended itself. The app flattens from it; without it, from the
   first photo.
+- Top level: `document`, written when the capture became a page of a
+  document in Scan mode. `id` is the document's id, `page` the page's place
+  when it was scanned (from 0; later reordering is not written back), and
+  `replaces`, when present, the folder name of the capture this one was
+  rescanned to replace. Ids only: nothing here describes the page.
 
 ## Size
 

@@ -587,6 +587,23 @@ enum SearchablePDF {
     /// The page is turned the way the text read best. Blocks. Nil if the
     /// picture cannot be read.
     static func make(pictureAt url: URL, reading: TextReading?) -> Data? {
+        guard let prepared = prepare(pictureAt: url, reading: reading) else { return nil }
+        let page = prepared.page
+        let renderer = UIGraphicsPDFRenderer(bounds: page)
+        return renderer.pdfData { context in
+            context.beginPage()
+            prepared.image.draw(in: page)
+            guard let reading else { return }
+            let cg = context.cgContext
+            for line in reading.lines {
+                draw(line, on: page, in: cg)
+            }
+        }
+    }
+
+    /// The picture, turned the way the text read best, and the page it fills
+    /// at its true size, in points. Nil if the picture cannot be read.
+    static func prepare(pictureAt url: URL, reading: TextReading?) -> (image: UIImage, page: CGRect)? {
         guard let data = try? Data(contentsOf: url),
               let provider = CGDataProvider(data: data as CFData) else { return nil }
         // Made straight from the JPEG's bytes, so the PDF carries the picture
@@ -618,17 +635,39 @@ enum SearchablePDF {
                           width: Double(pixels.width) / dpi * 72,
                           height: Double(pixels.height) / dpi * 72)
         guard page.width > 1, page.height > 1 else { return nil }
+        return (image, page)
+    }
 
-        let renderer = UIGraphicsPDFRenderer(bounds: page)
-        return renderer.pdfData { context in
-            context.beginPage()
-            image.draw(in: page)
-            guard let reading else { return }
-            let cg = context.cgContext
-            for line in reading.lines {
-                draw(line, on: page, in: cg)
+    /// Many pages in one PDF, each at its own true size with its own unseen
+    /// text. Written straight to `target`, one page in memory at a time.
+    /// Pages whose picture cannot be read are left out. Returns how many
+    /// pages were written; zero if the file could not be made. Blocks.
+    static func writeDocument(pages: [(picture: URL, reading: TextReading?)], to target: URL) -> Int {
+        var written = 0
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792))
+        do {
+            try renderer.writePDF(to: target) { context in
+                for entry in pages {
+                    autoreleasepool {
+                        guard let prepared = prepare(pictureAt: entry.picture, reading: entry.reading) else { return }
+                        let page = prepared.page
+                        context.beginPage(withBounds: page, pageInfo: [:])
+                        prepared.image.draw(in: page)
+                        if let reading = entry.reading {
+                            let cg = context.cgContext
+                            for line in reading.lines {
+                                draw(line, on: page, in: cg)
+                            }
+                        }
+                        written += 1
+                    }
+                }
             }
+        } catch {
+            return 0
         }
+        if written == 0 { try? FileManager.default.removeItem(at: target) }
+        return written
     }
 
     /// Writes the PDF to the temporary directory for the share sheet.

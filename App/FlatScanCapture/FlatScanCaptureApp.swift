@@ -8,6 +8,7 @@ struct FlatScanCaptureApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(model)
+                .environmentObject(model.documents)
         }
     }
 }

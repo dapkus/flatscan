@@ -212,6 +212,11 @@ final class AppModel: ObservableObject {
 
     private static let flattenAfterCaptureKey = "flattenAfterCapture"
     private var flattenPending = 0
+    /// Flattens one capture at a time, in the order they were scanned.
+    private let flattenQueue = FlattenQueue()
+
+    /// The documents: ordered pages, each one capture. Scan mode adds to them.
+    let documents = DocumentSession()
 
     let arkit = ARKitRecorder()
     let avf = AVFRecorder()
@@ -247,6 +252,13 @@ final class AppModel: ObservableObject {
             copyFolderURL = folder
         case .lost:
             copyFolderPlaceholder = "Not set — choose again"
+        }
+        // Pages scanned but not flattened when the app last closed.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            for folder in self.documents.resume() {
+                self.flatten(captureFolder: folder, copyAfter: !CaptureLibrary.isUploaded(folder))
+            }
         }
     }
 
@@ -460,7 +472,27 @@ final class AppModel: ObservableObject {
     /// show its result when flattened. `generation` names the frozen screen
     /// this capture put up, so that a later scan's is not taken down.
     private func proceed(_ result: CaptureResult, present: Bool, generation: Int) {
-        if flattenAfterCapture, result.depthFrameCount > 0, result.stillCount > 0 {
+        let canFlatten = result.depthFrameCount > 0 && result.stillCount > 0
+        if present, canFlatten, result.scan?.mode == "auto" {
+            // Scan mode: the capture is a page of the open document. It is
+            // flattened in its turn while the camera goes on to the next
+            // page; no result screen interrupts.
+            let folder = result.folderURL
+            let ref = documents.addPage(capture: result.name, timeLimit: result.scan?.endedBy == "timeLimit")
+            documents.makeEarlyThumbnail(documentID: ref.id, capture: result.name)
+            DispatchQueue.global(qos: .utility).async {
+                // Written before the flattening, so the zip carries it.
+                CaptureLibrary.recordDocument(ref, in: folder)
+                DispatchQueue.main.async { [weak self] in
+                    self?.flatten(captureFolder: folder, copyAfter: true)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+                self?.clearEnding(ifGeneration: generation)
+            }
+            return
+        }
+        if flattenAfterCapture, canFlatten {
             // Flatten first, so that the zip holds the results too. The copy
             // and the upload follow whether or not flattening worked.
             let folder = result.folderURL
@@ -533,23 +565,29 @@ final class AppModel: ObservableObject {
     func flatten(captureFolder: URL, copyAfter: Bool, completion: ((Bool) -> Void)? = nil) {
         let name = captureFolder.lastPathComponent
         flattenPending += 1
-        flatteningName = name
-        flattenStatus = "Flattening…"
-        flattenStatusIsError = false
-        Flattener.run(captureFolder: captureFolder, progress: { [weak self] stage in
+        if flatteningName == nil {
+            flattenStatus = "Flattening…"
+            flattenStatusIsError = false
+        }
+        flattenQueue.add(captureFolder: captureFolder, started: { [weak self] in
+            guard let self else { return }
+            self.flatteningName = name
+            self.flattenStatus = "Flattening…"
+            self.flattenStatusIsError = false
+        }, progress: { [weak self] stage in
             guard let self, self.flatteningName == name else { return }
             self.flattenStatus = "Flattening… \(stage)"
         }, completion: { [weak self] result in
             guard let self else { return }
-            self.flattenPending -= 1
-            if self.flattenPending <= 0 {
-                self.flattenPending = 0
-                self.flatteningName = nil
-            }
+            self.flattenPending = max(0, self.flattenPending - 1)
+            // The next in line names itself when it starts.
+            self.flatteningName = nil
             var succeeded = false
+            var verdict: String?
             switch result {
             case .success(let report):
                 succeeded = true
+                verdict = report.verdict
                 // The verdict first, so a glance says whether to move on.
                 switch report.verdict {
                 case "good": self.flattenStatus = "Good scan: \(name)"
@@ -562,6 +600,8 @@ final class AppModel: ObservableObject {
                 self.flattenStatus = "Flattening \(name) failed: \(error.localizedDescription)"
                 self.flattenStatusIsError = true
             }
+            // If the capture is a page of a document, the page learns of it.
+            self.documents.pageFlattened(capture: name, verdict: verdict, succeeded: succeeded)
             self.flattenGeneration += 1
             if copyAfter {
                 self.deliver(captureFolder: captureFolder)

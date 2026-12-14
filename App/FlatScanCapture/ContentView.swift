@@ -4,8 +4,14 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var documents: DocumentSession
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingCaptures = false
+    @State private var showingLibrary = false
+    /// A page of the open document, opened from the strip.
+    @State private var openedPage: PageTarget?
+    /// The document screen, after Done.
+    @State private var finishedDocument: FinishedDocument?
     @State private var choosingCopyFolder = false
     @State private var showingS3Settings = false
 
@@ -39,7 +45,38 @@ struct ContentView: View {
             S3SettingsView()
                 .environmentObject(model)
         }
+        .sheet(isPresented: $showingLibrary) {
+            LibraryView(backToCamera: { showingLibrary = false })
+                .environmentObject(model)
+                .environmentObject(documents)
+        }
+        .sheet(item: $openedPage) { target in
+            PageSheet(target: target, onRescan: {})
+                .environmentObject(model)
+                .environmentObject(documents)
+        }
+        .sheet(item: $finishedDocument) { finished in
+            NavigationStack {
+                DocumentView(documentID: finished.id, backToCamera: { finishedDocument = nil })
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Close") { finishedDocument = nil }
+                        }
+                    }
+            }
+            .environmentObject(model)
+            .environmentObject(documents)
+        }
+        .alert("Could not save", isPresented: Binding(get: { documents.problem != nil },
+                                                      set: { if !$0 { documents.problem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(documents.problem ?? "")
+        }
         .onChange(of: showingCaptures) { _, _ in noteSheets() }
+        .onChange(of: showingLibrary) { _, _ in noteSheets() }
+        .onChange(of: openedPage) { _, _ in noteSheets() }
+        .onChange(of: finishedDocument) { _, _ in noteSheets() }
         .onChange(of: showingS3Settings) { _, _ in noteSheets() }
         .onChange(of: choosingCopyFolder) { _, _ in noteSheets() }
         .fileImporter(isPresented: $choosingCopyFolder,
@@ -60,6 +97,15 @@ struct ContentView: View {
     /// starts by itself under it.
     private func noteSheets() {
         model.sheetShowing = showingCaptures || showingS3Settings || choosingCopyFolder
+            || showingLibrary || openedPage != nil || finishedDocument != nil
+    }
+
+    /// Done: the open document is finished and its screen shown. The next
+    /// scan starts a new document, unless "Scan more pages" reopens this one.
+    private func finishDocument() {
+        guard let current = documents.current else { return }
+        documents.finish()
+        finishedDocument = FinishedDocument(id: current.id)
     }
 
     /// Scan mode's own feedback: outline, one instruction, hold-to-fill ring.
@@ -148,6 +194,12 @@ struct ContentView: View {
                         distanceGuide
                     }
                 }
+
+            // Scan mode: the pages of the document being scanned.
+            if scanFeedback, let current = documents.current, !current.pages.isEmpty {
+                PageStripView(document: current) { target in openedPage = target }
+                    .padding(.horizontal)
+            }
 
             ScrollView {
                 VStack(spacing: 10) {
@@ -612,8 +664,16 @@ struct ContentView: View {
 
     private var shutterRow: some View {
         HStack {
-            Button("Captures (\(model.captures.count))") { showingCaptures = true }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // Scan mode makes documents; Manual mode is the test harness and
+            // lists the captures themselves.
+            Group {
+                if scanFeedback {
+                    Button("Documents (\(documents.documents.count))") { showingLibrary = true }
+                } else {
+                    Button("Captures (\(model.captures.count))") { showingCaptures = true }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Button {
                 model.shutter()
@@ -671,10 +731,24 @@ struct ContentView: View {
             .accessibilityValue(model.scanEndsItself
                                 ? "\(Int((ringProgress * 100).rounded())) percent held still" : "")
 
-            Color.clear
-                .frame(maxWidth: .infinity, maxHeight: 1)
+            Group {
+                if scanFeedback, let current = documents.current, !current.pages.isEmpty {
+                    Button("Done") { finishDocument() }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityLabel("Done, \(DocumentView.pageCount(current.pages.count))")
+                        .accessibilityHint("Shows the document, to name and save it")
+                } else {
+                    Color.clear.frame(height: 1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
+}
+
+/// The document whose screen Done opened.
+struct FinishedDocument: Identifiable, Equatable {
+    let id: String
 }
 
 extension ContentView {

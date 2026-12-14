@@ -81,8 +81,12 @@ enum CaptureLibrary {
         guard let entries = try? fm.contentsOfDirectory(at: capturesRoot, includingPropertiesForKeys: nil) else {
             return 0
         }
+        // A capture that is a page of a kept document stays: the document is
+        // made of its pictures and text.
+        let pages = DocumentStore.captureNamesInUse()
         var count = 0
-        for url in entries where isUploaded(url) && url.lastPathComponent != keeping?.lastPathComponent {
+        for url in entries where isUploaded(url) && url.lastPathComponent != keeping?.lastPathComponent
+            && !pages.contains(url.lastPathComponent) {
             if (try? fm.removeItem(at: url)) != nil { count += 1 }
         }
         return count
@@ -98,6 +102,25 @@ enum CaptureLibrary {
               var manifest = try? JSONDecoder().decode(CaptureManifest.self, from: data),
               manifest.scan != nil else { return }
         manifest.scan?.afterTimeLimit = choice
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted]
+        encoder.nonConformingFloatEncodingStrategy = .convertToString(
+            positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN")
+        guard let out = try? encoder.encode(manifest) else { return }
+        try? out.write(to: url, options: .atomic)
+    }
+
+    /// Writes which document a capture is a page of into its capture.json.
+    /// Blocking; call it off the main thread, before the capture is flattened
+    /// and zipped. A capture.json that cannot be read back is left as it is.
+    static func recordDocument(_ ref: CaptureDocumentRef, in folder: URL) {
+        let url = folder.appendingPathComponent(CaptureFormat.manifestFileName)
+        let decoder = JSONDecoder()
+        decoder.nonConformingFloatDecodingStrategy = .convertFromString(
+            positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN")
+        guard let data = try? Data(contentsOf: url),
+              var manifest = try? decoder.decode(CaptureManifest.self, from: data) else { return }
+        manifest.document = ref
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted]
         encoder.nonConformingFloatEncodingStrategy = .convertToString(

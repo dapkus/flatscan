@@ -96,6 +96,14 @@ enum Flattener {
             atPath: captureFolder.appendingPathComponent(FlattenFiles.flattened).path)
     }
 
+    /// The verdict saved with a capture's flattened page ("good", "check" or
+    /// "retake"), or nil if there is none. Reads one small file.
+    static func savedVerdict(in captureFolder: URL) -> String? {
+        guard let data = try? Data(contentsOf: captureFolder.appendingPathComponent(FlattenFiles.summary)),
+              let summary = try? JSONDecoder().decode(FlattenKit.FlattenSummary.self, from: data) else { return nil }
+        return summary.verdict.grade.rawValue
+    }
+
     /// Flattens the first photo of a capture and saves `flattened.jpg`,
     /// `plain.jpg` and `flatten.json` into the capture folder. `progress` and
     /// `completion` run on the main queue; `completion` runs exactly once, with
