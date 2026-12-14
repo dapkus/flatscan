@@ -173,6 +173,7 @@ struct DocumentView: View {
                 Button("Save PDF…") { export(.pdf, share: false) }
                 Button("Save JPEGs…") { export(.jpegs, share: false) }
                 Button("Save text…") { export(.text, share: false) }
+                Button("Save text as Markdown…") { export(.markdown, share: false) }
                 Button("Share PDF…") { export(.pdf, share: true) }
                 if let working {
                     HStack {
@@ -327,7 +328,7 @@ struct DocumentView: View {
         switch kind {
         case .pdf: working = "Making the PDF…"
         case .jpegs: working = "Making the pictures…"
-        case .text: working = "Gathering the text…"
+        case .text, .markdown: working = "Gathering the text…"
         }
         DocumentExporter.make(kind, document: document) { result in
             working = nil
