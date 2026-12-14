@@ -31,6 +31,9 @@ struct TextLine: Codable {
     /// Vision's confidence in this line, 0 to 1. It comes in coarse steps.
     var confidence: Double
     var box: TextBox
+    /// Which reading of the picture this line was kept from: 0 the first, at
+    /// full size; 1 the second, at nine tenths. Absent in files from version 1.
+    var pass: Int?
 }
 
 /// The count for one picture.
@@ -49,18 +52,57 @@ struct TextTotals: Codable {
     var turnsClockwise: Int
 }
 
+/// One reading of one picture, before readings are merged.
+struct TextPass: Codable {
+    var source: String
+    /// The picture's size as read: 1 as stored, 0.9 shrunk to nine tenths.
+    var scale: Double
+    var lines: Int
+    var words: Int
+    var meanConfidence: Double
+    var seconds: Double
+    /// Lines of the merged text that are this reading's. Zero for the plain
+    /// picture, whose lines are never merged in.
+    var linesKept: Int
+}
+
+/// How well the page read at one quarter turn, in the quick look that picks
+/// the way up.
+struct TurnScore: Codable {
+    var turnsClockwise: Int
+    var words: Int
+    var meanConfidence: Double
+    /// Share of the words whose line runs left to right. Near 0 on a page
+    /// that is upside down, if Vision reads it anyway.
+    var leftToRightShare: Double
+    /// Share of the words whose line runs across the page, not up or down it.
+    var wideShare: Double
+    /// Words, weighted by confidence and by the two shares. Highest wins,
+    /// but a turn must beat "no turn" by a clear margin.
+    var score: Double
+}
+
 /// What `ocr.json` holds.
 struct TextReading: Codable {
-    var version = 1
-    var engine = "Apple Vision VNRecognizeTextRequest, accurate, language correction on"
+    var version = 2
+    var engine = "Apple Vision VNRecognizeTextRequest, accurate, language correction on; readings at two sizes merged line by line"
     var revision: Int
-    /// The flattened picture's count. Its lines follow.
+    /// The merged text's count for the flattened picture. Its lines follow.
+    /// `seconds` covers everything: the quick look, both readings, the merge.
     var totals: TextTotals
     /// Counts for other pictures of the same page, to compare: the plain one.
     var others: [TextTotals]
     /// Lines in reading order. Boxes are fractions of the picture after it is
     /// turned `totals.turnsClockwise` quarter turns clockwise.
     var lines: [TextLine]
+    /// Each reading on its own. Absent in files from version 1.
+    var passes: [TextPass]?
+    /// The quick look at each quarter turn. Absent when it was not made.
+    var orientation: [TurnScore]?
+    /// Lines the plain picture gave where the flattened one has none. They
+    /// are a count of what flattening may have lost, not part of the text:
+    /// the two pictures are warped differently, so their boxes do not agree.
+    var plainOnly: [TextLine]?
 
     /// The text in reading order. Pieces on one row are joined on one line.
     var plainText: String {
@@ -73,8 +115,15 @@ struct TextReading: Codable {
     var plainWords: String {
         guard totals.words > 0 else { return "Text: none could be read." }
         var words = String(format: "Text: %d words read, confidence %.2f", totals.words, totals.meanConfidence)
+        if let passes, passes.count > 1, passes[1].linesKept > 0 {
+            words += String(format: "; a second reading gave %d of %d lines", passes[1].linesKept, totals.lines)
+        }
         if let other = others.first {
-            words += String(format: " (%@: %d words, %.2f)", other.source, other.words, other.meanConfidence)
+            words += String(format: " (%@: %d words, %.2f", other.source, other.words, other.meanConfidence)
+            if let plainOnly, !plainOnly.isEmpty {
+                words += String(format: ", %d lines found only there", plainOnly.count)
+            }
+            words += ")"
         }
         return words + "."
     }
@@ -86,41 +135,104 @@ struct TextReading: Codable {
 }
 
 enum TextReader {
+    // Untuned guesses, kept in one place.
+
+    /// The second reading's size. Vision drops whole legible lines at random,
+    /// and which lines it drops changes with the picture's size.
+    private static let secondScale = 0.9
+    /// Longest side of the picture used for the quick look at the four turns.
+    private static let quickSide = 1600.0
+    /// A turn must score this many times "no turn" to be chosen.
+    private static let turnMargin = 1.15
+    /// Two boxes are the same line when they overlap this much (area shared
+    /// over area covered).
+    private static let sameLineOverlap = 0.4
+    /// A line found by only one extra reading is kept at this confidence.
+    private static let loneLineConfidence = 0.3
+    /// A line with a different cut replaces the pieces it covers only when it
+    /// scores this many times their sum.
+    private static let recutMargin = 1.1
+    /// Seconds that must be left for the second reading, and for the plain one.
+    private static let secondReadingNeeds = 12.0
+    private static let plainReadingNeeds = 10.0
+
+    struct PictureReading {
+        var totals: TextTotals
+        var lines: [TextLine]
+        var revision: Int
+        var passes: [TextPass]
+        var orientation: [TurnScore]?
+    }
+
     /// Reads one picture file. Blocks; call it off the main thread. Nil if
     /// the picture cannot be read at all.
     ///
-    /// The picture is read as stored. If little comes of that, the three other
-    /// quarter turns are tried, for a page shot sideways or upside down, and
-    /// the best is kept.
-    static func read(pictureAt url: URL) -> (totals: TextTotals, lines: [TextLine], revision: Int)? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+    /// First a quick look at each quarter turn picks the way up, unless
+    /// `turns` names it. Then the picture is read with care at full size and,
+    /// when `secondReading` allows, again at nine tenths; the two readings are
+    /// merged line by line.
+    static func read(pictureAt url: URL, turns fixedTurns: Int? = nil,
+                     secondReading: () -> Bool = { true }) -> PictureReading? {
         let started = ProcessInfo.processInfo.systemUptime
-        guard var best = recognise(image, turnsClockwise: 0) else { return nil }
-        var bestTurns = 0
-        if isPoor(best.lines) {
-            for turns in 1...3 {
-                guard let other = recognise(image, turnsClockwise: turns) else { continue }
-                if score(other.lines) > score(best.lines) * 1.2 {
-                    best = other
-                    bestTurns = turns
+        let name = url.lastPathComponent
+        var result: PictureReading?
+        autoreleasepool {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return }
+
+            var turns = ((fixedTurns ?? 0) % 4 + 4) % 4
+            var scores: [TurnScore]?
+            if fixedTurns == nil {
+                let quick = pickTurns(image)
+                turns = quick.turns
+                scores = quick.scores.isEmpty ? nil : quick.scores
+            }
+
+            let firstStarted = ProcessInfo.processInfo.systemUptime
+            guard let first = recognise(image, turnsClockwise: turns, careful: true) else { return }
+            let firstSeconds = ProcessInfo.processInfo.systemUptime - firstStarted
+            var passes = [makePass(first.lines, source: name, scale: 1, seconds: firstSeconds)]
+            var merged = first.lines.map { line -> TextLine in
+                var kept = line
+                kept.pass = 0
+                return kept
+            }
+
+            if secondReading() {
+                // The small copy lives only inside this pool.
+                autoreleasepool {
+                    let secondStarted = ProcessInfo.processInfo.systemUptime
+                    guard let small = scaled(image, by: secondScale),
+                          let second = recognise(small, turnsClockwise: turns, careful: true) else { return }
+                    let secondSeconds = ProcessInfo.processInfo.systemUptime - secondStarted
+                    passes.append(makePass(second.lines, source: name, scale: secondScale, seconds: secondSeconds))
+                    merged = merge(merged, with: second.lines, pass: 1)
                 }
             }
+            for index in passes.indices {
+                passes[index].linesKept = merged.filter { ($0.pass ?? 0) == index }.count
+            }
+
+            let ordered = rows(merged).flatMap { $0 }
+            let seconds = ProcessInfo.processInfo.systemUptime - started
+            let totals = makeTotals(ordered, source: name, seconds: seconds, turns: turns)
+            result = PictureReading(totals: totals, lines: ordered, revision: first.revision,
+                                    passes: passes, orientation: scores)
         }
-        let ordered = rows(best.lines).flatMap { $0 }
-        let seconds = ProcessInfo.processInfo.systemUptime - started
-        let totals = makeTotals(ordered, source: url.lastPathComponent, seconds: seconds, turns: bestTurns)
-        return (totals, ordered, best.revision)
+        return result
     }
 
     /// Reads the flattened picture of a capture, and the plain one beside it
-    /// when `comparePlain` is set, and saves `ocr.json` and `text.txt` in the
-    /// folder. Blocks. Returns nil, and leaves no files, if the flattened
-    /// picture cannot be read, or if `stillWanted` says no once the reading is
-    /// done (the job was given up, and the folder may be being zipped).
+    /// when there is time, and saves `ocr.json` and `text.txt` in the folder.
+    /// Blocks. Returns nil, and leaves no files, if the flattened picture
+    /// cannot be read, or if `stillWanted` says no once the reading is done
+    /// (the job was given up, and the folder may be being zipped).
+    ///
+    /// `secondsLeft` says how much of the caller's time remains. The second
+    /// reading and the plain picture are each skipped when too little is left.
     @discardableResult
     static func readAndSave(captureFolder: URL, flattened: String, plain: String?,
-                            comparePlain: Bool,
+                            secondsLeft: () -> Double = { .infinity },
                             stillWanted: () -> Bool = { true }) -> TextReading? {
         let fm = FileManager.default
         let ocrURL = captureFolder.appendingPathComponent(TextFiles.ocr)
@@ -129,16 +241,34 @@ enum TextReader {
         try? fm.removeItem(at: ocrURL)
         try? fm.removeItem(at: textURL)
 
-        guard let main = read(pictureAt: captureFolder.appendingPathComponent(flattened)) else { return nil }
+        guard let main = read(pictureAt: captureFolder.appendingPathComponent(flattened),
+                              secondReading: { secondsLeft() > secondReadingNeeds && stillWanted() }) else {
+            return nil
+        }
         var others: [TextTotals] = []
-        if comparePlain, let plain {
+        var passes = main.passes
+        var plainOnly: [TextLine]?
+        if let plain, secondsLeft() > plainReadingNeeds, stillWanted() {
             let plainURL = captureFolder.appendingPathComponent(plain)
-            if fm.fileExists(atPath: plainURL.path), let other = read(pictureAt: plainURL) {
+            // One reading, the same way up as the flattened picture.
+            if fm.fileExists(atPath: plainURL.path),
+               let other = read(pictureAt: plainURL, turns: main.totals.turnsClockwise,
+                                secondReading: { false }) {
                 others.append(other.totals)
+                passes.append(contentsOf: other.passes.map { pass -> TextPass in
+                    var counted = pass
+                    counted.linesKept = 0
+                    return counted
+                })
+                plainOnly = other.lines.filter { line in
+                    line.confidence >= loneLineConfidence && !main.lines.contains { shared(line.box, $0.box) > 0 }
+                }
             }
         }
         guard stillWanted() else { return nil }
-        let reading = TextReading(revision: main.revision, totals: main.totals, others: others, lines: main.lines)
+        let reading = TextReading(revision: main.revision, totals: main.totals, others: others,
+                                  lines: main.lines, passes: passes, orientation: main.orientation,
+                                  plainOnly: plainOnly)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
@@ -171,11 +301,25 @@ enum TextReader {
         }
     }
 
-    private static func recognise(_ image: CGImage, turnsClockwise: Int) -> (lines: [TextLine], revision: Int)? {
+    /// One line as Vision gave it, with the way its print runs.
+    private struct Seen {
+        var line: TextLine
+        /// From the line's first letter to its last, in pixels of the turned
+        /// picture, x rightward and y downward. Nil when Vision gave no corners.
+        var run: (dx: Double, dy: Double)?
+    }
+
+    /// `careful` is the reading whose words are kept: accurate, with language
+    /// correction. Otherwise the quick kind, for comparing turns. Nothing is
+    /// set that would make Vision skip small print.
+    private static func recogniseSeen(_ image: CGImage, turnsClockwise: Int,
+                                      careful: Bool) -> (seen: [Seen], revision: Int)? {
         let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
-        request.automaticallyDetectsLanguage = true
+        request.recognitionLevel = careful ? .accurate : .fast
+        request.usesLanguageCorrection = careful
+        if careful {
+            request.automaticallyDetectsLanguage = true
+        }
         let handler = VNImageRequestHandler(cgImage: image,
                                             orientation: orientation(turnsClockwise: turnsClockwise),
                                             options: [:])
@@ -184,19 +328,197 @@ enum TextReader {
         } catch {
             return nil
         }
-        var lines: [TextLine] = []
+        let odd = ((turnsClockwise % 2) + 2) % 2 == 1
+        let turnedWidth = Double(odd ? image.height : image.width)
+        let turnedHeight = Double(odd ? image.width : image.height)
+        var seen: [Seen] = []
         for observation in request.results ?? [] {
             guard let candidate = observation.topCandidates(1).first else { continue }
-            let text = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            let string = candidate.string
+            let text = string.trimmingCharacters(in: .whitespacesAndNewlines)
             if text.isEmpty { continue }
             // Vision measures from the bottom left; we keep the top left.
             let box = observation.boundingBox
-            lines.append(TextLine(text: text,
-                                  confidence: Double(candidate.confidence),
-                                  box: TextBox(x: Double(box.minX), y: Double(1 - box.maxY),
-                                               width: Double(box.width), height: Double(box.height))))
+            let line = TextLine(text: text,
+                                confidence: Double(candidate.confidence),
+                                box: TextBox(x: Double(box.minX), y: Double(1 - box.maxY),
+                                             width: Double(box.width), height: Double(box.height)),
+                                pass: nil)
+            var run: (dx: Double, dy: Double)?
+            if let corners = try? candidate.boundingBox(for: string.startIndex..<string.endIndex) {
+                let dx = Double(corners.topRight.x - corners.topLeft.x) * turnedWidth
+                // Vision's y runs upward; ours runs downward.
+                let dy = -Double(corners.topRight.y - corners.topLeft.y) * turnedHeight
+                run = (dx, dy)
+            }
+            seen.append(Seen(line: line, run: run))
         }
-        return (lines, request.revision)
+        return (seen, request.revision)
+    }
+
+    private static func recognise(_ image: CGImage, turnsClockwise: Int,
+                                  careful: Bool) -> (lines: [TextLine], revision: Int)? {
+        guard let result = recogniseSeen(image, turnsClockwise: turnsClockwise, careful: careful) else { return nil }
+        return (result.seen.map { $0.line }, result.revision)
+    }
+
+    /// A copy of the picture at `factor` of its size. Nil if it cannot be drawn.
+    private static func scaled(_ image: CGImage, by factor: Double) -> CGImage? {
+        let width = Int((Double(image.width) * factor).rounded())
+        let height = Int((Double(image.height) * factor).rounded())
+        guard width > 8, height > 8,
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
+    }
+
+    // MARK: Which way up
+
+    /// A quick look at a small copy of the picture at each quarter turn.
+    /// "No turn" is kept unless another turn reads clearly better. Vision
+    /// can read print that is upside down, so words and confidence alone do
+    /// not tell 0 from 180; the way each line runs does, when Vision says.
+    private static func pickTurns(_ image: CGImage) -> (turns: Int, scores: [TurnScore]) {
+        var scores: [TurnScore] = []
+        autoreleasepool {
+            let longest = Double(max(image.width, image.height))
+            let small = longest > quickSide ? (scaled(image, by: quickSide / longest) ?? image) : image
+            for turns in 0...3 {
+                guard let result = recogniseSeen(small, turnsClockwise: turns, careful: false) else { continue }
+                scores.append(turnScore(result.seen, turns: turns))
+            }
+        }
+        guard let upright = scores.first(where: { $0.turnsClockwise == 0 }) else {
+            // The quick look failed at "no turn": take the best of the rest, if any.
+            let best = scores.max { $0.score < $1.score }
+            return (best?.turnsClockwise ?? 0, scores)
+        }
+        var chosen = upright
+        for other in scores where other.turnsClockwise != 0 {
+            if other.score > upright.score * turnMargin, other.score > chosen.score {
+                chosen = other
+            }
+        }
+        return (chosen.turnsClockwise, scores)
+    }
+
+    private static func turnScore(_ seen: [Seen], turns: Int) -> TurnScore {
+        var words = 0
+        var weighted = 0.0
+        var leftToRight = 0.0
+        var wide = 0.0
+        for item in seen {
+            let count = Double(wordCount(item.line.text))
+            words += Int(count)
+            weighted += count * item.line.confidence
+            if let run = item.run {
+                if run.dx > 0, abs(run.dx) > abs(run.dy) { leftToRight += count }
+            } else {
+                // No corners given: no evidence against.
+                leftToRight += count
+            }
+            // Print that runs more across than up or down, either way round.
+            // Low at a quarter turn off, if Vision reads the page at all.
+            if let run = item.run {
+                if abs(run.dx) >= abs(run.dy) { wide += count }
+            } else {
+                wide += count
+            }
+        }
+        let total = Double(max(words, 1))
+        let leftShare = leftToRight / total
+        let wideShare = wide / total
+        let score = weighted * (0.25 + 0.75 * leftShare) * (0.5 + 0.5 * wideShare)
+        return TurnScore(turnsClockwise: turns, words: words,
+                         meanConfidence: words > 0 ? weighted / Double(words) : 0,
+                         leftToRightShare: leftShare, wideShare: wideShare, score: score)
+    }
+
+    // MARK: Merging two readings
+
+    private static func area(_ box: TextBox) -> Double {
+        max(0, box.width) * max(0, box.height)
+    }
+
+    /// Area the two boxes share, in fractions of the picture.
+    private static func shared(_ a: TextBox, _ b: TextBox) -> Double {
+        let width = min(a.x + a.width, b.x + b.width) - max(a.x, b.x)
+        let height = min(a.y + a.height, b.y + b.height) - max(a.y, b.y)
+        return width > 0 && height > 0 ? width * height : 0
+    }
+
+    /// Area shared over area covered.
+    private static func overlap(_ a: TextBox, _ b: TextBox) -> Double {
+        let both = shared(a, b)
+        let covered = area(a) + area(b) - both
+        return covered > 0 ? both / covered : 0
+    }
+
+    private static func lineScore(_ line: TextLine) -> Double {
+        Double(wordCount(line.text)) * line.confidence
+    }
+
+    /// Adds a second reading to the lines kept so far. Boxes are fractions of
+    /// the picture, so readings at different sizes compare directly.
+    ///
+    /// - The same line in both: the surer reading wins; equally sure, the longer.
+    /// - A line only the second reading saw: kept, if Vision was not guessing.
+    /// - A line cut differently (one reading joins what the other splits): the
+    ///   second reading's cut replaces the pieces it covers only when it reads
+    ///   clearly more; otherwise it is dropped, so nothing appears twice.
+    private static func merge(_ kept: [TextLine], with second: [TextLine], pass: Int) -> [TextLine] {
+        var lines = kept
+        for candidate in second {
+            var line = candidate
+            line.pass = pass
+            let lineArea = area(line.box)
+            guard lineArea > 0 else { continue }
+
+            var bestIndex = -1
+            var bestOverlap = 0.0
+            var touching: [Int] = []
+            for index in lines.indices {
+                let both = shared(line.box, lines[index].box)
+                if both <= 0 { continue }
+                let smaller = min(lineArea, area(lines[index].box))
+                if smaller > 0, both / smaller >= 0.2 { touching.append(index) }
+                let ratio = overlap(line.box, lines[index].box)
+                if ratio > bestOverlap {
+                    bestOverlap = ratio
+                    bestIndex = index
+                }
+            }
+
+            if bestIndex >= 0, bestOverlap >= sameLineOverlap, touching.count <= 1 {
+                let old = lines[bestIndex]
+                let surer = line.confidence > old.confidence + 0.01
+                let asSure = abs(line.confidence - old.confidence) <= 0.01
+                if surer || (asSure && line.text.count > old.text.count) {
+                    lines[bestIndex] = line
+                }
+            } else if touching.isEmpty {
+                if line.confidence >= loneLineConfidence {
+                    lines.append(line)
+                }
+            } else {
+                // A different cut of the same print.
+                let covered = touching.allSatisfy { index in
+                    let old = area(lines[index].box)
+                    return old > 0 && shared(line.box, lines[index].box) / old >= 0.6
+                }
+                let oldScore = touching.reduce(0.0) { $0 + lineScore(lines[$1]) }
+                if covered, lineScore(line) > oldScore * recutMargin {
+                    for index in touching.sorted(by: >) {
+                        lines.remove(at: index)
+                    }
+                    lines.append(line)
+                }
+            }
+        }
+        return lines
     }
 
     // MARK: Counting
@@ -205,15 +527,17 @@ enum TextReader {
         text.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }).count
     }
 
-    /// Words weighted by confidence: more words, read more surely, is better.
-    private static func score(_ lines: [TextLine]) -> Double {
-        lines.reduce(0) { $0 + Double(wordCount($1.text)) * $1.confidence }
-    }
-
-    private static func isPoor(_ lines: [TextLine]) -> Bool {
-        let words = lines.reduce(0) { $0 + wordCount($1.text) }
-        if words < 5 { return true }
-        return score(lines) / Double(words) < 0.4
+    private static func makePass(_ lines: [TextLine], source: String, scale: Double, seconds: Double) -> TextPass {
+        var words = 0
+        var weighted = 0.0
+        for line in lines {
+            let count = wordCount(line.text)
+            words += count
+            weighted += Double(count) * line.confidence
+        }
+        return TextPass(source: source, scale: scale, lines: lines.count, words: words,
+                        meanConfidence: words > 0 ? weighted / Double(words) : 0,
+                        seconds: seconds, linesKept: 0)
     }
 
     private static func makeTotals(_ lines: [TextLine], source: String, seconds: Double, turns: Int) -> TextTotals {

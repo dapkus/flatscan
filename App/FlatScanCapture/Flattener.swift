@@ -240,7 +240,10 @@ enum Flattener {
                 let reading = TextReader.readAndSave(captureFolder: captureFolder,
                                                      flattened: FlattenFiles.flattened,
                                                      plain: result.plain == nil ? nil : FlattenFiles.plain,
-                                                     comparePlain: spent < timeoutSeconds - 30,
+                                                     secondsLeft: {
+                                                         // Keep 15 s of the limit in hand for the caller.
+                                                         timeoutSeconds - 15 - (ProcessInfo.processInfo.systemUptime - began)
+                                                     },
                                                      stillWanted: { !state.isFinished })
                 if let reading {
                     report.details.insert(reading.plainWords, at: 0)

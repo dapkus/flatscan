@@ -206,9 +206,26 @@ Either way:
   with Apple Vision (`TextReader.swift`), and on the plain one to compare. It
   saves `ocr.json` (each line's text, confidence and box, with word counts and
   confidence for both pictures) and `text.txt` (the text in reading order) in
-  the capture folder, so they travel in the zip. If the text reads poorly
-  upright, the three other quarter turns are tried and the best kept. Reading
-  is skipped when flattening has left under 15 s of its minute.
+  the capture folder, so they travel in the zip. Reading is skipped when
+  flattening has left under 15 s of its minute.
+- The page is read more than once, because Vision drops whole legible lines
+  at random and which ones changes with the picture's size (on receipts and
+  handwriting a reread at nine tenths moved the error by 5–15 points). The
+  flattened picture is read at full size and at 0.9×, and the readings are
+  merged line by line: the surer reading of a line wins, a line only one
+  reading saw is kept, and a line cut differently replaces the pieces it
+  covers only if it reads clearly more. `ocr.json` (version 2) lists each
+  reading under `passes`, with how many merged lines each gave.
+- The way up is picked by a quick look at a small copy at all four quarter
+  turns. Vision reads upside-down print, so the score also weighs which way
+  each line runs; "no turn" stays unless another turn wins by 15%. The four
+  scores are in `ocr.json` under `orientation`.
+- The plain picture is read once, to compare. Its lines that fall where the
+  flattened picture has none are listed under `plainOnly`: a sign that
+  flattening lost something. They are not merged into the text, because the
+  two pictures are warped differently.
+- The second reading and the plain one are each skipped when the flattening
+  time limit is near.
 - The result screen's Text tab shows the text, to select, copy or share, and
   warns when the reader was unsure. Its PDF button shares one page: the
   flattened picture with the text laid over it unseen, so the PDF can be
