@@ -15,11 +15,13 @@ struct FlatScanCaptureApp: App {
                     if launching {
                         LaunchView()
                             .transition(.opacity)
+                            // A tap skips it.
+                            .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { launching = false } }
                     }
                 }
                 .task {
-                    // Long enough to be seen, no longer.
-                    try? await Task.sleep(nanoseconds: 1_300_000_000)
+                    // The scene plays once through, no longer.
+                    try? await Task.sleep(nanoseconds: UInt64(LaunchView.playSeconds * 1_000_000_000))
                     withAnimation(.easeOut(duration: 0.35)) { launching = false }
                 }
         }
