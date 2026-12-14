@@ -68,7 +68,11 @@ def tesseract(image):
     with tempfile.NamedTemporaryFile(suffix=".png") as f:
         image.save(f.name)
         out = subprocess.run(["tesseract", f.name, "-", "--psm", "3", "tsv"],
-                             capture_output=True, text=True).stdout
+                             capture_output=True, text=True,
+                             # One thread: on a busy machine Tesseract's
+                             # threads fight each other and a page takes
+                             # half an hour instead of ten seconds.
+                             env={**os.environ, "OMP_THREAD_LIMIT": "1"}).stdout
     words = []
     for r in csv.DictReader(io.StringIO(out), delimiter="\t", quoting=csv.QUOTE_NONE):
         text = (r.get("text") or "").strip()
