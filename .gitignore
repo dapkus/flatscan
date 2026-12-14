@@ -17,3 +17,4 @@ xcuserdata/
 /captures/
 
 # Note: Package.resolved is intentionally NOT ignored
+__pycache__/
