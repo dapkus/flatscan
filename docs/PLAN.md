@@ -10,15 +10,21 @@ LiDAR depth is good enough to flatten a folded letter. Phase 0 answers that.
 
 ## What "good" means (set 2026-12-14)
 
-The purpose is document and receipt capture. Looks do not matter. A scan is
-good if it can be read later and if OCR pulls the right text and data from
-it. Both count: a person must be able to read the picture itself, including
-what OCR cannot — handwriting, signatures, stamps, tables, logos. So each
-change is judged two ways: OCR accuracy on real documents, and a side-by-side
-look by eye at the hard spots. Millimetre error and line straightness are
-supporting measures. A step that makes the page prettier but reads no better
-is not worth shipping. A step must never erase faint ink, and must never
-invent or smear detail; the untouched photo is always kept beside the scan.
+The purpose is document and receipt capture. Three aims, in this order:
+
+1. **Readable by eye.** A person must be able to read the picture itself,
+   including what OCR cannot: handwriting, signatures, stamps, tables, logos.
+2. **Readable by OCR.** The right text and data come out.
+3. **Looks like a flat sheet.** Square, straight lines, even white paper.
+   This matters too, but only where it costs nothing above.
+
+So the rule for any step: it ships if it makes the page read better, or if it
+makes the page look flatter and cleaner **without** reading worse. Reading is
+measured with the OCR yardstick (answer keys, character error, key recall)
+and by eye on side-by-side crops of the hard spots; looks by millimetre
+error, line straightness, paper evenness and the same side-by-sides. A step
+must never erase faint ink, cut content, or invent or smear detail. The
+untouched photo is always kept beside the scan.
 
 ## Architecture
 
