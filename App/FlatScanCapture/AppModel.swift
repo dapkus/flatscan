@@ -740,13 +740,15 @@ final class AppModel: ObservableObject {
     /// any (and uploading is switched on), otherwise the ones built into the app.
     var s3UploadConfig: S3Config? {
         if s3HasOwnSettings { return s3Settings.enabled ? s3Settings.config() : nil }
-        return S3Settings.builtIn()
+        // The key built into the app is used only with the person's say-so.
+        return TestSheets.sharingAllowed ? S3Settings.builtIn() : nil
     }
 
     /// "On", "Off", "On (built in)" or "Not set", for the settings row.
     var s3Summary: String {
         if s3HasOwnSettings { return s3Settings.enabled ? "On" : "Off" }
-        return S3Settings.builtIn() != nil ? "On (built in)" : "Not set"
+        guard S3Settings.builtIn() != nil else { return "Not set" }
+        return TestSheets.sharingAllowed ? "On (built in)" : "Off (sharing not allowed)"
     }
 
     /// Stores the settings. An empty `secretKey` keeps the stored one.

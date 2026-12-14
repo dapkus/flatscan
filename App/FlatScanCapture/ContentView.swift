@@ -14,6 +14,8 @@ struct ContentView: View {
     @State private var finishedDocument: FinishedDocument?
     @State private var choosingCopyFolder = false
     @State private var showingS3Settings = false
+    @State private var showingTestSheets = false
+    @State private var askingToShare = false
 
     var body: some View {
         Group {
@@ -44,6 +46,25 @@ struct ContentView: View {
         .sheet(isPresented: $showingS3Settings) {
             S3SettingsView()
                 .environmentObject(model)
+        }
+        .sheet(isPresented: $showingTestSheets) {
+            TestSheetsView { label, notes in
+                model.label = label
+                model.notes = notes
+            }
+        }
+        .onChange(of: showingTestSheets) { _, _ in noteSheets() }
+        .onAppear {
+            // Asked once: scans are test data only with the person's say-so.
+            if UserDefaults.standard.object(forKey: TestSheets.Key.shareScans) == nil {
+                askingToShare = true
+            }
+        }
+        .alert("Share your scans for testing?", isPresented: $askingToShare) {
+            Button("Share") { UserDefaults.standard.set(true, forKey: TestSheets.Key.shareScans) }
+            Button("Not now", role: .cancel) { UserDefaults.standard.set(false, forKey: TestSheets.Key.shareScans) }
+        } message: {
+            Text("Each scan is uploaded to the developer's test storage to improve the app. Scan only papers you are happy to share. You can change this under Test sheets.")
         }
         .sheet(isPresented: $showingLibrary) {
             LibraryView(backToCamera: { showingLibrary = false })
@@ -96,7 +117,7 @@ struct ContentView: View {
     /// Tells the model whether a sheet covers the camera, so that no scan
     /// starts by itself under it.
     private func noteSheets() {
-        model.sheetShowing = showingCaptures || showingS3Settings || choosingCopyFolder
+        model.sheetShowing = showingCaptures || showingS3Settings || choosingCopyFolder || showingTestSheets
             || showingLibrary || openedPage != nil || finishedDocument != nil
     }
 
@@ -133,6 +154,16 @@ struct ContentView: View {
             Text("Upload captures to S3: \(model.s3Summary)")
             Spacer()
             Button("Set up…") { showingS3Settings = true }
+        }
+        .buttonStyle(.borderless)
+    }
+
+    /// Opens the sheets to print and the list of test scans to make.
+    private var testSheetsRow: some View {
+        HStack {
+            Text("Test sheets")
+            Spacer()
+            Button("Print and scan…") { showingTestSheets = true }
         }
         .buttonStyle(.borderless)
     }
@@ -549,7 +580,9 @@ struct ContentView: View {
                 Text("Label")
                 Spacer()
                 Picker("Label", selection: $model.label) {
-                    ForEach(AppModel.labels, id: \.self) { label in
+                    // A label set from Test sheets is not in the list; show it too.
+                    ForEach(AppModel.labels.contains(model.label) ? AppModel.labels : AppModel.labels + [model.label],
+                            id: \.self) { label in
                         Text(label).tag(label)
                     }
                 }
@@ -571,6 +604,8 @@ struct ContentView: View {
             TextField("Notes (optional)", text: $model.notes)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
+
+            testSheetsRow
 
             if model.scanMode == .auto {
                 Toggle("Start by itself when the page is still", isOn: $model.autoStart)
