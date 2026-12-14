@@ -26,5 +26,5 @@ First run, 2026-12-14, 14 pages from one exported PDF:
 | C | crumpled, five scans | 0.85 to 3.12 / 2.9 to 12.8 | 0.23 to 2.84 |
 
 On the tri-fold A, rows beside each crease are 8.3 to 9.1 mm apart where 9.54 is true.
-Outlines stray from a rectangle by 0.6 to 0.9 mm RMS on four of the five folded pages
-and 1.3 to 3.8 mm on crumpled ones.
+Outlines stray from a rectangle by 0.6 to 0.8 mm RMS on three of the four folded pages
+(2.5 on the fourth) and by 0.9 to 3.8 mm on the ten crumpled ones.
