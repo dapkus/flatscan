@@ -13,6 +13,7 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --max-frames n    use only the first n depth frames
       --max-panels n    most panels the tier-2 fit may use (default 4)
       --dpi n           resolution of the flattened page (default 150)
+      --max-pixels n    most pixels in the flattened page before the DPI is lowered (default 6000000)
       --cell-mm x       height-field cell size (default: one depth pixel's footprint)
       --min-confidence c  ignore depth pixels with confidence below c (0, 1 or 2; default 0)
       --no-curve        skip the noise-against-frames curve
@@ -293,6 +294,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         let decodeTime = ProcessInfo.processInfo.systemUptime - decodeStart
         var fo = FlattenOptions()
         fo.dpi = dpi
+        if let m = double("--max-pixels"), m > 0 { fo.maxOutputPixels = Int(m) }
         fo.analysis = options
         if flags["--no-edges"] != nil { fo.findEdges = false }
         if flags["--no-shading"] != nil { fo.evenShading = false }
