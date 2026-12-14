@@ -68,3 +68,10 @@ struct PageTarget: Identifiable, Equatable {
     var pageID: String
     var id: String { documentID + "/" + pageID }
 }
+
+/// Where the next scanned pages go when not at the end of the document:
+/// after the page named, or at the start when none is named.
+struct InsertPoint: Equatable {
+    var documentID: String
+    var afterPageID: String?
+}

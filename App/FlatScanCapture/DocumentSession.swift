@@ -14,6 +14,9 @@ final class DocumentSession: ObservableObject {
     }
     /// Set by Rescan: the next scan replaces this page.
     @Published var rescanTarget: PageTarget?
+    /// Set by "Add page before / after": where the next scans go.
+    /// Nil: they join the end.
+    @Published private(set) var insertPoint: InsertPoint?
     /// Goes up when a thumbnail is made, so the strips reload theirs.
     @Published private(set) var thumbGeneration = 0
     /// A plain sentence when something could not be saved.
@@ -85,10 +88,60 @@ final class DocumentSession: ObservableObject {
             }
         }
         var document = current ?? ScanDocument.new()
-        document.pages.append(DocumentPage(id: UUID().uuidString, capture: capture, timeLimit: timeLimit))
+        let page = DocumentPage(id: UUID().uuidString, capture: capture, timeLimit: timeLimit)
+        var at = document.pages.count
+        if let point = insertPoint, point.documentID == document.id {
+            if let after = point.afterPageID {
+                // The page it was to follow may have been deleted: then the end.
+                if let found = document.pages.firstIndex(where: { $0.id == after }) { at = found + 1 }
+            } else {
+                at = 0
+            }
+            // The scan after this one follows it, so a run of scans stays in order.
+            insertPoint = InsertPoint(documentID: document.id, afterPageID: page.id)
+        } else {
+            insertPoint = nil
+        }
+        document.pages.insert(page, at: at)
         store(document)
         currentID = document.id
-        return CaptureDocumentRef(id: document.id, page: document.pages.count - 1)
+        // The place it has now. Later inserts and moves can change it; the
+        // document's own list of pages is what says the order.
+        return CaptureDocumentRef(id: document.id, page: at)
+    }
+
+    /// Scan into this document, the next pages going after the page named,
+    /// or at the start when none is named.
+    func addPages(to id: String, after pageID: String?) {
+        guard let document = document(id) else { return }
+        if let pageID, !document.pages.contains(where: { $0.id == pageID }) { return }
+        rescanTarget = nil
+        currentID = id
+        insertPoint = InsertPoint(documentID: id, afterPageID: pageID)
+    }
+
+    /// Scan into this document, the next pages going before the page named.
+    func addPages(to id: String, before pageID: String) {
+        guard let document = document(id),
+              let at = document.pages.firstIndex(where: { $0.id == pageID }) else { return }
+        addPages(to: id, after: at == 0 ? nil : document.pages[at - 1].id)
+    }
+
+    /// Back to adding at the end.
+    func addAtEnd() {
+        insertPoint = nil
+    }
+
+    /// A few plain words on where the next scan goes, when not at the end.
+    var insertWords: String? {
+        guard let point = insertPoint, point.documentID == currentID,
+              let document = document(point.documentID) else { return nil }
+        guard let after = point.afterPageID else {
+            return document.pages.isEmpty ? nil : "Adding at the start"
+        }
+        guard let at = document.pages.firstIndex(where: { $0.id == after }) else { return nil }
+        if at == document.pages.count - 1 { return nil }
+        return "Adding after page \(at + 1)"
     }
 
     /// A capture has been flattened, or could not be. Nothing happens if it
@@ -176,6 +229,15 @@ final class DocumentSession: ObservableObject {
         store(document)
     }
 
+    /// Moves a page to the start or the end.
+    func movePage(_ target: PageTarget, toStart: Bool) {
+        guard var document = document(target.documentID),
+              let at = document.pages.firstIndex(where: { $0.id == target.pageID }) else { return }
+        let page = document.pages.remove(at: at)
+        document.pages.insert(page, at: toStart ? 0 : document.pages.count)
+        store(document)
+    }
+
     /// For a list's drag to reorder.
     func movePages(in id: String, from source: IndexSet, to destination: Int) {
         guard var document = document(id) else { return }
@@ -183,22 +245,25 @@ final class DocumentSession: ObservableObject {
         store(document)
     }
 
-    /// Scan into this document from now on.
+    /// Scan into this document from now on; new pages join the end.
     func open(_ id: String) {
         guard document(id) != nil else { return }
         currentID = id
+        insertPoint = nil
     }
 
     /// Done with the open document: the next scan starts a new one.
     func finish() {
         currentID = nil
         rescanTarget = nil
+        insertPoint = nil
     }
 
     /// Removes a document. Its captures stay on disk until purged as uploaded.
     func deleteDocument(_ id: String) {
         if currentID == id { currentID = nil }
         if rescanTarget?.documentID == id { rescanTarget = nil }
+        if insertPoint?.documentID == id { insertPoint = nil }
         documents.removeAll { $0.id == id }
         DocumentStore.delete(id)
     }

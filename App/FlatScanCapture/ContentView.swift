@@ -122,7 +122,7 @@ struct ContentView: View {
     }
 
     /// Done: the open document is finished and its screen shown. The next
-    /// scan starts a new document, unless "Scan more pages" reopens this one.
+    /// scan starts a new document, unless "Add page" reopens this one.
     private func finishDocument() {
         guard let current = documents.current else { return }
         documents.finish()

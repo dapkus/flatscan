@@ -225,9 +225,15 @@ before: one capture, its result sheet, and it joins no document.
   "retake", the scan ran out of time, or flattening failed. Tap a page for
   the result screen, with Rescan (the next scan replaces that page), Delete
   and Move earlier/later under it.
-- **Done** shows the document: name, pages (Edit to drag or delete), Save
-  PDF / JPEGs / text through the system's Files picker, Share PDF. Closing
-  that screen ends the document; "Scan more pages" reopens it.
+- **Done** shows the document: name, pages, Save PDF / JPEGs / text
+  through the system's Files picker, Share PDF. Closing that screen ends
+  the document. "Add page" (the last row of the pages, and + in the bar)
+  reopens it and scans onto the end. Hold a page, or swipe it, for "Add
+  page before / after", Retake, Move and Delete; hold and drag to reorder
+  (Edit shows handles). After "Add page before / after" the strip says
+  where pages are going ("Adding after page 2") and each scan follows the
+  last, so a run of scans stays in order. The order shown is the order
+  saved and exported.
 - **Documents** (left of the shutter) lists past documents.
 
 How it is built:

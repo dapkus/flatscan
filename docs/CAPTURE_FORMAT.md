@@ -184,6 +184,9 @@ The app also writes these. Readers may use them but must not need them.
   when it was scanned (from 0; later reordering is not written back), and
   `replaces`, when present, the folder name of the capture this one was
   rescanned to replace. Ids only: nothing here describes the page.
+  Pages can be inserted before or after others, moved and deleted later,
+  so `page` may be stale; the document's own manifest (its ordered list of
+  pages) says the order.
 
 ## Size
 

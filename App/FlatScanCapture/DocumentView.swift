@@ -92,11 +92,7 @@ struct DocumentView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Pages") {
-                if document.pages.isEmpty {
-                    Text("No pages. Scan one to add it.")
-                        .foregroundStyle(.secondary)
-                }
+            Section {
                 ForEach(Array(document.pages.enumerated()), id: \.element.id) { index, page in
                     Button {
                         openedPage = PageTarget(documentID: documentID, pageID: page.id)
@@ -117,6 +113,29 @@ struct DocumentView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Page \(index + 1), \(page.stateWords)")
+                    .accessibilityHint("Opens the page. Hold for more: add a page here, retake, move, delete.")
+                    .contextMenu { pageMenu(page, index: index, count: document.pages.count) }
+                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                        Button { scan(after: page.id) } label: {
+                            Label("Add after", systemImage: "arrow.down.doc")
+                        }
+                        .tint(.blue)
+                        Button { scan(before: page.id) } label: {
+                            Label("Add before", systemImage: "arrow.up.doc")
+                        }
+                        .tint(.indigo)
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            documents.deletePage(PageTarget(documentID: documentID, pageID: page.id))
+                        } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                        Button { retake(page.id) } label: {
+                            Label("Retake", systemImage: "camera")
+                        }
+                        .tint(.orange)
+                    }
                 }
                 .onMove { source, destination in
                     documents.movePages(in: documentID, from: source, to: destination)
@@ -124,6 +143,29 @@ struct DocumentView: View {
                 .onDelete { offsets in
                     let targets = offsets.map { PageTarget(documentID: documentID, pageID: document.pages[$0].id) }
                     targets.forEach { documents.deletePage($0) }
+                }
+
+                // The new page appears here, so the way to add it sits here.
+                Button { scanAtEnd() } label: {
+                    HStack(spacing: 12) {
+                        RoundedRectangle(cornerRadius: 4)
+                            .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                            .frame(width: 42, height: 56)
+                            .overlay { Image(systemName: "plus") }
+                            .accessibilityHidden(true)
+                        Text("Add page")
+                    }
+                    .foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Scans a page onto the end of the document")
+            } header: {
+                Text("Pages")
+            } footer: {
+                if document.pages.count > 1 {
+                    Text("Hold and drag a page to move it. Hold a page, or swipe it, to add a page before or after it.")
+                } else if !document.pages.isEmpty {
+                    Text("Hold a page, or swipe it, to add a page before or after it.")
                 }
             }
 
@@ -153,11 +195,6 @@ struct DocumentView: View {
             .disabled(working != nil || document.pages.isEmpty)
 
             Section {
-                Button("Scan more pages") {
-                    documents.rename(documentID, to: name)
-                    documents.open(documentID)
-                    backToCamera()
-                }
                 Button("Delete document", role: .destructive) { confirmingDelete = true }
             } footer: {
                 Text("Deleting a document leaves its scans in Captures.")
@@ -166,7 +203,11 @@ struct DocumentView: View {
         .navigationTitle("Document")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { EditButton() }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { scanAtEnd() } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add page")
+                EditButton()
+            }
         }
         .onAppear { name = document.name }
         .onChange(of: document.name) { _, new in
@@ -201,6 +242,72 @@ struct DocumentView: View {
                 dismiss()
             }
         }
+    }
+
+    @ViewBuilder
+    private func pageMenu(_ page: DocumentPage, index: Int, count: Int) -> some View {
+        let target = PageTarget(documentID: documentID, pageID: page.id)
+        Button { scan(before: page.id) } label: {
+            Label("Add page before", systemImage: "arrow.up.doc")
+        }
+        Button { scan(after: page.id) } label: {
+            Label("Add page after", systemImage: "arrow.down.doc")
+        }
+        Button { retake(page.id) } label: {
+            Label("Retake", systemImage: "camera")
+        }
+        if count > 1 {
+            Divider()
+            Button { documents.movePage(target, by: -1) } label: {
+                Label("Move up", systemImage: "arrow.up")
+            }
+            .disabled(index == 0)
+            Button { documents.movePage(target, by: 1) } label: {
+                Label("Move down", systemImage: "arrow.down")
+            }
+            .disabled(index == count - 1)
+            Button { documents.movePage(target, toStart: true) } label: {
+                Label("Move to start", systemImage: "arrow.up.to.line")
+            }
+            .disabled(index == 0)
+            Button { documents.movePage(target, toStart: false) } label: {
+                Label("Move to end", systemImage: "arrow.down.to.line")
+            }
+            .disabled(index == count - 1)
+        }
+        Divider()
+        Button(role: .destructive) { documents.deletePage(target) } label: {
+            Label("Delete", systemImage: "trash")
+        }
+    }
+
+    /// Back to the camera; the next pages join the end.
+    private func scanAtEnd() {
+        documents.rename(documentID, to: name)
+        documents.open(documentID)
+        backToCamera()
+    }
+
+    /// Back to the camera; the next pages go after this page.
+    private func scan(after pageID: String) {
+        documents.rename(documentID, to: name)
+        documents.addPages(to: documentID, after: pageID)
+        backToCamera()
+    }
+
+    /// Back to the camera; the next pages go before this page.
+    private func scan(before pageID: String) {
+        documents.rename(documentID, to: name)
+        documents.addPages(to: documentID, before: pageID)
+        backToCamera()
+    }
+
+    /// Back to the camera; the next scan replaces this page.
+    private func retake(_ pageID: String) {
+        documents.rename(documentID, to: name)
+        documents.open(documentID)
+        documents.rescanTarget = PageTarget(documentID: documentID, pageID: pageID)
+        backToCamera()
     }
 
     private func export(_ kind: ExportKind, share: Bool) {
