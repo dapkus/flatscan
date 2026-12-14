@@ -312,6 +312,13 @@ Either way:
   reading saw is kept, and a line cut differently replaces the pieces it
   covers only if it reads clearly more. `ocr.json` (version 2) lists each
   reading under `passes`, with how many merged lines each gave.
+- Small print gets a second look. Vision shrinks a big page before reading
+  it, so 4–6 point print is lost on a full page yet reads well when its block
+  is handed over alone. Lines under a tenth of an inch high (30 px at 300 dpi)
+  are gathered into blocks, each block is cut out with one line's margin and
+  read by itself, and its lines are merged by the same rules (`pass` 2). At
+  most six blocks and six seconds. `ocr.json` (version 3) records the blocks
+  and how many lines they gave under `smallPrint`.
 - The way up is picked by a quick look at a small copy at all four quarter
   turns. Vision reads upside-down print, so the score also weighs which way
   each line runs; "no turn" stays unless another turn wins by 15%. The four

@@ -32,7 +32,8 @@ struct TextLine: Codable {
     var confidence: Double
     var box: TextBox
     /// Which reading of the picture this line was kept from: 0 the first, at
-    /// full size; 1 the second, at nine tenths. Absent in files from version 1.
+    /// full size; 1 the second, at nine tenths; 2 the second look at a block
+    /// of small print. Absent in files from version 1.
     var pass: Int?
 }
 
@@ -66,6 +67,35 @@ struct TextPass: Codable {
     var linesKept: Int
 }
 
+/// One block of small print that was cut out and read again by itself.
+struct SmallPrintBlock: Codable {
+    /// The piece of the page that was read again, margin included.
+    var box: TextBox
+    /// Small lines of the first text that made the block.
+    var linesBefore: Int
+    /// Lines the second look gave.
+    var linesRead: Int
+    var seconds: Double
+}
+
+/// The second look at small print. Vision shrinks a big page before it reads
+/// it, so print a few points high is lost on a full page though the same
+/// print reads well when its block is handed over alone.
+struct SmallPrintLook: Codable {
+    /// Dots per inch the page was taken to have.
+    var dpi: Double
+    /// A line under this many pixels high counts as small.
+    var smallLinePixels: Double
+    /// Small lines in the text before the second look.
+    var smallLines: Int
+    /// Blocks found, and those read again (the rest fell to the limits).
+    var blocksFound: Int
+    var blocks: [SmallPrintBlock]
+    /// Lines of the final text that came from the second look.
+    var linesKept: Int
+    var seconds: Double
+}
+
 /// How well the page read at one quarter turn, in the quick look that picks
 /// the way up.
 struct TurnScore: Codable {
@@ -84,8 +114,8 @@ struct TurnScore: Codable {
 
 /// What `ocr.json` holds.
 struct TextReading: Codable {
-    var version = 2
-    var engine = "Apple Vision VNRecognizeTextRequest, accurate, language correction on; readings at two sizes merged line by line"
+    var version = 3
+    var engine = "Apple Vision VNRecognizeTextRequest, accurate, language correction on; readings at two sizes merged line by line; blocks of small print read again alone"
     var revision: Int
     /// The merged text's count for the flattened picture. Its lines follow.
     /// `seconds` covers everything: the quick look, both readings, the merge.
@@ -103,6 +133,9 @@ struct TextReading: Codable {
     /// are a count of what flattening may have lost, not part of the text:
     /// the two pictures are warped differently, so their boxes do not agree.
     var plainOnly: [TextLine]?
+    /// The second look at small print. Absent before version 3, and when the
+    /// page had no small print or there was no time.
+    var smallPrint: SmallPrintLook?
 
     /// The text in reading order. Pieces on one row are joined on one line.
     var plainText: String {
@@ -117,6 +150,9 @@ struct TextReading: Codable {
         var words = String(format: "Text: %d words read, confidence %.2f", totals.words, totals.meanConfidence)
         if let passes, passes.count > 1, passes[1].linesKept > 0 {
             words += String(format: "; a second reading gave %d of %d lines", passes[1].linesKept, totals.lines)
+        }
+        if let smallPrint, smallPrint.linesKept > 0 {
+            words += String(format: "; a closer look at small print gave %d", smallPrint.linesKept)
         }
         if let other = others.first {
             words += String(format: " (%@: %d words, %.2f", other.source, other.words, other.meanConfidence)
@@ -156,12 +192,31 @@ enum TextReader {
     private static let secondReadingNeeds = 12.0
     private static let plainReadingNeeds = 10.0
 
+    // The second look at small print.
+
+    /// A line under this height is small: 30 pixels at 300 dots per inch,
+    /// a tenth of an inch, box and all. About 6 point print and under.
+    private static let smallLineInches = 0.1
+    /// No more blocks than this are read again, the fullest first.
+    private static let smallBlocksMost = 6
+    /// The second look stops starting new blocks after this many seconds.
+    private static let smallPrintBudget = 6.0
+    /// Seconds of the caller's time that must be left to begin it.
+    private static let smallPrintNeeds = 6.0
+    /// A block this much of the page is the page: reading it alone gains nothing.
+    private static let smallBlockAreaMost = 0.6
+    /// Lines join a block when no further apart than this many line heights:
+    /// up and down, and side to side.
+    private static let blockGapLinesDown = 1.0
+    private static let blockGapLinesAcross = 3.0
+
     struct PictureReading {
         var totals: TextTotals
         var lines: [TextLine]
         var revision: Int
         var passes: [TextPass]
         var orientation: [TurnScore]?
+        var smallPrint: SmallPrintLook?
     }
 
     /// Reads one picture file. Blocks; call it off the main thread. Nil if
@@ -170,9 +225,11 @@ enum TextReader {
     /// First a quick look at each quarter turn picks the way up, unless
     /// `turns` names it. Then the picture is read with care at full size and,
     /// when `secondReading` allows, again at nine tenths; the two readings are
-    /// merged line by line.
+    /// merged line by line. Last, when `smallPrintLook` allows, each block of
+    /// small print is cut out and read again alone.
     static func read(pictureAt url: URL, turns fixedTurns: Int? = nil,
-                     secondReading: () -> Bool = { true }) -> PictureReading? {
+                     secondReading: () -> Bool = { true },
+                     smallPrintLook: () -> Bool = { true }) -> PictureReading? {
         let started = ProcessInfo.processInfo.systemUptime
         let name = url.lastPathComponent
         var result: PictureReading?
@@ -209,6 +266,14 @@ enum TextReader {
                     merged = merge(merged, with: second.lines, pass: 1)
                 }
             }
+            var look: SmallPrintLook?
+            if smallPrintLook() {
+                let dpi = dotsPerInch(source, image: image)
+                let result = readSmallPrint(image, turnsClockwise: turns, lines: merged, dpi: dpi,
+                                            goOn: smallPrintLook)
+                merged = result.lines
+                look = result.look
+            }
             for index in passes.indices {
                 passes[index].linesKept = merged.filter { ($0.pass ?? 0) == index }.count
             }
@@ -217,7 +282,7 @@ enum TextReader {
             let seconds = ProcessInfo.processInfo.systemUptime - started
             let totals = makeTotals(ordered, source: name, seconds: seconds, turns: turns)
             result = PictureReading(totals: totals, lines: ordered, revision: first.revision,
-                                    passes: passes, orientation: scores)
+                                    passes: passes, orientation: scores, smallPrint: look)
         }
         return result
     }
@@ -242,7 +307,8 @@ enum TextReader {
         try? fm.removeItem(at: textURL)
 
         guard let main = read(pictureAt: captureFolder.appendingPathComponent(flattened),
-                              secondReading: { secondsLeft() > secondReadingNeeds && stillWanted() }) else {
+                              secondReading: { secondsLeft() > secondReadingNeeds && stillWanted() },
+                              smallPrintLook: { secondsLeft() > smallPrintNeeds && stillWanted() }) else {
             return nil
         }
         var others: [TextTotals] = []
@@ -253,7 +319,7 @@ enum TextReader {
             // One reading, the same way up as the flattened picture.
             if fm.fileExists(atPath: plainURL.path),
                let other = read(pictureAt: plainURL, turns: main.totals.turnsClockwise,
-                                secondReading: { false }) {
+                                secondReading: { false }, smallPrintLook: { false }) {
                 others.append(other.totals)
                 passes.append(contentsOf: other.passes.map { pass -> TextPass in
                     var counted = pass
@@ -268,7 +334,7 @@ enum TextReader {
         guard stillWanted() else { return nil }
         let reading = TextReading(revision: main.revision, totals: main.totals, others: others,
                                   lines: main.lines, passes: passes, orientation: main.orientation,
-                                  plainOnly: plainOnly)
+                                  plainOnly: plainOnly, smallPrint: main.smallPrint)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
@@ -519,6 +585,172 @@ enum TextReader {
             }
         }
         return lines
+    }
+
+    // MARK: A second look at small print
+
+    /// Dots per inch of the page: what the file says, else as if the short
+    /// side were 8.5 inches.
+    private static func dotsPerInch(_ source: CGImageSource, image: CGImage) -> Double {
+        if let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let value = properties[kCGImagePropertyDPIWidth] as? NSNumber, value.doubleValue >= 30 {
+            return value.doubleValue
+        }
+        return Double(min(image.width, image.height)) / 8.5
+    }
+
+    /// Small lines gathered into blocks. Pure: boxes in, boxes out.
+    ///
+    /// `lines` have boxes in fractions of a picture `width` by `height`
+    /// pixels. A line under `smallPixels` high is small. Small lines that lie
+    /// near each other make a block; each block is the box round its lines,
+    /// widened by one line height on every side and kept inside the picture.
+    /// Blocks come fullest first.
+    static func smallPrintBlocks(_ lines: [TextLine], width: Double, height: Double,
+                                 smallPixels: Double) -> [(box: TextBox, lines: Int)] {
+        guard width > 0, height > 0 else { return [] }
+        // Work in pixels, so "a line height" means the same both ways.
+        struct Block {
+            var minX: Double, minY: Double, maxX: Double, maxY: Double
+            var lines: Int
+            var lineHeight: Double
+        }
+        var blocks: [Block] = []
+        for line in lines {
+            let h = line.box.height * height
+            let w = line.box.width * width
+            guard h > 0, w > 0, h < smallPixels else { continue }
+            let x = line.box.x * width
+            let y = line.box.y * height
+            blocks.append(Block(minX: x, minY: y, maxX: x + w, maxY: y + h, lines: 1, lineHeight: h))
+        }
+        func near(_ a: Block, _ b: Block) -> Bool {
+            let line = max(a.lineHeight, b.lineHeight)
+            let gapDown = max(a.minY, b.minY) - min(a.maxY, b.maxY)
+            let gapAcross = max(a.minX, b.minX) - min(a.maxX, b.maxX)
+            return gapDown <= blockGapLinesDown * line && gapAcross <= blockGapLinesAcross * line
+        }
+        // Join until nothing more joins. Few lines, so the plain way will do.
+        var joined = true
+        while joined {
+            joined = false
+            var index = 0
+            while index < blocks.count {
+                var other = index + 1
+                while other < blocks.count {
+                    if near(blocks[index], blocks[other]) {
+                        let a = blocks[index], b = blocks[other]
+                        blocks[index] = Block(minX: min(a.minX, b.minX), minY: min(a.minY, b.minY),
+                                              maxX: max(a.maxX, b.maxX), maxY: max(a.maxY, b.maxY),
+                                              lines: a.lines + b.lines,
+                                              lineHeight: max(a.lineHeight, b.lineHeight))
+                        blocks.remove(at: other)
+                        joined = true
+                    } else {
+                        other += 1
+                    }
+                }
+                index += 1
+            }
+        }
+        return blocks.sorted { $0.lines > $1.lines }.map { block in
+            let margin = block.lineHeight
+            let minX = max(0, block.minX - margin), maxX = min(width, block.maxX + margin)
+            let minY = max(0, block.minY - margin), maxY = min(height, block.maxY + margin)
+            return (TextBox(x: minX / width, y: minY / height,
+                            width: (maxX - minX) / width, height: (maxY - minY) / height), block.lines)
+        }
+    }
+
+    /// Where a box of the turned picture lies in the picture as stored. Both
+    /// boxes are fractions measured from the top left. Pure.
+    ///
+    /// The turned picture is the stored one turned `turnsClockwise` quarter
+    /// turns clockwise: at one turn the stored top left lands top right.
+    static func storedBox(ofTurned box: TextBox, turnsClockwise: Int) -> TextBox {
+        switch ((turnsClockwise % 4) + 4) % 4 {
+        case 1:
+            // Turned (u, v) is stored (v, 1 − u).
+            return TextBox(x: box.y, y: 1 - box.x - box.width, width: box.height, height: box.width)
+        case 2:
+            return TextBox(x: 1 - box.x - box.width, y: 1 - box.y - box.height,
+                           width: box.width, height: box.height)
+        case 3:
+            // Turned (u, v) is stored (1 − v, u).
+            return TextBox(x: 1 - box.y - box.height, y: box.x, width: box.height, height: box.width)
+        default:
+            return box
+        }
+    }
+
+    /// A box given in fractions of a block, as a box of the whole picture.
+    /// Both measured from the top left. Pure.
+    static func pageBox(of box: TextBox, inBlock block: TextBox) -> TextBox {
+        TextBox(x: block.x + box.x * block.width, y: block.y + box.y * block.height,
+                width: box.width * block.width, height: box.height * block.height)
+    }
+
+    /// Cuts each block of small print out of the picture, reads it alone, and
+    /// merges what it gives into `lines` by the same rules as a second
+    /// reading: a line replaces the one it lies on only when Vision is surer
+    /// of it. Nothing is taken away that is not replaced.
+    ///
+    /// The block is cut from the stored pixels and handed to Vision with the
+    /// same turn, so its boxes come back as fractions of the turned block.
+    private static func readSmallPrint(_ image: CGImage, turnsClockwise: Int, lines: [TextLine],
+                                       dpi: Double, goOn: () -> Bool) -> (lines: [TextLine], look: SmallPrintLook?) {
+        let started = ProcessInfo.processInfo.systemUptime
+        let odd = ((turnsClockwise % 2) + 2) % 2 == 1
+        let turnedWidth = Double(odd ? image.height : image.width)
+        let turnedHeight = Double(odd ? image.width : image.height)
+        let smallPixels = smallLineInches * dpi
+        let found = smallPrintBlocks(lines, width: turnedWidth, height: turnedHeight, smallPixels: smallPixels)
+        guard !found.isEmpty else { return (lines, nil) }
+        let smallLines = found.reduce(0) { $0 + $1.lines }
+
+        var merged = lines
+        var done: [SmallPrintBlock] = []
+        for block in found {
+            if done.count >= smallBlocksMost { break }
+            if ProcessInfo.processInfo.systemUptime - started > smallPrintBudget || !goOn() { break }
+            if area(block.box) > smallBlockAreaMost { continue }
+            autoreleasepool {
+                let blockStarted = ProcessInfo.processInfo.systemUptime
+                let stored = storedBox(ofTurned: block.box, turnsClockwise: turnsClockwise)
+                // Whole pixels, a little outward, inside the picture.
+                let left = max(0, (stored.x * Double(image.width)).rounded(.down))
+                let top = max(0, (stored.y * Double(image.height)).rounded(.down))
+                let right = min(Double(image.width), ((stored.x + stored.width) * Double(image.width)).rounded(.up))
+                let bottom = min(Double(image.height), ((stored.y + stored.height) * Double(image.height)).rounded(.up))
+                guard right - left >= 16, bottom - top >= 16,
+                      let piece = image.cropping(to: CGRect(x: left, y: top, width: right - left, height: bottom - top)),
+                      let read = recognise(piece, turnsClockwise: turnsClockwise, careful: true) else { return }
+                // The block as it was really cut, back in the turned picture.
+                let cutStored = TextBox(x: left / Double(image.width), y: top / Double(image.height),
+                                        width: (right - left) / Double(image.width),
+                                        height: (bottom - top) / Double(image.height))
+                let cut = storedBox(ofTurned: cutStored, turnsClockwise: (4 - ((turnsClockwise % 4) + 4) % 4) % 4)
+                var fresh: [TextLine] = []
+                for line in read.lines {
+                    // A line against the top or bottom of the cut may be half
+                    // a line. Leave it, unless the cut ends at the page's edge.
+                    let touchesTop = line.box.y < 0.01 && cut.y > 0.001
+                    let touchesBottom = line.box.y + line.box.height > 0.99 && cut.y + cut.height < 0.999
+                    if touchesTop || touchesBottom { continue }
+                    var placed = line
+                    placed.box = pageBox(of: line.box, inBlock: cut)
+                    fresh.append(placed)
+                }
+                merged = merge(merged, with: fresh, pass: 2)
+                done.append(SmallPrintBlock(box: cut, linesBefore: block.lines, linesRead: read.lines.count,
+                                            seconds: ProcessInfo.processInfo.systemUptime - blockStarted))
+            }
+        }
+        let look = SmallPrintLook(dpi: dpi, smallLinePixels: smallPixels, smallLines: smallLines,
+                                  blocksFound: found.count, blocks: done,
+                                  linesKept: merged.filter { $0.pass == 2 }.count,
+                                  seconds: ProcessInfo.processInfo.systemUptime - started)
+        return (merged, look)
     }
 
     // MARK: Counting
