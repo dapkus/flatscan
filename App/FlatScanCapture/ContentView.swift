@@ -184,9 +184,10 @@ struct ContentView: View {
     private var captureScreen: some View {
         VStack(spacing: 8) {
             preview
-                .aspectRatio(3.0 / 4.0, contentMode: .fit)
-                .frame(maxWidth: .infinity)
-                .background(Color.black)
+                // These two lie on the picture itself, so they are laid over
+                // it before it is fitted: the picture is 3:4 and narrower than
+                // the black band it sits in. (Build 31 laid them over the whole
+                // band, which stretched the outline and the held frame sideways.)
                 .overlay {
                     // The last frame of a scan, held while its ending shows.
                     if let frozen = model.frozenFrame {
@@ -198,6 +199,11 @@ struct ContentView: View {
                 .overlay {
                     if scanFeedback, model.showOutline { pageOutline }
                 }
+                .aspectRatio(3.0 / 4.0, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .background(Color.black)
+                // The camera view takes the room; the settings below scroll.
+                .layoutPriority(1)
                 .overlay(alignment: .center) {
                     // The cross marks where the Details' depth is read; a scan
                     // that ends itself has no use for it.
