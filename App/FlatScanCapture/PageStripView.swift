@@ -138,9 +138,11 @@ struct PageStripView: View {
     }
 }
 
-/// One page of a document: the result screen, with what can be done to the
-/// page under it.
+/// The pages of a document, one screen each: swipe sideways, or use the
+/// arrows, to go between them. What can be done to the page on screen sits
+/// under it.
 struct PageSheet: View {
+    /// The document, and the page to open on.
     let target: PageTarget
     /// Runs after Rescan is chosen and this screen has closed.
     let onRescan: () -> Void
@@ -149,14 +151,41 @@ struct PageSheet: View {
     @EnvironmentObject private var documents: DocumentSession
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingDelete = false
+    /// The page on screen.
+    @State private var pageID: String
+    /// Where the page on screen sat, so that when it is deleted its
+    /// neighbour takes its place.
+    @State private var lastIndex = 0
+
+    init(target: PageTarget, onRescan: @escaping () -> Void) {
+        self.target = target
+        self.onRescan = onRescan
+        _pageID = State(initialValue: target.pageID)
+    }
 
     var body: some View {
-        if let page = documents.page(target), let number = documents.pageNumber(target),
-           let count = documents.document(target.documentID)?.pages.count {
-            content(page)
-                .safeAreaInset(edge: .bottom) { bar(page, number: number, count: count) }
+        if let pages = documents.document(target.documentID)?.pages, !pages.isEmpty {
+            let index = pages.firstIndex { $0.id == pageID } ?? min(lastIndex, pages.count - 1)
+            TabView(selection: $pageID) {
+                ForEach(pages) { page in
+                    content(page)
+                        .tag(page.id)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .safeAreaInset(edge: .bottom) { bar(pages, index: index) }
+            .onAppear { lastIndex = index }
+            .onChange(of: pageID) { _, id in
+                if let at = pages.firstIndex(where: { $0.id == id }) { lastIndex = at }
+            }
+            .onChange(of: pages.map(\.id)) { _, ids in
+                // The page on screen was deleted: show the one that took its place.
+                if !ids.isEmpty, !ids.contains(pageID) {
+                    pageID = ids[min(lastIndex, ids.count - 1)]
+                }
+            }
         } else {
-            // The page was deleted.
+            // The last page was deleted, or the document.
             Color.clear.onAppear { dismiss() }
         }
     }
@@ -182,34 +211,37 @@ struct PageSheet: View {
         }
     }
 
-    private func bar(_ page: DocumentPage, number: Int, count: Int) -> some View {
-        VStack(spacing: 6) {
-            Text("Page \(number) of \(count): \(page.stateWords)")
+    private func bar(_ pages: [DocumentPage], index: Int) -> some View {
+        let page = pages[index]
+        let number = index + 1
+        let shown = PageTarget(documentID: target.documentID, pageID: page.id)
+        return VStack(spacing: 6) {
+            Text("Page \(number) of \(pages.count): \(page.stateWords)")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             HStack {
                 Button("Rescan") {
                     documents.open(target.documentID)
-                    documents.rescanTarget = target
+                    documents.rescanTarget = shown
                     dismiss()
                     onRescan()
                 }
                 .accessibilityHint("The next scan replaces this page")
                 Spacer()
                 Button {
-                    documents.movePage(target, by: -1)
+                    withAnimation { pageID = pages[index - 1].id }
                 } label: {
-                    Image(systemName: "arrow.left")
+                    Image(systemName: "chevron.left")
                 }
-                .disabled(number <= 1)
-                .accessibilityLabel("Move page earlier")
+                .disabled(index == 0)
+                .accessibilityLabel("Previous page")
                 Button {
-                    documents.movePage(target, by: 1)
+                    withAnimation { pageID = pages[index + 1].id }
                 } label: {
-                    Image(systemName: "arrow.right")
+                    Image(systemName: "chevron.right")
                 }
-                .disabled(number >= count)
-                .accessibilityLabel("Move page later")
+                .disabled(index == pages.count - 1)
+                .accessibilityLabel("Next page")
                 Spacer()
                 Button("Delete", role: .destructive) { confirmingDelete = true }
             }
@@ -220,10 +252,8 @@ struct PageSheet: View {
         .background(.bar)
         .confirmationDialog("Delete page \(number) from the document?", isPresented: $confirmingDelete,
                             titleVisibility: .visible) {
-            Button("Delete page", role: .destructive) {
-                documents.deletePage(target)
-                dismiss()
-            }
+            // The next page, or else the one before, takes its place.
+            Button("Delete page", role: .destructive) { documents.deletePage(shown) }
         }
     }
 }

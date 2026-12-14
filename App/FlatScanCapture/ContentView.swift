@@ -40,7 +40,7 @@ struct ContentView: View {
             CapturesView()
                 .environmentObject(model)
         }
-        .sheet(item: $model.presentedFlatten) { target in
+        .fullScreenCover(item: $model.presentedFlatten) { target in
             FlattenResultView(captureFolder: target.folder)
                 .environmentObject(model)
         }
@@ -72,7 +72,7 @@ struct ContentView: View {
                 .environmentObject(model)
                 .environmentObject(documents)
         }
-        .sheet(item: $openedPage) { target in
+        .fullScreenCover(item: $openedPage) { target in
             PageSheet(target: target, onRescan: {})
                 .environmentObject(model)
                 .environmentObject(documents)
@@ -934,7 +934,7 @@ struct CapturesView: View {
             .sheet(item: $sharedZip) { zip in
                 ActivityView(items: [zip.url])
             }
-            .sheet(item: $openedFlatten) { target in
+            .fullScreenCover(item: $openedFlatten) { target in
                 FlattenResultView(captureFolder: target.folder)
                     .environmentObject(model)
             }
