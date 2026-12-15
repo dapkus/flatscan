@@ -192,6 +192,14 @@ The app also writes these. Readers may use them but must not need them.
   Pages can be inserted before or after others, moved and deleted later,
   so `page` may be stale; the document's own manifest (its ordered list of
   pages) says the order.
+- Top level (ARKit): `light`, ARKit's light estimate over the recorded depth
+  frames: `ambientIntensity` (median, lumens), `ambientIntensityMin` and
+  `ambientIntensityMax`, `ambientColorTemperature` (median, kelvin) and
+  `frames`. Each still also carries `exposureOffset` (EV) beside its
+  `exposureDuration` and `iso`. Top level: `lightLabel`, the person's word for
+  the lighting (Manual mode's Light picker: Window, Ceiling lights, Overhead
+  single, Desk lamp, Dim, Mixed), absent when not said. Both are for
+  evaluation only; the flattener reads neither. Old captures lack them.
 - Top level (ARKit): `sheetCondition`, how crumpled the sheet looked while
   scanning (FlattenKit's `SheetCondition`). Up to 10 frames, at least 0.1 s
   apart, are measured on the 640-wide preview and the depth map; the values

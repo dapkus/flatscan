@@ -194,6 +194,8 @@ struct StillRecord: Codable {
     var sharpness: StillSharpnessRecord?
     var lensPosition: Double?
     var iso: Double?
+    /// ARKit: the camera's exposure offset (EV) when the photo was taken, if known.
+    var exposureOffset: Double?
     /// ARKit, in a scan: distance to the page when the photo came (the depth
     /// map's median), and the photo's pixels to the millimeter of paper there.
     var distanceMeters: Double?
@@ -363,6 +365,35 @@ struct SheetConditionRecord: Codable {
     var medianOf: Int
 }
 
+/// Extra, non-core block: ARKit's light estimate over the frames of a scan.
+/// Recorded only; nothing acts on it. The photo's own exposure facts are on
+/// each still (`exposureDuration`, `iso`, `exposureOffset`).
+struct LightRecord: Codable {
+    /// Median ambient intensity over the frames, lumens, and its extremes.
+    var ambientIntensity: Double
+    var ambientIntensityMin: Double
+    var ambientIntensityMax: Double
+    /// Median ambient colour temperature over the frames, kelvin.
+    var ambientColorTemperature: Double
+    /// Frames the numbers are over.
+    var frames: Int
+
+    /// From per-frame estimates; nil when there were none.
+    static func summarize(intensities: [Double], temperatures: [Double]) -> LightRecord? {
+        guard !intensities.isEmpty, intensities.count == temperatures.count else { return nil }
+        func median(_ values: [Double]) -> Double {
+            let s = values.sorted()
+            let n = s.count
+            return n % 2 == 1 ? s[n / 2] : (s[n / 2 - 1] + s[n / 2]) / 2
+        }
+        return LightRecord(ambientIntensity: median(intensities),
+                           ambientIntensityMin: intensities.min() ?? 0,
+                           ambientIntensityMax: intensities.max() ?? 0,
+                           ambientColorTemperature: median(temperatures),
+                           frames: intensities.count)
+    }
+}
+
 /// Extra, non-core block recording how the capture was taken.
 struct CaptureSettingsRecord: Codable {
     var burstSeconds: Double?
@@ -429,6 +460,14 @@ struct CaptureManifest: Codable {
     /// ARKit captures: how crumpled the sheet looked (see SheetConditionRecord).
     var sheetCondition: SheetConditionRecord? = nil
 
+    /// ARKit captures: the light as ARKit estimated it over the scan (see
+    /// LightRecord). Recorded only; the flattener does not read it.
+    var light: LightRecord? = nil
+
+    /// What the person said the lighting was (Manual mode's Light picker).
+    /// For evaluation only: the flattener never reads it. Nil when not said.
+    var lightLabel: String? = nil
+
     /// The document this scan was a page of, if any. Ids only; the flattener
     /// does not read it.
     var document: CaptureDocumentRef? = nil
@@ -493,6 +532,7 @@ final class CaptureWriter {
          label: String,
          notes: String,
          paper: String? = nil,
+         lightLabel: String? = nil,
          deviceModel: String,
          systemVersion: String,
          settings: CaptureSettingsRecord?,
@@ -540,6 +580,7 @@ final class CaptureWriter {
             warnings: nil,
             depthEncoding: CaptureFormat.depthEncoding,
             paper: paper)
+        self.manifest.lightLabel = lightLabel
     }
 
     /// - Parameters:
@@ -626,6 +667,14 @@ final class CaptureWriter {
         queue.async {
             guard !self.finished else { return }
             self.manifest.sheetCondition = record
+        }
+    }
+
+    /// Stores the light estimate over the scan. Call before `finish`.
+    func setLight(_ record: LightRecord) {
+        queue.async {
+            guard !self.finished else { return }
+            self.manifest.light = record
         }
     }
 

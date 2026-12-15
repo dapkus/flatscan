@@ -69,6 +69,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var mode: CaptureMode = .arkit
     @Published var label = "flat"
     @Published var notes = ""
+    /// Manual mode's optional lighting label ("None" leaves it out). For
+    /// evaluation only: written into the capture, never given to the flattener.
+    static let lights = ["None", "Window", "Ceiling lights", "Overhead single", "Desk lamp", "Dim", "Mixed"]
+    @Published var lightLabel = "None"
     /// The paper's size. "auto" leaves it to the flattener, which names the paper from
     /// the page's shape. Any other choice is the person's word, kept between launches
     /// and written into the capture as the answer key for the measured size.
@@ -478,6 +482,7 @@ final class AppModel: ObservableObject {
                 label: label,
                 notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
                 paper: paper == "auto" ? nil : paper,
+                lightLabel: scanMode == .manual && lightLabel != "None" ? lightLabel : nil,
                 deviceModel: DeviceInfo.modelIdentifier,
                 systemVersion: DeviceInfo.systemVersion,
                 settings: settings)
