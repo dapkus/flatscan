@@ -109,7 +109,7 @@ public struct CreaseWitnessOptions {
     public var printSlackMM = 0.03
     /// No strip of the picture is drawn more than this share wider across a crease than
     /// the net alone would draw it (see `measureCreases`): a cusp never opens a gap.
-    public var mostStretch = 0.08
+    public var mostStretch = 0.5
     /// The share taken of what the net's own bend under a cusp adds to its paper (see `measureCreases`).
     public var netTurn = 1.0
     /// A crease more than this from square to the paper's sides (ds/dt) is believed
