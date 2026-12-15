@@ -1280,6 +1280,7 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
     }
     // Asked before the light is evened: that step changes what lies outside the page.
     var offPhoto = false
+    var tableInside: [[Bool]] = []
     if let so = straighten, let t = trim, let b = background {
         offPhoto = outlineRunsOffPhoto(image, trim: t, background: b, pixelsPerMeter: work.pixelsPerMeter,
                                        share: so.offPhotoShare)
@@ -1297,6 +1298,11 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
     // and the fill's colour afterwards.
     var rim: [Int] = []
     if let t = trim, whiteOutside { rim = cleanRim(&image, trim: t, pixelsPerMeter: work.pixelsPerMeter, options: trimOptions) }
+    // Table the rim's cleaning left just inside the edge, before the light is evened.
+    if let so = straighten, let t = trim {
+        tableInside = tableInsideEdge(image, trim: t, look: so.tableLook * work.pixelsPerMeter,
+                                      pixelsPerMeter: work.pixelsPerMeter)
+    }
     if let so = shading {
         let folds = creaseS.map { (px($0, 0), px($0, 0.1)) }
         done.shading = evenShading(&image, page: quad, creases: folds, pixelsPerMeter: work.pixelsPerMeter,
@@ -1405,7 +1411,8 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
                     } else {
                         let px = Double(max(0, padL)), py = Double(max(0, padT))
                         let plan = planEdgeStraightening(trim: t, toPicture: h, corners: to.map { Vec2($0.x + px, $0.y + py) },
-                                                         pixelsPerMeter: work.pixelsPerMeter, options: so)
+                                                         pixelsPerMeter: work.pixelsPerMeter, tableInside: tableInside,
+                                                         options: so)
                         shift = plan.field
                         done.straightened = plan.report
                     }

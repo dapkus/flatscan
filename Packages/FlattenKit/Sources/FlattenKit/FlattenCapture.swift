@@ -1082,7 +1082,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         edgeStraighten = done.straightened
         if let r = done.straightened {
             edgeLog.append(r.applied
-                ? String(format: "sides straightened: %d of 4, wander %.2f mm to %.2f mm, largest shift %.2f mm; outline %.2f mm to %.2f mm", r.sides, r.wanderMM, r.leftMM, r.peakMoveMM, r.outlineMM, r.outlineLeftMM)
+                ? String(format: "sides straightened: %d of 4, wander %.2f mm to %.2f mm, largest shift %.2f mm; outline %.2f mm to %.2f mm; %d stations held by table", r.sides, r.wanderMM, r.leftMM, r.peakMoveMM, r.outlineMM, r.outlineLeftMM, r.heldStations)
                 : "sides not straightened: \(r.why)")
         }
         if let r = done.shading {

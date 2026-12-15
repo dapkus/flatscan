@@ -109,6 +109,53 @@ final class EdgeStraightenTests: XCTestCase {
         XCTAssertEqual(same, plain)
     }
 
+    /// Table left just inside the trimmed edge (a notch the trim did not follow) is seen,
+    /// and that stretch of the side is not moved: moving it would spread the table along
+    /// the side. The rest of the page is measured and moved as before.
+    func testTableJustInsideTheEdgeHoldsThatStretch() throws {
+        let m = Int((0.012 * ppm).rounded())
+        let w = Int((0.2 * ppm).rounded()) + 2 * m, h = Int((0.15 * ppm).rounded()) + 2 * m
+        var im = RGB8Image(width: w, height: h, fill: wood)
+        let notch = (Int((0.05 * ppm).rounded()) + m)..<(Int((0.07 * ppm).rounded()) + m)
+        for y in m..<(h - m) {
+            for x in m..<(w - m) {
+                let inNotch = notch.contains(x) && y < m + Int((0.002 * ppm).rounded())
+                im.setPixel(x, y, inNotch ? wood : paper)
+            }
+        }
+        let quad = [Vec2(Double(m), Double(m)), Vec2(Double(w - m), Double(m)),
+                    Vec2(Double(w - m), Double(h - m)), Vec2(Double(m), Double(h - m))]
+        // The outline's straight sides, as when the trim sees no clear edge.
+        var o = TrimOptions(); o.minValidShare = 2
+        var trim = try XCTUnwrap(findPageTrim(im, page: quad, pixelsPerMeter: ppm, options: o))
+        let inside = tableInsideEdge(im, trim: trim, look: 0.003 * ppm, pixelsPerMeter: ppm)
+        let top = trim.sides[0]
+        for (j, held) in inside[0].enumerated() {
+            let x = top.a.x + top.d.x * Double(j) * top.spacing
+            if x > Double(notch.lowerBound + 3), x < Double(notch.upperBound - 3) { XCTAssertTrue(held, "station at x \(x)") }
+            if x < Double(notch.lowerBound - 10) || x > Double(notch.upperBound + 10) { XCTAssertFalse(held, "station at x \(x)") }
+        }
+        // Nothing on a side with no table inside, away from its ends (there the next
+        // side's edge is read).
+        let right = inside[1]
+        XCTAssertFalse(right[(right.count / 20)..<(right.count - right.count / 20)].contains(true))
+        // A top side that waves by a millimetre: moved, unless table holds all of it.
+        let n = top.offsets.count
+        trim.sides[0].offsets = (0..<n).map { -0.001 * ppm * (1 + sin(Double($0) * 0.3)) / 2 }
+        trim.sides[0].found = n
+        let identity = [1.0, 0, 0, 0, 1, 0, 0, 0, 1]
+        let free = planEdgeStraightening(trim: trim, toPicture: identity, corners: quad, pixelsPerMeter: ppm,
+                                         options: EdgeStraightenOptions())
+        var all = inside
+        all[0] = [Bool](repeating: true, count: n)
+        let held = planEdgeStraightening(trim: trim, toPicture: identity, corners: quad, pixelsPerMeter: ppm,
+                                         tableInside: all, options: EdgeStraightenOptions())
+        XCTAssertGreaterThan(free.report.sides, held.report.sides)
+        XCTAssertEqual(free.report.outlineMM, held.report.outlineMM, accuracy: 1e-9)
+        XCTAssertEqual(held.report.outlineLeftMM, held.report.outlineMM, accuracy: 1e-9)
+        XCTAssertGreaterThan(held.report.heldStations, n / 2)
+    }
+
     func testTheShiftIsLimitedFadesOutAndNeverFolds() {
         let o = EdgeStraightenOptions()
         // An edge that bows 6 mm into the page over 100 mm of a 250 mm side.
