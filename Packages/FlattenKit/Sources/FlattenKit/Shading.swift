@@ -381,6 +381,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     let room = options.softWhite ? 254.5 - white : 0
     let flat = field.flatMap { $0 }
     let foldCount = folds.count
+    let foldLines = folds, sideLines = sides
     flat.withUnsafeBufferPointer { fld in
         image.pixels.withUnsafeMutableBufferPointer { px in
             @inline(__always) func light(_ p: Int, _ c00: Int, _ c10: Int, _ c01: Int, _ c11: Int,
@@ -390,49 +391,52 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                 let bot = fld[o + c01 * 3] * (1 - ax) + fld[o + c11 * 3] * ax
                 return top * (1 - ay) + bot * ay
             }
-            for y in 0..<h {
-                let fy = Double(y)
-                let gyf = min(max(fy / cell - 0.5, 0), Double(gh - 1))
-                let gy0 = min(gh - 1, Int(gyf)), gy1 = min(gh - 1, gy0 + 1)
-                let ay = gyf - Double(gy0)
-                for x in 0..<w {
-                    let fx = Double(x)
-                    var inside = true
-                    for s in sides where s.a * fx + s.b * fy + s.c < -0.5 - applyBeyond { inside = false; break }
-                    guard inside else { continue }
-                    var panel = 0
-                    var nearDist = Double.infinity
-                    var nearFold = -1
-                    for j in 0..<foldCount {
-                        let f = folds[j]
-                        let d = f.a * fx + f.b * fy + f.c
-                        if d > 0 { panel += 1 }
-                        if abs(d) < abs(nearDist) { nearDist = d; nearFold = j }
-                    }
-                    let gxf = min(max(fx / cell - 0.5, 0), Double(gw - 1))
-                    let gx0 = min(gw - 1, Int(gxf)), gx1 = min(gw - 1, gx0 + 1)
-                    let ax = gxf - Double(gx0)
-                    let c00 = gy0 * gw + gx0, c10 = gy0 * gw + gx1, c01 = gy1 * gw + gx0, c11 = gy1 * gw + gx1
-                    let i = (y * w + x) * 3
-                    // Across a crease: from the panel before it to the panel after it.
-                    var mix = -1.0
-                    if nearFold >= 0, abs(nearDist) < blend {
-                        let u = (nearDist + blend) / (2 * blend)
-                        mix = u * u * (3 - 2 * u)
-                    }
-                    for ch in 0..<3 {
-                        var l: Double
-                        if mix >= 0 {
-                            l = light(nearFold, c00, c10, c01, c11, ax, ay, ch) * (1 - mix)
-                                + light(nearFold + 1, c00, c10, c01, c11, ax, ay, ch) * mix
-                        } else {
-                            l = light(panel, c00, c10, c01, c11, ax, ay, ch)
+            // Every pixel is divided alone, in place: the rows run in bands at once.
+            concurrentBands(h) { rows in
+                for y in rows {
+                    let fy = Double(y)
+                    let gyf = min(max(fy / cell - 0.5, 0), Double(gh - 1))
+                    let gy0 = min(gh - 1, Int(gyf)), gy1 = min(gh - 1, gy0 + 1)
+                    let ay = gyf - Double(gy0)
+                    for x in 0..<w {
+                        let fx = Double(x)
+                        var inside = true
+                        for s in sideLines where s.a * fx + s.b * fy + s.c < -0.5 - applyBeyond { inside = false; break }
+                        guard inside else { continue }
+                        var panel = 0
+                        var nearDist = Double.infinity
+                        var nearFold = -1
+                        for j in 0..<foldCount {
+                            let f = foldLines[j]
+                            let d = f.a * fx + f.b * fy + f.c
+                            if d > 0 { panel += 1 }
+                            if abs(d) < abs(nearDist) { nearDist = d; nearFold = j }
                         }
-                        l = max(l, 1)
-                        let gain = min(options.maxGain, max(options.minGain, white / l))
-                        var v = Double(px[i + ch]) * gain
-                        if v > white, room > 0 { v = white + room * (1 - exp((white - v) / room)) }
-                        px[i + ch] = v >= 255 ? 255 : UInt8(v + 0.5)
+                        let gxf = min(max(fx / cell - 0.5, 0), Double(gw - 1))
+                        let gx0 = min(gw - 1, Int(gxf)), gx1 = min(gw - 1, gx0 + 1)
+                        let ax = gxf - Double(gx0)
+                        let c00 = gy0 * gw + gx0, c10 = gy0 * gw + gx1, c01 = gy1 * gw + gx0, c11 = gy1 * gw + gx1
+                        let i = (y * w + x) * 3
+                        // Across a crease: from the panel before it to the panel after it.
+                        var mix = -1.0
+                        if nearFold >= 0, abs(nearDist) < blend {
+                            let u = (nearDist + blend) / (2 * blend)
+                            mix = u * u * (3 - 2 * u)
+                        }
+                        for ch in 0..<3 {
+                            var l: Double
+                            if mix >= 0 {
+                                l = light(nearFold, c00, c10, c01, c11, ax, ay, ch) * (1 - mix)
+                                    + light(nearFold + 1, c00, c10, c01, c11, ax, ay, ch) * mix
+                            } else {
+                                l = light(panel, c00, c10, c01, c11, ax, ay, ch)
+                            }
+                            l = max(l, 1)
+                            let gain = min(options.maxGain, max(options.minGain, white / l))
+                            var v = Double(px[i + ch]) * gain
+                            if v > white, room > 0 { v = white + room * (1 - exp((white - v) / room)) }
+                            px[i + ch] = v >= 255 ? 255 : UInt8(v + 0.5)
+                        }
                     }
                 }
             }

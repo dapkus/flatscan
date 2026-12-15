@@ -1105,7 +1105,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                             shown.length * 100, shown.width * 100, dpi, options.dpi))
     }
     var flattened = sheet.map {
-        flattenImage(mesh: $0.mesh, layout: layout, still: image, intrinsics: k, worldToCamera: w2c, background: options.background)
+        flattenImageInBands(mesh: $0.mesh, layout: layout, still: image, intrinsics: k, worldToCamera: w2c, background: options.background)
     } ?? flattenImage(model: model, layout: layout, still: image, intrinsics: k, worldToCamera: w2c,
                       background: options.background)
     // A curled-up corner or a lifted edge can bow out past the outline further than the
@@ -1135,7 +1135,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                 layout = makeFlattenLayout(model: model, bounds: shown, dpi: dpi, margin: workMargin,
                                            intrinsics: k, worldToCamera: w2c, rotation: turn)
                 flattened = sheet.map {
-                    flattenImage(mesh: $0.mesh, layout: layout, still: image, intrinsics: k, worldToCamera: w2c, background: options.background)
+                    flattenImageInBands(mesh: $0.mesh, layout: layout, still: image, intrinsics: k, worldToCamera: w2c, background: options.background)
                 } ?? flattenImage(model: model, layout: layout, still: image, intrinsics: k, worldToCamera: w2c,
                                   background: options.background)
                 edgeLog.append("trim: the paper runs past the picture on \(sidesCut) side\(sidesCut == 1 ? "" : "s") (a curled or lifted edge); the picture was made again with \(Int(more * 1000)) mm more room there")
