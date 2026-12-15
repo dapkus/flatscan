@@ -937,6 +937,42 @@ struct ContentView: View {
         .lineLimit(1)
     }
 
+    /// Manual mode's version of the same caption, under Captures: the
+    /// captures flattened this session, by the same mark rule.
+    @ViewBuilder
+    private var manualProgressMark: some View {
+        let names = Set(model.captures.map(\.name))
+        let marks = model.manualMarks.filter { names.contains($0.key) }
+        let waiting = model.flattenPending
+        Group {
+            if !marks.isEmpty {
+                Button { showingCaptures = true } label: {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(marks.values.contains(.poor) ? Color.red : Color.orange)
+                            .frame(width: 8, height: 8)
+                        Text("\(marks.count) to check")
+                    }
+                }
+                .accessibilityLabel(marks.count == 1 ? "1 capture to check" : "\(marks.count) captures to check")
+                .accessibilityHint("Opens the captures")
+            } else if waiting > 0 {
+                HStack(spacing: 4) {
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text("\(waiting) processing")
+                }
+                .foregroundStyle(.secondary)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(waiting == 1 ? "1 capture processing" : "\(waiting) captures processing")
+            } else {
+                Text(" ").accessibilityHidden(true)
+            }
+        }
+        .font(.caption)
+        .lineLimit(1)
+    }
+
     private var shutterRow: some View {
         HStack {
             // Scan mode makes documents; Manual mode is the test harness and
@@ -948,7 +984,10 @@ struct ContentView: View {
                         scanProgressMark
                     }
                 } else {
-                    Button("Captures (\(model.captures.count))") { showingCaptures = true }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Button("Captures (\(model.captures.count))") { showingCaptures = true }
+                        manualProgressMark
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

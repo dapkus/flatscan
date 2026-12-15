@@ -235,6 +235,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var flatteningName: String?
     /// Goes up each time a flattening ends, so an open result screen reloads.
     @Published private(set) var flattenGeneration = 0
+    /// Manual-mode captures flattened this session that deserve a look: the
+    /// same mark a Scan page gets (DocumentPage.flag), by capture name.
+    @Published private(set) var manualMarks: [String: PageFlag] = [:]
+
     private static let flattenAfterCaptureKey = "flattenAfterCapture"
     /// Pages waiting for the flattener, the one in work included.
     @Published private(set) var flattenPending = 0
@@ -764,6 +768,17 @@ final class AppModel: ObservableObject {
             // If the capture is a page of a document, the page learns of it.
             self.documents.pageFlattened(capture: name, verdict: verdict, succeeded: succeeded,
                                          mark: mark, markReason: markReason)
+            // A capture that is no page of a document is a Manual-mode one:
+            // it gets the page rule's mark, shown by the Captures button.
+            if !self.documents.documents.contains(where: { $0.pages.contains { $0.capture == name } }) {
+                var page = DocumentPage(id: name, capture: name)
+                page.state = succeeded ? .done : .failed
+                page.verdict = verdict
+                page.mark = mark
+                page.markReason = markReason
+                let level = page.flag.level
+                if level == .none { self.manualMarks[name] = nil } else { self.manualMarks[name] = level }
+            }
             self.flattenGeneration += 1
             if copyAfter {
                 self.deliver(captureFolder: captureFolder)
