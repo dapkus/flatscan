@@ -233,6 +233,11 @@ struct ContentView: View {
         if lines.isEmpty {
             lines.append("FlatScan has nothing it can safely remove. The newest \(Storage.keepNewestRaw) scans are always kept whole.")
         }
+        if plan.unreadableDocuments == 1 {
+            lines.append("One document could not be read; its scans are kept.")
+        } else if plan.unreadableDocuments > 1 {
+            lines.append("\(plan.unreadableDocuments) documents could not be read; their scans are kept.")
+        }
         if plan.waitingCount > 0 {
             lines.append("\(plan.waitingCount) scan(s) are still waiting to upload (\(Storage.text(plan.waitingBytes))) and are left alone.")
         }

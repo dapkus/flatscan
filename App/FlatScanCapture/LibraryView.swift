@@ -17,6 +17,8 @@ struct LibraryView: View {
     @State private var working = false
     @State private var note: String?
     @State private var toShare: ExportFiles?
+    /// Document folders that cannot be read, shown greyed and never deleted here.
+    @State private var unreadable: [String] = []
 
     private var selecting: Bool { editMode.isEditing }
 
@@ -30,7 +32,7 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if documents.documents.isEmpty {
+                if documents.documents.isEmpty && unreadable.isEmpty {
                     Text("No documents yet. Scan a page in Scan mode and it starts one.")
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
@@ -45,6 +47,16 @@ struct LibraryView: View {
                                 Button("Delete", role: .destructive) { deleting = document }
                             }
                         }
+                        ForEach(unreadable, id: \.self) { folder in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Can't open — made by a newer version?")
+                                Text(folder)
+                                    .font(.caption.monospaced())
+                            }
+                            .foregroundStyle(.secondary)
+                            .selectionDisabled()
+                            .accessibilityElement(children: .combine)
+                        }
                     }
                     .environment(\.editMode, $editMode)
                     .safeAreaInset(edge: .bottom) {
@@ -52,6 +64,7 @@ struct LibraryView: View {
                     }
                 }
             }
+            .onAppear { unreadable = DocumentStore.unreadableFolders() }
             .navigationTitle(selecting && !selection.isEmpty ? "\(selection.count) selected" : "Documents")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { id in
