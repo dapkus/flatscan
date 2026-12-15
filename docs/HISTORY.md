@@ -727,3 +727,11 @@ four captures to 0.2 degrees.
   0.04 mm of placement on these six and nothing clear in steps. Kept: the
   option, and a test with a twisted panel that shows the fault.
 
+
+## Removed ideas
+
+- **2026-12-15: "Iron out wrinkles" (UVDoc).** The experimental switch, `Ironing.swift`,
+  the app's `Ironer.swift`, the 15.8 MB model and its licence notes are gone. It was
+  off by default and never beat our own picture by reading ("a wash"); its keep rule
+  (12 or more lines, spread under 0.6 of ours) is in the text above. Remove-only commit:
+  revert it to get the code and weights back.

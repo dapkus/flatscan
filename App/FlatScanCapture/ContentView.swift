@@ -934,7 +934,6 @@ struct ContentView: View {
     private var manualAfterRows: some View {
             Toggle("Flatten after capture", isOn: $model.flattenAfterCapture)
             Toggle("Sharpen creases from all photos (experimental, slower)", isOn: $model.finePass)
-            Toggle("Iron out wrinkles (experimental)", isOn: $model.ironWrinkles)
 
             copyFolderRow
 

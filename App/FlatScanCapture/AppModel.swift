@@ -231,11 +231,6 @@ final class AppModel: ObservableObject {
     @Published var finePass: Bool = UserDefaults.standard.bool(forKey: "finePass") {
         didSet { UserDefaults.standard.set(finePass, forKey: "finePass") }
     }
-    /// Experimental: let a model iron out leftover wrinkles; its picture is used only
-    /// when the print comes out straighter. Read by the flattener from UserDefaults.
-    @Published var ironWrinkles: Bool = UserDefaults.standard.bool(forKey: "ironWrinkles") {
-        didSet { UserDefaults.standard.set(ironWrinkles, forKey: "ironWrinkles") }
-    }
     @Published var flattenAfterCapture: Bool {
         didSet { UserDefaults.standard.set(flattenAfterCapture, forKey: AppModel.flattenAfterCaptureKey) }
     }

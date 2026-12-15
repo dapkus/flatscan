@@ -104,9 +104,8 @@ The results are saved in the capture folder: `flattened.jpg`, `plain.jpg`,
 way up is stored turned upright; `ocr.json` says by how much (`turnedBy`).
 The photos as taken are never changed.
 
-Two options are off by default, in Settings under Manual: "Sharpen creases
-from all photos (experimental, slower)" and "Iron out wrinkles
-(experimental)". What each does is in DEVELOPING.md.
+One option is off by default, in Settings under Manual: "Sharpen creases
+from all photos (experimental, slower)". What it does is in DEVELOPING.md.
 
 What it cannot do yet (the numbers are in PLAN.md): crumpled paper is not
 flattened well, paper is lost at creases, and the page's size is not yet

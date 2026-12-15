@@ -194,7 +194,7 @@ screen of a single capture does show flattened, plain and photo).
 
 *Built so far, of v3:* page orientation is detected and the page stood
 upright. An experimental step for irregular pages exists (a net over the
-sheet, and the optional UVDoc model), but crumpled paper is not yet
+sheet), but crumpled paper is not yet
 flattened well. Nothing else on this list.
 
 ## Text
@@ -339,8 +339,7 @@ From real captures; details in the [plan](PLAN.md).
   a flat sheet. A step ships only if it reads better, or looks flatter
   without reading worse (2026-12-14; see the plan).
 - The printed test sheets are for scoring only. The app must not know them.
-- Outside models are optional and gated. UVDoc is in the app behind an
-  experimental switch, off by default, and its picture is kept only when the
-  page's own print says it is straighter.
+- Outside models are optional and gated. None is in the app: UVDoc was
+  removed on 2026-12-15 (see `HISTORY.md`).
 - Work lands on `main` by pull request, one branch per change.
 - The licence is PolyForm Strict 1.0.0 (see `LICENSE.md`).

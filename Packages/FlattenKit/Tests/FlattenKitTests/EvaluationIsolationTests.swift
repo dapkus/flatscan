@@ -55,7 +55,7 @@ final class EvaluationIsolationTests: XCTestCase {
     func testCaptureAndFlatteningDoNotReferToTheTestSheets() throws {
         var files = swiftFiles(under: packageRoot.appendingPathComponent("Sources/FlattenKit"))
         let app = packageRoot.appendingPathComponent("../../App/FlatScanCapture").standardizedFileURL
-        let pipeline = ["Flattener.swift", "Ironer.swift", "TextReader.swift", "ScanJudge.swift",
+        let pipeline = ["Flattener.swift", "TextReader.swift", "ScanJudge.swift",
                         "ARKitRecorder.swift", "AVFRecorder.swift", "PageFinder.swift",
                         "CaptureFormat.swift", "PixelBufferTools.swift", "Geometry.swift"]
         if FileManager.default.fileExists(atPath: app.path) {
