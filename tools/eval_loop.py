@@ -56,6 +56,7 @@ V2_WINDOWS = [("flat", "141400", "141700"), ("across", "142100", "142800"),
               ("thirds-sweep", "232500", "233600", "B"), ("crumpled-sweep", "232500", "233600", "C")]
 # Real mail and signs, by the last six digits of the case name. These have reference transcripts.
 # on-object: paper on a 3D object (a sign taped over a cone), seen in the wild.
+# booklet: a mover's booklet opened, centre fold (colour); 100429 and 100448 are opened right out.
 MAIL = {
     "mail-flat": "083115 083127 083143 083404 154558 154622 094301 201103 201151 201227 201356 201413 154406 154514 094807 094826",
     "mail-curled": "083612 083624 083754 083800 083806",
@@ -63,9 +64,12 @@ MAIL = {
     "receipts": "083208 084030",
     "handwriting": "121717 121740",
     "on-object": "095100",
+    "booklet": "100213 100250 100304 100333 100429",
 }
 # Real mail kept out of dev, for a final check only. Same form as MAIL.
-MAIL_HELDOUT = {}
+MAIL_HELDOUT = {
+    "booklet": "100254 100338 100340 100448",
+}
 GROUPS = [w[0] for w in V2_WINDOWS] + list(MAIL)
 QUICK = "141413 142125 142630 143058 143550 144735 144808 083115 083612 084054".split()
 
