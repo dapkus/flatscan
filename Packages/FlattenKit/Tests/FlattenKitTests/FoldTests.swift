@@ -235,3 +235,68 @@ final class FoldFitTests: XCTestCase {
         XCTAssertLessThan(three.residuals.rms, 1e-6)
     }
 }
+
+final class EdgeFallOffTests: XCTestCase {
+    /// A sheet folded in thirds lying as a channel: the middle on the table, both outer
+    /// panels raised at 30°. `fallOff`: at the high end the depth reads as the sensor
+    /// gives it at a lifted edge, sloping from the paper's edge down toward the table
+    /// over this many meters before the sheet's end.
+    private func channel(fallOff: Double, lastPanel: Double = 0.093) -> [Vec3] {
+        var cloud: [Vec3] = []
+        let third = 0.093, slope = tan(30 * Double.pi / 180), end = 2 * third + lastPanel
+        var rng = SeededRNG(seed: 11)
+        for x in stride(from: 0.0, to: end, by: 0.003) {
+            for y in stride(from: 0.0, to: 0.21, by: 0.003) {
+                var z = x < third ? (third - x) * slope : x < 2 * third ? 0 : (x - 2 * third) * slope
+                if fallOff > 0, x > end - fallOff {
+                    let top = (end - fallOff - 2 * third) * slope
+                    z = top * (1 - (x - (end - fallOff)) / fallOff) * 0.9
+                }
+                cloud.append(Vec3(x, y, z + 0.0003 * (rng.uniform() - 0.5)))
+            }
+        }
+        return cloud
+    }
+
+    func testDepthFallingAwayAtALiftedEdgeIsNotAFold() throws {
+        let cloud = channel(fallOff: 0.04)
+        let cam = Vec3(0.14, 0.1, 0.3)
+        var opt = FoldFitOptions()
+        opt.smoothProfile = false
+        opt.edgeFallOff = false
+        let asRead = try XCTUnwrap(fitFoldModel(points: cloud, toward: cam, options: opt))
+        XCTAssertEqual(asRead.panelCount, 4, "without the rule the fall-off reads as a fourth panel")
+        opt.edgeFallOff = true
+        let fit = try XCTUnwrap(fitFoldModel(points: cloud, toward: cam, options: opt))
+        XCTAssertEqual(fit.panelCount, 3)
+        XCTAssertEqual(fit.fallOff.count, 1)
+        // The raised panel carries on straight: a point of the true paper's last 40 mm lies on it.
+        let truth = Vec3(0.27, 0.1, (0.27 - 0.186) * tan(30 * Double.pi / 180))
+        XCTAssertLessThan(abs(fit.model.unfold(truth).height), 0.0015)
+        XCTAssertGreaterThan(abs(asRead.model.unfold(truth).height), 0.008)
+        // Its points are named, so that nothing later fits them either.
+        XCTAssertTrue(fit.fallOff[0].covers(Vec3(0.275, 0.1, 0.01), model: fit.model))
+        XCTAssertFalse(fit.fallOff[0].covers(Vec3(0.2, 0.1, 0.008), model: fit.model))
+    }
+
+    func testARealLastPanelIsKept() throws {
+        // A true fourth panel, folded down from a raised one and as wide as a third of the sheet.
+        var cloud: [Vec3] = []
+        let third = 0.093, slope = tan(30 * Double.pi / 180)
+        for x in stride(from: 0.0, to: 3 * third, by: 0.003) {
+            for y in stride(from: 0.0, to: 0.21, by: 0.003) {
+                let z = x < third ? 0 : x < 2 * third ? (x - third) * slope : (3 * third - x) * slope
+                cloud.append(Vec3(x, y, z))
+            }
+        }
+        var opt = FoldFitOptions()
+        opt.smoothProfile = false
+        let fit = try XCTUnwrap(fitFoldModel(points: cloud, toward: Vec3(0.14, 0.1, 0.3), options: opt))
+        XCTAssertEqual(fit.panelCount, 3)
+        XCTAssertTrue(fit.fallOff.isEmpty)
+        // And a sheet whose raised panel simply ends: nothing to leave out.
+        let plain = try XCTUnwrap(fitFoldModel(points: channel(fallOff: 0), toward: Vec3(0.14, 0.1, 0.3), options: opt))
+        XCTAssertEqual(plain.panelCount, 3)
+        XCTAssertTrue(plain.fallOff.isEmpty)
+    }
+}
