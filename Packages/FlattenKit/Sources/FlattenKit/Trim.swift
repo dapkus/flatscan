@@ -72,8 +72,13 @@ public struct TrimOptions {
     /// trimmed edge as just inside it is the page's end, and no overhang is followed
     /// from it (a dark table in another light than where its colour was read would
     /// otherwise pass for paper next to a page's light rim).
+    /// The flattener leaves this off for a sheet that is curled or folded, whose paper
+    /// past the outline can lie in shadow.
     public var overhangEndsAtADarkerStep = true
     public var overhangDarkerShare = 0.8
+    /// …and darker by at least this much a channel (of 255): on a dim page the share alone
+    /// is within the picture's noise.
+    public var overhangDarkerLevels = 33.0
     /// The trimmed edge is a line through stations; the paper's own edge wanders a
     /// little about it, and its last pixels are part table. From the trimmed edge
     /// inwards, what is still table (or part table) is given the paper's colour, as far
@@ -474,7 +479,7 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
                 let a = 0.0005 * ppm, b = 0.0065 * ppm
                 for j in 0..<n {
                     if let inside = bright(j, from: edge[j] - b, to: edge[j] - a), let outside = bright(j, from: edge[j] + a, to: edge[j] + b),
-                       outside < o.overhangDarkerShare * inside { stepAtEdge[j] = true }
+                       outside < o.overhangDarkerShare * inside, inside - outside >= 3 * o.overhangDarkerLevels { stepAtEdge[j] = true }
                 }
             }
             for j in 0..<n where !stepAtEdge[j] {
@@ -538,15 +543,6 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
                     }
                     j = e
                 }
-            }
-            if ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil {
-                var text = "DBGOH side \(si) rimL \(Int(rimL)) table \(Int(tl)) kept \(any):"
-                for j in stride(from: 0, to: n, by: 4) {
-                    let i = at(j, edge[j] - 0.0015 * ppm), u = at(j, edge[j] + 0.0015 * ppm), f = at(j, edge[j] + 0.01 * ppm)
-                    func l(_ c: (Double, Double, Double)?) -> Int { c.map { Int($0.0 + $0.1 + $0.2) } ?? -1 }
-                    text += " \(l(i))/\(l(u))/\(l(f))\(stepAtEdge[j] ? "s" : "")\(smooth[j] > edge[j] ? "+" : "")"
-                }
-                FileHandle.standardError.write((text + "\n").data(using: .utf8)!)
             }
             if any {
                 trim.sides[si].overhang = smooth

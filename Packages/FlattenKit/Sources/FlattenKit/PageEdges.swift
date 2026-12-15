@@ -1255,7 +1255,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     let a = sides[k], b = sides[k + 2]
                     let width = -(a.2 - inset) - (b.2 - inset)
                     let across = steps.map { $0.x * a.0 + $0.y * a.1 }
-                    if width <= 0 || across.max()! - across.min()! > 0.25 * width { small = false }
+                    if width <= 0 || across.max()! - across.min()! > 0.15 * width { small = false }
                 }
                 if verbose, tell { result.log.append("     DBG steps \(count) in one patch: \(small)") }
                 if small { return 0 }
