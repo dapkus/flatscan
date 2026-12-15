@@ -94,9 +94,11 @@ final class ScreensUITests: XCTestCase {
         shot("document")
 
         // A page, its look menu, its text.
-        let page = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page 1'")).firstMatch
-        if page.waitForExistence(timeout: 5) {
-            page.tap()
+        // The scan screen's strip, under the sheet, has a "Page 1" too: take
+        // the document's row, the one that can be pressed.
+        let pages = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page 1'"))
+        if pages.firstMatch.waitForExistence(timeout: 5) {
+            tapFirstHittable(pages, what: "the document's Page 1")
             pause(2)
             shot("page")
             let lookMenu = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Look of this page'")).firstMatch
