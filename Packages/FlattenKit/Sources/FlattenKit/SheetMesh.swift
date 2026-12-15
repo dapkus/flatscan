@@ -55,6 +55,36 @@ public struct SheetMeshOptions {
     /// from the camera than the sheet carried on (meters): an edge that rests on the
     /// table has nothing below it to mix with.
     public var edgeDrop = 0.004
+    /// Lifted ends and folds together (`--ends-and-folds`): `liftedEnds`,
+    /// and `sideReliefWhole`, which are judged as one. Each alone shows the
+    /// other's error: low ends made the paper's sides overstate the folds, which gave
+    /// back the length the folds lose.
+    public var endsAndFolds: Bool {
+        get { liftedEnds && sideReliefWhole }
+        set { liftedEnds = newValue; sideReliefWhole = newValue }
+    }
+    /// Lifted ends (`--ends-and-folds`), off. At an edge of the paper that stands off
+    /// what lies past it, the depth sensor mixes paper with that over a band whose width
+    /// goes with how far the paper stands off: about 20 mm where the table is 8 to 15 mm
+    /// below (half table at 4 mm inside the edge, a fifth at 17), 3 mm where the paper
+    /// stands 40 mm clear. With this on, a stacked reading within that reach of such an
+    /// edge is a floor under the paper (it pulls the net toward the camera in full, away
+    /// from it only `endLow` as hard), and the readings taken in beyond the outline
+    /// there, which lie on the mixed rim itself, are left out. The reach is `endReach`
+    /// up to a drop of `endDropNear`, falling evenly to `endReachClear` at `endDropClear`.
+    /// (As `edgeBand`, but the reach follows the drop measured at each place.)
+    public var liftedEnds = false
+    public var endLow = 0.0
+    public var endReach = 0.02
+    public var endReachClear = 0.003
+    public var endDropNear = 0.015
+    public var endDropClear = 0.04
+    /// How far inside such an edge a reading is a floor only, for the drop measured there.
+    func endReach(drop: Double) -> Double {
+        guard drop >= edgeDrop else { return 0 }
+        let f = max(0, min(1, (drop - endDropNear) / max(1e-9, endDropClear - endDropNear)))
+        return endReach + f * (endReachClear - endReach)
+    }
     /// One depth point's error along the normal, meters. Larger than the scatter of the
     /// stacked points, because their errors are not independent: the sensor's error is
     /// smooth over a centimetre or so, and a net that trusted each point would follow it.
@@ -221,6 +251,21 @@ public struct SheetMeshOptions {
     /// The sides' height is taken this share of what they say, and no more than `sideReliefMost`, meters.
     public var sideReliefGain = 1.0
     public var sideReliefMost = 0.025
+    /// The side's straight line is laid through the bulk of the side (the line the
+    /// stations lie nearest to, by least absolute distance), not through its two ends:
+    /// the ends are the sheet's corners, where a lifted corner's depth is the least sure,
+    /// and a line through them reads their error into every fold between. What the side
+    /// then says at its last station is carried on to the net's end. (`--ends-and-folds`)
+    public var sideReliefWhole = false
+    /// A fold need not cross the sheet square: the two sides then see it at different
+    /// places along themselves, and by more the further along where the folds fan. With
+    /// `sideReliefWhole` the two sides are compared, and the height is run from the one
+    /// to the other, along lines that lean: by `sideSlantMost` of the way across at
+    /// most, by an amount that changes evenly from the first station to the last. The
+    /// lean that makes the two sides go together best is taken, a lean of one station
+    /// at an end having to earn `sideSlantCost` of agreement.
+    public var sideSlantMost = 0.12
+    public var sideSlantCost = 0.01
     /// All that print and sides together may raise the net at one place, meters: depth
     /// does not miss more than this, and a larger figure is the print itself being odd.
     public var reliefSum = 0.012
@@ -936,7 +981,7 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
             let robust = size > o.dataHuber ? (o.dataHuber / size).squareRoot() : 1
             var w = wData * data[q].w.squareRoot() * robust
             // A reading at the paper's edge that lies beyond the net, as the camera sees it.
-            if let up = data[q].up, f.e * f.normal.dot(up) > 0 { w *= o.edgeLow }
+            if let up = data[q].up, f.e * f.normal.dot(up) > 0 { w *= o.liftedEnds ? o.endLow : o.edgeLow }
             let ws = [(1 - f.a) * (1 - f.b), f.a * (1 - f.b), (1 - f.a) * f.b, f.a * f.b]
             let ks = [f.k, f.k + 1, f.k + nx, f.k + nx + 1]
             for c in 0..<4 {
@@ -1204,13 +1249,28 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
             if a[i] <= lo + reach { lows += 1 } else { highs += 1 }
         }
         guard lows >= 3, highs >= 3 else { return nil }
-        let ma = sa / m, mc = sc / m
+        var ma = sa / m, mc = sc / m
         var saa = 0.0, sac = 0.0
         for i in a.indices where a[i] <= lo + reach || a[i] >= hi - reach {
             saa += (a[i] - ma) * (a[i] - ma); sac += (a[i] - ma) * (c[i] - mc)
         }
         guard saa > 0 else { return nil }
-        let slope = sac / saa
+        var slope = sac / saa
+        if o.sideReliefWhole {
+            // The line the whole side lies nearest to, by least absolute distance: each
+            // station weighs as one over its distance from the line last found.
+            var w = [Double](repeating: 1, count: a.count)
+            for _ in 0..<30 {
+                var sw = 0.0, swa = 0.0, swc = 0.0
+                for i in a.indices { sw += w[i]; swa += w[i] * a[i]; swc += w[i] * c[i] }
+                let na = swa / sw, nc = swc / sw
+                var waa = 0.0, wac = 0.0
+                for i in a.indices { waa += w[i] * (a[i] - na) * (a[i] - na); wac += w[i] * (a[i] - na) * (c[i] - nc) }
+                guard waa > 0 else { break }
+                ma = na; mc = nc; slope = wac / waa
+                for i in a.indices { w[i] = 1 / max(0.0002, abs(c[i] - mc - slope * (a[i] - ma))) }
+            }
+        }
         var num = [Double](repeating: 0, count: n), den = [Double](repeating: 0, count: n)
         var points = 0
         for i in a.indices {
@@ -1238,32 +1298,103 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
         return ((0..<n).map { num[$0] / (den[$0] + o.reliefPrior) }, den.map { $0 >= o.reliefPrior ? 1 : 0 }, across, points)
     }
     guard let p = profile(lowSide), let q = profile(highSide), q.across - p.across >= 0.05 else { return nil }
+    if o.verbose {
+        func line(_ e: [Double], _ said: [Double]) -> String { (0..<n).map { said[$0] > 0 ? String(format: "%+.1f", e[$0] * 1000) : "." }.joined(separator: " ") }
+        print("sides (\(alongS ? "along s" : "along t")): low  " + line(p.e, p.said))
+        print("sides (\(alongS ? "along s" : "along t")): high " + line(q.e, q.said))
+    }
     // Do the two sides tell of the same shape? Where both speak, their heights must rise
     // and fall together, and each by enough to count.
     let both = (0..<n).filter { p.said[$0] > 0 && q.said[$0] > 0 }
     guard both.count >= 10 else { return nil }
-    let m1 = both.reduce(0) { $0 + p.e[$1] } / Double(both.count), m2 = both.reduce(0) { $0 + q.e[$1] } / Double(both.count)
-    var s11 = 0.0, s22 = 0.0, s12 = 0.0
-    for k in both { s11 += (p.e[k] - m1) * (p.e[k] - m1); s22 += (q.e[k] - m2) * (q.e[k] - m2); s12 += (p.e[k] - m1) * (q.e[k] - m2) }
-    guard s11 > 0, s22 > 0, s12 / (s11 * s22).squareRoot() >= o.sideReliefAgree else { return nil }
     func range(_ e: [Double]) -> Double { (both.map { e[$0] }.max() ?? 0) - (both.map { e[$0] }.min() ?? 0) }
+    // The lean of the lines the height runs along, in stations at the first and at the
+    // last station where both speak: the low side's station u is the high side's u + lag(u).
+    let first = both[0], last = both[both.count - 1]
+    var leanA = 0.0, leanB = 0.0
+    func lag(_ u: Double, _ a: Double, _ b: Double) -> Double { a + (b - a) * (u - Double(first)) / Double(max(1, last - first)) }
+    func at(_ e: [Double], _ said: [Double], _ u: Double) -> Double? {
+        let k = Int(u.rounded(.down)), f = u - Double(k)
+        guard k >= 0, k + 1 < n, said[k] > 0, said[k + 1] > 0 else { return k >= 0 && k < n && f < 1e-9 && said[k] > 0 ? e[k] : nil }
+        return e[k] + f * (e[k + 1] - e[k])
+    }
+    func together(_ a: Double, _ b: Double) -> Double? {
+        var m = 0.0, s1 = 0.0, s2 = 0.0
+        var pairs: [(Double, Double)] = []
+        for k in both { if let v = at(q.e, q.said, Double(k) + lag(Double(k), a, b)) { pairs.append((p.e[k], v)); m += 1; s1 += p.e[k]; s2 += v } }
+        guard pairs.count >= 10, 2 * pairs.count >= both.count else { return nil }
+        let m1 = s1 / m, m2 = s2 / m
+        var s11 = 0.0, s22 = 0.0, s12 = 0.0
+        for (x, y) in pairs { s11 += (x - m1) * (x - m1); s22 += (y - m2) * (y - m2); s12 += (x - m1) * (y - m2) }
+        return s11 > 0 && s22 > 0 ? s12 / (s11 * s22).squareRoot() : nil
+    }
+    var agree = together(0, 0) ?? 0
+    if o.sideReliefWhole, o.sideSlantMost > 0 {
+        let most = Int((o.sideSlantMost * (q.across - p.across) / h).rounded(.down))
+        var best = agree
+        if most >= 1 { for a in -most...most { for b in -most...most where a != 0 || b != 0 {
+            guard let c = together(Double(a), Double(b)) else { continue }
+            let worth = c - o.sideSlantCost * Double(max(abs(a), abs(b)))
+            if worth > best { best = worth; agree = c; leanA = Double(a); leanB = Double(b) }
+        } } }
+    }
+    if o.verbose {
+        print(String(format: "sides: the two go together %.2f (lean %+.0f to %+.0f stations); they range over %.1f and %.1f mm (least that counts %.1f)",
+                     agree, leanA, leanB, range(p.e) * 1000, range(q.e) * 1000, minHeight * 1000))
+    }
+    guard agree >= o.sideReliefAgree else { return nil }
     guard min(range(p.e), range(q.e)) >= minHeight else { return nil }
     var e1 = [Double](repeating: 0, count: n), e2 = e1
     var top = 0.0, topAt = 0
-    for k in both {
-        func quiet(_ v: Double) -> Double { v > 0 ? max(0, v - o.sideReliefQuiet) : min(0, v + o.sideReliefQuiet) }
-        e1[k] = quiet(p.e[k]); e2[k] = quiet(q.e[k])
-        let mean = (e1[k] + e2[k]) / 2
-        if abs(mean) > abs(top) { top = mean; topAt = k }
+    let leaning = leanA != 0 || leanB != 0
+    func quiet(_ v: Double) -> Double { v > 0 ? max(0, v - o.sideReliefQuiet) : min(0, v + o.sideReliefQuiet) }
+    if leaning {
+        // Each side says what it says wherever it speaks; the two meet along the leaning lines.
+        var one: [Int] = [], two: [Int] = []
+        for k in 0..<n {
+            if p.said[k] > 0 { e1[k] = quiet(p.e[k]); one.append(k) }
+            if q.said[k] > 0 { e2[k] = quiet(q.e[k]); two.append(k) }
+        }
+        for k in both {
+            guard let v = at(q.e, q.said, Double(k) + lag(Double(k), leanA, leanB)) else { continue }
+            let mean = (e1[k] + quiet(v)) / 2
+            if abs(mean) > abs(top) { top = mean; topAt = k }
+        }
+        guard top != 0, let f1 = one.first, let l1 = one.last, let f2 = two.first, let l2 = two.last else { return nil }
+        for k in 0..<f1 { e1[k] = e1[f1] }
+        for k in (l1 + 1)..<max(l1 + 1, n) { e1[k] = e1[l1] }
+        for k in 0..<f2 { e2[k] = e2[f2] }
+        for k in (l2 + 1)..<max(l2 + 1, n) { e2[k] = e2[l2] }
+    } else {
+        for k in both {
+            e1[k] = quiet(p.e[k]); e2[k] = quiet(q.e[k])
+            let mean = (e1[k] + e2[k]) / 2
+            if abs(mean) > abs(top) { top = mean; topAt = k }
+        }
+        guard top != 0 else { return nil }
+        if o.sideReliefWhole {
+            // Past the last station the side says what it said there, to the net's end.
+            for k in 0..<first { e1[k] = e1[first]; e2[k] = e2[first] }
+            for k in (last + 1)..<max(last + 1, n) { e1[k] = e1[last]; e2[k] = e2[last] }
+        }
     }
-    guard top != 0 else { return nil }
+    func held(_ e: [Double], _ u: Double) -> Double {
+        let c = max(0, min(Double(n - 1), u)), k = min(n - 2, Int(c.rounded(.down)))
+        return n < 2 ? e[0] : e[k] + (c - Double(k)) * (e[k + 1] - e[k])
+    }
     var lift = [Double](repeating: 0, count: nx * ny)
     var raised = 0
     let c0 = alongS ? mesh.t0 : mesh.s0
     for j in 0..<ny { for i in 0..<nx {
         let k = alongS ? i : j, m = alongS ? j : i
         let f = max(0, min(1, (c0 + Double(m) * h - p.across) / (q.across - p.across)))
-        let v = e1[k] + f * (e2[k] - e1[k])
+        var v = e1[k] + f * (e2[k] - e1[k])
+        if leaning {
+            // The line through this node leaves the low side at u: k = u + f lag(u).
+            var u = Double(k)
+            for _ in 0..<3 { u = Double(k) - f * lag(u, leanA, leanB) }
+            v = (1 - f) * held(e1, u) + f * held(e2, u + lag(u, leanA, leanB))
+        }
         lift[j * nx + i] = max(-o.sideReliefMost, min(o.sideReliefMost, o.sideReliefGain * v))
         if v != 0 { raised += 1 }
     } }
@@ -1471,12 +1602,19 @@ struct LiftedEdges {
 
     /// Whether the outline nearest the place (s, t) on the flat sheet is a lifted edge.
     func at(_ s: Double, _ t: Double) -> Bool {
+        guard let d = below(s, t) else { return false }
+        return d >= drop
+    }
+
+    /// How far what lies past the outline nearest the place (s, t) is below the sheet
+    /// carried on (the middle of the readings there), meters; nil when too few were read.
+    func below(_ s: Double, _ t: Double) -> Double? {
         let q = key(s, t)
         var near: [Double] = []
         for dy in -4...4 { for dx in -4...4 { if let v = cells[(q.1 + dy) * 100_000 + q.0 + dx] { near += v } } }
-        guard near.count >= 5 else { return false }
+        guard near.count >= 5 else { return nil }
         near.sort()
-        return near[near.count / 2] >= drop
+        return near[near.count / 2]
     }
 }
 
@@ -1934,7 +2072,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     let stride = max(1, points.count / 40_000)
     let eyeAt = w2c.inverseRigid.t
     // Where the paper's edge stands off what lies beyond it (see `edgeBand`).
-    let lifted = o.edgeBand > 0 ? reading.flatMap { LiftedEdges(model: model, page: page, reading: $0, look: canGrow ? look : nil,
+    let lifted = o.edgeBand > 0 || o.liftedEnds ? reading.flatMap { LiftedEdges(model: model, page: page, reading: $0, look: canGrow ? look : nil,
                                                                intrinsics: k, worldToCamera: w2c, eye: eyeAt, drop: o.edgeDrop) } : nil
     var edgeData = 0
     var i = 0
@@ -1945,28 +2083,43 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
         let f = model.unfold(points[i])
         let w = weights.map { min(2, $0[i] / wMed) } ?? 1
         var datum = MeshDatum(p: points[i], w: w, sp: f.s * c + f.t * sn, tp: -f.s * sn + f.t * c, grown: false)
-        if let lifted = lifted, insideDistance(Vec2(f.s, f.t), quad: page.corners) < o.edgeBand, lifted.at(f.s, f.t) {
-            datum.up = (eyeAt - points[i]).normalized; edgeData += 1
+        if let lifted = lifted {
+            let inside = insideDistance(Vec2(f.s, f.t), quad: page.corners)
+            if o.liftedEnds {
+                if inside < o.endReach, let drop = lifted.below(f.s, f.t), inside < o.endReach(drop: drop) {
+                    datum.up = (eyeAt - points[i]).normalized; edgeData += 1
+                }
+            } else if inside < o.edgeBand, lifted.at(f.s, f.t) {
+                datum.up = (eyeAt - points[i]).normalized; edgeData += 1
+            }
         }
         data.append(datum)
     }
     let stacked = data.count
-    if lifted != nil {
+    if lifted != nil, o.liftedEnds {
+        log.append(String(format: "mesh: %d of %d depth readings lie within reach (%.0f mm, less where the paper stands further off) of an edge that stands off what is beyond it: they hold the net up, and pull it down only %.2f as hard",
+                          edgeData, stacked, o.endReach * 1000, o.endLow))
+    } else if lifted != nil {
         log.append("mesh: \(edgeData) of \(stacked) depth readings lie within \(Int((o.edgeBand * 1000).rounded())) mm of an edge that stands off what is beyond it: they hold the net up, and pull it down only \(o.edgeLow) as hard")
     }
     var margin = 0.012
     if canGrow, let r = reading {
         let more = paperPointsBeyondOutline(model: model, page: page, reading: r, look: look, intrinsics: k,
                                             worldToCamera: w2c, shrink: shrink, options: o, log: &log)
+        var reach = 0.0
+        var rimLeftOut = 0
         for p in more where !fallOff.contains(where: { $0.covers(p, model: model) }) {
             let f = model.unfold(p)
-            data.append(MeshDatum(p: p, w: 0.5, sp: f.s * c + f.t * sn, tp: -f.s * sn + f.t * c, grown: true,
+            let sp = f.s * c + f.t * sn, tp = -f.s * sn + f.t * c
+            // The net reaches as far as paper was found, and a little further.
+            reach = max(reach, b.sMin - sp, sp - b.sMax, b.tMin - tp, tp - b.tMax)
+            // On the rim of a lifted edge the reading is paper mixed with the table.
+            if o.liftedEnds, lifted?.at(f.s, f.t) == true { rimLeftOut += 1; continue }
+            data.append(MeshDatum(p: p, w: 0.5, sp: sp, tp: tp, grown: true,
                                   up: lifted?.at(f.s, f.t) == true ? (eyeAt - p).normalized : nil))
         }
-        // The net reaches as far as paper was found, and a little further.
-        var reach = 0.0
-        for d in data[stacked...] {
-            reach = max(reach, b.sMin - d.sp, d.sp - b.sMax, b.tMin - d.tp, d.tp - b.tMax)
+        if rimLeftOut > 0 {
+            log.append("mesh: \(rimLeftOut) of the readings beyond the outline lie at an edge that stands off what is beyond it, where paper and table mix: left out")
         }
         margin = min(o.growMargin, max(0.024, reach + 0.012))
     }

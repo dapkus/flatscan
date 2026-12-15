@@ -1521,6 +1521,170 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   whole page" when something flat fills the view at a sane distance); the
   distance cues wait for a page.
 
+## 2026-12-15: ends and folds together (`--ends-and-folds`, built, off)
+
+One option, off by default, for the pair the "lifted ends" entry said must be
+judged together. Dev set only; the held-out set was not run. True shape and
+printed points of sheets A and C were used for scoring and diagnosis only,
+with Python outside the kit.
+
+**What the option does** (`SheetMeshOptions.endsAndFolds`, CLI
+`--ends-and-folds`; each part also alone under `--mesh-opt`):
+
+- *Lifted ends* (`ends=1`). Where what lies past the outline is 4 mm or more
+  below the sheet carried on (`LiftedEdges`), depth readings inside the edge
+  are floors only: they raise the net and do not hold it down. The band
+  follows the drop measured there: 20 mm inside the edge up to a 15 mm drop,
+  narrowing to 3 mm at 40 mm. The points grown past the outline at such an
+  edge are left out (they read table).
+- *The sides read against the whole side* (`sidewhole=1`). Side relief laid
+  each side's straight line through its two ends, "the ends at their word".
+  With the option the line is the one the whole side lies nearest to (least
+  absolute distance), and what a side says at its last station carries on to
+  the end of the net.
+- *A fold may lean* (`sideslant`, 0.12 of the width at most). The two sides
+  must rise and fall together to be believed. Compared station for station
+  they did not on the thirds sheets (0.56 and 0.59 against the 0.6 asked),
+  because a fold crosses the sheet at a slant and the folds fan: the second
+  fold of 143444 is 24 mm further along on one side, the first is square.
+  The sides are now compared, and the height run from one to the other, along
+  lines whose lean changes evenly along the sheet; the lean that agrees best
+  is taken (0.62 to 0.90 on the same sheets).
+
+**Result** (71 dev cases, Linux, against main at 3b10f38; the default build
+scores 71 of 71 unchanged and all 71 pictures are byte for byte the same).
+With the option: 12 cases better, 18 worse, 41 unchanged.
+
+| group (cases) | sim, mm | hom | p95 | cer % | key % |
+|---|---|---|---|---|---|
+| flat (4) | 0.38 to 0.39 | 0.30 to 0.31 | 0.64 to 0.64 | 0.5 to 0.6 | 89 to 88 |
+| across (7) | 1.16 to 0.79 | 0.80 to 0.54 | 2.21 to 1.55 | 1.0 to 0.8 | 81 to 84 |
+| lengthwise (2) | | | | 2.5 to 2.5 | 52 to 71 |
+| thirds (6) | 1.15 to 1.07 | 0.81 to 0.79 | 2.42 to 1.98 | | |
+| crumpled (6) | 1.43 to 1.41 | 1.07 to 1.09 | 2.84 to 2.73 | 28.7 to 33.3 | 26 to 18 |
+| folded (1) | 1.57 to 1.31 | 0.96 to 0.84 | 2.45 to 2.13 | | |
+| crumpled-sweep (4) | 1.53 to 1.52 | 1.18 to 1.17 | 3.05 to 3.03 | | |
+| thirds-sweep (4) | | | | 1.1 to 1.3 | 79 to 80 |
+| mail-flat (16) | | | | 4.6 to 5.1 | 74 to 75 |
+| mail-curled (5) | | | | 19.3 to 18.5 | 53 to 53 |
+| mail-zigzag (3) | | | | 8.0 to 8.3 | 61 to 56 |
+| receipts (2) | | | | 28.3 to 31.4 | 40 to 40 |
+| handwriting (2) | | | | 68.5 to 60.2 | 5 to 10 |
+| booklet (5), on-object (1), small (3) | | | | unchanged | |
+
+Sheets A and C, case by case (page is the outline before the stretch to paper
+size; a flat Letter sheet comes out near 288 by 222 here, see the scale entry):
+
+| case | sheet | group | sim, mm | p95 | page, mm |
+|---|---|---|---|---|---|
+| 142125 | A | across | 1.26 to 0.61 | 2.48 to 1.46 | 280.8 x 221.5, same |
+| 142150 | A | across | 0.68 to 0.68 | 1.21 to 1.23 | 284.4 x 219.6, same |
+| 142401 | C | across | 0.98 to 0.76 | 1.66 to 1.34 | 281.0 x 221.5 to 285.3 x 221.4 |
+| 142738 | C | across | 1.72 to 1.12 | 2.76 to 1.77 | 279.3 x 220.2, same |
+| 143444 | A | thirds | 1.18 to 0.90 | 2.94 to 2.29 | 289.0 x 220.4 to 285.2 x 220.3 |
+| 143532 | C | thirds | 1.83 to 1.45 | 2.75 to 2.30 | 286.0 x 222.4 to 282.8 x 220.6 |
+| 143550 | C | thirds | 1.30 to 1.03 | 2.10 to 1.67 | 283.0 x 221.7 to 283.0 x 219.7 |
+| 143718 | A | thirds | 0.80 to 1.19 | 1.89 to 2.93 | 287.6 x 220.9 to 283.4 x 221.0 |
+| 143806 | A | thirds | 0.94 to 0.86 | 3.42 to 2.41 | 283.8 x 224.9 to 283.7 x 221.9 |
+| 143837 | A | thirds | 0.86 to 1.00 | 2.50 to 3.12 | 288.4 x 221.1 to 285.3 x 221.1 |
+| 144735 | A | crumpled | 1.03 to 1.06 | 2.58 to 3.32 | 288.4 x 222.5 to 281.5 x 217.1 |
+| 144834 | C | crumpled | 0.98 to 1.11 | 1.75 to 1.98 | 285.2 x 218.3, same |
+| 144857 | C | crumpled | 1.36 to 1.34 | 2.46 to 2.42 | 281.7 x 214.1 to 277.8 x 214.0 |
+| 144909 | C | crumpled | 2.36 to 2.11 | 4.31 to 3.80 | 279.5 x 209.1 to 279.1 x 209.1 |
+| 155315 | C | folded | 1.57 to 1.31 | 2.45 to 2.13 | 286.1 x 221.0 to 286.9 x 221.8 |
+| 232750, 233220, 233435, 233545 | C | crumpled-sweep | 2.01, 1.27, 1.39, 1.45 to 2.01, 1.31, 1.32, 1.44 | | 288.7 to 287.3 long on 232750, others same |
+
+On sheet A the paper's own span, measured in the print's millimetres at each
+side, comes right with the ends alone: long 284.4, 280.8, 283.6, 282.7, 286.6
+on main (143444, 143718, 143806, 143837, 144735) to 280.1, 280.8, 282.5,
+281.6, 281.9, against a true 280.6; short 217.9, 217.6, 219.2, 217.7, 220.8
+to 216.9, 215.1, 217.3, 217.0, 216.8, against 216.1. Height error near
+the paper's edge fell from 6.0, 4.9, 7.3, 6.6, 5.7 mm RMS to 3.2,
+3.0, 5.1, 5.1, 3.1.
+
+**What got worse.** Two thirds sheets place worse: 143718 (0.80 to 1.19;
+its largest step across a fold 1.66 to 2.63 mm) and 143837 (0.86 to 1.00).
+On 143718 the ends alone do it: the low ends were giving back the length the
+folds lose, as the earlier entry found, and nothing in this option gives that
+length back another way. On 143837 the sides do it (0.84 with the ends and
+kink cusps and the sides left as they were).
+Crumpled 144834 0.98 to 1.11, and sheet A's step on 144735 0.30 to 0.65.
+Reading by Tesseract moved both ways on real mail, more down than up: 201103
+7.0 to 10.2% misread, 154406 4.5 to 8.5, receipt 083208 23.7 to 29.8, sheet B
+crumpled 144808 28.7 to 33.3, sweep 233141 1.6 to 3.0, zigzag 084054 numbers
+67 to 53%; against 083143 3.5 to 1.9, 083624 7.5 to 4.8, 083754 15.1 to 12.9,
+142630 1.0 to 0.3, lengthwise 143058 numbers 52 to 71%. The same mail cases
+move the same way in the run with the ends and kink cusps, where the sides
+are read as before, so the ends are the likely cause. The mail-flat
+group reads worse by 0.5 points, so by the standing rule this cannot be the
+default. The app's reader was not run (no Mac).
+
+**What the measuring showed about the folds, which the option does not fix.**
+
+- *The net does not stretch; it lies on the wrong surface.* Node spacing in 3D
+  is 1.000 of its flat spacing everywhere. Print millimetres per net
+  millimetre along the long axis of 143444, by 12 mm column: 1.10 and 1.03 at
+  the high end, 0.955 to 0.966 on the first panel, 1.01, 1.09, 1.06, 1.01
+  across the first fold, 0.98 to 0.99 on the middle panel, 1.02 and 1.03 at
+  the second fold, 0.95 to 0.97 on the last panel. The net is about 3.2 mm
+  short over the 48 mm about the first fold, 1.2 mm at the second and 2 mm at
+  the high end. This is the placement error, and it is the same with and
+  without the option.
+- *Depth does not just round the crease.* On 143444 the paper rises 6 mm in
+  the 20 mm behind the first valley and arches down to the second; depth
+  reads a straight ramp from one valley to the other and shows the second
+  fold as 3.65 degrees. The second valley reads 5 to 6 mm too near the camera
+  in the middle of the sheet on both 143444 and 143718, the panels 2 to 4 mm
+  too far. Not a gain error: scaling the paper's height above the table by
+  1.2, or adding 4 mm to everything that stands off it (oracle hook, never
+  shipped), moved placement on 143444, 143718, 143837, 144735 from 1.18,
+  0.80, 0.86, 1.03 to 1.15, 0.72, 0.81, 0.97 at best, where true depth gave
+  0.49, 0.27 and 0.56 on the first, second and last.
+- *The valleys rest on the table, but that does not help.* A plane through
+  the depth readings 10 to 45 mm past the paper puts the true valley creases
+  at -1.5 to -3.3 mm, straight along the crease within 1 mm; the same plane
+  under a flat sheet reads the paper at -4.5 to +1, so the true shape is not
+  known in absolute height to better than about 3 mm. The net at the valleys
+  stands only 1 to 2 mm above that plane. A rule that took a valley down to
+  the table where both sides touch it found no place to act on the four
+  thirds sheets (one side rests along 100 mm with no lowest place; the other
+  stands 1 to 4 mm off) and is removed. So is a rule that held each row of
+  the net across a one-way folded sheet to the chord between its two sides:
+  the rows already bow less than 1 mm.
+- *"Right at the two sides" was partly the measure.* The true shape past the
+  printed grid (20 mm from each side) is carried on by a spline. The paper's
+  sides in the photo say the net at the sides is 2.5 to 4.8 mm too near at
+  the valleys, like the middle.
+- *The sides, once they speak, do not add the length.* With the lean the two
+  sides are believed on 143444 (2.2 mm at the first valley) and 143837
+  (5.3 mm), and the net moves, but the long axis does not grow: their height
+  is smooth over 8 mm and more, and the length is lost in a notch. On 143718
+  the second look still read 1.4 mm after 1.2 mm was taken, and the sides
+  were dropped as before.
+- *Kink cusps add the length where the quick pass has the fold.* Ends with
+  `--crease-witnesses --crease-opt kink=1` (60 cases, main at 049b995):
+  thirds 1.15 to 0.99 (143444 0.72, its step 2.11 to 0.64; 143806 0.79;
+  143837 0.84; 143718 1.19, no cusp at its folds), across 1.16 to 0.98
+  (142125 0.52; 142738 1.82), crumpled 1.39, folded 1.57 to 1.92 (worse).
+  Their cost in reading stands as before. The second folds of 143444 and
+  143718, which depth shows as 4 degrees, get no cusp.
+
+**Kept.** The option, off. Its three parts are each cheap and each has a
+test: the band's reach, the whole-side line on a sheet whose end is off the
+net, and a valley that leans 24 mm. The eval loop's build step no longer
+passes a failed compile for a built binary (it copied the last good binary
+under the new name when `swift build` failed behind a pipe).
+
+**Dropped.** The valley-to-table rule and the row-chord rule (both built,
+measured, removed). A depth gain about the table.
+
+**Not done.** The fold itself: a height for the fold in the middle of the
+sheet that depth does not have, from something other than depth. What is left
+to try is the photo (the cusp measured where photos can, or shading), a
+second fold found where depth shows a few degrees, and using the lean the
+sides find to place the crease. The held-out set, the app's reader, time on
+a phone.
+
 ## 2026-12-15: reading order, columns and spreads
 
 - **Why.** On a cookbook spread the Text view read straight across both
