@@ -113,6 +113,20 @@ public struct FlattenOptions {
     /// computes the stacking curve.
     public var analysis = AnalysisOptions()
     public init() {}
+
+    /// What the app flattens with: through the fine net (`sheetMesh`), at 300 dpi for
+    /// small print (on four real letters Tesseract read 11% more words than at 150, 48%
+    /// more on the one with fine print; a letter page is 8.4 million pixels at 300), up
+    /// to 10 million pixels. The app adds the paper the person picked (`mesh.paper`).
+    /// tools/eval_loop.py passes the same three settings as analyser flags (`APP_FLAGS`):
+    /// change them together.
+    public static var app: FlattenOptions {
+        var options = FlattenOptions()
+        options.sheetMesh = true
+        options.dpi = 300
+        options.maxOutputPixels = 10_000_000
+        return options
+    }
 }
 
 /// Seconds spent in each stage.

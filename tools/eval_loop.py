@@ -37,6 +37,8 @@ APP_READER_SOURCES = ["App/FlatScanCapture/TextReader.swift", "App/FlatScanCaptu
                       "App/FlatScanCapture/LineRecovery.swift", "tools/app_reader/main.swift"]
 SCORER = 7                       # bump when the scoring changes, so old cached scores are not reused
 SWIFT_IMAGE = "swift:6.0-noble"
+# The app flattens with FlattenOptions.app (FlattenCapture.swift): sheetMesh, 300 dpi, 10 million pixels.
+# These flags say the same to the analyser; change them together.
 APP_FLAGS = ["--lean", "--mesh", "--dpi", "300", "--max-pixels", "10000000"]
 BARS = "bars 143.1/190.8"        # the test prints came out at 0.954 size; their scale bars measure this
 LETTER = (279.4, 215.9)
