@@ -741,6 +741,14 @@ four captures to 0.2 degrees.
 
 - **2026-12-15: Done button label.** On the scan screen the blue Done button wrapped as "Don" / "e" on a phone; its label (and the Documents / Captures links) now stay on one line and shrink to 70% before wrapping. Not yet checked on a phone (EVAL_TASKS item 13).
 
+## 2026-12-15: version numbers
+
+The version had stood at 0.1 since the first build; only the build number
+moved. It is now 0.2 and is bumped by hand in `App/project.yml` whenever a
+pull request changes what the person sees or what a scan comes out as
+(docs/DEVELOPING.md has the rule). Settings shows "Version 0.2 (74)" at its
+foot, so a report can name the version it was made with.
+
 ## Removed ideas
 
 - **2026-12-15: "Iron out wrinkles" (UVDoc).** The experimental switch, `Ironing.swift`,
@@ -965,6 +973,93 @@ Not done: the held-out set, time on a phone. The thirds and across sheets that g
 142125, 143806) take their photos 1 to 10 mm apart and do not qualify; their
 folds stay as they were.
 
+## 2026-12-15: lifted ends, and why fixing them alone does not help placement
+
+Asked: get the net's height right at lifted ends and corners so that placement
+and page size improve together. Answer: the height can be got right, the page
+size follows, and placement does not, on any route, until the folds in the
+middle of the sheet are right too. No code is changed. Measured on four dev
+sheets A (thirds 143444, 143718, 143806; crumpled 144735), kit as of main
+9f56dfe. For measuring only, the paper's true shape was rebuilt from the photo
+(each printed corner on its sight line, neighbours a known distance apart) and
+the depth points were moved onto it in chosen zones through a scratch hook
+that is not in the code ("true height" below).
+
+- **What depth gets wrong, as a map.** One reading against the paper, inside
+  the sheet and more than 30 mm from any edge: 2.5 to 3.0 mm RMS. It is not
+  noise and not a blur of a few pixels (blurring the true shape by up to 22 mm
+  explains a tenth of it). At a valley fold the reading is 6 to 8 mm too near
+  the camera over a band 40 mm wide in the middle of the sheet, and right at
+  the two sides. On 143718 depth does not show the second fold at all. Toward a
+  lifted end it runs low.
+- **At a lifted edge the reading mixes with the table over 20 mm, not 4**, when
+  the table is 8 to 15 mm below: about 55% table at 4 mm inside the edge, 45%
+  at 8, 35% at 12, 20% at 17. Where the paper stands 40 mm clear (the high end
+  of the thirds sheets) the reading is clean to within 3 mm of the edge. So
+  the stacked points, taken from 4 mm inside the outline, are 2 to 8 mm low over
+  the last 20 mm of a low-lifted end.
+- **The points "beyond the outline" are the worst of them.** On these sheets
+  nearly all 600 to 1500 lie within 10 mm inside the true edge (the outline stops a few
+  millimetres short and the colour test spreads paper outward, so three pixels
+  of rim is not enough) and sit 5 to 20 mm below the paper. With true height
+  given to every other point the net is still 10 mm low at the edge of 143444
+  because of them, and the long side still measures 288.8 mm.
+- **The net's height error at the edge** (within 8 mm, RMS, the four sheets):
+  as built 6.0, 4.9, 7.3, 5.7 mm, corners up to 14.5 low; `edgeband=20,
+  edgelow=0.3` 4.7, 2.6, 4.7, 3.4; `edgelow=0` 3.7, 3.1, 4.8, 3.3; true height
+  within 30 mm of the edge and no rim points 1.0, 1.1, 1.7, 0.8.
+- **What each would buy.** Placement (sim, mm) and the outline's span (how
+  much true paper the picture holds; a flat sheet reads 280.6 by 216.1):
+
+  | depth points | 143444 | 143718 | 143806 | 144735 | span, long by short |
+  |---|---|---|---|---|---|
+  | as built | 1.30 | 0.84 | 1.10 | 1.04 | 280.8 to 286.6 by 217.6 to 220.8 |
+  | rim points left out | 1.30 | 0.81 | 0.87 | 1.15 | 280.6 to 285.8 by 216.5 to 218.5 |
+  | true height within 30 mm of the edge, no rim points | 1.22 | 1.29 | 1.22 | 0.89 | 279.9 to 282.1 by 215.4 to 216.9 |
+  | true height within 50 mm of the two ends, no rim points | 1.30 | 1.22 | 1.27 | 0.95 | 281.3 to 281.8 by 215.8 to 219.6 |
+  | true height further in than 30 mm only | 0.63 | 0.83 | 1.40 | 1.49 | 281.1 to 288.1 by 217.9 to 221.6 |
+  | true height everywhere, rim points kept | 0.52 | 0.40 | 0.21 | 1.56 | 281.3 to 288.8 by 217.3 to 219.9 |
+  | true height everywhere, no rim points | 0.49 | 0.27 | 0.22 | 0.56 | 280.4 to 282.2 by 215.9 to 217.3 |
+
+  Perfect ends give the right page and worse placement on the thirds sheets
+  (mean 1.08 to 1.24). Perfect middle with the ends as they are is no better
+  (143806 and 144735 worse). Only both together work, and then they work well:
+  0.2 to 0.6 mm.
+- **Why right ends make placement worse: two errors were cancelling.** The side
+  relief lays each long side's straight line through its two ends "where the
+  net is taken at its word". The ends are the lifted corners, where the net is
+  4 to 14 mm low, so the sides seemed to dip far more at the folds than they
+  do (143718: 8.5 mm said, 3.8 or less once the ends are right), and the net
+  was pushed down all along each fold. That is too much at the sides (the net
+  ends 6 to 8 mm low there) and still 5 mm short in the middle, but it gives
+  back most of the length the folds lose. With the ends right the sides say
+  under 3 mm, the side relief does not act, and the folds' loss shows whole:
+  the print's scale along the long side falls to 0.998 to 1.000 against 1.022
+  to 1.024 across (143718 as built 1.023 and 1.027). The side relief was not
+  lost; what it found was never there at the sides. The missing height is in
+  the middle of each fold, where neither depth nor the sides see it.
+- **Tried: the net between the two sides brought onto the straight line from
+  side to side wherever the sides tell of a fold** (a fold is straight across
+  the sheet; the sides are where depth is right). With true ends it never
+  acts, since the sides then tell of no fold; with `edgelow=0` it acts on what
+  is left of the corner error and does harm (143718 1.66, 144909 4.94).
+  Removed.
+- **Crease witnesses with the edge band** (`--crease-witnesses`, and the same
+  with `edgeband=20,edgelow=0.3`; 143444, 143718, 143806, 143837): placement
+  0.89, 0.69, 1.10, 0.90 to 0.78, 0.94, 0.79, 0.95 (mean 0.90 to 0.87); long
+  span 285.1, 279.4, 283.6, 282.7 to 281.5, 280.4, 281.4, 281.6. The page
+  comes right and placement holds, which neither switch does alone. Folded
+  155315: 1.22 to 1.25. Five sheets; not the dev set.
+- **So.** Leave `edgeBand` off. Judge it together with whatever puts the
+  folds' height in the middle of the sheet (cusps, photo relief), never alone:
+  each alone exposes the other's error. When that day comes, also leave out
+  the rim points at a lifted edge and make the band's reach follow the drop
+  (20 mm at 8 to 15 mm, 3 mm at 40). The side relief's "ends at their word"
+  should then be looked at again, for it will have nothing to offset.
+- **Not done.** No code. Sheets C (144909, 155315) were scored only with the
+  existing switches, since their true shape was not rebuilt. The full dev set
+  and the held-out set were not run: nothing changes by default.
+
 ## 2026-12-15: a scan that started on the way in and ended too close
 
 - **What happened (095100).** "Move closer" stood (it asks from beyond 28 cm,
@@ -995,3 +1090,5 @@ folds stay as they were.
   but depth says near needs the captures. Six scans ended "good" at 0.8 s
   with one photo and no second view: thin for parallax, not changed here.
   Not tried on a phone; the app does not build on Linux.
+- **Version 0.3.** The hints changed, so `MARKETING_VERSION` went from 0.2
+  to 0.3.
