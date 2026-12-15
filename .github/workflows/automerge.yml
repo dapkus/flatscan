@@ -3,6 +3,8 @@ name: Auto-merge
 # Boards a pull request onto the train: asks GitHub to squash it into main as
 # soon as its required checks pass. Needs, in the repository's settings:
 # "Allow auto-merge", and a rule on main that requires the CI checks.
+# Without both settings GitHub merges at once, checks or no checks, so this
+# workflow looks first and does nothing unless both are in place.
 # Skipped for drafts, for forks, for anyone but the owner, and for pull
 # requests labelled "hold".
 on:
@@ -29,6 +31,12 @@ jobs:
     steps:
       - name: Ask for the merge, or take it back
         run: |
+          allowed=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.allow_auto_merge')
+          protected=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.protected')
+          if [ "$allowed" != "true" ] || [ "$protected" != "true" ]; then
+            echo "::notice::Not boarding: auto-merge allowed=$allowed, main protected=$protected. Both must be true, or the merge would not wait for the checks."
+            exit 0
+          fi
           if [ "$HOLD" = "true" ]; then
             gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto || true
           else

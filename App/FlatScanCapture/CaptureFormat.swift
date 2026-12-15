@@ -435,6 +435,10 @@ struct CaptureResult {
     var error: String?
     /// "Scan until good" only.
     var scan: ScanRecord? = nil
+    /// Files of the capture that could not be written, and whether any of
+    /// those failures (capture.json included) was a full disk.
+    var writeFailures = 0
+    var outOfSpace = false
 }
 
 enum CaptureWriterError: Error, LocalizedError {
@@ -460,6 +464,8 @@ final class CaptureWriter {
     /// Valid centre-pixel depths (meters) of the depth frames written so far.
     private var centerDepths: [Double] = []
     private var finished = false
+    private var writeFailures = 0
+    private var outOfSpace = false
 
     init(root: URL,
          source: CaptureSource,
@@ -629,6 +635,7 @@ final class CaptureWriter {
                                options: .atomic)
             } catch {
                 failure = error.localizedDescription
+                if Storage.isOutOfSpace(error) { self.outOfSpace = true }
             }
             completion(CaptureResult(
                 name: self.name,
@@ -637,7 +644,9 @@ final class CaptureWriter {
                 stillCount: self.manifest.stills.count,
                 warnings: self.warnings,
                 error: failure,
-                scan: self.manifest.scan))
+                scan: self.manifest.scan,
+                writeFailures: self.writeFailures,
+                outOfSpace: self.outOfSpace))
         }
     }
 
@@ -716,7 +725,14 @@ final class CaptureWriter {
             try data.write(to: folderURL.appendingPathComponent(fileName))
             return true
         } catch {
-            warnings.append("\(fileName): \(error.localizedDescription)")
+            // Once the disk is full every frame fails: one warning says it.
+            writeFailures += 1
+            if Storage.isOutOfSpace(error) { outOfSpace = true }
+            if writeFailures <= 5 {
+                warnings.append("\(fileName): \(error.localizedDescription)")
+            } else if writeFailures == 6 {
+                warnings.append("more files could not be written")
+            }
             return false
         }
     }
