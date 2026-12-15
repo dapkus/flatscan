@@ -1,8 +1,11 @@
 # Straight sides for the flattened page: prototype and measurements
 
 Evaluation only. Nothing here is linked into the app or FlattenKit. The Swift step
-(`Packages/FlattenKit/Sources/FlattenKit/EdgeStraighten.swift`, option
-`FlattenOptions.straightenEdges`) follows this prototype's rules.
+(`Packages/FlattenKit/Sources/FlattenKit/EdgeStraighten.swift`) follows this
+prototype's rules and is on in the app. It adds a guard the prototype lacks: a side
+with anything but bare paper within 3 mm inside its edge, at more than 3% of its
+stations, is left as it is. Measures on the app's own pages are in
+[docs/HISTORY.md](../../docs/HISTORY.md) (15 December).
 
 The trim cuts a flattened page along the paper's edge as found, so error left by the
 unfolding shows as a wavy outline. `straighten.py` reads the outline off a finished
@@ -104,5 +107,5 @@ The hope was to carry the correction into the page. The pages do not support it.
 - No scored print lies in the outer 12 mm, where the shift acts. A page printed to
   its edge would have print moved by up to 2.5 mm there; nothing here measures that.
 - The prototype's guard for a sheet seen in part (print running into a border of
-  the picture) is not the Swift one (the photo ending at the outline). Neither has
-  been tried on more than these two pages, and the Swift one on none.
+  the picture) is not the Swift one (the photo ending at the outline). The Swift
+  step was run on the 52 development captures, not on these fourteen pages.

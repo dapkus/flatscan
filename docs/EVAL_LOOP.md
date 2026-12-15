@@ -47,12 +47,12 @@ tools/eval_loop.py --captures DIR --variant "--no-polish" --against db5f558
 tools/eval_loop.py --captures DIR --cases 142125,083612       # named cases (endings will do)
 ```
 
-Other flags: `--repo DIR` builds another checkout's kit; `--summary` prints group means only;
+Other flags: `--repo DIR` builds another checkout's kit; `--summary` prints group means only; `--no-app-reader` skips the app's reader on a Mac;
 `--out DIR` moves the caches, results and baselines; `--rebuild` forces a build.
 
 ## The sets
 
-- `dev` (default): every printed test sheet not held out, and the real mail with transcripts.
+- `dev` (default): every printed test sheet not held out (including the build-50 sweep scans, groups `thirds-sweep` and `crumpled-sweep`), and the real mail with transcripts.
 - `quick`: ten dev cases, one or two per condition. For a fast look while working.
 - `heldout`: every second capture of each test sheet. **For final checks only.** Do not tune on
   it, and do not look at its pictures to decide what to build. Run it once a change is finished,
@@ -73,7 +73,8 @@ text.
 | `hom` | The same, but a tilt of the whole page is also forgiven. | low |
 | `local30` | The same within any 30 mm patch: wobble and steps, not slow drift. | low |
 | `p95` | The worst twentieth of points (sheet C). | low |
-| `found` | Corners read on sheet A, of 432. Fewer means blur or a damaged picture. | high |
+| `found` | Corners read on sheet A, of 432. Fewer means blur or a damaged picture. A change under 4 is noise. | high |
+| `step` | Sheet A's largest jump in placement error across a fold, mm. | low |
 | `cer` | Share of the reference's characters Tesseract misread, %, mean of five readings; `±` is their spread. | low |
 | `key` | Share of the number-bearing words (amounts, dates, IDs) read exactly, %. | high |
 | `bend` | RMS distance, mm, of text lines from straight, by the analyser's own line scorer. | low |
@@ -87,7 +88,7 @@ Flags, in capitals at the end of a row:
 - `CORNERS<90%`: fewer than nine in ten of sheet A's corners were read.
 - `SIZE-OFF-n%`: the outline is more than 5 % from Letter (test sheets only).
 - `SCALE-x`: the page came out at the wrong size by more than 2 %.
-- `CER>10`, `UNREAD`: reading is poor, or almost nothing was read.
+- `CER>10`, `VCER>10` (the app reader's), `UNREAD`: reading is poor, or almost nothing was read.
 
 A case that is not scored is left out of its group's mean, so read the mean with the flag count.
 
@@ -101,7 +102,7 @@ the JSON.
 
 What counts as a change:
 
-- Geometry and line bend: more than 0.03 mm (0.06 for `p95`). The analyser gives the same answer
+- Geometry and line bend: more than 0.03 mm (0.06 for `p95`, 0.3 for `step`). The analyser gives the same answer
   each run, so these have no noise of their own.
 - `cer`, `key`: more than twice the standard error of the two five-reading means, and at least
   0.3 points of `cer` or 1.5 of `key`. One reading of a receipt is worth ±5 points; five tame it.
@@ -138,6 +139,10 @@ two files it needs, built for Mac Catalyst as `tools/app_reader`. That adds thre
 
 - `vcer`, `vkey`: misread % and numbers read, as `cer` and `key` but by the app's reader.
 - `vcer0`: the same reader with the skipped-line read-back turned off, to show what the read-back buys.
+
+A Mac run also keeps every photo of a capture as the phone's JPEG, decoded by ImageIO as on
+the phone, in `cache-jpeg`. Linux keeps only the best photo, as PPM. That is why `--parallax`
+does its work only on a Mac, and why Mac and Linux scores differ.
 
 Tesseract's `cer` and `key` are filled only where `tesseract` is installed. Sheet D pages are
 scored by `tools/sheets/score_d.py`: smallest type read, faintest ink read, receipt, grey wedge and
