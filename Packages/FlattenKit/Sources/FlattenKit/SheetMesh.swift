@@ -1644,6 +1644,9 @@ struct SheetMeshFit {
     var page: FlatPage
     var summary: SheetMeshSummary
     var log: [String]
+    /// Folds found across the quick pass's creases that the net was left free to bend
+    /// along: each one's place on the flat sheet (t, meters).
+    var crossCreases: [Double] = []
 }
 
 /// The fine pass. `model`, `points` and `reading` are in world coordinates; `points` are
@@ -2158,7 +2161,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     } else if o.lines || o.sides {
         summary.printLines = 0; summary.printPoints = 0
     }
-    return SheetMeshFit(mesh: mesh, page: newPage, summary: summary, log: log)
+    return SheetMeshFit(mesh: mesh, page: newPage, summary: summary, log: log, crossCreases: creaseT)
 }
 
 // MARK: - Painting the photo onto the flat sheet
