@@ -114,9 +114,41 @@ final class CuspHeightTests: XCTestCase {
         var mesh = flatNet()
         let before = crease(height: -0.006)
         mesh.creases = [before]
-        let said = measureCuspsByParallax(mesh: &mesh, patches: seen, options: CreaseWitnessOptions())
+        var kinks = CreaseWitnessOptions()
+        kinks.kinkCusps = true
+        let said = measureCuspsByParallax(mesh: &mesh, patches: seen, options: kinks)
         XCTAssertFalse(said.changed, said.log.joined(separator: "\n"))
         XCTAssertEqual(mesh.creases, [before])
+        // Measured cusps only (the default): a height the photos cannot measure is not laid.
+        var measured = flatNet()
+        measured.creases = [before]
+        let again = measureCuspsByParallax(mesh: &measured, patches: seen, options: CreaseWitnessOptions())
+        XCTAssertTrue(again.changed)
+        XCTAssertTrue(measured.creases.isEmpty, again.log.joined(separator: "\n"))
+    }
+
+    /// The kinks place a crease; with no photos that can measure it, no cusp is laid.
+    /// With photos that can, it is laid at the height they measured.
+    func testKinksAlonePlaceButDoNotLayACusp() {
+        XCTAssertFalse(CreaseWitnessOptions().kinkCusps)
+        var found = CuspSearch()
+        found.creases = [crease(height: -0.008, reach: 0.04, power: 1)]
+        found.reports = [CreaseWitnessReport(index: 1, depthAtMM: -1, atMM: 141, votes: [], placedBy: ["kink"])]
+        let none = measuredKinkCusps(mesh: flatNet(), found: found, relief: nil, options: CreaseWitnessOptions())
+        XCTAssertTrue(none.search.creases.isEmpty)
+        XCTAssertTrue(none.search.reports.isEmpty)
+
+        var dice = Dice(state: 901)
+        var paper = flatNet()
+        paper.creases = [crease(height: -0.004, reach: 0.018, other: 0.027)]
+        let level = PlaneGrid(a0: 0, b0: 0, cell: 0.005, nx: 2, ny: 2, v: [0, 0, 0, 0])
+        var field = ReliefField(frame: PlaneFrame(origin: .zero, e1: Vec3(1, 0, 0), e2: Vec3(0, 1, 0), n: Vec3(0, 0, 1)), grid: level, base: level)
+        field.patches = patches(paper: paper, baseline: 0.016, pixel: 0.15, dice: &dice)
+        field.namesHeights = true
+        let laid = measuredKinkCusps(mesh: flatNet(), found: found, relief: field, options: CreaseWitnessOptions())
+        XCTAssertEqual(laid.search.creases.count, 1, laid.log.joined(separator: "\n"))
+        XCTAssertEqual(laid.search.reports.count, 1)
+        XCTAssertEqual(laid.search.creases.first?.height ?? 0, -0.004, accuracy: 0.0006, laid.log.joined(separator: "\n"))
     }
 
     /// A flat sheet, seen in three photos: the patches wander by their noise and nothing

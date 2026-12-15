@@ -10,8 +10,10 @@ tools/eval_loop.py --captures ~/flatscan-captures
 ## What it does
 
 1. **Unpacks** each capture once (best photo and the depth readings) into a cache. A variant
-   that compares a capture's photos (`--parallax`, `--crease-witnesses`) gets every photo, from
-   a cache of its own (`cache-photos`); on a Mac every photo is always kept. Check the run's
+   that compares a capture's photos (`--parallax`, `--crease-witnesses`, `--photo-relief`) gets
+   every photo, from a cache of its own (`cache-photos`), and so does a build whose default may
+   use them (the analyser answers `--uses-other-photos` with `yes`; a build that predates the
+   question is taken as no); on a Mac every photo is always kept. Check the run's
    `log.txt` for its `parallax:` line before trusting a number from such a variant.
 2. **Builds** the analyser from this checkout, in Docker (`swift:6.0-noble`). The binary is kept
    under a name made from the contents of `Packages/FlattenKit`, so an unchanged kit is not

@@ -41,7 +41,7 @@ SWIFT_IMAGE = "swift:6.0-noble"
 # The app flattens with FlattenOptions.app (FlattenCapture.swift): sheetMesh, 300 dpi, 10 million pixels.
 # These flags say the same to the analyser; change them together.
 APP_FLAGS = ["--lean", "--mesh", "--dpi", "300", "--max-pixels", "10000000"]
-PHOTO_FLAGS = {"--parallax", "--crease-witnesses"}   # analyser flags that need every photo of a capture, not only the best
+PHOTO_FLAGS = {"--parallax", "--crease-witnesses", "--photo-relief"}   # analyser flags that need every photo of a capture, not only the best
 BARS = "bars 143.1/190.8"        # the test prints came out at 0.954 size; their scale bars measure this
 LETTER = (279.4, 215.9)
 A_CORNERS = 432
@@ -231,6 +231,13 @@ def build(repo, out, rebuild=False):
         if r.returncode != 0 or not os.path.exists(binary):
             sys.exit("the analyser did not build:\n" + r.stdout[-4000:] + r.stderr[-2000:])
     return binary, key, time.time() - t
+
+
+def uses_other_photos(binary):
+    """Whether this build's default flattening may use a capture's other photos. A build
+    that predates the question does not answer it, and does not use them."""
+    r = sh([binary, "--uses-other-photos"])
+    return r.returncode == 0 and r.stdout.strip() == "yes"
 
 
 def build_native(repo, out, key, rebuild):
@@ -802,9 +809,10 @@ def main():
 
     t1 = time.time()
     with cf.ThreadPoolExecutor(a.jobs) as ex:
-        # On Linux a variant that uses the capture's other photos gets them all; every other
-        # run keeps the one-photo cache, so its results stay what they were.
-        every = not MAC and any(v in PHOTO_FLAGS for v in variant)
+        # On Linux a variant that uses the capture's other photos gets them all, and so does a
+        # build whose default may use them (it answers --uses-other-photos with "yes"); every
+        # other run keeps the one-photo cache, so its results stay what they were.
+        every = not MAC and (any(v in PHOTO_FLAGS for v in variant) or uses_other_photos(binary))
         folders = dict(zip(cases, ex.map(lambda c: prepare(captures, c, os.path.join(out, "cache-jpeg" if MAC else "cache-photos" if every else "cache"), every), cases)))
     prep_s = time.time() - t1
     jobs = [dict(case=c, info=cases[c], folder=folders[c], binary=binary,

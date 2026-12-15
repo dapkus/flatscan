@@ -345,10 +345,15 @@ func measureCuspsByParallax(mesh: inout SheetMesh, patches: [ReliefPatch], optio
         let readings = cuspReadings(mesh: plain, crease: c, patches: patches, window: window)
         guard window >= 0.02, let f = readCuspHeight(readings, lo: c.lo, hi: c.hi, reaches: o.reaches, window: window, evenHeight: max(o.evenHeight, 1.0)),
               f.near >= o.cuspPatches, f.nearOther >= o.cuspPatches else {
-            // Too little print about the crease for the photos to say: the kinks' word stands.
-            keep.append(c); read.append((n, nil))
-            log.append(String(format: "creases: the photos show too little print about the cusp at %.0f, %.0f mm to measure it (%d patches); it stays as the kinks gave it",
-                              c.sp * 1000, c.tp * 1000, readings.count))
+            // Too little print about the crease for the photos to say: the kinks' word
+            // stands only where a height from kinks alone may be laid.
+            if o.kinkCusps {
+                keep.append(c); read.append((n, nil))
+            } else {
+                changed = true
+            }
+            log.append(String(format: "creases: the photos show too little print about the cusp at %.0f, %.0f mm to measure it (%d patches); %@",
+                              c.sp * 1000, c.tp * 1000, readings.count, o.kinkCusps ? "it stays as the kinks gave it" : "unmeasured, it is not laid"))
             continue
         }
         let mid = 0.5 * (c.lo + c.hi)
@@ -376,4 +381,37 @@ func measureCuspsByParallax(mesh: inout SheetMesh, patches: [ReliefPatch], optio
     }
     if changed { mesh.creases = keep }
     return (log, changed, read)
+}
+
+/// The reports of the cusps `measureCuspsByParallax` kept, in its order, each with the
+/// photos' vote where they measured it.
+func cuspReportsKept(_ reports: [CreaseWitnessReport], _ kept: [(was: Int, read: CuspHeight?)]) -> [CreaseWitnessReport] {
+    kept.compactMap { k -> CreaseWitnessReport? in
+        guard k.was < reports.count else { return nil }
+        var r = reports[k.was]
+        if let f = k.read {
+            r.votes.append(CreaseVote(witness: "parallax", offsetMM: 0, sigmaMM: (f.sigma * 1e5).rounded() / 100, strength: (f.gain * 1000).rounded() / 1000))
+            r.reachMM = (f.reachOther * 1e4).rounded() / 10
+        }
+        return r
+    }
+}
+
+/// Measured cusps only (`CreaseWitnessOptions.kinkCusps` off): the creases the kinks
+/// placed, each measured between the photos on the net as it lies before any is laid;
+/// those the photos cannot measure are dropped. With no photos that name heights,
+/// none is kept.
+func measuredKinkCusps(mesh: SheetMesh, found: CuspSearch, relief: ReliefField?, options o: CreaseWitnessOptions) -> (search: CuspSearch, log: [String]) {
+    guard !found.creases.isEmpty else { return (found, []) }
+    guard let rel = relief, rel.namesHeights else {
+        return (CuspSearch(), [String(format: "creases: the kinks place %d crease%@, but no photos can measure a height: none is laid", found.creases.count, found.creases.count == 1 ? "" : "s")])
+    }
+    var probe = mesh
+    probe.creases = found.creases
+    let said = measureCuspsByParallax(mesh: &probe, patches: rel.patches, options: o)
+    guard said.changed else { return (found, said.log) }
+    var out = found
+    out.creases = probe.creases
+    out.reports = cuspReportsKept(found.reports, said.kept)
+    return (out, said.log)
 }

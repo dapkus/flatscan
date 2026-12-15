@@ -2208,9 +2208,16 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 if cuspLook == 0 {
                     var found = findCusps(mesh: mesh, bounds: netPage.bounds, guides: guides, options: o.crease)
                     log += found.log
-                    if let rel = relief, rel.namesHeights {
+                    let placed = found.creases
+                    if !o.crease.kinkCusps {
+                        // Measured cusps only: no height from kinks alone is laid.
+                        let measured = measuredKinkCusps(mesh: mesh, found: found, relief: relief, options: o.crease)
+                        found = measured.search
+                        log += measured.log
+                    }
+                    if let rel = relief, rel.namesHeights, o.crease.photoOnlyCusps {
                         // And those only the photos show.
-                        let more = findCuspsByParallax(mesh: mesh, bounds: netPage.bounds, patches: rel.patches, known: found.creases, options: o.crease)
+                        let more = findCuspsByParallax(mesh: mesh, bounds: netPage.bounds, patches: rel.patches, known: placed, options: o.crease)
                         log += more.log
                         for c in more.creases {
                             found.creases.append(c)
@@ -2237,17 +2244,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                         log += said.log
                         if said.changed {
                             mesh.measureCreases(keepMean: o.crease.keepMean, netTurn: o.crease.netTurn, mostStretch: o.crease.mostStretch); page = paperPage(netPage, mesh: mesh)
-                            cuspReports = cuspReports.map { reports in
-                                said.kept.compactMap { k -> CreaseWitnessReport? in
-                                    guard k.was < reports.count else { return nil }
-                                    var r = reports[k.was]
-                                    if let f = k.read {
-                                        r.votes.append(CreaseVote(witness: "parallax", offsetMM: 0, sigmaMM: (f.sigma * 1e5).rounded() / 100, strength: (f.gain * 1000).rounded() / 1000))
-                                        r.reachMM = (f.reachOther * 1e4).rounded() / 10
-                                    }
-                                    return r
-                                }
-                            }
+                            cuspReports = cuspReports.map { cuspReportsKept($0, said.kept) }
                             releaseRelief()
                         }
                     } else {

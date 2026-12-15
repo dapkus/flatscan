@@ -98,6 +98,19 @@ public struct FlattenOptions {
     /// Fine relief from parallax between the capture's photos (ParallaxRelief.swift). It
     /// needs the other photos handed to `flattenCapture` as `extraStills`. Off by default.
     public var parallax = ParallaxOptions()
+    /// Measure from the capture's other photos when, and only when, they can measure
+    /// (`photosCanMeasure`: `parallax.minOthers` or more other photos with a tracked
+    /// place, the farthest at least `parallax.witnessBaseline` from the one flattened, as
+    /// a guided sweep or a scan taken while the phone moves gives). Then parallax relief
+    /// runs, and with the net the crease layer lays cusps whose height the photos
+    /// measured (never one the kinks alone gave). Otherwise neither runs, and the picture
+    /// is the same as with both off. The other photos must be handed in as `extraStills`;
+    /// `wantsOtherPhotos` says, before any is decoded, whether they will be used. Off: on
+    /// the dev set it changed only the captures whose photos qualify and no group's
+    /// placement got worse (crumpled sweeps 1.53 to 1.34 mm), but on a sweep of a folded
+    /// letter the relief drew one line of text about a third taller at a fold, and it
+    /// read worse (docs/HISTORY.md, 2026-12-15, "measured cusps only").
+    public var reliefWhenPhotosMeasure = false
     /// Also return the picture the edges were looked for in, with the line candidates
     /// and the outline drawn on it (`FlattenResult.edgeDebug`).
     public var wantEdgeDebug = false
@@ -122,6 +135,28 @@ public struct FlattenOptions {
         options.maxOutputPixels = 10_000_000
         return options
     }
+
+    /// Whether `flattenCapture` will use the capture's other photos with these options,
+    /// told from their tracked places alone, before any is decoded.
+    public func wantsOtherPhotos(stills: [StillRecord], stillIndex: Int) -> Bool {
+        if parallax.enabled { return true }
+        if sheetMesh, mesh.crease.enabled, mesh.crease.layer, mesh.crease.heightsFromPhotos { return true }
+        return reliefWhenPhotosMeasure && photosCanMeasure(stills: stills, stillIndex: stillIndex, options: parallax)
+    }
+}
+
+/// Whether a capture's other photos can measure the paper's height by parallax: at least
+/// `minOthers` of them with a tracked place, the farthest at least `witnessBaseline` from
+/// the photo flattened. From the phone's tracked places only (no photo's content). Photos
+/// taken at steady moments a millimetre or two apart cannot; those of a guided sweep, or
+/// of a scan taken while the phone moves, can.
+public func photosCanMeasure(stills: [StillRecord], stillIndex: Int, options: ParallaxOptions = ParallaxOptions()) -> Bool {
+    guard let me = stills.first(where: { $0.index == stillIndex })?.pose?.t else { return false }
+    let apart = stills.compactMap { s -> Double? in
+        guard s.index != stillIndex, let p = s.pose else { return nil }
+        return (p.t - me).length
+    }
+    return apart.count >= options.minOthers && (apart.max() ?? 0) >= options.witnessBaseline
 }
 
 /// Seconds spent in each stage.
@@ -378,6 +413,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                            depth: (DepthFrameRecord) throws -> [Float],
                            confidence: (DepthFrameRecord) -> [UInt8]? = { _ in nil }) throws -> FlattenResult {
     func now() -> Double { ProcessInfo.processInfo.systemUptime }
+    var options = options
     let start = startedAt ?? now()
     var mark = start
     var timings = FlattenTimings()
@@ -751,6 +787,19 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     let w2c = stillWorldToCamera(still: still, timestamps: timestamps, framePoses: framePoses,
                                  poseFree: borrowStillPose, corrections: corrections, pivot: pivot,
                                  pageFrame: page.frame)
+    // Photos that can measure (`reliefWhenPhotosMeasure`): parallax relief, and with the
+    // net the crease layer, run for this capture. Photos that cannot change nothing.
+    var photosMeasure = false
+    if options.reliefWhenPhotosMeasure, !options.parallax.enabled, !borrowStillPose {
+        let usable = extraStills.filter { $0.record.index != still.index && $0.record.pose != nil
+            && $0.image.width == image.width && $0.image.height == image.height }.map(\.record)
+        if photosCanMeasure(stills: [still] + usable, stillIndex: still.index, options: options.parallax) {
+            options.parallax.enabled = true
+            photosMeasure = true
+            edgeLog.append(String(format: "photos: %d other photos, the farthest %.0f mm away by tracking, may measure the paper's height: they are compared",
+                                  usable.count, (usable.compactMap { $0.pose.map { ($0.t - (still.pose?.t ?? $0.t)).length } }.max() ?? 0) * 1000))
+        }
+    }
     // Fine relief from parallax between the photos: the depth points are moved to where
     // the print's shift between photos says the paper is, and the folds fitted again.
     var parallaxReport: ParallaxReport?
@@ -774,10 +823,24 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         }
         let world = cells.points.map { l2w.transformPoint($0) }
         var parallaxOptions = options.parallax
+        if photosMeasure, parallaxOptions.maxLengthGain <= 0 { parallaxOptions.maxLengthGain = parallaxOptions.measuredLengthGain }
+        if photosMeasure, parallaxOptions.maxStripStretch <= 0 { parallaxOptions.maxStripStretch = parallaxOptions.measuredStripStretch }
         if cuspHeightsOnly { parallaxOptions.minBaseline = max(parallaxOptions.minBaseline, parallaxOptions.witnessBaseline) }
         var made = parallaxRelief(reference: ParallaxView(gray: GrayImage(image, factor: f), k: k.binned(f), worldToCamera: w2c),
                                   others: others, points: world, options: parallaxOptions, pixelScale: Double(f),
                                   log: { edgeLog.append($0) })
+        if photosMeasure {
+            // Once placed, the photos must still name heights (two or more placed, the
+            // farthest far enough away); if they do not, nothing of them is used.
+            if made.report.used, let field = made.field, field.namesHeights {
+                if options.sheetMesh { options.mesh.crease.enabled = true }
+            } else {
+                made.field = nil
+                if made.report.used { made.report.reason = "the photos, once placed, are too near each other to measure the paper's height" }
+                made.report.used = false
+                made.report.changeRmsMM = nil; made.report.changeMaxMM = nil
+            }
+        }
         if cuspHeightsOnly {
             // Only the patches are kept, for the cusps; the surface stays depth's.
             if var field = made.field, field.namesHeights {
@@ -795,13 +858,51 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             let movedPoints = world.map { page.frame.toLocal(field.corrected($0)) }
             var foldOptions = opt.fold
             foldOptions.penalty *= options.parallax.fitPenalty
-            if let again = fitFoldModel(points: movedPoints, weights: cells.weights, toward: toward, options: foldOptions) {
+            var refit = fitFoldModel(points: movedPoints, weights: cells.weights, toward: toward, options: foldOptions)
+            if photosMeasure, let again = refit {
+                // Paper does not stretch: the photos' relief may lengthen the unrolled sheet
+                // by what it adds itself (`lengthGainPercent`), and no more. A refit whose
+                // unrolled sheet grows or shrinks beyond that went astray, and is refused.
+                // The unrolled points' spread along their own two main axes, which does not
+                // turn with the fit's axes.
+                func spans(_ m: FoldModel, _ pts: [Vec3]) -> (s: Double, t: Double) {
+                    let f = pts.map { m.unfold($0) }
+                    guard f.count >= 50 else { return (0, 0) }
+                    let n = Double(f.count)
+                    let ms = f.reduce(0) { $0 + $1.s } / n, mt = f.reduce(0) { $0 + $1.t } / n
+                    var a = 0.0, b = 0.0, c = 0.0
+                    for q in f { a += (q.s - ms) * (q.s - ms); b += (q.s - ms) * (q.t - mt); c += (q.t - mt) * (q.t - mt) }
+                    a /= n; b /= n; c /= n
+                    let mid = 0.5 * (a + c), r = (0.25 * (a - c) * (a - c) + b * b).squareRoot()
+                    return ((mid + r).squareRoot(), max(0, mid - r).squareRoot())
+                }
+                let was = spans(fit.model, cells.points), now = spans(again.model, movedPoints)
+                let grew = was.s > 0 && was.t > 0 ? (now.s / was.s - 1, now.t / was.t - 1) : (0, 0)
+                var adds = made.report.lengthGainPercent?.max() ?? 0
+                if parallaxOptions.maxLengthGain > 0 { adds = min(adds, parallaxOptions.maxLengthGain) }
+                let allowed = adds / 100 + options.parallax.outlineSlack
+                let said = String(format: "the unrolled sheet changes by %+.1f%% along its length and %+.1f%% across; the relief itself adds %.1f%%",
+                                  grew.0 * 100, grew.1 * 100, adds)
+                    + String(format: " (folds fitted to %.2f mm on depth, %.2f mm on the relief)", fit.residuals.rms * 1000, again.residuals.rms * 1000)
+                // Relief only lengthens the surface; a refit that shrinks the sheet is the
+                // fold fit going astray (on a folded sheet it narrowed the page 2%).
+                if max(grew.0, grew.1) > allowed || min(grew.0, grew.1) < -options.parallax.shrinkSlack {
+                    edgeLog.append("parallax: " + said + ": paper does not stretch, and the relief is refused")
+                    refit = nil
+                    made.report.reason = "the relief changed the page's size more than it lengthens the paper"
+                } else {
+                    edgeLog.append("parallax: " + said)
+                }
+            }
+            if let again = refit {
                 cells.points = movedPoints
                 reliefField = field
                 fit = again
             } else {
                 parallaxReport?.used = false
-                parallaxReport?.reason = "no fold fit on the corrected surface"
+                parallaxReport?.reason = made.report.reason ?? "no fold fit on the corrected surface"
+                if options.sheetMesh, photosMeasure { options.mesh.crease.enabled = false }
+                made.report.used = false
             }
         }
         edgeLog.append("parallax: " + (made.report.used
