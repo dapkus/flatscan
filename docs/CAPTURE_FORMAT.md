@@ -192,6 +192,46 @@ The app also writes these. Readers may use them but must not need them.
   with the least motion. `settings` gains `scanMode`, `scanUntilGood` and
   `steadyOnlyStills`; when the scan ended itself, `settings.burstSeconds` is
   the time limit.
+- `scan.trace` (ARKit, from 15 December 2026, after build 76): what the scan's
+  rules were fed, so that the scan can be replayed exactly through FlattenKit's
+  `ScanIdle` and `ScanRun` (`ScanTrace.reading` turns a row back into a
+  reading). `columns` names the numbers of every row, in order: `t` (seconds
+  from the scan's start; negative before it), `meters` (the depth map's median
+  over its middle), `validShare`, `residualMM` (distance from one plane),
+  `outline` (null: the page finder had no answer; 0: it looked and saw no
+  page; else the outline's share of the view), `extent` (the outline's larger
+  side as a share of the view), `edge` (1: a corner at the view's edge),
+  `degPerS` and `mmPerS` (the phone's motion), `exposure`, `focal` (video
+  pixels), `stillScale` (photo width over video width), `luma` and `blown`
+  (light), `soft` (1: the lens was hunting or the picture soft), `near` (1:
+  "Move back a little" stood, the latch that clears only beyond 27 cm),
+  `tracking` (1: normal), `coarseSeconds` (before the scan: how long "Move
+  closer" for the page's pixels had stood) and `armed` (before the scan, with
+  "Start by itself" on: 1 while a start by itself was allowed, 0 while it
+  waited for the page to leave the view after the last scan; null otherwise).
+  A missing value is null. `idle` holds the last readings before the scan (at
+  most 30, about three seconds at ten a second, none from before the previous
+  scan ended); `idleCues` each change of the live cue then (`seconds`,
+  `text`); `rows` every frame of the scan (at most 1,200); `stillRows`, for
+  each photo in the order the rules heard of it, the row of the last frame
+  before; `autoStartOn` true when "Start by itself" was on. Values are rounded
+  (distance to 0.1 mm, shares to 0.001). About 30 KB for a 4 s scan. The
+  `armed` column: 0 while waiting, after the last scan, for a new page (from
+  version 0.6: out of view for a second, the picture inside the outline
+  changed, the outline moved and settled, or the phone moved and came back;
+  FlattenKit's PageChangeWatch).
+- `scan.wait` (ARKit, from version 0.6): the wait before the scan, from the
+  page first outlined (after the last scan) to the start or the tap.
+  `seconds` is that time; `unmetSeconds` the seconds of it each start
+  condition was unmet: `outline` (Vision saw no page), `page`, `steady`,
+  `depth` (the checks), `armed` (a scan had just ended; waiting for another
+  page), `approaching` (the phone still coming closer); `breaks` how many
+  times a new set of conditions went unmet; `started` "auto" (the page check
+  held 0.6 s, short breaks forgiven), "fallback" (the phone still with a page
+  outlined for 3 s) or absent (a tap); `rearmedBy`, after the last scan, what
+  showed a new page ("gone", "picture", "place", "moved"); `autoStartOn`.
+  Absent when no page was
+  outlined before the scan.
 - Top level: `bestStillIndex`, the sharpest photo (`scan.bestStillIndex`),
   written when the scan ended itself. The app flattens from it; without it, from the
   first photo.

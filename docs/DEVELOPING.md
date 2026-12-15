@@ -179,7 +179,10 @@ early. What the screen shows:
   alone.
 - **One instruction**, large, at the top, there before the tap: "Point at the
   page", "Move closer", "Move back a little", "Move back to show the whole
-  page", "Hold still, then tap", "Hold still", "Focusing…", "Too fast — hold
+  page", "Show the whole page", "Hold still to scan" (with "Start by itself"
+  on, and only while a start is coming), "Reading depth…", "Scanned. Turn the
+  page, or tap to scan again" (after a scan, until a new page is in view),
+  "Hold still, then tap", "Hold still", "Focusing…", "Too fast — hold
   still", "Now move a little to the
   side", "More light", "Tilt to lose the glare". One at a time, each held at
   least 0.7 s. VoiceOver speaks each change. For the first three scans a hint
@@ -632,7 +635,8 @@ For scoring many captures at once use the evaluation loop,
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request. It has three
+`.github/workflows/ci.yml` runs on every pull request and on each push to main.
+A newer commit on a branch cancels the run for the older one. It has three
 jobs:
 
 - `flattenkit-linux` runs the tests in the `swift:6.0-noble` container.

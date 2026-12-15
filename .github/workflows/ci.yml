@@ -1,12 +1,16 @@
 name: CI
 
+# Branches are checked through their pull request, main on push: one run per
+# commit, not two. A newer commit on a branch cancels the run for the older one;
+# runs on main are never cancelled.
 on:
   push:
+    branches: [main]
   pull_request:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
