@@ -72,10 +72,9 @@ public struct ScanRuleTuning: Equatable, Sendable {
     /// flicker between the whole page, part of it and nothing).
     public var autoStartGraceSeconds: Double = 0.4
     /// "Start by itself": with the phone still and the page outlined this
-    /// long, start even if the page check never held for autoStartSeconds,
-    /// so long as it was met within autoStartRecentSeconds.
+    /// long, start on a reading with the page check met, even if it never
+    /// held for autoStartSeconds.
     public var autoStartFallbackSeconds: Double = 3.0
-    public var autoStartRecentSeconds: Double = 1.0
     /// After a scan, "Start by itself" waits for a new page: the page out of
     /// view for a second, or the depth in the middle of the view changed by
     /// this much (a hand, a page being turned) for rearmDisturbSeconds, or,

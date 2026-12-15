@@ -187,21 +187,6 @@ enum ScanTuning {
 
     /// "Start by itself": the page seen, whole and still for this long,
     static let autoStartSeconds: Double = 0.6
-    /// A break in the page check shorter than this, with the phone still,
-    /// does not start that hold over: Vision's outline flickers between the
-    /// whole page, part of it and nothing. And with the phone still and the
-    /// page outlined `autoStartFallbackSeconds`, a page check met within
-    /// `autoStartRecentSeconds` is enough, so the wait is bounded.
-    static let autoStartGraceSeconds: Double = 0.4
-    static let autoStartFallbackSeconds: Double = 3.0
-    static let autoStartRecentSeconds: Double = 1.0
-    /// After a scan, the next starts by itself once the page has been out of
-    /// view a second, or the depth in the middle of the view has moved by
-    /// `rearmDepthChangeMeters` for `rearmDisturbSeconds` (a page being
-    /// turned under the phone), or at the latest after `rearmAfterSeconds`.
-    static let rearmDepthChangeMeters: Float = 0.02
-    static let rearmDisturbSeconds: Double = 0.2
-    static let rearmAfterSeconds: Double = 10
     /// and not still approaching: the distance has not fallen by more than
     /// `settleFallMeters` over the last `settleWindowSeconds`. Without it the
     /// hand coming in after "Move closer" (beyond `closerBeyondMeters`) started
@@ -209,6 +194,21 @@ enum ScanTuning {
     /// "Steady" alone allows about 2 cm/s of slide.
     static let settleWindowSeconds: Double = 0.5
     static let settleFallMeters: Float = 0.008
+
+    /// A break in the page check shorter than this, with the phone still,
+    /// does not start that hold over: Vision's outline flickers between the
+    /// whole page, part of it and nothing. And with the phone still and the
+    /// page outlined `autoStartFallbackSeconds`, it starts on the next
+    /// reading with the page check met, so the wait is bounded.
+    static let autoStartGraceSeconds: Double = 0.4
+    static let autoStartFallbackSeconds: Double = 3.0
+    /// After a scan, the next starts by itself once the page has been out of
+    /// view a second, or the depth in the middle of the view has moved by
+    /// `rearmDepthChangeMeters` for `rearmDisturbSeconds` (a page being
+    /// turned under the phone), or at the latest after `rearmAfterSeconds`.
+    static let rearmDepthChangeMeters: Float = 0.02
+    static let rearmDisturbSeconds: Double = 0.2
+    static let rearmAfterSeconds: Double = 10
 
     /// The shown hint goes from "Move closer" straight to "Move back a little",
     /// or back, only once the new one has stood this long (OppositeCueHold).
@@ -261,7 +261,6 @@ enum ScanTuning {
         t.autoStartSeconds = autoStartSeconds
         t.autoStartGraceSeconds = autoStartGraceSeconds
         t.autoStartFallbackSeconds = autoStartFallbackSeconds
-        t.autoStartRecentSeconds = autoStartRecentSeconds
         t.rearmDepthChangeMeters = rearmDepthChangeMeters
         t.rearmDisturbSeconds = rearmDisturbSeconds
         t.rearmAfterSeconds = rearmAfterSeconds
@@ -301,7 +300,6 @@ enum ScanTuning {
             "autoStartSeconds": autoStartSeconds,
             "autoStartGraceSeconds": autoStartGraceSeconds,
             "autoStartFallbackSeconds": autoStartFallbackSeconds,
-            "autoStartRecentSeconds": autoStartRecentSeconds,
             "rearmDepthChangeMeters": Double(rearmDepthChangeMeters),
             "rearmDisturbSeconds": rearmDisturbSeconds,
             "rearmAfterSeconds": rearmAfterSeconds,

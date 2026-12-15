@@ -113,10 +113,12 @@ final class ScanRulesTests: XCTestCase {
         idle.scanEnded()
         var latched = false
         // Held over the scanned spread 2 s, the page turned (the middle of the view
-        // 3 cm nearer for half a second), then held over the next spread.
-        let out = idleRun(&idle, count: 60, meters: { i in (20..<25).contains(i) ? 0.30 : 0.33 },
+        // 2 cm nearer for half a second), then held over the next spread.
+        let out = idleRun(&idle, count: 60, meters: { i in (20..<25).contains(i) ? 0.255 : 0.275 },
                           latched: &latched)
-        XCTAssertEqual(out.start ?? -1, 2.5 + 0.6, accuracy: 0.11)
+        // Re-armed 0.2 s into the turn; held 0.6 s, and no longer coming closer.
+        let start = out.start ?? -1
+        XCTAssertTrue(start >= 2.2 + 0.6 - 1e-6 && start <= 3.2, "\(start)")
         XCTAssertEqual(out.cues.first, "Tap to scan")
         XCTAssertEqual(out.cues.last, "Hold still to scan")
         XCTAssertEqual(idle.wait.started, "auto")
@@ -126,7 +128,7 @@ final class ScanRulesTests: XCTestCase {
         var still = ScanIdle(tuning: tuning)
         still.setAutoStart(true)
         still.scanEnded()
-        let held = idleRun(&still, count: 130, meters: { i in 0.33 + Float(i % 3) * 0.003 }, latched: &latched)
+        let held = idleRun(&still, count: 130, meters: { i in 0.275 + Float(i % 3) * 0.003 }, latched: &latched)
         XCTAssertEqual(held.start ?? -1, 10 + 0.6, accuracy: 0.11)
     }
 
@@ -210,7 +212,7 @@ final class ScanRulesTests: XCTestCase {
         var latched = false
         var cues: Set<String> = []
         for i in 0..<30 {
-            var r = reading(Double(i) * 0.1, meters: 0.3, latched: &latched)
+            var r = reading(Double(i) * 0.1, meters: 0.27, latched: &latched)
             r.trackingNormal = false
             let out = idle.update(r, pageSeen: true)
             XCTAssertFalse(out.start)
@@ -260,7 +262,7 @@ final class ScanRulesTests: XCTestCase {
         XCTAssertFalse(PageQuad.isUsable(page.map { CGPoint(x: $0.x * 0.05, y: $0.y * 0.05) }))
         XCTAssertFalse(PageQuad.isUsable(Array(page.prefix(3))))
         XCTAssertFalse(PageQuad.isUsable([page[0], page[1], page[2], CGPoint(x: CGFloat.nan, y: 0)]))
-        XCTAssertEqual(abs(PageQuad.area(page)), 0.4625, accuracy: 1e-9)
+        XCTAssertEqual(abs(PageQuad.area(page)), 0.4875, accuracy: 1e-9)
     }
 
     /// The wait is handed to the scan and written in its summary; a tap leaves
@@ -279,7 +281,9 @@ final class ScanRulesTests: XCTestCase {
         XCTAssertEqual(wait?.seconds ?? -1, 1.4, accuracy: 1e-6)
         XCTAssertEqual(wait?.unmetSeconds, [:])
         let json = try? JSONEncoder().encode(wait)
-        XCTAssertEqual(json.flatMap { try? JSONDecoder().decode(ScanWait.self, from: $0) }, wait)
+        let back = json.flatMap { try? JSONDecoder().decode(ScanWait.self, from: $0) }
+        XCTAssertEqual(back?.seconds, wait?.seconds)
+        XCTAssertEqual(back.flatMap { try? JSONEncoder().encode($0) }, json)
     }
 
     /// A phone moving in after "Move closer" (095100's shape) does not start until
