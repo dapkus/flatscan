@@ -56,6 +56,8 @@ ticks them off.
 - `layout-v2.json`, `layout-sheetD.json`: every corner, marker, block and scale bar in mm
   from the page's top-left corner (Letter). `layout-v2-a4.json`, `layout-sheetD-a4.json`: the
   same for A4. Sheet C's speckle differs between Letter and A4, because the area differs.
+- `sheetB-order.txt`: sheet B's lines again, with paragraphs and table rows marked by hand for the reading-order
+  scores (vocer, vrows). Keep it in step with `sheetB-text.txt` if the sheet changes; the scorer refuses it otherwise.
 - `sheetB-text.txt`, `sheetD-text.txt`: the printed text, for OCR scoring. Sheet B's text is
   the same on both papers; `sheetD-text-a4.txt` is identical to the Letter one.
 - The app's PDFs are the two generators' outputs joined, four pages, with the PDF's
