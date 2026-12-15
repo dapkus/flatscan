@@ -31,6 +31,9 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --no-smooth       with --lean: flat panels only; do not try a smooth curve for the profile
       --no-fall-off     with --lean: fit depth that falls away at a lifted edge as it stands
       --no-side-relief  with --mesh: do not raise the net where the paper's sides bend
+      --ends-and-folds  with --mesh: lifted ends and folds together (off by default): depth beside an edge
+                        that stands off the table is a floor only, the paper's sides are read against
+                        the whole side, and a valley fold whose two ends rest on the table is taken down to it
       --cross           with --mesh: look for folds across the fold model's creases too (off by default)
       --crease-witnesses  with --mesh: place each crease by witnesses (kinks in the paper's sides and in
                         print, the shading step, the crease's own line, depth) and fit it as a crease
@@ -126,7 +129,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-broad-about-picture", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--ends-and-folds", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-broad-about-picture", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -344,6 +347,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--no-smooth"] != nil { fo.analysis.fold.smoothProfile = false }
         if flags["--no-fall-off"] != nil { fo.analysis.fold.edgeFallOff = false }
         if flags["--no-side-relief"] != nil { fo.mesh.sideRelief = false }
+        if flags["--ends-and-folds"] != nil { fo.mesh.endsAndFolds = true }
         if flags["--cross"] != nil { fo.mesh.cross.enabled = true }
         if flags["--crease-witnesses"] != nil { fo.mesh.crease.enabled = true }
         if flags["--no-crease-witnesses"] != nil { fo.mesh.crease.enabled = false }
@@ -486,6 +490,18 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "edgeband": fo.mesh.edgeBand = v / 1000
                 case "edgelow": fo.mesh.edgeLow = v
                 case "edgedrop": fo.mesh.edgeDrop = v / 1000
+                case "ends": fo.mesh.liftedEnds = v != 0
+                case "endlow": fo.mesh.endLow = v
+                case "endreach": fo.mesh.endReach = v / 1000
+                case "sidewhole": fo.mesh.sideReliefWhole = v != 0
+                case "sidemin": fo.mesh.sideReliefMinHeight = v / 1000; fo.mesh.sideReliefMoreHeight = v / 2000
+                case "rulings": fo.mesh.rulings = v != 0
+                case "rulingrest": fo.mesh.rulingRest = v / 1000
+                case "rulingquiet": fo.mesh.rulingQuiet = v / 1000
+                case "rulingloud": fo.mesh.rulingMostLoud = v
+                case "valleyreach": fo.mesh.valleyReach = v / 1000
+                case "valleyrise": fo.mesh.valleyRise = v / 1000
+                case "valleywindow": fo.mesh.valleyWindow = v / 1000
                 case "verbose": fo.mesh.verbose = v != 0
                 case "sidehuber": fo.mesh.sideHuber = v / 1000
                 case "crossfree": fo.mesh.cross.freeAngleDeg = v
