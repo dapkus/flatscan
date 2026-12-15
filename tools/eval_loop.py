@@ -240,7 +240,7 @@ def build(repo, out, rebuild=False):
         r = sh(["docker", "run", "--rm",
                 "-v", os.path.join(repo, "Packages", "FlattenKit") + ":/src:ro",
                 "-v", scratch + ":/build", "-v", bindir + ":/out", SWIFT_IMAGE, "bash", "-c",
-                "swift build -c release --package-path /src --scratch-path /build "
+                "set -o pipefail; swift build -c release --package-path /src --scratch-path /build "
                 "--product flatscan-analyze --static-swift-stdlib 2>&1 | tail -40 "
                 "&& cp /build/release/flatscan-analyze /out/flatscan-analyze.new "
                 "&& mv /out/flatscan-analyze.new /out/flatscan-analyze"])
