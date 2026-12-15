@@ -224,6 +224,9 @@ public struct SheetMeshOptions {
     /// so a fold the net finds to be otherwise is not held to it.
     /// Off until real scans show a gain (see `FoldFitOptions.flankWavelength`).
     public var creaseStrings = false
+    /// Place each crease by witnesses and fit it as a crease with bent flanks
+    /// (CreaseWitness.swift), in place of the shapeless reading of the paper's sides.
+    public var crease = CreaseWitnessOptions()
     public init() {}
 }
 
@@ -310,6 +313,8 @@ public struct SheetMeshSummary: Codable, Equatable {
     public var grownNetAboveEndMM: Double? = nil
     /// Seconds of the whole spent on the photo's part.
     public var photoSeconds: Double? = nil
+    /// What the crease witnesses said and did, crease by crease, when they were asked.
+    public var creases: [CreaseWitnessReport]? = nil
 }
 
 /// The net: nodes on a square grid in the flat sheet's turned coordinates
@@ -1126,6 +1131,15 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
         return ((0..<n).map { num[$0] / (den[$0] + o.reliefPrior) }, den.map { $0 >= o.reliefPrior ? 1 : 0 }, across, points)
     }
     guard let p = profile(lowSide), let q = profile(highSide), q.across - p.across >= 0.05 else { return nil }
+    if ProcessInfo.processInfo.environment["FLATSCAN_SIDE_DEBUG"] != nil {
+        print("SIDEDBG alongS \(alongS) a0 \(a0) h \(h) across \(p.across) \(q.across)")
+        print("SIDEDBG low " + (0..<n).map { String(format: "%.1f:%.2f:%.0f", (a0 + Double($0) * h) * 1000, p.e[$0] * 1000, p.said[$0]) }.joined(separator: " "))
+        print("SIDEDBG high " + (0..<n).map { String(format: "%.1f:%.2f:%.0f", (a0 + Double($0) * h) * 1000, q.e[$0] * 1000, q.said[$0]) }.joined(separator: " "))
+        for g in [lowSide, highSide] {
+            let a = alongS ? g.sp : g.tp, c = alongS ? g.tp : g.sp
+            print("SIDEDBG raw " + a.indices.map { String(format: "%.1f:%.2f", a[$0] * 1000, c[$0] * 1000) }.joined(separator: " "))
+        }
+    }
     // Do the two sides tell of the same shape? Where both speak, their heights must rise
     // and fall together, and each by enough to count.
     let both = (0..<n).filter { p.said[$0] > 0 && q.said[$0] > 0 }
@@ -1237,7 +1251,7 @@ struct PaperLook {
 }
 
 /// Signed distance from `p` to the nearest side of a convex four-sided figure, positive inside.
-private func insideDistance(_ p: Vec2, quad: [Vec2]) -> Double {
+func insideDistance(_ p: Vec2, quad: [Vec2]) -> Double {
     var area = 0.0
     for i in 0..<4 { let a = quad[i], b = quad[(i + 1) % 4]; area += a.x * b.y - b.x * a.y }
     let sign = area >= 0 ? 1.0 : -1.0
@@ -1764,7 +1778,9 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     var data: [MeshDatum] = []
     var wMed = 1.0
     if let w = weights, !w.isEmpty { let s = w.sorted(); wMed = max(1e-9, s[s.count / 2]) }
-    let creaseS = (1..<max(1, model.panelCount)).map { model.arc[$0] }
+    var creaseS = (1..<max(1, model.panelCount)).map { model.arc[$0] }
+    var creaseReports: [CreaseWitnessReport]?
+    var creaseSpoke = false
     let creaseTurn = (1..<max(1, model.panelCount)).map { model.foldAngleDeg(crease: $0) * Double.pi / 180 }
     let stride = max(1, points.count / 40_000)
     var i = 0
@@ -1998,9 +2014,36 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             }
             // Paper the depth missed, where the paper's sides show it: read now, on the net
             // the guides were traced on, and raised after the print has had its say.
+            // The creases, by their witnesses: each fitted as a crease with bent flanks.
+            var creaseLifted = false
+            if o.crease.enabled, pass <= 1, !creaseS.isEmpty {
+                var found = witnessCreases(mesh: mesh, model: model, page: page, creaseS: creaseS, guides: guides, data: data,
+                                           still: still, intrinsics: k, worldToCamera: w2c, heightsOnly: pass > 0, options: o.crease)
+                if pass == 0 {
+                    log += found.log
+                    creaseReports = found.reports
+                    creaseS = found.creaseS
+                } else if found.applied {
+                    for r in found.reports where r.heightMM != nil {
+                        log.append(String(format: "crease witnesses: crease %d, at a second look, stands %.1f to %.1f mm further off the net", r.index, r.heightMM![0], r.heightMM![1]))
+                    }
+                }
+                if found.applied, found.lift.contains(where: { $0 != 0 }) {
+                    for q in found.lift.indices {
+                        let room = max(0, o.reliefSum - abs(raisedSum[q]))
+                        found.lift[q] = max(-room, min(room, found.lift[q]))
+                        raisedSum[q] += found.lift[q]
+                    }
+                    let free = raiseNet(mesh: &mesh, home: &home, data: &data, lift: found.lift,
+                                        said: found.lift.map { $0 != 0 ? 1 : 0 }, alongS: true, options: o)
+                    if let f = bendFree { bendFree = zip(f, free).map { max($0, $1) } } else { bendFree = free }
+                    creaseLifted = true; creaseSpoke = true
+                    passes = max(passes, min(o.reliefPasses, pass + 2))
+                }
+            }
             var sideLifts: [(lift: [Double], relief: PrintRelief)] = []
             if o.sideRelief, !sides.isEmpty {
-                for along in [true, false] {
+                for along in [true, false] where !(along && (creaseLifted || (creaseSpoke && !o.crease.thenSides))) {
                     if let found = sideRelief(mesh: mesh, guides: guides, alongS: along,
                                               minHeight: sideRidge == nil ? o.sideReliefMinHeight : o.sideReliefMoreHeight, options: o) {
                         sideLifts.append(found)
@@ -2009,7 +2052,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             }
             var printAlongS: Bool?
             // Paper the depth missed, where the print shows it.
-            if o.printRelief, lines > 0,
+            if o.printRelief, lines > 0, !creaseLifted,
                let found = liftPrintRelief(mesh: &mesh, home: &home, data: &data, guides: guides, eye: eye,
                                            minHeight: ridge == nil ? o.reliefMinHeight : o.reliefMoreHeight,
                                            raisedSum: &raisedSum, options: o) {
@@ -2167,6 +2210,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     summary.printReliefMM = ridge.map { r2($0 * 1000) }
     summary.sideReliefMM = sideRidge.map { r2($0 * 1000) }
     summary.crossFoldsDeg = crossFolds
+    summary.creases = creaseReports
     if let g = gated, let l = loudShare {
         log.append(String(format: "mesh: depth disagrees with the quick pass over %.0f%% of the page; %.0f%% of the net, with neither that nor print near, is held to the quick pass's surface", l * 100, g * 100))
     }

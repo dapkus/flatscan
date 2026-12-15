@@ -1,0 +1,787 @@
+import Foundation
+
+// A crease placed by witnesses, and its shape fitted as a crease with bent flanks.
+//
+// A fold is a line where the paper has taken a set, with the paper either side of it
+// bent like a sprung beam: steepest at the crease, easing to the panel's own slope over
+// a centimetre or a few. The depth sensor smooths that shape away: it reads a ridge too
+// low and a valley too shallow, by millimetres, and the net settled on depth spans the
+// crease by its chord. Paper measured along the chord is short, and what stands off the
+// net is drawn in the wrong place, which shows as a step at the fold.
+//
+// Depth cannot say where the crease is to better than a centimetre. Other things can,
+// and none of them is always there, so each is asked and they are weighed together:
+//
+//   kink     Straight things that cross the crease (the paper's own sides, lines of print,
+//            rules) are bent where the paper stands off the net: by the height times the
+//            slant of the sight line (see `liftPrintRelief`). This is geometry, not light:
+//            it works under any lamp, and the paper's sides need no print at all. It is
+//            also the one witness that names the height.
+//   shade    The two panels face the light at different angles, so bare paper changes
+//            brightness across the line. Gone under a lamp straight overhead or many lamps.
+//   line     The crease's own mark in the photo: fibre whitened or scuffed, or a thin
+//            shadow, a fraction of a millimetre wide, straight, right across the page.
+//   depth    The turn in the depth profile, fitted through the sensor's blur. Coarse, but
+//            always there: it sets where the others look, and stands when they are silent.
+//   parallax Where the capture has two placed photos and their relief was worked out
+//            (ParallaxRelief.swift), the relief's own ridge.
+//
+// With the place settled, only the height and the reach of the flanks are solved, from
+// the kinks. When no witness speaks with confidence, or the kinks show nothing gained by
+// a crease, nothing is changed at all.
+
+public struct CreaseWitnessOptions {
+    /// Place the creases by witnesses and fit each as a crease with bent flanks.
+    public var enabled = false
+    /// How far from where depth put a crease the witnesses look, meters.
+    public var band = 0.025
+    /// Straight things are read this far either side of the crease, meters.
+    public var window = 0.055
+    /// The reaches tried for the flanks, meters: how far from the crease the paper is bent.
+    public var reaches: [Double] = [0.008, 0.012, 0.018, 0.027, 0.04]
+    /// A crease that stands off the net by less than this is left alone, meters.
+    public var minHeight = 0.0012
+    /// No crease is believed to stand off the net by more, meters.
+    public var mostHeight = 0.012
+    /// The share of the straight things' bend near the crease that the crease's shape
+    /// must explain before it is believed.
+    public var kinkGain = 0.45
+    /// A traced point of a paper's side, and of a line of print, is this uncertain, meters.
+    public var sideSigma = 0.0004
+    public var printSigma = 0.00015
+    /// Sight lines that slant less than this across the line say nothing of height.
+    public var minLever = 0.05
+    /// A change of brightness across the line smaller than this share is not a witness.
+    public var shadeStep = 0.012
+    /// How many times its own noise a photo witness must stand out to speak.
+    public var shadeZ = 6.0
+    public var lineZ = 7.0
+    /// A thin line stronger than this share of the paper's brightness is ink, not a crease.
+    public var lineInk = 0.15
+    /// Witnesses further apart than this do not agree, meters.
+    public var agree = 0.004
+    /// The depth sensor's blur across the page, meters (one sigma of a Gaussian).
+    public var depthBlur = 0.006
+    /// Where the place moved by more than this from depth's, the net bends freely at
+    /// the new place instead, meters.
+    public var moveCrease = 0.003
+    /// After a crease was fitted, the paper's sides are still asked for what is left
+    /// (the older, shapeless reading of them).
+    public var thenSides = false
+    public init() {}
+}
+
+/// What one witness said of one crease.
+public struct CreaseVote: Codable, Equatable {
+    /// "kink", "shade", "line", "depth" or "parallax".
+    public var witness: String
+    /// Where across the flat sheet, mm from depth's own place for the crease.
+    public var offsetMM: Double
+    /// One sigma, mm.
+    public var sigmaMM: Double
+    /// How strongly it spoke: the share of bend explained (kink), the step in brightness
+    /// (shade), or how many times its noise it stood out.
+    public var strength: Double
+}
+
+/// One crease: who spoke, what was settled, what was done.
+public struct CreaseWitnessReport: Codable, Equatable {
+    /// 1-based, across the page.
+    public var index: Int
+    /// Where depth put it, mm across the flat sheet from the page's low side.
+    public var depthAtMM: Double
+    /// Where it was settled, mm, the same way.
+    public var atMM: Double
+    public var votes: [CreaseVote]
+    /// The witnesses the place was taken from.
+    public var placedBy: [String]
+    /// The widest gap between those that spoke with confidence, mm. Nil with fewer than two.
+    public var spreadMM: Double? = nil
+    /// The height fitted at the crease (toward the camera positive), mm, at the page's
+    /// low and high side along the crease; and the flanks' reach, mm. Nil: none fitted.
+    public var heightMM: [Double]? = nil
+    public var reachMM: Double? = nil
+    /// True when the net was changed for this crease.
+    public var applied = false
+}
+
+// MARK: - The shape
+
+/// The crease's shape: 1 at the crease, falling to 0 at `reach` either side, steepest
+/// at the crease. `power` 1 is a tent with straight flanks; 2 flanks bent evenly, as a
+/// strip sprung by a turn at its end; 3 flanks bent most near the crease.
+@inline(__always)
+func creaseShape(_ d: Double, reach: Double, power: Int) -> Double {
+    let u = 1 - abs(d) / reach
+    guard u > 0 else { return 0 }
+    switch power {
+    case 1: return u
+    case 2: return u * u
+    default: return u * u * u
+    }
+}
+
+// MARK: - Kinks
+
+/// One traced point of a straight thing that crosses the creases.
+struct KinkSample {
+    /// Across the creases and along them, on the flat sheet (the model's s and t), meters.
+    var s: Double
+    var t: Double
+    /// Where the point sits across its line, meters (any origin: each line has its own).
+    var off: Double
+    /// Paper standing e off the net here moves the point by −lever · e across its line.
+    var lever: Double
+    var sigma: Double
+    /// Which straight thing it belongs to.
+    var guide: Int
+}
+
+struct KinkFit {
+    /// The crease's place (s at `tMid`) and its slant (ds/dt).
+    var at: Double
+    var tilt: Double
+    var reach: Double
+    var power: Int
+    /// Height at the crease: `height + slope · (t − tMid) / tHalf`, meters.
+    var height: Double
+    var slope: Double
+    var tMid: Double
+    var tHalf: Double
+    /// Share of the bend (weighted squares off the lines' own straight) explained.
+    var gain: Double
+    /// One sigma of the place, meters.
+    var sigma: Double
+    var points: Int
+    var guides: Int
+
+    func heightAt(t: Double) -> Double { height + slope * (t - tMid) / tHalf }
+    func lift(s: Double, t: Double) -> Double {
+        heightAt(t: t) * creaseShape(s - at - tilt * (t - tMid), reach: reach, power: power)
+    }
+}
+
+/// Fits a crease with bent flanks to the bend of the straight things near `near`.
+/// `lo`…`hi` is as far as they may be read (not past the next crease). With `fixed`, the
+/// place and slant are those given and only height and reach are solved.
+func fitKink(samples all: [KinkSample], near: Double, lo: Double, hi: Double,
+             fixed: (at: Double, tilt: Double)? = nil, options o: CreaseWitnessOptions) -> KinkFit? {
+    let w0 = min(o.window, near - lo, hi - near)
+    guard w0 >= 0.02 else { return nil }
+    // The points in reach, by line; a line must run well to both sides.
+    var byGuide: [Int: [KinkSample]] = [:]
+    for q in all where abs(q.s - near) <= w0 && abs(q.lever) >= o.minLever { byGuide[q.guide, default: []].append(q) }
+    var pts: [KinkSample] = []
+    var groups: [(lo: Int, hi: Int)] = []
+    var tLo = Double.infinity, tHi = -Double.infinity
+    for (_, g) in byGuide.sorted(by: { $0.key < $1.key }) {
+        let left = g.filter { $0.s < near - 0.004 }.count, right = g.filter { $0.s > near + 0.004 }.count
+        guard left >= 4, right >= 4,
+              let a = g.map({ $0.s }).min(), let b = g.map({ $0.s }).max(), near - a >= 0.6 * w0, b - near >= 0.6 * w0 else { continue }
+        groups.append((pts.count, pts.count + g.count))
+        pts += g
+        for q in g { tLo = min(tLo, q.t); tHi = max(tHi, q.t) }
+    }
+    guard groups.count >= 2, pts.count >= 20 else { return nil }
+    let tMid = 0.5 * (tLo + tHi), tHalf = max(0.5 * (tHi - tLo), 1e-6)
+    // The lines must stand apart along the crease: one line, or several side by side,
+    // cannot tell a crease from a nick or a curl at one edge.
+    let spread = tHi - tLo >= 0.04
+    guard spread else { return nil }
+    let n = pts.count
+    let w = pts.map { 1 / ($0.sigma * $0.sigma) }
+    let u = pts.map { $0.s - near }
+    let tau = pts.map { ($0.t - tMid) / tHalf }
+
+    /// Takes each line's own straight (a level and a slope) out of `v`.
+    func straighten(_ v: inout [Double]) {
+        for g in groups {
+            var s0 = 0.0, s1 = 0.0, s2 = 0.0, b0 = 0.0, b1 = 0.0
+            for i in g.lo..<g.hi { s0 += w[i]; s1 += w[i] * u[i]; s2 += w[i] * u[i] * u[i]; b0 += w[i] * v[i]; b1 += w[i] * u[i] * v[i] }
+            let det = s0 * s2 - s1 * s1
+            guard det > 1e-18 * s0 * s2 else { continue }
+            let a = (b0 * s2 - b1 * s1) / det, b = (b1 * s0 - b0 * s1) / det
+            for i in g.lo..<g.hi { v[i] -= a + b * u[i] }
+        }
+    }
+    var r = pts.map { $0.off }
+    straighten(&r)
+    var sse0 = 0.0
+    for i in 0..<n { sse0 += w[i] * r[i] * r[i] }
+    guard sse0 > 0 else { return nil }
+
+    struct Trial { var sse: Double; var a0: Double; var a1: Double }
+    var c0 = [Double](repeating: 0, count: n), c1 = c0
+    func trial(at: Double, tilt: Double, reach: Double, power: Int) -> Trial? {
+        var any = 0
+        for i in 0..<n {
+            let k = -pts[i].lever * creaseShape(pts[i].s - at - tilt * (pts[i].t - tMid), reach: reach, power: power)
+            c0[i] = k; c1[i] = k * tau[i]
+            if k != 0 { any += 1 }
+        }
+        guard any >= 8 else { return nil }
+        straighten(&c0); straighten(&c1)
+        var m00 = 0.0, m01 = 0.0, m11 = 0.0, b0 = 0.0, b1 = 0.0
+        for i in 0..<n {
+            m00 += w[i] * c0[i] * c0[i]; m01 += w[i] * c0[i] * c1[i]; m11 += w[i] * c1[i] * c1[i]
+            b0 += w[i] * c0[i] * r[i]; b1 += w[i] * c1[i] * r[i]
+        }
+        guard m00 > 0 else { return nil }
+        // The change of height along the crease is held gently to none.
+        m11 += 0.05 * m00
+        let det = m00 * m11 - m01 * m01
+        guard det > 1e-12 * m00 * m11 else { return nil }
+        let a0 = (b0 * m11 - b1 * m01) / det, a1 = (b1 * m00 - b0 * m01) / det
+        var sse = 0.0
+        for i in 0..<n { let e = r[i] - a0 * c0[i] - a1 * c1[i]; sse += w[i] * e * e }
+        return Trial(sse: sse, a0: a0, a1: a1)
+    }
+
+    let reaches = o.reaches.filter { $0 <= w0 / 1.25 }
+    guard !reaches.isEmpty else { return nil }
+    let band = min(o.band, w0 - 0.012)
+    guard band > 0 || fixed != nil else { return nil }
+    let places: [Double], tilts: [Double]
+    if let f = fixed {
+        places = [f.at]; tilts = [f.tilt]
+    } else {
+        let steps = Int((band / 0.0005).rounded(.down))
+        places = (-steps...steps).map { near + Double($0) * 0.0005 }
+        tilts = [-0.04, -0.025, -0.012, 0, 0.012, 0.025, 0.04]
+    }
+    var best: (t: Trial, at: Double, tilt: Double, reach: Double, power: Int)?
+    var bestAtPlace = [Double](repeating: .infinity, count: places.count)
+    for (pi, at) in places.enumerated() {
+        for tilt in tilts {
+            for reach in reaches {
+                for power in 1...3 {
+                    guard let t = trial(at: at, tilt: tilt, reach: reach, power: power) else { continue }
+                    bestAtPlace[pi] = min(bestAtPlace[pi], t.sse)
+                    if best == nil || t.sse < best!.t.sse { best = (t, at, tilt, reach, power) }
+                }
+            }
+        }
+    }
+    guard let b = best else { return nil }
+    // How well the place is known: how far it can move before the misfit grows by what
+    // four of the points' own noise would add.
+    let dof = Double(max(1, n - 2 * groups.count - 4))
+    let limit = b.t.sse * (1 + 4 / dof)
+    var sigma = 0.0005
+    if fixed == nil {
+        var far = 0.0
+        for (pi, at) in places.enumerated() where bestAtPlace[pi] <= limit { far = max(far, abs(at - b.at)) }
+        sigma = max(0.0005, far / 2)
+    }
+    return KinkFit(at: b.at, tilt: b.tilt, reach: b.reach, power: b.power, height: b.t.a0, slope: b.t.a1,
+                   tMid: tMid, tHalf: tHalf, gain: 1 - b.t.sse / sse0, sigma: sigma, points: n, guides: groups.count)
+}
+
+// MARK: - The photo across a crease
+
+/// The photo's brightness on the flat sheet in a band across one crease: columns run
+/// across the crease (s), rows along it (t).
+struct CreaseStrip {
+    /// s of column 0 and t of row 0, meters, and the steps.
+    var s0: Double
+    var ds: Double
+    var t0: Double
+    var dt: Double
+    var nx: Int
+    var ny: Int
+    /// Brightness 0…255, row by row; negative where the photo shows nothing.
+    var lum: [Float]
+
+    func s(_ x: Double) -> Double { s0 + x * ds }
+}
+
+struct PhotoVote {
+    var at: Double
+    var sigma: Double
+    var strength: Double
+}
+
+private func medianOf(_ v: [Double]) -> Double {
+    guard !v.isEmpty else { return 0 }
+    let s = v.sorted()
+    return s[s.count / 2]
+}
+
+private func madSigmaOf(_ v: [Double], about m: Double) -> Double {
+    1.4826 * medianOf(v.map { abs($0 - m) })
+}
+
+/// The change in the bare paper's brightness across the line, if there is one.
+func shadeWitness(_ strip: CreaseStrip, options o: CreaseWitnessOptions) -> PhotoVote? {
+    let nx = strip.nx, ny = strip.ny
+    guard nx >= 40, ny >= 20 else { return nil }
+    // Bare paper in each column: the brightness three quarters of its rows are under.
+    var paper = [Double](repeating: .nan, count: nx)
+    var col: [Float] = []
+    for x in 0..<nx {
+        col.removeAll(keepingCapacity: true)
+        for y in 0..<ny { let v = strip.lum[y * nx + x]; if v >= 0 { col.append(v) } }
+        guard col.count >= max(10, ny / 2) else { continue }
+        col.sort()
+        paper[x] = log(max(8, Double(col[col.count * 3 / 4])))
+    }
+    let near = max(1, Int((0.001 / strip.ds).rounded())), far = max(near + 2, Int((0.007 / strip.ds).rounded()))
+    guard nx > 2 * far + 10 else { return nil }
+    var prefix = [Double](repeating: 0, count: nx + 1), count = [Int](repeating: 0, count: nx + 1)
+    for x in 0..<nx { prefix[x + 1] = prefix[x] + (paper[x].isNaN ? 0 : paper[x]); count[x + 1] = count[x] + (paper[x].isNaN ? 0 : 1) }
+    func mean(_ a: Int, _ b: Int) -> Double? { count[b] - count[a] >= (b - a) * 3 / 4 ? (prefix[b] - prefix[a]) / Double(count[b] - count[a]) : nil }
+    var step = [Double](repeating: .nan, count: nx)
+    var seen: [Double] = []
+    for x in far..<(nx - far) {
+        guard let l = mean(x - far, x - near), let r = mean(x + near + 1, x + far + 1) else { continue }
+        step[x] = r - l; seen.append(step[x])
+    }
+    guard seen.count >= 20 else { return nil }
+    // A slow change of light across the band is not a step.
+    let base = medianOf(seen)
+    let noise = max(0.002, madSigmaOf(seen, about: base))
+    var top = -1
+    for x in far..<(nx - far) where !step[x].isNaN {
+        if top < 0 || abs(step[x] - base) > abs(step[top] - base) { top = x }
+    }
+    guard top >= 0 else { return nil }
+    let size = abs(step[top] - base)
+    guard size >= o.shadeStep, size >= o.shadeZ * noise else { return nil }
+    // A step holds its height over the width of the windows; a dark column (a rule, a
+    // column of print) rises and falls again within them.
+    let sign = step[top] - base > 0 ? 1.0 : -1.0
+    var held = 0, asked = 0
+    for x in max(far, top - far + near)...min(nx - far - 1, top + far - near) where !step[x].isNaN {
+        asked += 1
+        if sign * (step[x] - base) > 0 { held += 1 }
+    }
+    guard asked > 0, held * 10 >= asked * 9 else { return nil }
+    // The step itself: where the paper's brightness changes fastest near there.
+    let h = max(1, Int((0.0006 / strip.ds).rounded()))
+    var at = Double(top), steepest = 0.0
+    for x in max(h, top - far / 2)...min(nx - h - 1, top + far / 2) {
+        guard let l = mean(x - h, x), let r = mean(x + 1, x + h + 1) else { continue }
+        let g = sign * (r - l)
+        if g > steepest { steepest = g; at = Double(x) }
+    }
+    return PhotoVote(at: strip.s(at), sigma: 0.001, strength: size)
+}
+
+/// The crease's own thin line, if the photo shows one. `tilt` is its slant (ds/dt).
+func lineWitness(_ strip: CreaseStrip, options o: CreaseWitnessOptions) -> (vote: PhotoVote, tilt: Double)? {
+    let nx = strip.nx, ny = strip.ny
+    let d = max(1, Int((0.0006 / strip.ds).rounded()))
+    guard nx >= 40 + 2 * d, ny >= 24 else { return nil }
+    // How much each point is brighter (or darker) than the paper just either side of it,
+    // as a share; ink edges, which are far stronger than any crease, are left out.
+    let bands = 6
+    let rowsPer = ny / bands
+    guard rowsPer >= 4 else { return nil }
+    // Per band and column: the middle of the shares on bright rows and on dark rows.
+    var bright = [[Double]](repeating: [Double](repeating: .nan, count: nx), count: bands), dark = bright
+    var all: [Float] = []
+    for v in strip.lum where v >= 0 { all.append(v) }
+    guard all.count >= nx * ny / 2 else { return nil }
+    all.sort()
+    let white = Double(all[all.count * 9 / 10])
+    var vb: [Double] = [], vd: [Double] = []
+    for b in 0..<bands {
+        for x in d..<(nx - d) {
+            vb.removeAll(keepingCapacity: true); vd.removeAll(keepingCapacity: true)
+            for y in (b * rowsPer)..<((b + 1) * rowsPer) {
+                let c = Double(strip.lum[y * nx + x]), l = Double(strip.lum[y * nx + x - d]), r = Double(strip.lum[y * nx + x + d])
+                guard c >= 0, l >= 0, r >= 0 else { continue }
+                let level = max(20, 0.5 * (l + r))
+                // The two sides must be alike: across an ink edge they are not.
+                guard abs(l - r) <= 0.08 * level else { continue }
+                let share = (c - 0.5 * (l + r)) / level
+                guard abs(share) <= o.lineInk else { continue }
+                if level >= 0.6 * white { vb.append(share) } else { vd.append(share) }
+            }
+            if vb.count >= max(3, rowsPer / 3) { bright[b][x] = medianOf(vb) }
+            if vd.count >= max(3, rowsPer / 3) { dark[b][x] = medianOf(vd) }
+        }
+    }
+    // The line may slant a little from the model's creases: the bands are laid over one
+    // another at each slant and the tallest peak is taken.
+    let tMidRow = Double(ny) / 2
+    var best: (z: Double, x: Int, tilt: Double)?
+    for tiltStep in -4...4 {
+        let tilt = Double(tiltStep) * 0.008
+        for field in [bright, dark] {
+            var sum = [Double](repeating: 0, count: nx), cnt = [Int](repeating: 0, count: nx)
+            for b in 0..<bands {
+                let tRow = (Double(b) + 0.5) * Double(rowsPer) - tMidRow
+                let shift = Int((tilt * tRow * strip.dt / strip.ds).rounded())
+                for x in 0..<nx {
+                    let xs = x + shift
+                    guard xs >= 0, xs < nx, !field[b][xs].isNaN else { continue }
+                    sum[x] += field[b][xs]; cnt[x] += 1
+                }
+            }
+            var prof: [Double] = [], idx: [Int] = []
+            for x in 0..<nx where cnt[x] >= bands - 1 { prof.append(sum[x] / Double(cnt[x])); idx.append(x) }
+            guard prof.count >= 30 else { continue }
+            let m = medianOf(prof), sd = max(1e-5, madSigmaOf(prof, about: m))
+            for (i, x) in idx.enumerated() {
+                let z = abs(prof[i] - m) / sd
+                if best == nil || z > best!.z { best = (z, x, tilt) }
+            }
+        }
+    }
+    guard let b = best, b.z >= o.lineZ else { return nil }
+    return (PhotoVote(at: strip.s(Double(b.x)), sigma: 0.0005, strength: b.z), b.tilt)
+}
+
+// MARK: - Depth, through the sensor's blur
+
+/// A crease with bent flanks as the depth sensor would read it, fitted to a profile.
+struct BlurredCreaseFit {
+    /// The crease's place along the profile, meters.
+    var at: Double
+    /// The turn of slope at the crease (the panels' own), and the height and reach of
+    /// the crease's shape standing on that: all of the true paper, before the blur.
+    var turn: Double
+    var height: Double
+    var reach: Double
+    var power: Int
+    /// Weighted squares left, with this fit and with the panels alone (no shape).
+    var sse: Double
+    var sseHinge: Double
+    /// One sigma of the place, meters.
+    var sigma: Double
+
+    /// What the sensor loses at `x`: the true paper less its reading, meters.
+    func deficit(at x: Double, blur: Double) -> Double {
+        let d = x - at
+        func truth(_ d: Double) -> Double { turn * max(0, d) + height * creaseShape(d, reach: reach, power: power) }
+        var num = 0.0, den = 0.0
+        let steps = 24
+        for k in -steps...steps {
+            let e = Double(k) / Double(steps) * 3 * blur
+            let g = exp(-0.5 * (e / blur) * (e / blur))
+            num += g * truth(d + e); den += g
+        }
+        return truth(d) - num / den
+    }
+}
+
+/// Fits `h ≈ blur ∗ (level + slope·x + turn·(x − at)₊ + height·shape((x − at)/reach))`
+/// to a depth profile (`xs` ascending or not, `hs` heights, `ws` weights) by trying
+/// places within `band` of `near` and each reach; the rest is linear. With `fixedAt` the
+/// place is that. `shape: false` fits the panels' turn alone.
+func fitBlurredCrease(xs: [Double], hs: [Double], ws: [Double], near: Double, band: Double, window: Double,
+                      blur: Double, fixedAt: Double? = nil, shape: Bool = true,
+                      options o: CreaseWitnessOptions) -> BlurredCreaseFit? {
+    var idx: [Int] = []
+    for i in xs.indices where abs(xs[i] - near) <= window && ws[i] > 0 { idx.append(i) }
+    guard idx.count >= 12 else { return nil }
+    let n = idx.count
+    let x = idx.map { xs[$0] - near }, h = idx.map { hs[$0] }, w = idx.map { ws[$0] }
+    // The blur, as weights at offsets.
+    let taps = 16
+    var off: [Double] = [], gw: [Double] = []
+    var total = 0.0
+    for k in -taps...taps {
+        let e = Double(k) / Double(taps) * 3 * blur
+        let g = blur > 0 ? exp(-0.5 * (e / blur) * (e / blur)) : (k == 0 ? 1 : 0)
+        off.append(blur > 0 ? e : 0); gw.append(g); total += g
+    }
+    for k in gw.indices { gw[k] /= total }
+    func blurred(_ f: (Double) -> Double, _ at: Double) -> Double {
+        var s = 0.0
+        for k in gw.indices where gw[k] > 0 { s += gw[k] * f(at + off[k]) }
+        return s
+    }
+    func solve(at: Double, reach: Double, power: Int, withShape: Bool) -> (sse: Double, theta: [Double])? {
+        let m = withShape ? 4 : 3
+        var a = [Double](repeating: 0, count: m * m), b = [Double](repeating: 0, count: m)
+        var rows = [[Double]](repeating: [Double](repeating: 0, count: m), count: n)
+        for i in 0..<n {
+            let d = x[i] - at
+            rows[i][0] = 1; rows[i][1] = x[i]
+            rows[i][2] = blurred({ max(0, $0) }, d)
+            if withShape { rows[i][3] = blurred({ creaseShape($0, reach: reach, power: power) }, d) }
+            for p in 0..<m { b[p] += w[i] * rows[i][p] * h[i]; for q in 0..<m { a[p * m + q] += w[i] * rows[i][p] * rows[i][q] } }
+        }
+        guard let th = solveLinearSystem(a, b, n: m) else { return nil }
+        var sse = 0.0
+        for i in 0..<n { var e = h[i]; for p in 0..<m { e -= th[p] * rows[i][p] }; sse += w[i] * e * e }
+        return (sse, th)
+    }
+    let places: [Double]
+    if let f = fixedAt { places = [f - near] } else {
+        let steps = Int((band / 0.001).rounded(.down))
+        places = (-steps...steps).map { Double($0) * 0.001 }
+    }
+    let reaches = o.reaches.filter { $0 <= window / 1.25 }
+    var best: (sse: Double, th: [Double], at: Double, reach: Double, power: Int)?
+    var hinge: (sse: Double, th: [Double], at: Double)?
+    var perPlace = [Double](repeating: .infinity, count: places.count)
+    for (pi, at) in places.enumerated() {
+        if let s = solve(at: at, reach: 1, power: 1, withShape: false) {
+            if hinge == nil || s.sse < hinge!.sse { hinge = (s.sse, s.theta, at) }
+            if !shape { perPlace[pi] = s.sse }
+        }
+        guard shape else { continue }
+        for reach in reaches { for power in 1...3 {
+            guard let s = solve(at: at, reach: reach, power: power, withShape: true), abs(s.theta[3]) <= 2 * o.mostHeight else { continue }
+            perPlace[pi] = min(perPlace[pi], s.sse)
+            if best == nil || s.sse < best!.sse { best = (s.sse, s.theta, at, reach, power) }
+        } }
+    }
+    guard let hg = hinge else { return nil }
+    let chosenSse = shape ? (best?.sse ?? hg.sse) : hg.sse
+    let chosenAt = shape ? (best?.at ?? hg.at) : hg.at
+    let dof = Double(max(1, n - 6))
+    let limit = chosenSse * (1 + 4 / dof)
+    var far = 0.0
+    for (pi, at) in places.enumerated() where perPlace[pi] <= limit { far = max(far, abs(at - chosenAt)) }
+    let sigma = fixedAt == nil ? max(0.0005, far / 2) : 0.0005
+    if shape, let b = best {
+        return BlurredCreaseFit(at: near + b.at, turn: b.th[2], height: b.th[3], reach: b.reach, power: b.power,
+                                sse: b.sse, sseHinge: hg.sse, sigma: sigma)
+    }
+    return BlurredCreaseFit(at: near + hg.at, turn: hg.th[2], height: 0, reach: reaches.first ?? 0.01, power: 1,
+                            sse: hg.sse, sseHinge: hg.sse, sigma: sigma)
+}
+
+// MARK: - Weighing the witnesses
+
+struct CreaseVerdict {
+    var at: Double
+    var sigma: Double
+    /// The witnesses the place was taken from; empty when it is depth's own.
+    var by: [String]
+    /// The widest gap between the confident witnesses, meters.
+    var spread: Double?
+}
+
+/// Settles a crease's place from what the witnesses said. `votes` are (name, place,
+/// sigma); "depth" is the fallback and never outvotes the others. Witnesses that do not
+/// agree with each other leave the place with depth.
+func settleCrease(depth: Double, votes: [(witness: String, at: Double, sigma: Double)],
+                  options o: CreaseWitnessOptions) -> CreaseVerdict {
+    let sharp = votes.filter { $0.witness != "depth" }
+    guard !sharp.isEmpty else { return CreaseVerdict(at: depth, sigma: 0.008, by: [], spread: nil) }
+    var spread: Double?
+    if sharp.count >= 2 { spread = (sharp.map { $0.at }.max() ?? 0) - (sharp.map { $0.at }.min() ?? 0) }
+    // The largest company of witnesses that agree, by weight.
+    var best: (weight: Double, members: [Int])?
+    for seed in sharp.indices {
+        let members = sharp.indices.filter { abs(sharp[$0].at - sharp[seed].at) <= max(o.agree, 2 * (sharp[$0].sigma + sharp[seed].sigma)) }
+        let weight = members.reduce(0.0) { $0 + 1 / (sharp[$1].sigma * sharp[$1].sigma) }
+        if best == nil || members.count > best!.members.count || (members.count == best!.members.count && weight > best!.weight) {
+            best = (weight, members)
+        }
+    }
+    guard let b = best else { return CreaseVerdict(at: depth, sigma: 0.008, by: [], spread: spread) }
+    // Two that disagree and no third to settle it: neither is believed.
+    if sharp.count >= 2, b.members.count * 2 <= sharp.count {
+        return CreaseVerdict(at: depth, sigma: 0.008, by: [], spread: spread)
+    }
+    var num = 0.0, den = 0.0
+    for i in b.members { let w = 1 / (sharp[i].sigma * sharp[i].sigma); num += w * sharp[i].at; den += w }
+    return CreaseVerdict(at: num / den, sigma: (1 / den).squareRoot(), by: b.members.map { sharp[$0].witness }, spread: spread)
+}
+
+// MARK: - On the net
+
+/// What the witnesses found for the creases of the quick pass, on the net as it stands.
+struct CreaseWitnessing {
+    /// Height to raise each node by, meters (all zero: nothing to do).
+    var lift: [Double]
+    /// The creases' places across the flat sheet (the model's s), moved where a witness said so.
+    var creaseS: [Double]
+    var reports: [CreaseWitnessReport]
+    var log: [String]
+    var applied: Bool { lift.contains { $0 != 0 } }
+}
+
+/// The traced points of the straight things that run across the creases (along s′), with
+/// the lever each has on the net's height.
+func kinkSamples(mesh: SheetMesh, guides: [MeshGuide], options o: CreaseWitnessOptions) -> [KinkSample] {
+    var out: [KinkSample] = []
+    let d = mesh.spacing / 2
+    for (gi, g) in guides.enumerated() where g.alongS && (g.kind == .side || g.kind == .print) && g.rays.count >= 8 {
+        for i in g.rays.indices {
+            let su = (mesh.pointTurned(g.sp[i] + d, g.tp[i]) - mesh.pointTurned(g.sp[i] - d, g.tp[i])) / (2 * d)
+            let sv = (mesh.pointTurned(g.sp[i], g.tp[i] + d) - mesh.pointTurned(g.sp[i], g.tp[i] - d)) / (2 * d)
+            let nrm = su.cross(sv).normalized
+            let dn = g.rays[i].dot(nrm)
+            guard abs(dn) > 0.2 else { continue }
+            let lever = g.rays[i].dot(sv) / (sv.dot(sv) * dn)
+            let f = mesh.unturned(g.sp[i], g.tp[i])
+            out.append(KinkSample(s: f.s, t: f.t, off: g.tp[i], lever: lever,
+                                  sigma: g.kind == .side ? o.sideSigma : o.printSigma, guide: gi))
+        }
+    }
+    return out
+}
+
+/// The photo's brightness across one crease, on the flat sheet the net gives.
+func creaseStrip(mesh: SheetMesh, page: FlatPage, at c: Double, still: RGB8Image, intrinsics k: Intrinsics,
+                 worldToCamera w2c: Mat4, options o: CreaseWitnessOptions) -> CreaseStrip? {
+    let ds = 0.0002, dt = 0.001
+    let half = o.band + 0.008
+    var tLo = Double.infinity, tHi = -Double.infinity, sLo = Double.infinity, sHi = -Double.infinity
+    for q in page.corners { tLo = min(tLo, q.y); tHi = max(tHi, q.y); sLo = min(sLo, q.x); sHi = max(sHi, q.x) }
+    let inset = 0.008
+    let s0 = max(c - half, sLo + 0.004), s1 = min(c + half, sHi - 0.004)
+    let nx = Int(((s1 - s0) / ds).rounded(.down)), ny = Int(((tHi - tLo - 2 * inset) / dt).rounded(.down))
+    guard nx >= 40, ny >= 24 else { return nil }
+    var lum = [Float](repeating: -1, count: nx * ny)
+    for y in 0..<ny {
+        let t = tLo + inset + Double(y) * dt
+        for x in 0..<nx {
+            let s = s0 + Double(x) * ds
+            guard insideDistance(Vec2(s, t), quad: page.corners) >= 0.004,
+                  let uv = k.project(w2c.transformPoint(mesh.point(s: s, t: t))),
+                  let v = still.luminance(x: uv.x, y: uv.y) else { continue }
+            lum[y * nx + x] = Float(v)
+        }
+    }
+    return CreaseStrip(s0: s0, ds: ds, t0: tLo + inset, dt: dt, nx: nx, ny: ny, lum: lum)
+}
+
+/// Asks the witnesses about each crease of the quick pass and fits what they show.
+/// `guides` are as traced on `mesh`; `data` the depth points; `relief`, when the
+/// capture's photos gave one, the height parallax adds at a world point.
+func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: [Double], guides: [MeshGuide],
+                    data: [MeshDatum], still: RGB8Image?, intrinsics k: Intrinsics, worldToCamera w2c: Mat4,
+                    relief: ((Vec3) -> Double)? = nil, heightsOnly: Bool = false,
+                    options o: CreaseWitnessOptions) -> CreaseWitnessing {
+    let nx = mesh.nx, ny = mesh.ny, h = mesh.spacing
+    var out = CreaseWitnessing(lift: [Double](repeating: 0, count: nx * ny), creaseS: creaseS, reports: [], log: [])
+    guard !creaseS.isEmpty else { return out }
+    var sLo = Double.infinity, sHi = -Double.infinity, tLo = Double.infinity, tHi = -Double.infinity
+    for q in page.corners { sLo = min(sLo, q.x); sHi = max(sHi, q.x); tLo = min(tLo, q.y); tHi = max(tHi, q.y) }
+    let samples = kinkSamples(mesh: mesh, guides: guides, options: o)
+    // The depth profile across the creases, a millimetre a bin: each point's height off
+    // the model's own surface, set on the model's profile.
+    var bins: [Int: [Double]] = [:]
+    for q in data where !q.grown {
+        let f = model.unfold(q.p)
+        guard f.t >= tLo + 0.006, f.t <= tHi - 0.006 else { continue }
+        bins[Int((f.s / 0.001).rounded(.down)), default: []].append(f.height)
+    }
+    let order = creaseS.indices.sorted { creaseS[$0] < creaseS[$1] }
+    for (rank, j) in order.enumerated() {
+        let c = creaseS[j]
+        let lo = rank == 0 ? sLo : 0.5 * (creaseS[order[rank - 1]] + c)
+        let hi = rank == order.count - 1 ? sHi : 0.5 * (c + creaseS[order[rank + 1]])
+        var votes: [(witness: String, at: Double, sigma: Double)] = []
+        var said: [CreaseVote] = []
+        func vote(_ name: String, _ at: Double, _ sigma: Double, _ strength: Double) {
+            votes.append((name, at, sigma))
+            said.append(CreaseVote(witness: name, offsetMM: ((at - c) * 1e5).rounded() / 100, sigmaMM: (sigma * 1e5).rounded() / 100,
+                                   strength: (strength * 1000).rounded() / 1000))
+        }
+        // Kinks.
+        func believed(_ f: KinkFit, gain: Double) -> Bool {
+            let a = f.heightAt(t: tLo), b = f.heightAt(t: tHi)
+            return f.gain >= gain && a * b > 0 && max(abs(a), abs(b)) >= o.minHeight
+        }
+        var kink = fitKink(samples: samples, near: c, lo: lo, hi: hi, options: o)
+        if let f = kink, believed(f, gain: o.kinkGain) { vote("kink", f.at, max(f.sigma, 0.001), f.gain) } else { kink = nil }
+        // The photo: shading and the crease's own line.
+        if !heightsOnly, let img = still,
+           let strip = creaseStrip(mesh: mesh, page: page, at: c, still: img, intrinsics: k, worldToCamera: w2c, options: o) {
+            if let v = shadeWitness(strip, options: o), abs(v.at - c) <= o.band { vote("shade", v.at, v.sigma, v.strength) }
+            if let v = lineWitness(strip, options: o), abs(v.vote.at - c) <= o.band { vote("line", v.vote.at, v.vote.sigma, v.vote.strength) }
+        }
+        // Parallax: the ridge of the relief the photos gave, if they gave one.
+        if !heightsOnly, let rel = relief {
+            var prof: [Double] = [], at: [Double] = []
+            var s = c - o.band
+            while s <= c + o.band {
+                var sum = 0.0, cnt = 0.0
+                var t = tLo + 0.02
+                while t <= tHi - 0.02 { sum += rel(mesh.point(s: s, t: t)); cnt += 1; t += 0.01 }
+                if cnt > 0 { prof.append(sum / cnt); at.append(s) }
+                s += 0.001
+            }
+            if prof.count >= 20 {
+                let m = medianOf(prof), sd = max(1e-5, madSigmaOf(prof, about: m))
+                if let top = prof.indices.max(by: { abs(prof[$0] - m) < abs(prof[$1] - m) }),
+                   abs(prof[top] - m) >= 0.0007, abs(prof[top] - m) >= 5 * sd {
+                    vote("parallax", at[top], 0.002, abs(prof[top] - m) / sd)
+                }
+            }
+        }
+        // Depth, through its blur: the fallback, and the others' check.
+        do {
+            var xs: [Double] = [], hs: [Double] = [], ws: [Double] = []
+            for (b, v) in bins where abs((Double(b) + 0.5) * 0.001 - c) <= o.window + 0.001 && v.count >= 3 {
+                let sorted = v.sorted()
+                let x = (Double(b) + 0.5) * 0.001
+                // The model's own shape put back: a turn at its crease.
+                let turn = model.foldAngleDeg(crease: j + 1) * Double.pi / 180
+                xs.append(x); hs.append(sorted[sorted.count / 2] + tan(turn) * max(0, x - c)); ws.append(Double(v.count))
+            }
+            let w = min(o.window, c - lo, hi - c)
+            if w >= 0.02, let f = fitBlurredCrease(xs: xs, hs: hs, ws: ws, near: c, band: min(o.band, w - 0.01), window: w,
+                                                    blur: o.depthBlur, shape: false, options: o) {
+                vote("depth", f.at, max(0.003, f.sigma), 0)
+            } else {
+                vote("depth", c, 0.008, 0)
+            }
+        }
+        let verdict = settleCrease(depth: c, votes: votes, options: o)
+        var report = CreaseWitnessReport(index: rank + 1, depthAtMM: ((c - sLo) * 1e4).rounded() / 10,
+                                         atMM: ((verdict.at - sLo) * 1e4).rounded() / 10, votes: said, placedBy: verdict.by)
+        report.spreadMM = verdict.spread.map { ($0 * 1e5).rounded() / 100 }
+        // The height: from the kinks, with the place as settled.
+        var fit: KinkFit?
+        if !verdict.by.isEmpty {
+            if let f = kink, verdict.by.contains("kink"), abs(f.at - verdict.at) <= 0.001 {
+                fit = f
+            } else if let f = fitKink(samples: samples, near: c, lo: lo, hi: hi, fixed: (verdict.at, kink?.tilt ?? 0), options: o),
+                      believed(f, gain: 0.8 * o.kinkGain) {
+                fit = f
+            }
+        }
+        if let f = fit {
+            let a = max(-o.mostHeight, min(o.mostHeight, f.heightAt(t: tLo))), b = max(-o.mostHeight, min(o.mostHeight, f.heightAt(t: tHi)))
+            report.heightMM = [(a * 1e5).rounded() / 100, (b * 1e5).rounded() / 100]
+            report.reachMM = (f.reach * 1e4).rounded() / 10
+            report.applied = true
+            for jn in 0..<ny { for i in 0..<nx {
+                let q = mesh.unturned(mesh.s0 + Double(i) * h, mesh.t0 + Double(jn) * h)
+                let shape = creaseShape(q.s - f.at - f.tilt * (q.t - f.tMid), reach: f.reach, power: f.power)
+                guard shape > 0 else { continue }
+                let share = max(0, min(1, (q.t - tLo) / max(1e-9, tHi - tLo)))
+                out.lift[jn * nx + i] += (a + share * (b - a)) * shape
+            } }
+        }
+        if !verdict.by.isEmpty, abs(verdict.at - c) >= o.moveCrease { out.creaseS[j] = verdict.at; report.applied = true }
+        out.reports.append(report)
+        let spoke = said.map { v -> String in
+            switch v.witness {
+            case "kink": return String(format: "kinks in %d straight things %+.1f mm (±%.1f; %.0f%% of their bend)", fit?.guides ?? kink?.guides ?? 0, v.offsetMM, v.sigmaMM, v.strength * 100)
+            case "shade": return String(format: "shading step of %.1f%% %+.1f mm", v.strength * 100, v.offsetMM)
+            case "line": return String(format: "its own line %+.1f mm (%.0f× noise)", v.offsetMM, v.strength)
+            case "parallax": return String(format: "parallax ridge %+.1f mm", v.offsetMM)
+            default: return String(format: "depth's turn %+.1f mm (±%.1f)", v.offsetMM, v.sigmaMM)
+            }
+        }.joined(separator: "; ")
+        var line = String(format: "crease witnesses: crease %d, which depth put at %.1f mm: ", rank + 1, (c - sLo) * 1000) + spoke
+        if verdict.by.isEmpty {
+            line += sharpCount(said) >= 2 ? "; they do not agree, so it stays where depth put it and nothing is changed"
+                                          : "; no confident witness, so nothing is changed"
+        } else {
+            line += String(format: "; placed at %.1f mm by %@", (verdict.at - sLo) * 1000, verdict.by.joined(separator: " and "))
+            if let sp = verdict.spread { line += String(format: " (witnesses within %.1f mm)", sp * 1000) }
+            if let f = fit, let hm = report.heightMM {
+                line += String(format: "; the crease stands %.1f to %.1f mm %@ the net, its flanks bent over %.0f mm: the net is moved to it",
+                               abs(hm[0]), abs(hm[1]), f.height > 0 ? "above" : "below", f.reach * 1000)
+            } else {
+                line += "; the straight things show no height there"
+            }
+        }
+        out.log.append(line)
+    }
+    return out
+}
+
+private func sharpCount(_ v: [CreaseVote]) -> Int { v.filter { $0.witness != "depth" }.count }
