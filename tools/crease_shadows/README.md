@@ -8,7 +8,8 @@ erasing faint print or flattening a grey step wedge?
 
 The answer: partly. `crease_shadows.py` (ported as `CreaseShadows.swift`, off by default)
 evens the light wherever it changes gradually and leaves alone whatever has an edge all
-round. It passed every check below on all fourteen pages. It does not take out a shadow
+round. It passed the checks below on all fourteen pages but one point: two lines on
+the flat sheet D page read worse in Tesseract (see Reading). It does not take out a shadow
 with a hard edge (a facet between sharp creases): by the picture alone that cannot be
 told from a block of grey print, and every variant that removed such shadows also
 whitened the wedge.
@@ -109,11 +110,21 @@ Reading, character error % (mean ± spread of 9 readings; lower is better):
 Key recall on the crumpled sheet D pages went from 21% to 35% and 38%. The two flat
 pages were read 21 times as well: p-001 1.7 ± 1.1 untouched, 1.4 ± 0.9 and 1.7 ± 0.9 the
 controls, 1.4 ± 0.9 after; p-003 30.7 ± 1.7 untouched, 30.5 ± 2.1 and 30.0 ± 1.6 the
-controls, 31.5 ± 2.1 after. So: clearly better on crumpled sheet D, no change on sheet
-B, and on the flat sheet D page about one point worse than the untouched copies, which
-is inside one reading's spread and about two standard errors of the mean. The lines
-that moved there (white on black, text on 20% grey) move as much under the controls.
-It is not shown to be worse and not shown to be the same.
+controls, 31.5 ± 2.1 after.
+
+So: clearly better on crumpled sheet D, no change on sheet B, and on the flat sheet D
+page about one point worse than the untouched copies. On the crumpled pages the gain
+is whole lines: seven lines of the type ladder at the top of p-013, under the big
+shadow, went from 22–28 wrong characters each (of 45) to 0–3.
+
+The one loss found, on the flat page: the white-on-black line went from 13 wrong
+characters of 48 to 22, and the line on 20% grey from 15 of 50 to 21 (21 readings).
+It is this step's doing, not noise: the whole page 2.5% darker, or under a gentle
+4% gradient either way, leaves both lines where they were (11–13 and 13–18). Yet the
+picture there looks the same: the block got a smooth gain of 0.96 to 1.00, the strokes
+kept their depth (64.5 → 64.1%), the bar its level (27 → 26). The cause was not found.
+On crumpled p-012 the same white-on-black line got better (32 → 23). Whether Apple's
+reader minds is not known.
 
 Sheets A and C: corners found 432 / 240 / 355 before, 432 / 239 / 353 after; the
 controls give 432 / 239–240 / 353–355, so that is the scorer's own jitter. Sheet C:
@@ -170,11 +181,12 @@ depth, and the depth map is too coarse for facets a centimetre or two across.
 
 ## Why it is off by default
 
-It met the rule on these pages: cleaner paper, no faint line lost, steps in order,
-reading better or within noise. It stays off until it has been run in the app on real
+On these pages it gave cleaner paper, lost no faint line, kept the steps in order and
+read much better on crumpled sheet D. It stays off until it has been run in the app on real
 scans and looked at, because the evidence is fourteen pictures from one room, read by a
-reader the app does not use, of sheets printed in grey only; and because the flat sheet
-D page's reading is not cleanly "no worse".
+reader the app does not use, of sheets printed in grey only; and because of the two
+lines on the flat sheet D page that Tesseract read worse for no reason that could be
+found.
 
 ## Files
 
