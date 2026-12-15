@@ -1383,3 +1383,60 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   percentiles and whites; creases by light and seams read one profile with
   different strips and sampling; the share taken as paper runs from 0.75 to
   0.9. Experiments in PLAN (Next, 7).
+
+## 2026-12-15: page edges on real scans
+
+- **Why.** One morning of real use gave seven outline failures (a postcard on
+  a dark table, a booklet, a sign over a cone, a banknote alone and on an
+  envelope, a coaster), and open cookbooks added three more. Each was
+  diagnosed before anything was changed; the causes were not the ones guessed.
+- **Causes, by case.**
+  - 094807 (card on a dark glossy table, 208 × 231 mm of output for a 150 ×
+    186 mm card): the outline was right. The trim's overhang step took the
+    table for paper bowing past three sides: the table's colour was read where
+    it is dark, and under a band of glare it is neither that colour nor much
+    darker than "paper".
+  - 094826, 100304 (booklet, half lost at a dark blue band): the white part
+    alone has the cleaner rim and scored 0.02 to 0.08 higher than the whole;
+    no rule could prefer the whole, since what lies between is not paper.
+  - 100942 (note on an envelope): two nested outlines, the outer scores
+    higher; and the note's short side was under the 70 mm least side.
+  - 100824 (folded note on a wood table): the direction every outline is
+    searched in came from the table's grain, so the note's sides were never
+    proposed.
+  - 114157, 120419, 114430 (open books): the step in height at the gutter, or
+    a hand on the page's edge, was read as "two things" and every outline that
+    held it was thrown out. The check that lets a small patch pass compares
+    heights to the outline's middle height, which works only for a flat sheet.
+  - 095100 (sign over a cone) and 100957 (round coaster): no four straight
+    lines bound them. Not fixed.
+- **Rules added** (`PageEdgeOptions`, each with a switch; the frozen copy of
+  the old finder in the tests runs with all of them off):
+  - *The sheet carries on across a band of colour.* A larger outline that
+    differs in one side is taken when its far side is an edge, the two sides
+    next to it run straight on as edges, the surface does not step at the
+    line, and no table lies between.
+  - *A sheet lying on a larger thing.* The inner of two outlines is the page
+    when it holds the middle of the view, has an edge on all four sides, and
+    the ring between the two is one plain colour darker than the sheet. Small
+    outlines (a side of 50 to 70 mm) are taken only this way, never in their
+    own right: on a board of other sheets many a small patch has four sides.
+  - *Other directions.* When the commonest edge direction gives no page, up to
+    three other peaks of the direction histogram are tried.
+  - *Bound down the middle.* Steps in height along one line across the
+    outline, from side to side and 35 to 65% of the way between the other
+    two, do not make it two things.
+  - *Steps in one patch.* Steps that all lie within 15% of the outline each
+    way divide nothing.
+- **Trim** (`overhangEndsAtADarkerStep`): on a sheet found flat (one panel, not
+  curved), a station where the picture is under 0.8 as bright just past the
+  trimmed edge as just inside it, and darker by 33 levels, is the page's end;
+  no overhang is followed from it. Only flat sheets: on a folded one the
+  paper past the outline can lie in a fold's shadow at half the brightness
+  (201726 lost 8 mm of real paper to the rule before it was so limited).
+- **Tried and dropped.** No overhang wherever the picture steps at the
+  trimmed edge: cut a curled corner with print on it (083754). The same only
+  on sides printed to the rim: did not cover the card. A least side of 50 mm
+  for every outline: a gap between sheets on a board became a page, and a
+  good page's confidence fell from 1 to 0.53 (144939) because small outlines
+  crowded the 3000 kept; small ones now have their own 1500.
