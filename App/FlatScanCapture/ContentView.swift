@@ -19,6 +19,8 @@ struct ContentView: View {
     @AppStorage("showLabels") private var showLabels = false
     @State private var showingTestSheets = false
     @State private var askingToShare = false
+    /// "Free up space": what it would remove, once worked out.
+    @State private var freeUpPlan: Storage.Plan?
 
     var body: some View {
         Group {
@@ -97,6 +99,19 @@ struct ContentView: View {
         } message: {
             Text(documents.problem ?? "")
         }
+        .alert("Free up space", isPresented: Binding(get: { freeUpPlan != nil },
+                                                     set: { if !$0 { freeUpPlan = nil } })) {
+            if let plan = freeUpPlan, !plan.isEmpty {
+                Button("Remove \(Storage.text(plan.totalBytes))", role: .destructive) {
+                    model.freeUp(uploadedOnly: false, wholeCaptures: true)
+                }
+                Button("Cancel", role: .cancel) {}
+            } else {
+                Button("OK", role: .cancel) {}
+            }
+        } message: {
+            Text(freeUpText(freeUpPlan))
+        }
         .onChange(of: showingCaptures) { _, _ in noteSheets() }
         .onChange(of: showingLibrary) { _, _ in noteSheets() }
         .onChange(of: openedPage) { _, _ in noteSheets() }
@@ -163,6 +178,80 @@ struct ContentView: View {
                 Button("Set up…") { showingS3Settings = true }
             }
             .buttonStyle(.borderless)
+        }
+    }
+
+    /// What "Free up space" will do, in plain words.
+    private func freeUpText(_ plan: Storage.Plan?) -> String {
+        guard let plan else { return "" }
+        var lines: [String] = []
+        if plan.trimCount > 0 {
+            lines.append("The depth frames and spare photos of \(plan.trimCount) older scan(s): \(Storage.text(plan.trimBytes)). Each page keeps its pictures, its text and the photo it was made from, but cannot be flattened again.")
+        }
+        if plan.deleteCount > 0 {
+            lines.append("\(plan.deleteCount) uploaded test scan(s) that are in no document: \(Storage.text(plan.deleteBytes)).")
+        }
+        if lines.isEmpty {
+            lines.append("FlatScan has nothing it can safely remove. The newest \(Storage.keepNewestRaw) scans are always kept whole.")
+        }
+        if plan.waitingCount > 0 {
+            lines.append("\(plan.waitingCount) scan(s) are still waiting to upload (\(Storage.text(plan.waitingBytes))) and are left alone.")
+        }
+        lines.append("No document or page is removed.")
+        return lines.joined(separator: "\n\n")
+    }
+
+    /// "FlatScan holds 1.2 GB · 14 GB free" with the button that frees some.
+    private var storageRow: some View {
+        HStack {
+            Text(model.storageSummary)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Spacer()
+            Button("Free up space…") { askToFreeUp() }
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private func askToFreeUp() {
+        model.planFreeUp { plan in freeUpPlan = plan }
+    }
+
+    /// The one plain message: why a scan did not start or a page was not
+    /// saved. It stays until dismissed or until the next scan starts.
+    @ViewBuilder
+    private var troubleBanner: some View {
+        if let text = model.trouble?.text ?? model.status.message {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if model.trouble?.offerFreeUp == true {
+                        Button("Free up space…") { askToFreeUp() }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+                Spacer(minLength: 0)
+                if model.trouble != nil {
+                    Button {
+                        model.dismissTrouble()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss")
+                }
+            }
+            .font(.callout)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal)
+            .accessibilityElement(children: .contain)
         }
     }
 
@@ -239,6 +328,15 @@ struct ContentView: View {
                         distanceGuide
                     }
                 }
+
+            troubleBanner
+
+            // The flattener is behind the camera. Pages still save meanwhile.
+            if let backlog = model.backlogText {
+                Text(backlog)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
             // Scan mode: the pages of the document being scanned.
             if scanFeedback, let current = documents.current, !current.pages.isEmpty {
@@ -374,9 +472,9 @@ struct ContentView: View {
             .foregroundStyle(.yellow)
     }
 
-    /// Top-left of the camera view. Folded, it shows only what needs
-    /// attention: recording, problems and failures. The "Details" button
-    /// unfolds the live readings and the last capture's summary.
+    /// Top-left of the camera view. Folded, it is its button and nothing else
+    /// (but for the frame count of a fixed burst). The "Details" button
+    /// unfolds the live readings, the last capture's summary and the statuses.
     private var statusOverlay: some View {
         let details = model.showDetails
         return VStack(alignment: .leading, spacing: 2) {
@@ -413,40 +511,41 @@ struct ContentView: View {
                         .foregroundStyle(.red)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-            } else if !model.lastCaptureWarnings.isEmpty, model.lastCaptureName != nil {
-                Text("\(model.lastCaptureWarnings.count) warning(s) on the last capture")
-                    .foregroundStyle(.red)
             }
-            if let message = model.status.message {
-                Text(message).foregroundStyle(.red)
-            }
-            if let error = model.captureError {
-                Text(error).foregroundStyle(.orange)
-            }
-            if let note = model.scanNote, !model.isCapturing {
-                Text(note)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let flattenStatus = model.flattenStatus, details || model.flattenStatusIsError {
-                Text(flattenStatus)
-                    .foregroundStyle(model.flattenStatusIsError ? Color.red : Color.white)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let copyStatus = model.copyStatus, details || model.copyStatusIsError {
-                Text(copyStatus)
-                    .foregroundStyle(model.copyStatusIsError ? Color.red : Color.green)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let uploadStatus = model.uploadStatus, details || model.uploadStatusIsError {
-                Text(uploadStatus)
-                    .foregroundStyle(model.uploadStatusIsError ? Color.red : Color.green)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if model.failedUploadFolder != nil {
-                Button("Retry upload") { model.retryFailedUpload() }
-                    .buttonStyle(.bordered)
-                    .tint(.white)
+            // Folded, nothing below shows. What the person must see is in
+            // the message under the camera view, not here.
+            if details {
+                if let message = model.status.message {
+                    Text(message).foregroundStyle(.red)
+                }
+                if let error = model.captureError {
+                    Text(error).foregroundStyle(.orange)
+                }
+                if let note = model.scanNote, !model.isCapturing {
+                    Text(note)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let flattenStatus = model.flattenStatus {
+                    Text(flattenStatus)
+                        .foregroundStyle(model.flattenStatusIsError ? Color.red : Color.white)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let copyStatus = model.copyStatus {
+                    Text(copyStatus)
+                        .foregroundStyle(model.copyStatusIsError ? Color.red : Color.green)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let uploadStatus = model.uploadStatus {
+                    Text(uploadStatus)
+                        .foregroundStyle(model.uploadStatusIsError ? Color.red : Color.green)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if model.failedUploadFolder != nil {
+                    Button("Retry upload") { model.retryFailedUpload() }
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                }
             }
         }
         .font(.caption.monospacedDigit())
@@ -649,6 +748,8 @@ struct ContentView: View {
             if model.scanMode == .manual {
                 manualControls
             }
+
+            storageRow
         }
         .font(.callout)
     }
@@ -729,6 +830,7 @@ struct ContentView: View {
 
             s3Row
             Toggle("Delete from phone once uploaded (keeps the newest)", isOn: $model.deleteAfterUpload)
+            Toggle("Trim uploaded scans to save space (keeps every page)", isOn: $model.autoFreeUp)
     }
 
     private var shutterRow: some View {
@@ -795,7 +897,9 @@ struct ContentView: View {
                 // Fixed size, so the layout does not shift with the ring.
                 .frame(width: 98, height: 98)
             }
-            .disabled(!(model.canCapture || model.canEndScan))
+            // Never dead: a tap that cannot start a scan says why. Only a
+            // fixed burst, which shows its own progress, takes no tap.
+            .disabled(model.isCapturing && !model.canEndScan)
             .accessibilityLabel(model.canEndScan ? "End scan" : "Shutter")
             .accessibilityValue(model.scanEndsItself
                                 ? "\(Int((ringProgress * 100).rounded())) percent held still" : "")

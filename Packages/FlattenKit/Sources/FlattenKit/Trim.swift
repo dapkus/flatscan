@@ -913,9 +913,12 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
             let ppm = work.pixelsPerMeter
             let wide = mw >= mh
             let pw = ((wide ? p.long : p.short) * ppm).rounded(), ph = ((wide ? p.short : p.long) * ppm).rounded()
-            if pw > 0, ph > 0, abs(pw / mw - 1) <= 0.10, abs(ph / mh - 1) <= 0.10 {
-                tw = Int(pw); th = Int(ph)
-                scale = (pw / mw, ph / mh)
+            if pw > 0, ph > 0 {
+                let verdict = paperSnap(across: pw / mw, down: ph / mh, paper: p)
+                if verdict.snap {
+                    tw = Int(pw); th = Int(ph)
+                    scale = (pw / mw, ph / mh)
+                } else if let why = verdict.why { done.notes.append(why) }
             }
         }
         // Not a page this far from square: leave it to the plain crop below.
@@ -979,7 +982,9 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
         let wide = image.width >= image.height
         let tw = Int(((wide ? p.long : p.short) * ppm).rounded()), th = Int(((wide ? p.short : p.long) * ppm).rounded())
         let fx = Double(tw) / Double(image.width), fy = Double(th) / Double(image.height)
-        if tw > 0, th > 0, abs(fx - 1) <= 0.10, abs(fy - 1) <= 0.10 {
+        let verdict = tw > 0 && th > 0 ? paperSnap(across: fx, down: fy, paper: p) : (snap: false, why: nil)
+        if !verdict.snap, let why = verdict.why { done.notes.append(why) }
+        if verdict.snap {
             image = image.resampled(width: tw, height: th)
             layout.xScale = fx; layout.yScale = fy
             layout.width = tw; layout.height = th
@@ -987,4 +992,37 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
         }
     }
     return done
+}
+
+/// Whether a measured page may be stretched to a paper size, given the factors that would
+/// do it across and down.
+///
+/// The stretch exists to take out the depth sensor's bias, which makes a whole page read
+/// a few percent large or small, the same both ways. So it must be small and even. A page
+/// that needs more, or needs it one way only, is not that paper as measured: its outline
+/// is wrong, or part of it is missing, and a stretch would hide that. Half of a larger
+/// common size (one panel of a sheet folded in two has just that shape) must fit closer
+/// still. When the answer is no, `why` says so in plain words.
+func paperSnap(across fx: Double, down fy: Double, paper: (short: Double, long: Double),
+               most: Double = 0.04, apart: Double = 0.015) -> (snap: Bool, why: String?) {
+    var most = most, apart = apart
+    var half = false
+    // Smaller than the everyday sheets (A4, Letter), and half of one.
+    if paper.short * paper.long < 0.04 {
+        for q in standardPaperSizes where abs(q.short / paper.long - 1) < 0.03 && abs(q.long / (2 * paper.short) - 1) < 0.03 {
+            half = true
+        }
+    }
+    if half { most = 0.025; apart = 0.01 }
+    let size = String(format: "%.0f × %.0f mm", paper.short * 1000, paper.long * 1000)
+    let kind = half ? " (half of an everyday sheet, as one panel of a folded sheet is, so it must fit closely)" : ""
+    if abs(fx - 1) > most || abs(fy - 1) > most {
+        return (false, String(format: "not stretched to %@%@: that would take %.1f%% across and %.1f%% down, more than depth error explains (%.1f%%)",
+                              size, kind, (fx - 1) * 100, (fy - 1) * 100, most * 100))
+    }
+    if abs(fx - fy) > apart {
+        return (false, String(format: "not stretched to %@%@: the two sides disagree (%.1f%% across, %.1f%% down), so the outline, not the scale, is off",
+                              size, kind, (fx - 1) * 100, (fy - 1) * 100))
+    }
+    return (true, nil)
 }

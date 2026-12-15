@@ -84,7 +84,12 @@ struct ShiftField {
 }
 
 /// Ink in a picture: pixels darker than a share of the light around them.
-func inkMap(_ image: RGB8Image, mmPerPixel: Double, darkShare: Double) -> [Bool] {
+///
+/// `acrossShade`: also darker than the light a little way off on every side. Where the
+/// light steps (a fold between a lit panel and a shaded one), the shaded paper beside
+/// the step is darker than the light around it taken together, and reads as a band of
+/// ink that cuts every line of print in two; it is not darker than its own side.
+func inkMap(_ image: RGB8Image, mmPerPixel: Double, darkShare: Double, acrossShade: Bool = false) -> [Bool] {
     let light = LightMap(image)
     let w = light.width, h = light.height
     let ppm = 1 / mmPerPixel
@@ -93,7 +98,14 @@ func inkMap(_ image: RGB8Image, mmPerPixel: Double, darkShare: Double) -> [Bool]
     let gw = (w + cell - 1) / cell, gh = (h + cell - 1) / cell
     var local = [Double](repeating: 0, count: gw * gh)
     for gy in 0..<gh { for gx in 0..<gw {
-        local[gy * gw + gx] = light.mean(x: min(w - 1, gx * cell + cell / 2), y: min(h - 1, gy * cell + cell / 2), radius: window)
+        let x = min(w - 1, gx * cell + cell / 2), y = min(h - 1, gy * cell + cell / 2)
+        var v = light.mean(x: x, y: y, radius: window)
+        if acrossShade {
+            for (dx, dy) in [(-window, 0), (window, 0), (0, -window), (0, window)] where x + dx >= 0 && x + dx < w && y + dy >= 0 && y + dy < h {
+                v = min(v, light.mean(x: x + dx, y: y + dy, radius: window))
+            }
+        }
+        local[gy * gw + gx] = v
     } }
     var ink = [Bool](repeating: false, count: w * h)
     for y in 0..<h { for x in 0..<w where light.lum[y * w + x] < darkShare * local[(y / cell) * gw + x / cell] {
