@@ -78,6 +78,20 @@ public struct TrimOptions {
     /// A pixel is part table when it lies this share of the way, at least, from the
     /// paper's colour to the table's (or to a darker shade of the table's).
     public var rimShare = 0.25
+    /// A sheet's edge is straight between its folds; the flattened picture may set the
+    /// panels' edges a little apart at a fold, but each is straight. So the edge found is
+    /// fitted with straight pieces (at most `straightPieces`, each `straightPiece` long at
+    /// least, meters), and the trim keeps to them. A piece is moved in, by
+    /// `straightInset` at most (meters), so that the edge found lies outside it nearly
+    /// everywhere: bare paper is cut rather than table left in.
+    public var straighten = true
+    public var straightPieces = 3
+    public var straightPiece = 0.025
+    public var straightInset = 0.001
+    /// Bare paper reaching past its straight piece, by this at most, is cut back to it
+    /// (meters). Never where it carries print, and never where the edge found lies
+    /// inside the piece (a notch): there the edge found stands.
+    public var straightCut = 0.003
     public init() {}
 }
 
@@ -307,6 +321,10 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
                         offs[q] = stations - 1 - l <= o.bridgeStations ? ml : max(0, ml)
                     }
                 }
+                if o.straighten {
+                    offs = straightEdge(offs, profiles: profiles, v: v, innerSpan: innerSpan, spacing: spacing,
+                                        ppm: ppm, options: o)
+                }
                 let bridged = offs
                 let inset = o.inset * ppm
                 for j in 0..<stations where med[j] != nil || bridged[j] != 0 { offs[j] = max(-inn, min(out, offs[j] - inset)) }
@@ -465,6 +483,118 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
             }
         }
     }
+}
+
+/// The edge along one side in straight pieces (see `TrimOptions.straighten`). `offs` is
+/// the edge's offset at every station (pixels, positive outwards), `profiles` what was
+/// read across the side at each, `v(k)` sample k's offset.
+///
+/// The pieces: every way of cutting the side into one to `straightPieces` runs, each at
+/// least `straightPiece` long and starting on a whole number of 5 mm steps, a line fitted
+/// to each run so as to make the sum of its distances to the edge least (a distance over
+/// 1.5 mm counts as 1.5 mm, so a tab or a torn corner does not pull the line). A further
+/// piece is taken only if it brings that sum down by more than 5 mm·cm.
+///
+/// Then each piece is moved in until nine in ten of its stations lie on or outside it
+/// (by `straightInset` at most), and station by station paper past the piece is cut
+/// back to it when it is bare and stands out `straightCut` or less. Otherwise (print,
+/// a notch, a tab) the edge found stands.
+func straightEdge(_ offs: [Double], profiles: [[(Double, Double, Double)]?], v: (Int) -> Double, innerSpan: Int,
+                  spacing: Double, ppm: Double, options o: TrimOptions) -> [Double] {
+    let n = offs.count
+    let minRun = max(4, Int((o.straightPiece * ppm / spacing).rounded()))
+    guard n >= 2 * 4, o.straightPieces >= 1 else { return offs }
+    let cap = 0.0015 * ppm
+    let floorR = 0.0001 * ppm
+    /// A line a + b·j over stations lo..<hi, and the capped sum of distances to it.
+    func fit(_ lo: Int, _ hi: Int) -> (a: Double, b: Double, cost: Double) {
+        var w = [Double](repeating: 1, count: hi - lo)
+        var a = 0.0, b = 0.0
+        for _ in 0..<8 {
+            var sw = 0.0, sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0
+            for j in lo..<hi {
+                let q = w[j - lo], x = Double(j - lo)
+                sw += q; sx += q * x; sy += q * offs[j]; sxx += q * x * x; sxy += q * x * offs[j]
+            }
+            guard sw > 0 else { break }
+            let det = sw * sxx - sx * sx
+            if abs(det) < 1e-9 { a = sy / sw; b = 0 } else { b = (sw * sxy - sx * sy) / det; a = (sy - b * sx) / sw }
+            for j in lo..<hi {
+                let r = abs(offs[j] - a - b * Double(j - lo))
+                w[j - lo] = r < cap ? 1 / max(r, floorR) : 0.01 / r
+            }
+        }
+        var cost = 0.0
+        for j in lo..<hi { cost += min(cap, abs(offs[j] - a - b * Double(j - lo))) }
+        return (a, b, cost)
+    }
+    // Places a piece may start or end: every 5 mm, and the side's two ends.
+    let g = max(1, Int((0.005 * ppm / spacing).rounded()))
+    var knots = Array(stride(from: 0, to: n, by: g))
+    if knots.last! != n { knots.append(n) }
+    if knots.count >= 2, n - knots[knots.count - 2] < g / 2 + 1 { knots.remove(at: knots.count - 2) }
+    let K = knots.count
+    var segCost = [Double](repeating: .infinity, count: K * K)
+    for i in 0..<K {
+        for j in (i + 1)..<K where knots[j] - knots[i] >= minRun || (i == 0 && j == K - 1) {
+            segCost[i * K + j] = fit(knots[i], knots[j]).cost
+        }
+    }
+    // best[m][j]: least cost covering stations 0..<knots[j] with m + 1 pieces.
+    let M = o.straightPieces
+    var best = [[Double]](repeating: [Double](repeating: .infinity, count: K), count: M)
+    var from = [[Int]](repeating: [Int](repeating: -1, count: K), count: M)
+    for j in 1..<K { best[0][j] = segCost[j] }
+    if M > 1 {
+        for m in 1..<M {
+            for j in 1..<K {
+                for i in 1..<j where best[m - 1][i].isFinite && segCost[i * K + j].isFinite {
+                    let c = best[m - 1][i] + segCost[i * K + j]
+                    if c < best[m][j] { best[m][j] = c; from[m][j] = i }
+                }
+            }
+        }
+    }
+    let penalty = 0.0005 * ppm * (0.010 * ppm / spacing)
+    var m = 0
+    for q in 1..<M where best[q][K - 1] + Double(q) * penalty < best[m][K - 1] + Double(m) * penalty { m = q }
+    guard best[m][K - 1].isFinite else { return offs }
+    var cuts = [K - 1]
+    var q = m, j = K - 1
+    while q > 0 { j = from[q][j]; cuts.insert(j, at: 0); q -= 1 }
+    cuts.insert(0, at: 0)
+    var line = [Double](repeating: 0, count: n)
+    let most = o.straightInset * ppm
+    for p in 0..<(cuts.count - 1) {
+        let lo = knots[cuts[p]], hi = knots[cuts[p + 1]]
+        let f = fit(lo, hi)
+        // In, so that nine in ten of the piece's stations lie on or outside it.
+        var r = (lo..<hi).map { offs[$0] - f.a - f.b * Double($0 - lo) }
+        r.sort()
+        let shift = max(-most, min(0, r[r.count / 10]))
+        for j in lo..<hi { line[j] = f.a + f.b * Double(j - lo) + shift }
+    }
+    // Station by station.
+    let cut = o.straightCut * ppm
+    /// Print between the piece and the edge found at station j: a sample there much
+    /// darker than the paper further in.
+    func inked(_ j: Int) -> Bool {
+        guard j >= 0, j < n, let p = profiles[j] else { return false }
+        var ref = 0.0
+        for k in (p.count - innerSpan)..<p.count { ref += p[k].0 + p[k].1 + p[k].2 }
+        ref /= Double(innerSpan)
+        let outer = offs[j] - 0.0005 * ppm
+        for k in 0..<p.count where v(k) <= outer && v(k) >= line[j] - 0.0005 * ppm {
+            if p[k].0 + p[k].1 + p[k].2 < 0.75 * ref { return true }
+        }
+        return false
+    }
+    var out = offs
+    for j in 0..<n {
+        let d = offs[j] - line[j]
+        if d >= 0, d <= cut, !(j - 1...j + 1).contains(where: inked) { out[j] = line[j] }
+    }
+    return out
 }
 
 /// Where table gives way to something else along one profile across a side. Samples run
@@ -694,9 +824,14 @@ func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Doub
                 guard xi >= 0, yi >= 0, xi < w, yi < h else { return nil }
                 return (yi * w + xi) * 3
             }
-            var u = 0.0
-            while u <= s.length {
-                defer { u += 0.7 }
+            // First how deep the table runs in at each place along the side, then (wood
+            // has grain: one place may stop short where its neighbours go on) the deepest
+            // of the places within a millimetre either way, painted as far as no print
+            // stands in the way.
+            let us = Array(stride(from: 0.0, through: s.length, by: 0.7))
+            var stop = [Double](repeating: .infinity, count: us.count)
+            var tablesAt = [[(Double, Double, Double)]](repeating: [], count: us.count)
+            for (ui, u) in us.enumerated() {
                 let j = min(n - 1, Int((u / s.spacing).rounded()))
                 guard let p = paper[j] else { continue }
                 let edge = s.offset(at: u)
@@ -708,6 +843,7 @@ func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Doub
                         tables.append(c)
                     }
                 }
+                tablesAt[ui] = tables
                 var v = edge + 0.7
                 var last = -1, soft = 0
                 var before: (Double, Double, Double)? = nil
@@ -734,6 +870,30 @@ func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Doub
                     } else {
                         break
                     }
+                    stop[ui] = v
+                }
+            }
+            let win = max(1, Int((0.001 * ppm / 0.7).rounded()))
+            for (ui, u) in us.enumerated() {
+                let j = min(n - 1, Int((u / s.spacing).rounded()))
+                guard let p = paper[j], !tablesAt[ui].isEmpty else { continue }
+                var deepest = stop[ui]
+                for q in max(0, ui - win)...min(us.count - 1, ui + win) { deepest = min(deepest, stop[q]) }
+                guard deepest.isFinite else { continue }
+                let edge = s.offset(at: u)
+                let pl = p.0 + p.1 + p.2
+                var v = edge + 0.7
+                var last = -1
+                while v >= deepest - 0.35 {
+                    defer { v -= 0.7 }
+                    guard let i = read(u, v) else { continue }
+                    if i == last { continue }
+                    last = i
+                    let c = (Double(px[i]), Double(px[i + 1]), Double(px[i + 2]))
+                    // Beyond this place's own reach only table, part table or paper is
+                    // painted: anything else (print) ends it.
+                    if v < stop[ui] - 0.35, !isTable(c, tablesAt[ui]), !partTable(c, p, tablesAt[ui]),
+                       c.0 + c.1 + c.2 < 0.85 * pl { break }
                     px[i] = UInt8(max(0, min(255, p.0.rounded()))); px[i + 1] = UInt8(max(0, min(255, p.1.rounded())))
                     px[i + 2] = UInt8(max(0, min(255, p.2.rounded())))
                     painted.append(i)
