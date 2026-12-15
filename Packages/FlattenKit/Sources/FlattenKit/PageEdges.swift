@@ -39,6 +39,10 @@ public struct PageEdgeOptions {
     public var pixelsPerMM = 1.0
     /// Shortest and longest side a page may have, meters.
     public var minSide = 0.07
+    /// Smaller sheets (a banknote, a card) are looked for too, down to this side, meters.
+    /// Their outlines are kept apart from the others', so that none of those is crowded
+    /// out of the search by them.
+    public var smallSide = 0.05
     public var maxSide = 0.45
     /// The page is accepted when its confidence (0…1) reaches this.
     public var minConfidence = 0.5
@@ -66,6 +70,22 @@ public struct PageEdgeOptions {
     /// looked for up to 16 mm off, when the outline is not a rectangle; what is found is
     /// kept only if it makes the outline more nearly one.
     public var wideSideSearch = true
+    /// A sheet carries on across a band of colour or a spine: a larger outline is taken
+    /// when the smaller one's two neighbouring sides run straight on to its corners as
+    /// edges, the surface does not step at the line, and no table lies between.
+    public var carriesOnPastABand = true
+    /// When no page is found with sides along the commonest direction of the picture's
+    /// edges, the next commonest directions are tried (three at most).
+    public var triesOtherDirections = true
+    /// Of two outlines one inside the other, the inner is the page when it holds the
+    /// middle of the view, is an edge all round, and what lies between them is one
+    /// plain colour darker than it (a note on an envelope, a sheet on a folder).
+    public var sheetOnALargerThing = true
+    /// Steps in height along one line down the middle of an outline (the gutter of an open
+    /// book, the fold of a card) do not make it two things.
+    public var boundDownTheMiddle = true
+    /// Steps in height that all lie in one small patch of an outline do not make it two things.
+    public var stepsInOnePatch = true
     public init() {}
 }
 
@@ -478,8 +498,11 @@ private struct LineCandidate {
 /// prior: if this search takes the same outline, its sides are the lines nearest the
 /// prior's; if it takes a smaller one, the prior stands; if it takes a larger one, or
 /// nothing here is close to the prior or scores near the best, this search's stands.
+///
+/// `direction` sets the direction of the page's sides (radians) in place of the commonest
+/// edge direction: the search tries others itself when the commonest gives no page.
 func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdgeOptions,
-                     wantDebug: Bool, prior: [Vec2]? = nil) -> PageSearch {
+                     wantDebug: Bool, prior: [Vec2]? = nil, direction: Double? = nil) -> PageSearch {
     var result = PageSearch()
     // Read once: looking up the environment is slow.
     let verbose = ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil
@@ -608,6 +631,29 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     for d in -4...4 { let v = hist[(bestBin + d + 180) % 180]; num += v * Double(d); den += v }
     var theta0 = (Double(bestBin) + 0.5 + (den > 0 ? num / den : 0)) / 2 * rad
     if theta0 > Double.pi / 4 { theta0 -= Double.pi / 2 }
+    // Other directions the picture's edges run in, most edges first: tried when the
+    // commonest gives no page. A small page on a table with a grain, or beside larger
+    // things, is not what most of the edges belong to.
+    var otherDirections: [Double] = []
+    if direction == nil, options.triesOtherDirections {
+        var sums = [Double](repeating: 0, count: 180)
+        for b in 0..<180 { for d in -3...3 { sums[b] += hist[(b + d + 180) % 180] } }
+        func apart(_ a: Int, _ b: Int) -> Int { let d = abs(a - b) % 180; return min(d, 180 - d) }
+        var taken = [bestBin]
+        while otherDirections.count < 3 {
+            var top = -1.0, at = -1
+            for b in 0..<180 where sums[b] > top && taken.allSatisfy({ apart($0, b) >= 20 })
+                && sums[b] >= sums[(b + 179) % 180] && sums[b] >= sums[(b + 1) % 180] { top = sums[b]; at = b }
+            guard at >= 0, top >= 0.15 * bestVal else { break }
+            taken.append(at)
+            var n2 = 0.0, d2 = 0.0
+            for d in -4...4 { let v = hist[(at + d + 180) % 180]; n2 += v * Double(d); d2 += v }
+            var t = (Double(at) + 0.5 + (d2 > 0 ? n2 / d2 : 0)) / 2 * rad
+            if t > Double.pi / 4 { t -= Double.pi / 2 }
+            otherDirections.append(t)
+        }
+    }
+    if let d = direction { theta0 = d }
 
     // Hough transform, two families of lines: normals near theta0 and a quarter turn on.
     let spread = 8.0, stepDeg = 0.5
@@ -833,12 +879,15 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             let straight = Double(l.cumStraight[b + 1] - l.cumStraight[a]), path = Double(l.cum[b + 1] - l.cum[a])
             return max(straight, kinkWeight * path) / Double(hi - lo + 1)
         }
-        let minPx = options.minSide * rect.pixelsPerMeter, maxPx = options.maxSide * rect.pixelsPerMeter
+        let fullPx = options.minSide * rect.pixelsPerMeter, maxPx = options.maxSide * rect.pixelsPerMeter
+        let minPx = min(options.minSide, options.smallSide) * rect.pixelsPerMeter
         // The four coverages are kept as plain numbers, so that a quad holds nothing on
         // the heap: there may be hundreds of thousands of them to sort.
         struct Quad {
             var a0: Int; var a1: Int; var b0: Int; var b1: Int; var quick: Double
             var c0: Double, c1: Double, c2: Double, c3: Double
+            /// A side shorter than `minSide`: a small sheet's outline.
+            var small = false
             var cov: [Double] { [c0, c1, c2, c3] }
         }
         var quads: [Quad] = []
@@ -884,8 +933,9 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                             if cov3 < least { least = cov3 }
                             let quick = 0.5 * (cov0 + cov1 + covB0 + cov3) / 4 + 0.5 * least
                             guard quick > 0.25 else { continue }
+                            let small = lenB0 < fullPx || lenA0 < fullPx || lenA1 < fullPx || lenB1 < fullPx
                             found.append(Quad(a0: ia0, a1: ia1, b0: ib0, b1: ib1, quick: quick,
-                                              c0: cov0, c1: cov1, c2: covB0, c3: cov3))
+                                              c0: cov0, c1: cov1, c2: covB0, c3: cov3, small: small))
                         }
                     }
                     out[pair] = found
@@ -898,24 +948,31 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // The 3000 best, best first, as a stable sort of them all would leave them: the
         // 3000th best value is found first, and only the quads above it (and as many of
         // those equal to it as are needed, the earliest first) are sorted.
-        let keep = 3000
-        if quads.count > keep {
-            var values = quads.map(\.quick)
-            values.sort(by: >)
-            let cut = values[keep - 1]
-            var equalLeft = keep - values.prefix(keep).filter { $0 > cut }.count
-            var kept: [Quad] = []
-            kept.reserveCapacity(keep)
-            for q in quads {
-                if q.quick > cut {
-                    kept.append(q)
-                } else if q.quick == cut && equalLeft > 0 {
-                    kept.append(q); equalLeft -= 1
+        func best(_ quads: [Quad], keep: Int) -> [Quad] {
+            var quads = quads
+            if quads.count > keep {
+                var values = quads.map(\.quick)
+                values.sort(by: >)
+                let cut = values[keep - 1]
+                var equalLeft = keep - values.prefix(keep).filter { $0 > cut }.count
+                var kept: [Quad] = []
+                kept.reserveCapacity(keep)
+                for q in quads {
+                    if q.quick > cut {
+                        kept.append(q)
+                    } else if q.quick == cut && equalLeft > 0 {
+                        kept.append(q); equalLeft -= 1
+                    }
                 }
+                quads = kept
             }
-            quads = kept
+            quads.sort { $0.quick > $1.quick }
+            return quads
         }
-        quads.sort { $0.quick > $1.quick }
+        // Small sheets' outlines are many (every box of print is one): the best of them
+        // are kept beside the others, not in place of any.
+        quads = best(quads.filter { !$0.small }, keep: 3000) + best(quads.filter { $0.small }, keep: 1500)
+        guard !quads.isEmpty else { result.log.append("no four lines make a page-sized outline"); return nil }
 
         // Full score of the most promising.
         struct Scored { var quad: Quad; var score: Double; var corners: [Vec2]; var area: Double; var depthOK: Int
@@ -1134,6 +1191,12 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         for s in scoredAt { if let s = s { scored.append(s) } }
         guard !scored.isEmpty else { result.log.append("no outline has four right angles"); return nil }
         scored.sort { $0.score > $1.score }
+        // Small outlines (a side under `minSide`) are kept apart: on a table of other
+        // things many a small patch has four sides, so one is taken only as a sheet lying
+        // on a larger thing (see `sheetOnALargerThing`), never in its own right.
+        let smallOnes = scored.filter { $0.quad.small }
+        scored = scored.filter { !$0.quad.small }
+        guard !scored.isEmpty else { result.log.append("no outline has four right angles"); return nil }
         // One sheet has no cliffs in it. An outline with a long step in height inside it
         // takes in more than one thing (a page and the sheet behind its edge, say). A small
         // patch standing off the rest (a lifted scrap or corner, a pen, a glitch in the
@@ -1142,7 +1205,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // a fifth of the outline, that does not run along much of any side (along more of
         // one when the patch is mostly the paper's own shade: a corner lifted off the desk).
         func cliffCells(_ q: Scored) -> Int { cliffCells(corners: q.corners, paper: q.paperColour) }
-        func cliffCells(corners: [Vec2], paper: (Float, Float, Float)? = nil) -> Int {
+        func cliffCells(corners: [Vec2], paper: (Float, Float, Float)? = nil, tell: Bool = false) -> Int {
             guard let hm = heights else { return 0 }
             let inset = 6 * scale
             var sides: [(Double, Double, Double)] = []
@@ -1162,6 +1225,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             let i0 = max(0, Int(x0 / c)), i1 = min(hm.nx - 2, Int(x1 / c)), j0 = max(0, Int(y0 / c)), j1 = min(hm.ny - 2, Int(y1 / c))
             guard i0 <= i1, j0 <= j1 else { return 0 }
             var count = 0
+            var steps: [(x: Double, y: Double)] = []
             var cells: [(x: Double, y: Double, h: Float)] = []
             for j in j0...j1 {
                 for i in i0...i1 {
@@ -1171,7 +1235,52 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     guard inside else { continue }
                     let h = hm.smooth[j * hm.nx + i]
                     cells.append((x, y, h))
-                    if abs(hm.smooth[j * hm.nx + i + 1] - h) > 0.006 || abs(hm.smooth[(j + 1) * hm.nx + i] - h) > 0.006 { count += 1 }
+                    if abs(hm.smooth[j * hm.nx + i + 1] - h) > 0.006 || abs(hm.smooth[(j + 1) * hm.nx + i] - h) > 0.006 {
+                        count += 1
+                        steps.append((x, y))
+                    }
+                }
+            }
+            // Something bound or folded down its middle (an open book, a booklet, a card) has
+            // a step or a steep valley there, and is still one thing. So steps that lie along
+            // one straight line across the outline, square to two of its sides, from one of
+            // them to the other and about half way between the other two, are not counted.
+            // Steps that all lie in one small patch (a hand on the page's edge, a pen) divide
+            // nothing: a second thing would have a step running along much of the outline.
+            // (The rule further down asks the same of what stands off the sheet's middle
+            // height, which only works for a sheet lying about flat.)
+            if options.stepsInOnePatch, count >= 10 {
+                var small = true
+                for k in 0..<2 {
+                    let a = sides[k], b = sides[k + 2]
+                    let width = -(a.2 - inset) - (b.2 - inset)
+                    let across = steps.map { $0.x * a.0 + $0.y * a.1 }
+                    if width <= 0 || across.max()! - across.min()! > 0.15 * width { small = false }
+                }
+                if verbose, tell { result.log.append("     DBG steps \(count) in one patch: \(small)") }
+                if small { return 0 }
+            }
+            if options.boundDownTheMiddle, count >= 10 {
+                for k in 0..<2 {
+                    let a = sides[k], b = sides[k + 2]
+                    // How far across, from side k (0) to the side facing it (1).
+                    let width = -(a.0 * b.0 + a.1 * b.1) > 0.9 ? -(a.2 - inset) - (b.2 - inset) : 0
+                    guard width > 60 * scale else { continue }
+                    let across = steps.map { ($0.x * a.0 + $0.y * a.1 - (a.2 - inset)) }
+                    let mid = across.sorted()[across.count / 2]
+                    if verbose, tell { result.log.append(String(format: "     DBG steps %d, across side %d: middle at %.2f of %.0f", count, k, mid / width, width)) }
+                    guard mid > 0.35 * width, mid < 0.65 * width else { continue }
+                    let band = 15 * scale
+                    var along: [Double] = []
+                    var outside = 0
+                    for (i, p) in steps.enumerated() {
+                        if abs(across[i] - mid) <= band { along.append(-a.1 * p.x + a.0 * p.y) } else { outside += 1 }
+                    }
+                    if verbose, tell { result.log.append(String(format: "     DBG   %d off the line; along it %.2f of the side", outside, ((along.max() ?? 0) - (along.min() ?? 0)) / max(1, width))) }
+                    guard outside < 10, let lo = along.min(), let hi = along.max() else { continue }
+                    let c0 = corners[k], c1 = corners[(k + 1) % 4]
+                    let length = ((c1.x - c0.x) * (c1.x - c0.x) + (c1.y - c0.y) * (c1.y - c0.y)).squareRoot()
+                    if hi - lo >= 0.6 * length { return outside }
                 }
             }
             guard count >= 10, cells.count >= 40 else { return count }
@@ -1215,6 +1324,10 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             if cliffCells(s) < 10 { at = i; break }
             if skipped == 0 { result.log.append("  the best outline has a step in height inside it: more than one thing. Trying the next.") }
             skipped += 1
+            if verbose {
+                result.log.append("     DBG skipped: " + describe(s))
+                _ = cliffCells(corners: s.corners, paper: s.paperColour, tell: true)
+            }
             if skipped > 12 { break }
         }
         guard let first = at else {
@@ -1294,11 +1407,13 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         }
         /// Of the picture between a smaller outline and a larger one around it: the share
         /// that could be the page's paper, the share that is the table's colour, and how
-        /// many pixels were looked at. Nil when the table cannot be told from paper.
+        /// many pixels were looked at. Nil when the table cannot be told from paper (unless
+        /// `anyTable`: then only the table's share means anything).
         func between(_ small: [Vec2], _ large: [Vec2], paper m: (Float, Float, Float),
-                     table: (Float, Float, Float)?, sameLight: Bool = false) -> (paper: Double, table: Double, count: Int)? {
+                     table: (Float, Float, Float)?, sameLight: Bool = false,
+                     anyTable: Bool = false) -> (paper: Double, table: Double, count: Int)? {
             let lm = max(50, 0.299 * m.0 + 0.587 * m.1 + 0.114 * m.2)
-            guard let tb = table, !paperInAnyLight(tb, paper: m) else { return nil }
+            guard let tb = table, anyTable || !paperInAnyLight(tb, paper: m) else { return nil }
             let lt = max(50, 0.299 * tb.0 + 0.587 * tb.1 + 0.114 * tb.2)
             var x0 = Double.infinity, x1 = -Double.infinity, y0 = Double.infinity, y1 = -Double.infinity
             for c in large { x0 = min(x0, c.x + cx); x1 = max(x1, c.x + cx); y0 = min(y0, c.y + cy); y1 = max(y1, c.y + cy) }
@@ -1389,6 +1504,27 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 pick = s
             }
         }
+        if verbose {
+            // What the rule below makes of the larger outlines round the choice.
+            var told = 0
+            for s in scored where told < 6 {
+                guard s.score >= pick.score - 0.25 else { break }
+                guard s.area > pick.area * 1.08, pick.corners.allSatisfy({ depthInside($0, s.corners) >= -8 * scale }) else { continue }
+                told += 1
+                var text = String(format: "     DBG whole-sheet %.0f×%.0f mm (score %.3f, least side %.2f, inside-same %.2f against %.2f):", s.numbers[6], s.numbers[7], s.score, s.numbers[9...12].min()!, s.numbers[1], pick.numbers[1])
+                for i in 0..<4 {
+                    let a = pick.corners[i], b = pick.corners[(i + 1) % 4]
+                    guard depthInside(Vec2((a.x + b.x) / 2, (a.y + b.y) / 2), s.corners) > 8 * scale else { continue }
+                    if let k = bend(across: a, b, ring: pick.corners) { text += String(format: " side left behind bends %.2f, steps %.1f mm;", k.bend, k.step * 1000) }
+                    else { text += " side left behind: no depth;" }
+                }
+                if let strip = between(pick.corners, s.corners, paper: pick.paperColour, table: pick.tableColour ?? s.tableColour) {
+                    text += String(format: " between: %.0f%% paper, %.0f%% table;", strip.paper * 100, strip.table * 100)
+                } else { text += " between: table not told from paper;" }
+                text += " steps inside: \(cliffCells(s))"
+                result.log.append(text)
+            }
+        }
         for _ in 0..<3 {
             var whole: Scored?
             for s in scored {
@@ -1453,6 +1589,87 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             partScore = max(partScore, pick.score)
             pick = s
         }
+        // MARK: the sheet carries on across a band of colour
+        //
+        // A band of colour along one side of a sheet (a spine, a coloured margin), or the
+        // other half of a spread beyond its spine, is not the page's paper, so the rule
+        // above does not see it; and the page less the band has the cleaner rim, so it
+        // scores higher by any margin. What shows that the sheet carries on: the two sides
+        // that meet the line run straight on past it as edges, with something else beyond
+        // them, as far as a side that is itself an edge; the surface carries on across
+        // the line with no step in height; and none of what lies between is the table.
+        // Two things lying side by side seldom line up on both sides with no gap.
+        if options.carriesOnPastABand {
+            for _ in 0..<3 {
+                var whole: Scored?
+                var why: [String] = []
+                for s in scored {
+                    guard s.score >= pick.score - 0.25 else { break }
+                    guard s.area > pick.area * 1.05, s.score > (whole?.score ?? -1) else { continue }
+                    let pl = [A0[pick.quad.a0], A1[pick.quad.a1], B0[pick.quad.b0], B1[pick.quad.b1]]
+                    let sl = [A0[s.quad.a0], A1[s.quad.a1], B0[s.quad.b0], B1[s.quad.b1]]
+                    let pickEnds: [(Int, Int)] = [(0, 3), (1, 2), (0, 1), (3, 2)]
+                    // The same side: the same line, or one that lies along it.
+                    let close = 3 * scale
+                    var differing: [Int] = []
+                    for i in 0..<4 {
+                        let a = pick.corners[pickEnds[i].0], b = pick.corners[pickEnds[i].1], l = sl[i]
+                        if abs(a.x * l.nx + a.y * l.ny - l.rho) > close || abs(b.x * l.nx + b.y * l.ny - l.rho) > close { differing.append(i) }
+                    }
+                    guard differing.count == 1 else { continue }
+                    let side = differing[0]
+                    func note(_ text: String) { if verbose { why.append(String(format: "     DBG carry-on %.0f×%.0f mm (score %.3f): ", s.numbers[6], s.numbers[7], s.score) + text) } }
+                    // The larger one's own side there is an edge, with something else beyond.
+                    guard s.numbers[9 + side] >= 0.5, s.stepDown[side] || s.paperOutside[side] < 0.3 else {
+                        note(String(format: "its far side is no edge (%.2f, paper beyond %.2f)", s.numbers[9 + side], s.paperOutside[side])); continue
+                    }
+                    // The two sides that meet the line run on as edges to the larger one's corners.
+                    var runsOn = true
+                    for nb in (side < 2 ? [2, 3] : [0, 1]) {
+                        let l = sl[nb]
+                        guard let from = intersect(pl[side], l), let to = intersect(sl[side], l) else { runsOn = false; break }
+                        let ta = along(l, from), tb = along(l, to)
+                        let cov = coverage(l, ta, tb)
+                        var seen = 0, differs = 0
+                        var t = Int(min(ta, tb).rounded()) + cornerSkip
+                        let hi = Int(max(ta, tb).rounded()) - cornerSkip
+                        while t <= hi {
+                            let ti = t - l.tMin
+                            if ti >= 0, ti < l.offset.count, let ci = colour(l, ti, inside: true), let co = colour(l, ti, inside: false) {
+                                seen += 1
+                                let unit = max(50, 0.299 * ci.0 + 0.587 * ci.1 + 0.114 * ci.2)
+                                if max(abs(ci.0 - co.0), abs(ci.1 - co.1), abs(ci.2 - co.2)) > 0.16 * unit { differs += 1 }
+                            }
+                            t += 3
+                        }
+                        if cov < 0.6 || seen < 3 || Double(differs) < 0.6 * Double(seen) {
+                            note(String(format: "side %d does not run on as an edge (covered %.2f, %d of %d places differ across it)", nb, cov, differs, seen))
+                            runsOn = false; break
+                        }
+                    }
+                    guard runsOn else { continue }
+                    // The surface carries on across the line, with no step there.
+                    guard let k = bend(across: pick.corners[pickEnds[side].0], pick.corners[pickEnds[side].1], ring: pick.corners) else {
+                        note("depth does not reach both sides of the line"); continue
+                    }
+                    guard abs(k.step) < 0.003 + 0.012 * abs(k.bend) else { note(String(format: "a step of %.1f mm at the line", k.step * 1000)); continue }
+                    // No table between the two.
+                    guard let strip = between(pick.corners, s.corners, paper: pick.paperColour, table: pick.tableColour ?? s.tableColour,
+                                              anyTable: true) else {
+                        note("the table's colour is not known"); continue
+                    }
+                    guard strip.table <= 0.15 else { note(String(format: "%.0f%% of what lies between is table", strip.table * 100)); continue }
+                    guard cliffCells(s) < 10 else { note("a step in height inside it"); continue }
+                    note(String(format: "taken (step %.1f mm, %.0f%% table between)", k.step * 1000, strip.table * 100))
+                    whole = s
+                }
+                result.log += why
+                guard let s = whole else { break }
+                result.log.append(String(format: "  the sheet carries on across a line of the first choice (a band of colour or a spine): its sides run on past it and the surface does not step; taking the larger outline (score %.3f, not %.3f)", s.score, pick.score))
+                partScore = max(partScore, pick.score)
+                pick = s
+            }
+        }
         // MARK: a crumpled sheet
         //
         // A crumpled or curled sheet seen from above leans at its corners, more than a flat
@@ -1472,6 +1689,74 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             }
             if let s = whole {
                 result.log.append(String(format: "  a larger outline, a little off square (%.1f°), holds the first choice and scores better; taking it (score %.3f, not %.3f)", s.numbers[5], s.score, pick.score))
+                pick = s
+            }
+        }
+        // MARK: a sheet lying on a larger thing
+        //
+        // A sheet on an envelope, a folder or a mat: two outlines, one inside the other,
+        // and the larger, with the cleaner rim, scores higher. The page is the inner one
+        // when it holds the middle of the view, has an edge on all four sides with one
+        // other colour beyond them, and what lies between the two is one plain colour
+        // darker than the sheet: paper is lighter than what it is laid on. (A block of
+        // print on a page is the other way about: the margin round it is the lighter.)
+        if options.sheetOnALargerThing {
+            var inner: Scored?
+            var why: [String] = []
+            for s in (scored + smallOnes).sorted(by: { $0.score > $1.score }) {
+                guard s.score >= pick.score - 0.2 else { break }
+                guard upright(s), s.area < pick.area * 0.75, s.area > pick.area * 0.1, s.score > (inner?.score ?? -1) else { continue }
+                guard s.corners.allSatisfy({ depthInside($0, pick.corners) >= 6 * scale }),
+                      depthInside(Vec2(0, 0), s.corners) >= 0 else { continue }
+                func note(_ text: String) { if verbose { why.append(String(format: "     DBG inner %.0f×%.0f mm (score %.3f): ", s.numbers[6], s.numbers[7], s.score) + text) } }
+                guard s.numbers[9...12].min()! >= 0.7, s.numbers[2] >= 0.9 else {
+                    note(String(format: "not an edge all round (least side %.2f, outside differs %.2f)", s.numbers[9...12].min()!, s.numbers[2])); continue
+                }
+                // What lies between the two outlines.
+                var x0 = Double.infinity, x1 = -Double.infinity, y0 = Double.infinity, y1 = -Double.infinity
+                for c in pick.corners { x0 = min(x0, c.x + cx); x1 = max(x1, c.x + cx); y0 = min(y0, c.y + cy); y1 = max(y1, c.y + cy) }
+                let ix0 = max(0, Int(x0)), ix1 = min(w - 1, Int(x1)), iy0 = max(0, Int(y0)), iy1 = min(h - 1, Int(y1))
+                guard ix0 < ix1, iy0 < iy1 else { continue }
+                let margin = 3 * scale
+                var ring: [(Float, Float, Float)] = []
+                var y = iy0
+                while y <= iy1 {
+                    var x = ix0
+                    while x <= ix1 {
+                        let p = Vec2(Double(x) - cx, Double(y) - cy)
+                        if ok[y * w + x], depthInside(p, pick.corners) >= margin, depthInside(p, s.corners) <= -margin {
+                            let i = (y * w + x) * 3
+                            ring.append((blur[i], blur[i + 1], blur[i + 2]))
+                        }
+                        x += 2
+                    }
+                    y += 2
+                }
+                guard ring.count >= 40 else { continue }
+                let r0 = ring.map { $0.0 }.sorted(), r1 = ring.map { $0.1 }.sorted(), r2 = ring.map { $0.2 }.sorted()
+                let mid = (r0[ring.count / 2], r1[ring.count / 2], r2[ring.count / 2])
+                let lr = 0.299 * mid.0 + 0.587 * mid.1 + 0.114 * mid.2
+                let m = s.paperColour
+                let lm = 0.299 * m.0 + 0.587 * m.1 + 0.114 * m.2
+                // One colour, to within a fifth of what the sheet stands out from it by.
+                let tol = 0.2 * max(50, lm - lr)
+                let plain = Double(ring.filter { max(abs($0.0 - mid.0), abs($0.1 - mid.1), abs($0.2 - mid.2)) < tol }.count) / Double(ring.count)
+                var dark = 0
+                for c in ring {
+                    let l: Float = 0.299 * c.0 + 0.587 * c.1 + 0.114 * c.2
+                    if l <= 0.6 * lm { dark += 1 }
+                }
+                let darker = Double(dark) / Double(ring.count)
+                guard plain >= 0.6, darker >= 0.9 else {
+                    note(String(format: "what lies round it is not one darker colour (%.0f%% one colour, %.0f%% darker; %.0f against the sheet's %.0f)", plain * 100, darker * 100, lr, lm)); continue
+                }
+                note(String(format: "taken (%.0f%% of what lies round it one colour, %.0f%% darker; %.0f against the sheet's %.0f)", plain * 100, darker * 100, lr, lm))
+                inner = s
+            }
+            result.log += why
+            if let s = inner {
+                result.log.append(String(format: "  the first choice holds a lighter sheet with one darker colour all round it: the sheet lies on a larger thing; taking the sheet (score %.3f, not %.3f)", s.score, pick.score))
+                partScore = max(partScore, pick.score)
                 pick = s
             }
         }
@@ -1623,12 +1908,25 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         }
     }
     if wantDebug { result.debug = debugPicture(rect: rect, groups: lines) }
-    guard let page = page else { return result }
-    result.best = page
-    if page.confidence >= options.minConfidence { result.page = page }
-    if result.debug != nil {
-        drawPolygon(&result.debug!, page.cornersPixel.map { Vec2($0.x * debugScale, $0.y * debugScale) },
-                    colour: result.page != nil ? (40, 255, 60) : (255, 60, 60), thickness: 3)
+    if let page = page {
+        result.best = page
+        if page.confidence >= options.minConfidence { result.page = page }
+        if result.debug != nil {
+            drawPolygon(&result.debug!, page.cornersPixel.map { Vec2($0.x * debugScale, $0.y * debugScale) },
+                        colour: result.page != nil ? (40, 255, 60) : (255, 60, 60), thickness: 3)
+        }
+    }
+    // No page along the commonest direction: the page may lie another way.
+    if result.page == nil {
+        for other in otherDirections {
+            let again = findPageOutline(rect: rect, heights: heights, options: options, wantDebug: wantDebug,
+                                        prior: prior, direction: other)
+            result.log.append(String(format: "no page along the commonest edge direction; along %.1f°:", other / rad))
+            result.log += again.log.dropFirst(2).map { "  " + $0 }
+            guard let found = again.page, found.confidence > (result.page?.confidence ?? 0) else { continue }
+            result.page = found; result.best = found
+            if again.debug != nil { result.debug = again.debug }
+        }
     }
     return result
 }
