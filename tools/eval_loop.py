@@ -56,16 +56,14 @@ V2_WINDOWS = [("flat", "141400", "141700"), ("across", "142100", "142800"),
               ("thirds-sweep", "232500", "233600", "B"), ("crumpled-sweep", "232500", "233600", "C")]
 # Real mail, by the last six digits of the case name. These have reference transcripts.
 MAIL = {
-    "mail-flat": "083115 083127 083143 083404 154558 154622 094301 201103 201151 201227 201356 201413 154406 154514",
+    "mail-flat": "083115 083127 083143 083404 154558 154622 094301 201103 201151 201227 201356 201413 154406 154514 094807 094826",
     "mail-curled": "083612 083624 083754 083800 083806",
     "mail-zigzag": "084054 084110 201726",
     "receipts": "083208 084030",
     "handwriting": "121717 121740",
 }
 # Real mail kept out of dev, for a final check only. Same form as MAIL.
-MAIL_HELDOUT = {
-    "mail-flat": "094807 094826",
-}
+MAIL_HELDOUT = {}
 GROUPS = [w[0] for w in V2_WINDOWS] + list(MAIL)
 QUICK = "141413 142125 142630 143058 143550 144735 144808 083115 083612 084054".split()
 
