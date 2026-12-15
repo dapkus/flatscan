@@ -795,15 +795,15 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                  pageFrame: page.frame)
     // Photos that can measure (`reliefWhenPhotosMeasure`): parallax relief, and with the
     // net the crease layer, run for this capture. Photos that cannot change nothing.
+    var photosMeasure = false
     if options.reliefWhenPhotosMeasure, !options.parallax.enabled, !borrowStillPose {
         let usable = extraStills.filter { $0.record.index != still.index && $0.record.pose != nil
             && $0.image.width == image.width && $0.image.height == image.height }.map(\.record)
         if photosCanMeasure(stills: [still] + usable, stillIndex: still.index, options: options.parallax) {
             options.parallax.enabled = true
-            if options.sheetMesh { options.mesh.crease.enabled = true }
-            edgeLog.append(String(format: "photos: %d other photos, the farthest %.0f mm away, can measure the paper's height: parallax relief%@ run",
-                                  usable.count, (usable.compactMap { $0.pose.map { ($0.t - (still.pose?.t ?? $0.t)).length } }.max() ?? 0) * 1000,
-                                  options.sheetMesh ? " and measured cusps" : ""))
+            photosMeasure = true
+            edgeLog.append(String(format: "photos: %d other photos, the farthest %.0f mm away by tracking, may measure the paper's height: they are compared",
+                                  usable.count, (usable.compactMap { $0.pose.map { ($0.t - (still.pose?.t ?? $0.t)).length } }.max() ?? 0) * 1000))
         }
     }
     // Fine relief from parallax between the photos: the depth points are moved to where
@@ -833,6 +833,18 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         var made = parallaxRelief(reference: ParallaxView(gray: GrayImage(image, factor: f), k: k.binned(f), worldToCamera: w2c),
                                   others: others, points: world, options: parallaxOptions, pixelScale: Double(f),
                                   log: { edgeLog.append($0) })
+        if photosMeasure {
+            // Once placed, the photos must still name heights (two or more placed, the
+            // farthest far enough away); if they do not, nothing of them is used.
+            if made.report.used, let field = made.field, field.namesHeights {
+                if options.sheetMesh { options.mesh.crease.enabled = true }
+            } else {
+                made.field = nil
+                if made.report.used { made.report.reason = "the photos, once placed, are too near each other to measure the paper's height" }
+                made.report.used = false
+                made.report.changeRmsMM = nil; made.report.changeMaxMM = nil
+            }
+        }
         if cuspHeightsOnly {
             // Only the patches are kept, for the cusps; the surface stays depth's.
             if var field = made.field, field.namesHeights {
