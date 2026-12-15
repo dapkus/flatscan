@@ -4,7 +4,7 @@ One list, kept current. Do it whenever you like, on the latest build; nothing he
 
 Report in a sentence each. A screenshot or screen recording helps when something looks wrong.
 
-Last updated: 2026-12-14 (latest build at the time: 46; the next adds truer folds, even tone across folds, and no table rim).
+Last updated: 2026-12-15 (latest build at the time: 50; the next moves settings into a sheet behind a gear and stops "Hold still to scan" when no page is in view).
 
 ## A. Scans we need (these feed the test set)
 
@@ -20,22 +20,25 @@ Use Manual mode, 28–30 cm, sharing on.
 ## B. Does it work? (answer yes or no, and what you saw)
 
 4. **Full phone.** If storage runs low: does the app say so plainly, rather than a button that does nothing? (Do not fill the phone on purpose.)
-5. **Free up space.** Settings → "Free up space…": does the list of what will go make sense before you confirm?
+5. **Free up space.** Gear → Settings → Storage → "Free up space…": does the list of what will go make sense before you confirm?
 6. **Upside-down page.** Scan a page upside down. Does it come out upright, with thumbnail, page view and PDF agreeing?
 7. **Sideways page.** On a page that came out sideways, does Rotate fix it and stay fixed after reopening the document?
 8. **Search in the PDF.** Export a PDF with words containing "fi" or "fl" (e.g. "Northfield", "office"). Does search find them?
 9. **Lengthwise fold.** Rescan a letter folded lengthwise. Is the step across the fold gone or smaller? Is one side still a different shade? Is the brown table rim around the page gone?
 10. **Add, insert, reorder.** Add a page in the middle of a document, then drag to reorder. Did it land where you meant?
 11. **Page mark.** Scan a page with one corner off the photo, and one while moving the phone so the photo blurs. Does each get a small red dot on its thumbnail, and "1 page to check" (or 2) in Documents? Does a good, tightly framed page get no dot? Open a marked page: is the reason at the top plain, and does "Scan again" replace that page?
-12. **Text tab.** On a letter and on a receipt, open Text and switch from Lines to Layout and Markdown. Do they read sensibly (paragraphs whole, table columns lined up, nothing missing or run together)?
+12. **No page, no "Hold still".** Point the camera at a sofa, the floor, then an empty table. Does each avoid "Hold still to scan", and does nothing start by itself? Then lay a letter on the table: does it say "Hold still to scan" and start by itself? Try dark paper, and a page so close it fills the view, too.
+13. **Scan screen fits.** In Scan mode, is everything in view with nothing to scroll or cut off: the picker, "Start by itself", and Documents, the shutter and the gear just above the bottom edge? Open the gear: does the camera keep running above the sheet, and does nothing start by itself while it is open? Change the paper, close the sheet and scan: is the new paper on the page?
+14. **Manual summary row.** In Manual mode, tap the row under the picker, change the light and the burst, close the sheet. Does the row show the new values, and do they stay for the next scan?
+15. **Text tab.** On a letter and on a receipt, open Text and switch from Lines to Layout and Markdown. Do they read sensibly (paragraphs whole, table columns lined up, nothing missing or run together)?
 
 ## C. Does it feel right? (your judgment; no right answer)
 
-13. **Scan cues.** "Move back a little", "Move closer", "Focusing…": helpful, or nagging? Does any cue stay up when the page is plainly fine?
-14. **Speed.** Does a scan end as soon as you expect? Is there any wait you notice between pages?
-15. **Looks.** Pick three finished pages. Does each look like a flat clean sheet? What bothers you first?
+16. **Scan cues.** "Move back a little", "Move closer", "Focusing…": helpful, or nagging? Does any cue stay up when the page is plainly fine?
+17. **Speed.** Does a scan end as soon as you expect? Is there any wait you notice between pages?
+18. **Looks.** Pick three finished pages. Does each look like a flat clean sheet? What bothers you first?
 
 ## D. One-off measurements
 
-16. Measure the printed 150 mm bar on your sheets with the ruler (the 200 mm bar read 190.8).
-17. Enter the bar readings on the Test sheets screen.
+19. Measure the printed 150 mm bar on your sheets with the ruler (the 200 mm bar read 190.8).
+20. Enter the bar readings on the Test sheets screen.
