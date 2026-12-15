@@ -399,8 +399,10 @@ def delta(name, new, old):
     d = a - b
     if abs(d) <= threshold(name, new, old):
         return "·", 0
+    if name == "sec":                 # shown, never judged: the machine's load moves it
+        return f"{d:+.1f}", 0
     better = (d < 0) == (name in LOWER_BETTER)
-    digits = 0 if name in ("found", "key") else 1 if name == "sec" else 2
+    digits = 0 if name in ("found", "key") else 2
     return f"{d:+.{digits}f}{'✓' if better else '✗'}", 1 if better else -1
 
 

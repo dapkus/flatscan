@@ -105,7 +105,8 @@ What counts as a change:
   each run, so these have no noise of their own.
 - `cer`, `key`: more than twice the standard error of the two five-reading means, and at least
   0.3 points of `cer` or 1.5 of `key`. One reading of a receipt is worth ±5 points; five tame it.
-- `sec`: more than a quarter, and more than a second. Time never makes a case "worse".
+- `sec`: shown when it moves by more than a quarter and a second, but never judged: the
+  machine's load moves it. Time a build on a quiet machine if time is the point.
 - A new flag makes a case worse whatever the numbers say.
 
 Reading scores come from Tesseract, not the Apple engine the app uses. Compare them only with
