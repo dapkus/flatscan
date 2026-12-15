@@ -188,7 +188,7 @@ Behind a switch, and off:
 | Feature | Switch | Why it is off |
 |---|---|---|
 | Parallax relief from the capture's other photos | App: "Sharpen creases from all photos (experimental, slower)"; CLI `--parallax` | No clear difference on ordinary mail; the other photos are taken at steady moments, so there is little baseline. Needs at least two other placed photos and 6 mm of motion |
-| Parallax and measured cusps only where the photos can measure (two or more, the farthest 12 mm away) | CLI `--photo-relief` (`reliefWhenPhotosMeasure`) | Crumpled sweeps placed better (1.53 to 1.34 mm) and no group's placement worse, but on sweep 233141 the relief draws a line of text a third taller at a fold and it reads worse |
+| Parallax and measured cusps only where the photos can measure (two or more, the farthest 12 mm away) | CLI `--photo-relief` (`reliefWhenPhotosMeasure`) | Crumpled sweeps placed better (1.53 to 1.34 mm) and no group's placement worse, but on sweep 233141 the relief draws a line of text a third taller at a fold and it reads worse; with the strip guard that line is right, but crumpled sweep 233435 is placed worse (1.40 to 1.49 mm) and sweep 233408 reads worse by Tesseract |
 | Readings beside a lifted edge raise the net only | CLI `--mesh-opt edgeband=20,edgelow=0.3` | The outline no longer lies past the paper, but placement is no better and a little worse on crumpled and folded sheets |
 | Crease witnesses and the cusp layer where the photos cannot measure | CLI `--crease-witnesses` | Thirds and folded placement improve; reading gets worse on some pages. Cusps are now laid only where measured by photos: heights from kinks alone (`--crease-opt kink=1`) and cusps the photos alone show (`photoonly=1`) are for experiments |
 | Cross folds | CLI `--cross` | No gain on real scans; a crumpled page went astray |
@@ -231,9 +231,11 @@ measured.
    (`--photo-relief`), with the paper held to 0.5% more length: crumpled sweeps
    placed 1.53 to 1.34 mm, nothing else's placement worse, but on sweep 233141
    the relief stretches a strip at a fold (one text line drawn about a third
-   taller) and the page reads worse. Next: a guard on how much any strip may
-   be widened by the relief, as the cusps have. Sheets folded in thirds and
-   across rarely qualify (photos 1 to 10 mm apart).
+   taller) and the page reads worse. A strip guard (no 5 mm strip drawn more
+   than 10% longer than depth draws it) puts that line right but costs a
+   crumpled sweep its placement gain (233435 sim 1.40 to 1.49). Next: a guard
+   that tells a false step from a crumpled sheet's real ridges. Sheets folded
+   in thirds and across rarely qualify (photos 1 to 10 mm apart).
 4. **Page size.** Not yet trustworthy to the spec's 2%. Three causes, measured
    (HISTORY.md, 2026-12-15, "why folded sheets come out too long"): depth's
    scale, 2.5 to 3.1% large on flat sheets and not the same from scan to scan,

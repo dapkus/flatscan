@@ -90,12 +90,13 @@ public struct ParallaxOptions {
     /// default). See `measuredStripStretch`.
     public var maxStripStretch = 0.0
     /// The width of those strips, metres (rounded to whole cells).
-    public var stripWidth = 0.01
+    public var stripWidth = 0.005
     /// The same where the photos run because they can measure. On a sweep the relief stepped
-    /// a few millimetres at a fold and drew a line of text there a third taller (a 10 mm strip
-    /// 21% longer); crumpled sweeps whose placement the relief improves stay under 8%, though
-    /// one other reaches 17%, and is held to this.
-    public var measuredStripStretch = 0.12
+    /// a few millimetres at a fold and drew a line of text there a third taller (a 5 mm strip
+    /// 27% longer); held to 10% it is drawn as depth alone draws it. 12% leaves it tall, and so
+    /// do 8 to 12% over 10 mm strips. The limit costs a crumpled sweep its placement gain
+    /// (sim 1.01 to 1.49 mm), though its worst strip is only 13%.
+    public var measuredStripStretch = 0.10
     /// Relief never makes the paper shorter: a refit whose unrolled sheet shrinks by more
     /// than this share is refused too.
     public var shrinkSlack = 0.0025

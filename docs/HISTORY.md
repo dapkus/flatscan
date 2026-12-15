@@ -921,9 +921,44 @@ matching 1.4 to 2.3 s, the rest the net and the crease layer); other pages
 unchanged (within 0.2 s). The app decodes three or four more 12 MP photos on
 qualifying pages only.
 
-What blocks: a guard on how much the relief may widen any strip of the
-picture (the cusps have one, `mostStretch`; the relief does not), then the
-app's reader on 084054 and the sweeps. Not done: the held-out set, time on a
-phone. The thirds and across sheets that gained from cusps (143444,
+**Strip guard** (later the same day, on main at f483a82). `ParallaxOptions.maxStripStretch`
+(off; `measuredStripStretch`, 10%, with `--photo-relief`; strips `stripWidth`,
+5 mm, wide): where the relief would draw a strip of the page more than that
+share longer than depth's own surface draws it, the heights about it are
+scaled down (each node to the least its strips allow, spread and smoothed so
+the scaling makes no step of its own). On 233141 the relief steps a few
+millimetres at the fold: a 5 mm strip 27% longer. Held to 10% the line is
+drawn as depth alone draws it, and the page reads as before (cer 1.55 to 1.99,
+key 71 to 75). It is a narrow fix: 12% over 5 mm, and 8 to 12% over 10 mm
+strips, all leave the line tall (cer 11 to 12). The worst 5 mm strip on the
+qualifying pages is 3 to 27%, and the crumpled sweeps that gain sit within
+it: 232750 25%, 233435 13%.
+
+Dev set again, `--photo-relief` with the strip guard against main (f483a82),
+Linux, Tesseract: 2 cases better, 4 worse, 54 unchanged, 50 pictures byte for
+byte the same. The default build scores 60 of 60 unchanged against main.
+
+| group | main | photos when they measure, strip guard |
+|---|---|---|
+| flat, across, thirds, crumpled, folded, mail-flat, mail-curled, handwriting | | unchanged by group (lengthwise 142957 bend 0.150 to 0.092; 144808 cer 28.7 to 26.9; 121717 cer 76 to 60, read at another turn) |
+| crumpled-sweep (4) | sim 1.53, hom 1.18, p95 3.06 | sim 1.44, hom 1.04, p95 2.66 (232750 2.02 to 1.56; 233435 1.40 to 1.49, p95 2.77 to 2.51) |
+| thirds-sweep (4) | cer 1.06, key 79 | cer 1.41, key 76 (233141 1.55 to 1.99; 233408 0.38 to 1.30, key 91 to 74) |
+| mail-zigzag (3) | | unchanged by group (084054 cer 7.1 to 7.6, key 67 to 61; 084110 2.0 to 1.8) |
+| receipts (2) | | unchanged by group (084030 cer 33 to 31, key 53 to 42) |
+
+Page lengths where anything changed (long by short, mm): 084030 164.1 by 106.9
+to 107.0; 084054 289.4 to 285.5; 084110 285.7 to 285.0; 121717 274.7 (213.8 to
+216.9 wide); 142957 288.3 to 288.0; 144808 282.2 to 282.1; 232750 288.7 to
+288.1 (still snapped to Letter); 233141 281.7 to 281.2; 233408 284.1 to 285.2;
+233435 283.6 to 283.9. 233408's picture is alike to the eye; its numbers are
+Linux Tesseract's.
+
+Still not the default: thirds-sweep reads worse by Tesseract (233408), and
+233435 loses the placement gain the relief gave it before the guard (sim 1.01
+then, 1.49 now, against 1.40 without the photos), so a sheet's placement is
+worse. What blocks: a guard that tells a false step from a crumpled sheet's
+real ridges (a 5 mm strip limit is too tight for the one and only just tight
+enough for the other), then the app's reader on 084054, 084030 and the sweeps.
+Not done: the held-out set, time on a phone. The thirds and across sheets that gained from cusps (143444,
 142125, 143806) take their photos 1 to 10 mm apart and do not qualify; their
 folds stay as they were.
