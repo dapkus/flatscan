@@ -145,5 +145,7 @@ enum CaptureLibrary {
 
     static func delete(_ info: CaptureInfo) {
         try? FileManager.default.removeItem(at: info.url)
+        // Looks made of its flattened picture (it may have been a page).
+        LookStore.forget(capture: info.url.lastPathComponent)
     }
 }
