@@ -1,0 +1,72 @@
+import Foundation
+import FlattenKit
+
+// Hidden: `flatscan-analyze --sheet-condition <capture folder>...` prints, for each
+// capture, the median SHARE, OFF and RMS1 of its frames in the first half second
+// (repeated depth maps counted once) and the verdict (see SheetCondition.swift).
+//   --window <s>        seconds from the first frame (default 0.5)
+//   --each-frame        also print every frame's measures and time
+//   --preview-dir <d>   where previews this platform cannot decode were converted
+//                       to PPM: <d>/<capture folder name>/<preview name>.ppm
+
+/// Grey as OpenCV makes it from 8-bit RGB.
+private func grey(_ image: RGB8Image) -> SheetLuma {
+    let n = image.width * image.height
+    var out = [Float](repeating: 0, count: n)
+    image.pixels.withUnsafeBufferPointer { p in
+        for i in 0..<n {
+            let r = Int(p[3 * i]), g = Int(p[3 * i + 1]), b = Int(p[3 * i + 2])
+            out[i] = Float((r * 4899 + g * 9617 + b * 1868 + 8192) >> 14)
+        }
+    }
+    return SheetLuma(width: image.width, height: image.height, values: out)
+}
+
+func runSheetCondition(folders: [String], window: Double, perFrame: Bool, previewDir: String?) {
+    print("capture\tframes\tshare\toff\trms1\tverdict\tms_per_frame")
+    for path in folders {
+        let folder = URL(fileURLWithPath: path)
+        let name = folder.lastPathComponent
+        guard let capture = try? Capture(folder: folder) else {
+            print("\(name)\t0\t\t\t\terror: no capture.json"); continue
+        }
+        let frames = capture.manifest.depthFrames
+        guard let t0 = frames.first?.timestamp else { print("\(name)\t0\t\t\t\tno frames"); continue }
+        var previous: [Float]?
+        var readings: [SheetConditionReading] = []
+        var seconds = 0.0
+        for frame in frames {
+            guard let raw = try? capture.depthMap(frame) else { continue }
+            let depth = raw.map { $0.isFinite && $0 > 0 ? $0 : 0 }
+            defer { previous = depth }
+            if let previous, previous == depth { continue }
+            guard frame.timestamp - t0 <= window, let preview = frame.previewFile else { continue }
+            var image = ImageFiles.load(folder.appendingPathComponent(preview))
+            if image == nil, let dir = previewDir {
+                let stem = (preview as NSString).deletingPathExtension
+                image = ImageFiles.load(URL(fileURLWithPath: dir).appendingPathComponent(name)
+                    .appendingPathComponent(stem + ".ppm"))
+            }
+            guard let image else { FileHandle.standardError.write(Data("\(name): cannot read \(preview)\n".utf8)); continue }
+            let luma = grey(image)
+            let d = SheetDepth(width: frame.depthWidth, height: frame.depthHeight, meters: depth,
+                               confidence: capture.confidenceMap(frame), intrinsics: frame.intrinsics,
+                               referenceWidth: frame.intrinsicsReferenceWidth,
+                               referenceHeight: frame.intrinsicsReferenceHeight)
+            let start = ProcessInfo.processInfo.systemUptime
+            let r = SheetCondition.measure(luma: luma, depth: d)
+            let took = ProcessInfo.processInfo.systemUptime - start
+            seconds += took
+            if perFrame {
+                let s = r.map { String(format: "%.4f\t%.5f\t%.3f\t%@", $0.share, $0.off, $0.rms1MM ?? -1, $0.verdict.rawValue) } ?? "\t\t\tnone"
+                print("  \(name)\t\(frame.index)\t\(s)\t\(String(format: "%.1f", took * 1000))")
+            }
+            if let r { readings.append(r) }
+        }
+        guard !readings.isEmpty else { print("\(name)\t0\t\t\t\tnone"); continue }
+        let m = SheetConditionTracker.medians(readings)
+        let v = SheetCondition.verdict(share: m.share, off: m.off, rms1MM: m.rms1)
+        print(String(format: "%@\t%d\t%.4f\t%.5f\t%.3f\t%@\t%.1f", name, readings.count, m.share, m.off,
+                     m.rms1 ?? -1, v.rawValue, seconds * 1000 / Double(readings.count)))
+    }
+}
