@@ -99,6 +99,50 @@ final class UnfoldTests: XCTestCase {
 }
 
 final class FoldFitTests: XCTestCase {
+    /// A sheet folded 30° along a straight crease, whose raised panel is also twisted:
+    /// one of its far corners stands higher than the other, as on real folded letters.
+    /// The crease runs along y at x = 0.
+    private func twistedSheet(twist: Double) -> [Vec3] {
+        var points: [Vec3] = []
+        let slope = tan(30 * Double.pi / 180)
+        var y = -0.105
+        while y <= 0.105 {
+            var x = -0.09
+            while x <= 0.09 {
+                points.append(Vec3(x, y, x > 0 ? x * (slope + twist * y) : 0))
+                x += 0.004
+            }
+            y += 0.004
+        }
+        return points
+    }
+
+    /// Depth alone puts the crease's direction where the far heights say, not where the
+    /// crease's own line is; a direction given is kept, and the crease lands on the line.
+    func testADirectionGivenIsKeptWhereATwistedPanelMisleadsTheFit() throws {
+        let points = twistedSheet(twist: 0.9)   // the far corners differ by 17 mm in height
+        var options = FoldFitOptions()
+        options.smoothProfile = false
+        options.edgeFallOff = false
+        let free = try XCTUnwrap(fitFoldModel(points: points, toward: Vec3(0, 0, 1), options: options))
+        func offDeg(_ fit: FoldFitResult) -> Double {
+            let d = fit.model.creaseDirection
+            return abs(atan2(d.x, abs(d.y))) * 180 / Double.pi
+        }
+        XCTAssertGreaterThan(offDeg(free), 2, "the twist no longer misleads the fit: this test and the note in FoldFitOptions are out of date")
+
+        options.creaseDirection = Vec3(0, 1, 0)
+        let held = try XCTUnwrap(fitFoldModel(points: points, toward: Vec3(0, 0, 1), options: options))
+        // Not exactly zero: the direction is taken in the plane fitted to the whole sheet, which leans.
+        XCTAssertLessThan(offDeg(held), 0.5)
+        XCTAssertEqual(held.creases.count, free.creases.count)
+        let crease = try XCTUnwrap(held.creases.min { abs($0.midpoint.x) < abs($1.midpoint.x) })
+        XCTAssertLessThan(abs(crease.end0.x), 0.004, "crease end off by \(mm(crease.end0.x))")
+        XCTAssertLessThan(abs(crease.end1.x), 0.004, "crease end off by \(mm(crease.end1.x))")
+        let freeCrease = try XCTUnwrap(free.creases.min { abs($0.midpoint.x) < abs($1.midpoint.x) })
+        XCTAssertGreaterThan(max(abs(freeCrease.end0.x), abs(freeCrease.end1.x)), 0.004)
+    }
+
     func testNoiseFreeTriFoldIsRecoveredExactly() throws {
         var cfg = smallStillConfig()
         cfg.noiseSigma = 0; cfg.frameCount = 1

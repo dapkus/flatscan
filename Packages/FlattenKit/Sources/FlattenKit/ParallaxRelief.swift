@@ -45,6 +45,10 @@ public struct ParallaxOptions {
     public var bendScale = 0.0003
     /// The farthest photo must be at least this far from the one being flattened.
     public var minBaseline = 0.006
+    /// The photos are believed about the height of a crease's cusp only when the
+    /// farthest is at least this far away, metres: at half this the heights of single
+    /// patches are known to a millimetre, which is the size of what is asked.
+    public var witnessBaseline = 0.012
     /// Other photos needed. One pair has nothing to check it: on real mail a
     /// single extra photo moved the surface by up to 20 mm and lost the page.
     public var minOthers = 2
@@ -196,6 +200,13 @@ public struct ReliefField {
     var grid: PlaneGrid
     /// Depth's own heights above the plane, on the same grid.
     var base: PlaneGrid
+    /// The patches of print the sheet was laid through, each where the photos put it.
+    /// The sheet is smooth over centimetres and drops what is small; these are not, and
+    /// a crease's cusp is read from them (CuspHeight.swift).
+    var patches: [ReliefPatch] = []
+    /// True when the photos can name a height to a fraction of a millimetre: two other
+    /// photos at least, the farthest far enough away (`ParallaxOptions.witnessBaseline`).
+    var namesHeights = false
 
     /// One row per grid node: world x, y, z of the node on depth's surface, the
     /// correction in metres, the plane's normal, and the node's column and row. For looking at the sheet outside the library.
@@ -217,6 +228,18 @@ public struct ReliefField {
         return grid.at(q.x, q.y)
     }
     public func corrected(_ p: Vec3) -> Vec3 { p + frame.n * delta(at: p) }
+}
+
+/// One patch of print as the photos place it.
+struct ReliefPatch {
+    /// Where the paper is, world: on the sight line of the patch's middle in the photo
+    /// being flattened, at the height the other photos' view of it gives.
+    var at: Vec3
+    /// That height above depth's surface, and how well it is known, metres.
+    var height: Double
+    var sigma: Double
+    /// The patch's width on the paper, metres: a height is a mean over this.
+    var width: Double
 }
 
 /// A homography fitted in centred, scaled coordinates.
@@ -923,7 +946,14 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         for c in 0..<delta.v.count { delta.v[c] *= scale }
     }
     report.heightScale = (scale * 1000).rounded() / 1000
-    let field = ReliefField(frame: frame, grid: delta, base: zd)
+    var field = ReliefField(frame: frame, grid: delta, base: zd)
+    // The patches themselves, for whoever needs more than the smooth sheet holds.
+    for i in keep {
+        guard let q = hit(Double(feats[i].u), Double(feats[i].v), height[i]) else { continue }
+        let wide = (feats[i].wu - feats[i].world).length * Double(2 * P + 1)
+        field.patches.append(ReliefPatch(at: frame.toWorld(Vec3(q.x, q.y, zd.at(q.x, q.y) + height[i])), height: height[i], sigma: sigma[i], width: wide))
+    }
+    field.namesHeights = others.count >= 2 && (baselines.max() ?? 0) >= opt.witnessBaseline
 
     var sq = 0.0, worst = 0.0
     for q in local {

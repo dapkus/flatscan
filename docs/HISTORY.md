@@ -223,6 +223,10 @@ reads of amounts, dates and IDs.
   The shading step we ship does the real work (1233 to 1488 words) but cost
   reading on one receipt (083208: 205 to 160 words); later shown to be one
   noisy reading (see the second round).
+- **Tried and removed (2026-12-15).** Crease shadows (`CreaseShadows.swift`, `--crease-shadows`,
+  Python prototype `tools/crease_shadows`). Judged on the full dev set: 2 cases better, 2
+  worse, 56 unchanged; crumpled numbers read fell 1.6 points; no group clearly better.
+  Code, tests, flag and prototype deleted.
 - **Dropped.** Crease-aware net (after You, Matsushita and Sinha's multiview
   folded documents). Works on clean synthetic folds (0.22 to 0.07 mm) and
   changes nothing on real captures: within 0.05 mm on the dot target, mixed on
@@ -465,7 +469,7 @@ Documents and tools:
   the net is raised there (rules beside a fold run straighter). A scan that
   cannot start or save says why; the app warns under 500 MB free and refuses
   under 150 MB; after upload it trims depth frames and spare photos.
-- **PR 17 crease shadows** (`CreaseShadows.swift`, off by default, since removed). Evens shadows
+- **PR 17 crease shadows** (`CreaseShadows.swift`, off by default; judged on dev and removed 2026-12-15). Evens shadows
   that fade in gradually on crumpled paper, keeping grey print, the step wedge
   and faint lines. On 14 finished pages (Python prototype, Tesseract): paper's
   5th percentile on crumpled pages rose from 183 to 216 up to 200 to 226,
@@ -473,7 +477,7 @@ Documents and tools:
   to 53%. Loss: two lines on the flat sheet D page read worse after it (13 to
   22 and 15 to 21 wrong characters over 21 readings); the cause was not found.
   Reasons it was off: that loss, and only finished pages were measured. Details
-  in `tools/crease_shadows/README.md`.
+  in `tools/crease_shadows/README.md` (deleted with it; see "Tried, judged by reading").
 - **PR 18 sheet condition** (`SheetCondition.swift`, recorded only). Tells a
   crumpled sheet from a flat or bent one, mostly from shading: print, folds
   and curl run along the page's edges, crumple creases run every way. Swift
@@ -678,3 +682,52 @@ RMS, the trimmed edge lies from the picture's straight side.
   group's noise. These three pages still need a check with the app's reader.
   Eval of the whole change against c10439c: 0 cases better, 2 worse, 50
   unchanged in dev.
+
+## 2026-12-15: the crease direction in the quick pass, and why fixing it does not shrink the step
+
+Six sheet A captures (four of one sheet in thirds, two half folds). The true
+crease lines were read off the raw photo, for measuring only: in each column
+of the printed grid, straight lines through the two rows either side of a
+crease meet at the crease. On the thirds sheet that gives creases 88.7 and
+183.2 mm down the print, -0.6 and +0.1 degrees from square, the same in all
+four captures to 0.2 degrees.
+
+- **How far off.** The quick pass's creases lie 4.0 to 6.3 degrees from the
+  true ones (143444 4.0 and 4.8; 143718 5.4 and 5.6; 143806 5.1 and 5.7; 143837
+  6.3 and 6.3; 142150 4.5), all turned the same way, and 3 to 8 mm from their
+  place at the page's middle. On 142125 (half fold) the quick pass has no
+  crease at the fold at all: it has two, 50 and 80 mm away.
+- **Why.** Not the 2 degree scan: the polish moves the direction freely, and
+  the fit's error really is least where it ends (143444: 1.03 mm at its own
+  direction, 1.19 mm two degrees off, 1.70 mm five degrees off). The model is
+  a sheet that bends one way only, straight along its creases. Real folded
+  panels are twisted: a far corner of the raised panel stands several
+  millimetres higher than the other. Those far heights are the largest on the
+  sheet, and one shared direction is turned to fit them; the crease's own line
+  has little say. A fit of two free planes in a band 25 or 35 mm either side
+  of the crease is no better (2 to 6 degrees off): depth near a crease is
+  blurred and twisted too. The ridge of the depth's own curvature is nearer
+  but scatters by 2 to 5 degrees. On the half folds depth shows a broad swell
+  3 mm high and no line (0.48 mm error at the best direction, 0.50 mm four
+  degrees off). So depth cannot name the direction to better than about 3
+  degrees; only the photo (kinks of the sides and of print) or a prior can.
+- **What the right direction would buy: tried with the true lines.** The true
+  crease direction was handed to the quick pass (`FoldFitOptions.creaseDirection`,
+  new; all else fitted as ever), which put its creases within 0.0 to 1.1
+  degrees. Step at the fold, mm, main to true direction: 142125 2.31 to 2.30,
+  142150 0.96 to 0.65, 143444 2.11 to 1.62, 143718 1.66 to 1.60, 143806 1.92 to
+  1.87, 143837 1.60 to 1.69 (mean 1.76 to 1.62). Placement (sim): 1.26 to 1.28,
+  0.68 to 0.70, 1.18 to 1.03, 0.80 to 0.80, 1.09 to 0.90, 0.90 to 0.99 (mean
+  0.99 to 0.95). With the true lines given whole, place and direction
+  (`creaseLines`): step mean 1.76 to 1.86 (143806 1.92 to 3.25), placement mean
+  0.99 to 0.92. With crease witnesses on as well: step mean 1.24 to 1.24,
+  placement 0.87 to 0.77.
+- **Conclusion.** The direction is wrong and the cause is known, but it is not
+  what makes the step: with the creases exactly right the steps stay. They sit
+  where the paper stands off the net beside a crease (the second step on the
+  thirds sheet is 10 to 14 mm from its crease, inside the middle panel), which
+  is height, the cusp layer's business. **Dropped** as a fix for the step: no
+  way of finding the direction was built, since the best one possible gains
+  0.04 mm of placement on these six and nothing clear in steps. Kept: the
+  option, and a test with a twisted panel that shows the fault.
+

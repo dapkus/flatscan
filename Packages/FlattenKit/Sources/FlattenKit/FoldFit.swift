@@ -69,6 +69,15 @@ public struct FoldFitOptions {
     /// that would leave a panel narrower than `minPanelWidth` is left out; a fold may
     /// come out at any angle, however small.
     public var creaseLines: [(Vec3, Vec3)]? = nil
+    /// If set, the creases (and a curve's rulings) run this way and no other: a vector
+    /// in the coordinates of the points fitted, of which the part in the sheet's plane
+    /// is used. How many creases, where, and how far each is folded are fitted as ever.
+    /// For a direction named by something that sees it better than depth does. Depth
+    /// alone gets it wrong by several degrees on real folded sheets: their panels are
+    /// twisted (one corner stands higher than the other), and the heights far from a
+    /// crease, which are the largest, then decide the direction, not the crease's own
+    /// line. Nothing sets this yet: see docs/PLAN.md, "Crease direction in the quick pass".
+    public var creaseDirection: Vec3? = nil
     /// Also try a smooth curve for the profile (a curl, a roll, a sag, the roll of the
     /// paper beside a crease), and use it when it fits clearly better than flat
     /// panels for the freedom it takes. See SmoothProfile.swift. Not tried when the
@@ -288,7 +297,7 @@ private final class ProfileFitter {
     }
 
     /// Levenberg–Marquardt polish of all parameters.
-    func refine(_ start: ProfileParams, lo: Double, hi: Double) -> (ProfileParams, Double) {
+    func refine(_ start: ProfileParams, lo: Double, hi: Double, holdDirection: Bool = false) -> (ProfileParams, Double) {
         var p = start
         var (a, g, sse) = accumulate(p)
         let np = p.paramCount
@@ -296,7 +305,12 @@ private final class ProfileFitter {
         for _ in 0..<options.maxIterations {
             var m = a
             for i in 0..<np { m[i * np + i] += lambda * (a[i * np + i] + 1e-12) }
-            guard let step = solveLinearSystem(m, g, n: np) else {
+            var rhs = g
+            if holdDirection, np > 3 {
+                for i in 0..<np { m[3 * np + i] = 0; m[i * np + 3] = 0 }
+                m[3 * np + 3] = 1; rhs[3] = 0
+            }
+            guard let step = solveLinearSystem(m, rhs, n: np) else {
                 lambda *= 10
                 if lambda > 1e9 { break }
                 continue
@@ -336,7 +350,7 @@ private final class ProfileFitter {
     // MARK: fold direction scan
 
     /// Coarse search for the fold direction. Returns φ and the matching tilt c.
-    func scanDirection() -> (phi: Double, c: Double) {
+    func scanDirection(only: Double? = nil) -> (phi: Double, c: Double) {
         let stride = max(1, n / 6000)
         var radius = 0.0
         var i = 0
@@ -347,8 +361,8 @@ private final class ProfileFitter {
         var sw = [Double](repeating: 0, count: nb), sh = sw, sy = sw, shh = sw, syy = sw, shy = sw
         var cnt = [Int](repeating: 0, count: nb)
         let steps = max(1, Int((180 / options.scanStepDeg).rounded()))
-        for a in 0..<steps {
-            let phi = Double(a) * Double.pi / Double(steps)
+        for a in 0..<(only == nil ? steps : 1) {
+            let phi = only ?? Double(a) * Double.pi / Double(steps)
             let cph = cos(phi), sph = sin(phi)
             for b in 0..<nb { sw[b] = 0; sh[b] = 0; sy[b] = 0; shh[b] = 0; syy[b] = 0; shy[b] = 0; cnt[b] = 0 }
             var used = 0
@@ -656,6 +670,17 @@ private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
     var fits: [Int: (p: ProfileParams, sse: Double)] = [:]
     var range = (lo: 0.0, hi: 0.0)
     var scanned: (phi: Double, c: Double)?
+    // The direction given: the angle of the axis across it, in 0…π as the scan gives it.
+    var givenPhi: Double?
+    if let d = options.creaseDirection {
+        let dx = d.dot(frame.e1), dy = d.dot(frame.e2)
+        if dx * dx + dy * dy > 1e-12 {
+            var phi = atan2(dy, dx) - Double.pi / 2
+            while phi < 0 { phi += Double.pi }
+            while phi >= Double.pi { phi -= Double.pi }
+            givenPhi = phi
+        }
+    }
 
     func fitAll(initial: Bool) {
         if let g = given {
@@ -691,7 +716,7 @@ private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
         }
         guard maxCreases >= 1 else { return }
         if initial {
-            let dir = fitter.scanDirection()
+            let dir = fitter.scanDirection(only: givenPhi)
             scanned = dir
             let binned = fitter.bin(phi: dir.phi, c: dir.c)
             range = (binned.lo, binned.lo + binned.bw * Double(binned.count))
@@ -706,13 +731,13 @@ private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
                 p.a0 = sol.theta[0]; p.s0 = sol.theta[1]
                 p.deltas = Array(sol.theta[2...])
                 p.knots = knots.map { binned.lo + binned.bw * Double($0) }
-                let r = fitter.refine(p, lo: range.lo, hi: range.hi)
+                let r = fitter.refine(p, lo: range.lo, hi: range.hi, holdDirection: givenPhi != nil)
                 fits[k] = (r.0, r.1)
             }
         } else {
             for k in 1...maxCreases {
                 guard let f = fits[k] else { continue }
-                let r = fitter.refine(f.p, lo: range.lo, hi: range.hi)
+                let r = fitter.refine(f.p, lo: range.lo, hi: range.hi, holdDirection: givenPhi != nil)
                 fits[k] = (r.0, r.1)
             }
         }
@@ -793,8 +818,9 @@ private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
     var smoothTrial: SmoothTrial?
     if options.smoothProfile, options.forcePanels == nil, given == nil, options.maxPanels > 1 {
         let pc = fits[chosen]!
-        let startPhi = chosen > 0 ? pc.p.phi : (scanned ?? fitter.scanDirection()).phi
+        let startPhi = givenPhi ?? (chosen > 0 ? pc.p.phi : (scanned ?? fitter.scanDirection()).phi)
         var so = SmoothProfileOptions()
+        if givenPhi != nil { so.directionReachDeg = 0 }
         so.minPanelWidth = options.minPanelWidth
         so.maxKinks = max(0, options.maxPanels - 1)
         so.minFoldAngleDeg = options.minFoldAngleDeg

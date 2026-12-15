@@ -169,6 +169,23 @@ struct DocumentView: View {
                 }
             }
 
+            Section {
+                Picker("Look", selection: Binding(
+                    get: { ScanLook(stored: document.look) },
+                    set: { documents.setLook($0, documentID: documentID) })) {
+                    ForEach(ScanLook.allCases) { look in
+                        Text(look.shortTitle).tag(look)
+                            .accessibilityLabel(look.title)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .disabled(document.pages.isEmpty)
+            } header: {
+                Text("Look")
+            } footer: {
+                Text(lookFooter(document))
+            }
+
             Section("Save") {
                 Button("Save PDF…") { export(.pdf, share: false) }
                 Button("Save JPEGs…") { export(.jpegs, share: false) }
@@ -243,6 +260,20 @@ struct DocumentView: View {
                 dismiss()
             }
         }
+    }
+
+    /// What the chosen look does, that it is only a view, and which pages
+    /// have a look of their own.
+    private func lookFooter(_ document: ScanDocument) -> String {
+        var text = ScanLook(stored: document.look).caption
+            + " Every page and what you save take this look; the scan itself is kept, so it can be changed back at any time."
+        let own = document.pages.indices.filter { document.pages[$0].look != nil }.map { String($0 + 1) }
+        if own.count == 1 {
+            text += " Page \(own[0]) has a look of its own; choosing here changes it too."
+        } else if own.count > 1 {
+            text += " Pages \(own.joined(separator: ", ")) have looks of their own; choosing here changes them too."
+        }
+        return text
     }
 
     @ViewBuilder

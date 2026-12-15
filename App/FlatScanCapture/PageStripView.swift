@@ -15,6 +15,11 @@ struct PageThumb: View {
     @EnvironmentObject private var documents: DocumentSession
     @State private var image: UIImage?
 
+    /// The look the page is shown in.
+    private var look: ScanLook {
+        documents.document(documentID)?.pageLook(page) ?? .original
+    }
+
     var body: some View {
         ZStack {
             Color(.secondarySystemBackground)
@@ -47,8 +52,21 @@ struct PageThumb: View {
                 .padding(2)
         }
         .clipShape(RoundedRectangle(cornerRadius: 4))
-        .task(id: "\(page.capture) \(documents.thumbGeneration)") {
-            image = DocumentStore.thumbnail(documentID: documentID, capture: page.capture)
+        .task(id: "\(page.capture) \(documents.thumbGeneration) \(look.rawValue)") {
+            let plain = DocumentStore.thumbnail(documentID: documentID, capture: page.capture)
+            guard let plain, look != .original else {
+                image = plain
+                return
+            }
+            // The look, worked out on the small picture, off the main thread.
+            let folder = DocumentStore.captureFolder(page.capture)
+            let chosen = look
+            let made = await withCheckedContinuation { (done: CheckedContinuation<UIImage?, Never>) in
+                DispatchQueue.global(qos: .utility).async {
+                    done.resume(returning: LookStore.smallImage(plain, look: chosen, captureFolder: folder))
+                }
+            }
+            if !Task.isCancelled { image = made ?? plain }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Page \(number), \(page.stateWords)")
@@ -198,7 +216,8 @@ struct PageSheet: View {
     private func content(_ page: DocumentPage) -> some View {
         let folder = DocumentStore.captureFolder(page.capture)
         if FileManager.default.fileExists(atPath: folder.path) {
-            FlattenResultView(captureFolder: folder)
+            FlattenResultView(captureFolder: folder,
+                              look: documents.document(target.documentID)?.pageLook(page) ?? .original)
                 .id(page.capture)
         } else {
             NavigationStack {
@@ -254,10 +273,29 @@ struct PageSheet: View {
         let page = pages[index]
         let number = index + 1
         let shown = PageTarget(documentID: target.documentID, pageID: page.id)
+        let look = documents.document(target.documentID)?.pageLook(page) ?? .original
         return VStack(spacing: 6) {
-            Text("Page \(number) of \(pages.count): \(page.stateWords)")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            HStack {
+                Text("Page \(number) of \(pages.count): \(page.stateWords)")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                // This page's look; the document's is set on the document's screen.
+                Menu {
+                    Picker("Look of this page", selection: Binding(
+                        get: { look },
+                        set: { documents.setLook($0, for: shown) })) {
+                        ForEach(ScanLook.allCases) { choice in
+                            Text(choice.title).tag(choice)
+                        }
+                    }
+                } label: {
+                    Label(look.title, systemImage: "circle.lefthalf.filled")
+                }
+                .disabled(page.state != .done)
+                .accessibilityLabel("Look of this page: \(look.title)")
+                .accessibilityHint("Changes how this page is shown and saved. The scan itself is kept.")
+            }
+            .font(.footnote)
             HStack {
                 Button("Rescan") { rescan(shown) }
                 .accessibilityHint("The next scan replaces this page")
