@@ -1,5 +1,6 @@
 // Ties the UI to the two recorders. Only one camera session runs at a time.
 
+import Combine
 import Foundation
 import SwiftUI
 import UIKit
@@ -139,6 +140,16 @@ final class AppModel: ObservableObject {
     static let scanTimeLimits: [Double] = [2.0, 4.0, 6.0]
     @Published var manualMaxSeconds = ScanTuning.maxSeconds
     @Published var manualSteadyOnlyStills = false
+    /// Manual mode: after the photo, ask for a guided sweep (a slow slide of the
+    /// phone, for test captures of any sheet). Off unless switched on.
+    @Published var manualSweep = false
+    /// Manual mode, with Sweep on: the arrow is turned a quarter turn from the
+    /// way the app chose, to compare a slide along the folds with one across.
+    @Published var sweepTurned = false
+    /// Scan mode: whether a rescan of the page named asks for the sweep, worked
+    /// out when "Scan again" is tapped. Never on a first scan.
+    private var rescanSweep: (target: PageTarget, wanted: Bool)?
+    private var rescanWatch: AnyCancellable?
 
     /// The live checks, from the ARKit recorder.
     @Published private(set) var scan = ScanSnapshot()
@@ -272,6 +283,9 @@ final class AppModel: ObservableObject {
             self?.scanEnded(endedBy, endsItself: endsItself, missing: missing)
         }
         arkit.onAutoStart = { [weak self] in self?.autoStartWanted() }
+        rescanWatch = documents.$rescanTarget.sink { [weak self] target in
+            self?.rescanChanged(target)
+        }
         arkit.setOutlineEnabled(showOutline)
         arkit.setAutoStart(autoStart && scanMode == .auto)
         avf.onProgress = { [weak self] count in self?.receiveProgress(count) }
@@ -377,10 +391,13 @@ final class AppModel: ObservableObject {
         switch scanMode {
         case .auto:
             options.endWhenGood = true
+            options.sweep = mode == .arkit && rescanWantsSweep()
         case .manual:
             options.endWhenGood = manualEndWhenGood
             options.maxSeconds = manualMaxSeconds
             options.steadyOnlyStills = manualSteadyOnlyStills
+            options.sweep = mode == .arkit && manualSweep
+            options.sweepTurned = options.sweep && sweepTurned
         }
         return options
     }
@@ -512,6 +529,7 @@ final class AppModel: ObservableObject {
         // own timeout. If none of these happens the button is given back and
         // the person is told, instead of a button that does nothing.
         let longest = (mode == .arkit ? max(burstSeconds, scanOptions.endWhenGood ? scanOptions.maxSeconds : 0) : 10) + 30
+            + (scanOptions.sweep ? SweepRun.maxSeconds + 2 : 0)
         DispatchQueue.main.asyncAfter(deadline: .now() + longest) { [weak self] in
             self?.captureOverdue(generation)
         }
@@ -703,6 +721,36 @@ final class AppModel: ObservableObject {
         frozenFrame = previewHolder.snapshot()
         frozenOutline = scan.outline
         scanEnding = ending
+    }
+
+    // MARK: Guided sweep
+
+    /// "Scan again" named a page (or the rescan was cancelled). Whether its rescan
+    /// asks for the sweep is worked out from its record, off the main thread.
+    private func rescanChanged(_ target: PageTarget?) {
+        rescanSweep = nil
+        guard let target, let page = documents.page(target) else { return }
+        let folder = DocumentStore.captureFolder(page.capture)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let verdict = CaptureLibrary.sheetVerdict(in: folder)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.documents.rescanTarget == target,
+                      let page = self.documents.page(target) else { return }
+                self.rescanSweep = (target, SweepGuide.rescanWantsSweep(page: page, sheetVerdict: verdict))
+            }
+        }
+    }
+
+    /// Scan mode: the next scan is a rescan whose page asks for the sweep.
+    private func rescanWantsSweep() -> Bool {
+        guard scanMode == .auto, let target = documents.rescanTarget,
+              let page = documents.page(target) else { return false }
+        if let known = rescanSweep, known.target == target { return known.wanted }
+        // Not worked out yet (the scan began at once): read it now.
+        let verdict = CaptureLibrary.sheetVerdict(in: DocumentStore.captureFolder(page.capture))
+        let wanted = SweepGuide.rescanWantsSweep(page: page, sheetVerdict: verdict)
+        rescanSweep = (target, wanted)
+        return wanted
     }
 
     // MARK: Flatten
@@ -1066,6 +1114,10 @@ final class AppModel: ObservableObject {
 
     private func receiveScan(_ snapshot: ScanSnapshot) {
         guard mode == .arkit else { return }
+        // The sweep begins: a tap in the hand, as the arrow comes up.
+        if snapshot.sweep != nil, scan.sweep == nil {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        }
         scan = snapshot
         proposeCue(snapshot.cue, snapshot.cueSymbol)
     }

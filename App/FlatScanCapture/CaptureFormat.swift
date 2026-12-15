@@ -200,6 +200,11 @@ struct StillRecord: Codable {
     /// map's median), and the photo's pixels to the millimeter of paper there.
     var distanceMeters: Double?
     var pixelsPerMM: Double?
+    /// ARKit, a photo of a guided sweep: where the camera was, on the page's plane,
+    /// from the page photo, mm: `[x, y]` along the page's long and short sides.
+    var sweepOffsetMM: [Double]?
+    /// The same as a distance, mm: how far from the page photo this one was taken.
+    var sweepDistanceMM: Double?
 
     init(index: Int,
          timestamp: Double,
@@ -248,6 +253,9 @@ struct StillRecord: Codable {
         try c.encodeIfPresent(iso, forKey: .iso)
         try c.encodeIfPresent(distanceMeters, forKey: .distanceMeters)
         try c.encodeIfPresent(pixelsPerMM, forKey: .pixelsPerMM)
+        try c.encodeIfPresent(exposureOffset, forKey: .exposureOffset)
+        try c.encodeIfPresent(sweepOffsetMM, forKey: .sweepOffsetMM)
+        try c.encodeIfPresent(sweepDistanceMM, forKey: .sweepDistanceMM)
     }
 }
 
@@ -365,6 +373,52 @@ struct SheetConditionRecord: Codable {
     var medianOf: Int
 }
 
+/// Extra, non-core block: the guided sweep, when one was asked for: after the page
+/// photo the phone slid across the page and a few photos were kept from places well
+/// apart, for reading the paper's height by parallax later. Recorded only; the
+/// flattener does not use it yet. See docs/CAPTURE_FORMAT.md.
+struct SweepRecord: Codable {
+    /// Always true when present: the scan asked for a sweep.
+    var asked: Bool
+    /// The largest distance between two kept photos on the page's plane, mm.
+    var baselineMM: Double
+    /// The way the person was asked to slide, a unit vector in page coordinates:
+    /// x along the page's long side, y along its short side. Sign carries nothing.
+    /// Nil when the sweep never began.
+    var direction: [Double]?
+    /// Photos of the sweep, the page photo included (0 when it never began).
+    var stillCount: Int
+    /// The photos span the baseline wanted (50 mm, 3 photos at least).
+    var reached: Bool
+
+    /// Why that way: "acrossCrease", "crossingFolds", "crumpled" or "longSide".
+    var reason: String? = nil
+    /// Turned a quarter turn by hand (Manual mode's "Turn arrow").
+    var turned: Bool? = nil
+    /// "outline": the page's own sides set the page axes. "camera": the page's
+    /// outline was not seen; the picture's long axis stood for the long side.
+    var pageAxes: String? = nil
+    /// The page photo the sweep started from, and every photo of the sweep.
+    var anchorStillIndex: Int? = nil
+    var stillIndices: [Int]? = nil
+    /// "reached", "full" (five photos), "time", "still" (the phone did not move),
+    /// "tracking" (motion tracking lost), "user", "interrupted", or "notStarted".
+    var endedBy: String? = nil
+    /// When "notStarted": "noPhoto", "tracking" or "scanNotGood".
+    var why: String? = nil
+    /// Length of the sweep, s; farthest the phone went from the page photo, mm;
+    /// the way the kept photos run (unit vector, page coordinates).
+    var seconds: Double? = nil
+    var movedMM: Double? = nil
+    var movedDirection: [Double]? = nil
+    /// Photos taken during the sweep but not kept (blurred, or too near another).
+    var rejectedStills: Int? = nil
+    /// The depth map's relief when the direction was chosen: RMS height from one
+    /// plane (mm), and how much its slopes agreed in direction (0...1).
+    var reliefMM: Double? = nil
+    var coherence: Double? = nil
+}
+
 /// Extra, non-core block: ARKit's light estimate over the frames of a scan.
 /// Recorded only; nothing acts on it. The photo's own exposure facts are on
 /// each still (`exposureDuration`, `iso`, `exposureOffset`).
@@ -467,6 +521,9 @@ struct CaptureManifest: Codable {
     /// What the person said the lighting was (Manual mode's Light picker).
     /// For evaluation only: the flattener never reads it. Nil when not said.
     var lightLabel: String? = nil
+
+    /// ARKit captures that asked for a guided sweep (see SweepRecord).
+    var sweep: SweepRecord? = nil
 
     /// The document this scan was a page of, if any. Ids only; the flattener
     /// does not read it.
@@ -667,6 +724,14 @@ final class CaptureWriter {
         queue.async {
             guard !self.finished else { return }
             self.manifest.sheetCondition = record
+        }
+    }
+
+    /// Stores how the guided sweep went. Call before `finish`.
+    func setSweep(_ record: SweepRecord) {
+        queue.async {
+            guard !self.finished else { return }
+            self.manifest.sweep = record
         }
     }
 
