@@ -64,6 +64,13 @@ public struct ParallaxOptions {
     /// Corrections smaller than this, metres, are dropped, and those up to three times it
     /// are taken in part: a page lying flat shows a millimetre or two by itself.
     public var floor = 0.0015
+    /// How much longer, in percent along either axis, the relief may make the surface; when it
+    /// would make it longer, its heights are scaled down until it does not (0 or less: no limit,
+    /// the default). Relief makes the surface longer, never shorter, so the page unrolls larger:
+    /// 0.3 to 1.6 % on crumpled sheets. Much of that is true, the paper's own fine relief, and a
+    /// limit takes real shape with it (a book's gutter loses two thirds of its depth at 0.15 %);
+    /// for experiments. `ParallaxReport.lengthGainPercent` says how much longer it made it.
+    public var maxLengthGain = 0.0
     /// Use this one of the other photos alone; for experiments.
     public var only: Int? = nil
     public var sheetRounds = 8
@@ -107,6 +114,11 @@ public struct ParallaxReport: Codable, Equatable {
     /// How far the depth points were moved, mm.
     public var changeRmsMM: Double?
     public var changeMaxMM: Double?
+    /// How much longer the relief would make the surface along the plane's two axes, percent,
+    /// at full height.
+    public var lengthGainPercent: [Double]?
+    /// What the heights were scaled by to keep within `maxLengthGain` (1: not at all).
+    public var heightScale: Double?
     public var seconds: Double
 }
 
@@ -552,6 +564,11 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
     }
     report.stills = placed
     guard placed >= 1 else { return giveUp("no other photo could be placed") }
+    // One photo has nothing to check it against: a flat page read from a single pair showed
+    // 2 mm RMS of relief that is not there.
+    guard placed >= opt.minOthers else {
+        return giveUp("only \(placed) other photo(s) could be placed; \(opt.minOthers) are needed to cross-check")
+    }
 
     // Where each photo was taken from and how high each patch of paper stands are settled
     // together, in turns. Tracking places a photo to a few millimetres and a fraction of a
@@ -874,6 +891,38 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         let kept = d * u * u * (3 - 2 * u)
         delta.v[k] = max(-cap, min(cap, kept * near[k]))
     }
+    // How much longer the relief makes the surface, along each axis, where the sheet is known;
+    // the heights are scaled down until that is within budget.
+    func lengthGain(_ k: Double) -> (Double, Double) {
+        var with = [0.0, 0.0], without = [0.0, 0.0]
+        for j in 0..<ny {
+            for i in 0..<nx {
+                let c = j * nx + i
+                guard near[c] >= 0.999 else { continue }
+                for (axis, cc) in [(0, i + 1 < nx ? c + 1 : -1), (1, j + 1 < ny ? c + nx : -1)] where cc >= 0 && near[cc] >= 0.999 {
+                    let dz0 = zd.v[cc] - zd.v[c], dz1 = dz0 + k * (delta.v[cc] - delta.v[c])
+                    without[axis] += (cell * cell + dz0 * dz0).squareRoot()
+                    with[axis] += (cell * cell + dz1 * dz1).squareRoot()
+                }
+            }
+        }
+        guard without[0] > 0, without[1] > 0 else { return (0, 0) }
+        return ((with[0] / without[0] - 1) * 100, (with[1] / without[1] - 1) * 100)
+    }
+    let full = lengthGain(1)
+    report.lengthGainPercent = [(full.0 * 1000).rounded() / 1000, (full.1 * 1000).rounded() / 1000]
+    var scale = 1.0
+    if opt.maxLengthGain > 0, max(full.0, full.1) > opt.maxLengthGain {
+        var lo = 0.0, hi = 1.0
+        for _ in 0..<20 {
+            let mid = (lo + hi) / 2
+            let g = lengthGain(mid)
+            if max(g.0, g.1) > opt.maxLengthGain { hi = mid } else { lo = mid }
+        }
+        scale = lo
+        for c in 0..<delta.v.count { delta.v[c] *= scale }
+    }
+    report.heightScale = (scale * 1000).rounded() / 1000
     let field = ReliefField(frame: frame, grid: delta, base: zd)
 
     var sq = 0.0, worst = 0.0

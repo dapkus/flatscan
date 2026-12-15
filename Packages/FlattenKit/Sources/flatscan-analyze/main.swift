@@ -42,7 +42,7 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --parallax        with --lean, best with --mesh: a prototype; use the capture's other
                         photos to find the fine relief depth blurs away (a book's gutter, a
                         sharp crease) from how the print shifts between them. Needs the
-                        phone to have moved 6 mm or more. (--parallax-opt floor=MM, default 1.5: drop corrections smaller; detail=MM, default
+                        phone to have moved 6 mm or more. (--parallax-opt floor=MM, default 1.5: drop corrections smaller; length=PCT: most the relief may lengthen the surface (default 0, no limit); detail=MM, default
                         40: keep only relief finer than this; --parallax-dump FILE)
       --wrinkles        with --lean or --score-image: say whether fine wrinkles look to be
                         left in the flattened picture, from its shading and its print (a report only)
@@ -359,6 +359,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "gain": fo.parallax.gain = v
                 case "detail": fo.parallax.detail = v / 1000
                 case "only": fo.parallax.only = Int(v)
+                case "length": fo.parallax.maxLengthGain = v
                 case "floor": fo.parallax.floor = v / 1000
                 case "tilt": fo.parallax.keepTilt = v != 0
                 case "shift": fo.parallax.poseShift = v / 1000
