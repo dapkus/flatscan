@@ -332,6 +332,8 @@ public struct SheetMesh: Equatable {
     /// coordinates below are the paper's own, which is longer than the net across each
     /// crease; with none, the paper is the net.
     public var creases: [SheetCrease] = []
+    /// Added to the creases' height everywhere (see `measureCreases`), meters.
+    var creaseLevel = 0.0
     var cr: Double
     var sr: Double
 
@@ -2083,7 +2085,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                     }
                     if !found.creases.isEmpty {
                         mesh.creases = found.creases
-                        mesh.measureCreases()
+                        mesh.measureCreases(keepMean: o.crease.keepMean)
                         cuspReports = found.reports
                         page = paperPage(netPage, mesh: mesh)
                         passes = max(passes, min(o.reliefPasses, pass + 2))
@@ -2096,7 +2098,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                         let said = measureCuspsByParallax(mesh: &mesh, patches: rel.patches, options: o.crease)
                         log += said.log
                         if said.changed {
-                            mesh.measureCreases(); page = paperPage(netPage, mesh: mesh)
+                            mesh.measureCreases(keepMean: o.crease.keepMean); page = paperPage(netPage, mesh: mesh)
                             cuspReports = cuspReports.map { reports in
                                 said.kept.compactMap { k -> CreaseWitnessReport? in
                                     guard k.was < reports.count else { return nil }
@@ -2113,7 +2115,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                     } else {
                         let said = refineCusps(mesh: &mesh, bounds: netPage.bounds, guides: guides, options: o.crease)
                         log += said
-                        if !said.isEmpty { mesh.measureCreases(); page = paperPage(netPage, mesh: mesh) }
+                        if !said.isEmpty { mesh.measureCreases(keepMean: o.crease.keepMean); page = paperPage(netPage, mesh: mesh) }
                     }
                     cuspLook = 2
                 }
@@ -2223,7 +2225,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             }
             // The net has moved under the cusps: their paper is measured on it again.
             if !mesh.creases.isEmpty {
-                mesh.measureCreases()
+                mesh.measureCreases(keepMean: o.crease.keepMean)
                 page = paperPage(netPage, mesh: mesh)
                 for c in mesh.creases { log.append(String(format: "creases: on the net as it lies the cusp holds %.1f mm more paper than the net under it", c.extra(v: 0) * 1000)) }
             }
