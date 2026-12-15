@@ -91,7 +91,7 @@ public struct EvenLightReport: Codable, Equatable {
 
 /// The grid of paper levels: per cell a high percentile of each channel, or nil where
 /// too few of its pixels belong to the page.
-private struct PaperGrid {
+struct PaperGrid {
     var gw: Int, gh: Int, cell: Int
     var v: [[Double]]          // three channels, gw × gh; -1 where not known
     func lum(_ i: Int) -> Double { 0.299 * v[0][i] + 0.587 * v[1][i] + 0.114 * v[2][i] }
@@ -135,7 +135,7 @@ private func paperGrid(_ image: RGB8Image, cell: Int, percentile: Double,
 
 /// A running maximum (or minimum) over a square of the given radius; cells not known
 /// (negative) take no part and stay unknown unless a known one is in reach.
-private func runningExtreme(_ a: [Double], _ gw: Int, _ gh: Int, radius r: Int, maximum: Bool) -> [Double] {
+func runningExtreme(_ a: [Double], _ gw: Int, _ gh: Int, radius r: Int, maximum: Bool) -> [Double] {
     guard r > 0 else { return a }
     func better(_ x: Double, _ y: Double) -> Double {
         if x < 0 { return y }
@@ -158,7 +158,7 @@ private func runningExtreme(_ a: [Double], _ gw: Int, _ gh: Int, radius r: Int, 
 }
 
 /// The mean over a square of the given radius, of known cells only.
-private func runningMean(_ a: [Double], _ gw: Int, _ gh: Int, radius r: Int) -> [Double] {
+func runningMean(_ a: [Double], _ gw: Int, _ gh: Int, radius r: Int) -> [Double] {
     guard r > 0 else { return a }
     var sum = [Double](repeating: 0, count: (gw + 1) * (gh + 1)), cnt = sum
     for y in 0..<gh {
@@ -184,7 +184,7 @@ private func runningMean(_ a: [Double], _ gw: Int, _ gh: Int, radius r: Int) -> 
 
 /// The sheet's colour: the middle colour of the brightest share of the paper cells,
 /// each first divided by `light` (its brightness there) so that shadow does not choose.
-private func sheetColour(_ grid: PaperGrid, paper: [Bool], light: [Double]?, share: Double) -> [Double]? {
+func sheetColour(_ grid: PaperGrid, paper: [Bool], light: [Double]?, share: Double) -> [Double]? {
     var items: [(l: Double, i: Int, k: Double)] = []
     for i in 0..<(grid.gw * grid.gh) where paper[i] && grid.v[0][i] >= 0 {
         let k = light.map { $0[i] > 1 ? 1 / $0[i] : 0 } ?? 1
@@ -200,13 +200,13 @@ private func sheetColour(_ grid: PaperGrid, paper: [Bool], light: [Double]?, sha
     }
 }
 
-private func chroma(_ p: [Double]) -> Double {
+func paperChroma(_ p: [Double]) -> Double {
     let l = 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]
     guard l > 0 else { return 0 }
     return p.map { abs($0 / l - 1) }.max() ?? 0
 }
 
-private func spread(_ grid: PaperGrid, paper: [Bool]) -> Double {
+func paperSpread(_ grid: PaperGrid, paper: [Bool]) -> Double {
     var s = 0.0, s2 = 0.0, n = 0.0
     for i in 0..<(grid.gw * grid.gh) where paper[i] && grid.v[0][i] >= 0 {
         let l = grid.lum(i)
@@ -319,18 +319,18 @@ public func evenLight(_ image: inout RGB8Image, pixelsPerMeter: Double,
     let backLum = (0..<count).map { back[0][$0] >= 0 ? lumOf(back, $0) : -1 }
 
     // 5. The sheet's colour, and whether a modest change makes it neutral.
-    report.spreadBeforePercent = (spread(grid, paper: paper) * 10000).rounded() / 100
+    report.spreadBeforePercent = (paperSpread(grid, paper: paper) * 10000).rounded() / 100
     guard let sheet = sheetColour(grid, paper: paper, light: backLum, share: options.whiteShare) else {
         return done("too little bare paper to go by")
     }
     let sheetLum = 0.299 * sheet[0] + 0.587 * sheet[1] + 0.114 * sheet[2]
     guard sheetLum > 0 else { return done("the paper reads black") }
-    report.chromaBeforePercent = (chroma(sheet) * 10000).rounded() / 100
+    report.chromaBeforePercent = (paperChroma(sheet) * 10000).rounded() / 100
     let lo = 1 / (1 + options.maxColourChange), hi = 1 + options.maxColourChange
     let wanted = sheet.map { $0 > 0 ? sheetLum / $0 : hi }
     let gains = wanted.map { min(hi, max(lo, $0)) }
     let after = (0..<3).map { sheet[$0] * gains[$0] }
-    let colour = chroma(after) <= options.neutralTolerance
+    let colour = paperChroma(after) <= options.neutralTolerance
     var colourWhy: String?
     if !colour {
         colourWhy = "the paper is coloured (or the page is a picture): its colour was left alone, only the brightness evened"
@@ -381,9 +381,9 @@ public func evenLight(_ image: inout RGB8Image, pixelsPerMeter: Double,
     if colour { report.colourGains = gains.map { ($0 * 1000).rounded() / 1000 } }
 
     let again = paperGrid(image, cell: cell, percentile: options.percentile, ignore: ignore)
-    report.spreadAfterPercent = (spread(again, paper: paper) * 10000).rounded() / 100
+    report.spreadAfterPercent = (paperSpread(again, paper: paper) * 10000).rounded() / 100
     if let s = sheetColour(again, paper: paper, light: nil, share: options.whiteShare) {
-        report.chromaAfterPercent = (chroma(s) * 10000).rounded() / 100
+        report.chromaAfterPercent = (paperChroma(s) * 10000).rounded() / 100
     }
     return done(colourWhy)
 }

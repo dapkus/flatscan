@@ -23,6 +23,26 @@ enum FlattenPicture: String, CaseIterable, Identifiable {
     }
 }
 
+/// The forms the read text can be shown, copied and shared in.
+enum TextForm: String, CaseIterable, Identifiable {
+    /// Paragraphs, lists, and tables in columns.
+    case layout
+    /// The same as Markdown.
+    case markdown
+    /// One line of the page per line, as read.
+    case lines
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .layout: return "Layout"
+        case .markdown: return "Markdown"
+        case .lines: return "Lines"
+        }
+    }
+}
+
 struct FlattenResultView: View {
     let captureFolder: URL
 
@@ -37,6 +57,8 @@ struct FlattenResultView: View {
     /// A turn of the saved page is under way.
     @State private var turning = false
     @State private var sharedPDF: SharedPDF?
+    /// Which form of the text the Text tab shows, copies and shares.
+    @State private var textForm: TextForm = .layout
     @State private var makingPDF = false
     @State private var pdfFailed = false
 
@@ -126,7 +148,13 @@ struct FlattenResultView: View {
     private var textPane: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let reading = display.text, reading.totals.words > 0 {
-                let text = reading.plainText
+                let text = shownText(reading)
+                Picker("Form", selection: $textForm) {
+                    ForEach(TextForm.allCases) { form in
+                        Text(form.title).tag(form)
+                    }
+                }
+                .pickerStyle(.segmented)
                 HStack(spacing: 16) {
                     Button {
                         UIPasteboard.general.string = text
@@ -178,6 +206,15 @@ struct FlattenResultView: View {
             }
         }
         .padding(.horizontal)
+    }
+
+    /// The text in the chosen form. Copy and Share give what is shown.
+    private func shownText(_ reading: TextReading) -> String {
+        switch textForm {
+        case .layout: return reading.structuredText
+        case .markdown: return reading.markdown
+        case .lines: return reading.plainText
+        }
     }
 
     private func sharePDF() {

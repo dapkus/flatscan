@@ -30,6 +30,8 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --no-shading      with --lean: leave the light on the flattened picture as the photo has it
       --no-smooth       with --lean: flat panels only; do not try a smooth curve for the profile
       --smooth-gain X   with --lean: use the curve when its fit error is under X times the panels' (default 1: the score decides)
+      --flank MM        with --lean: beside a crease the smooth curve keeps sharp, the paper may roll
+                        up to the crease in waves this short (default 15; 0: one smoothing everywhere)
       --no-square       with --lean: do not warp the page to a true rectangle
       --no-polish       with --lean: do not straighten the print by its own lines
       --shape NAME      with --synthetic: cone (one corner lifted by --lift-mm, default 40),
@@ -49,6 +51,10 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --even-light      with --lean or --score-image (then with --out): even the light on the
                         flattened page finely (shadows, wrinkle shading) and set its white
                         point; print is scaled with the paper under it, never clipped away
+      --crease-shadows  with --lean or --score-image (then with --out): even the light on a
+                        crumpled page, following the paper only through gradual changes, so
+                        that blocks of grey print keep their tone (an experiment: see
+                        CreaseShadows.swift)
       --paper NAME      with --mesh: the paper is letter, a4 or legal; its sides are held
                         that shape apart
       --light-creases   with --lean: place the creases by the light on the paper as well as by
@@ -105,7 +111,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--sheet-condition", "--each-frame", "--half", "--help", "--crease-shadows"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -237,6 +243,16 @@ if let path = flags["--score-image"] {
     guard let image = ImageFiles.load(URL(fileURLWithPath: path)) else { fail("cannot read \(path)") }
     do {
         let out = flags["--out"].map { URL(fileURLWithPath: $0) }
+        if flags["--crease-shadows"] != nil {
+            var evened = image
+            let report = evenCreaseShadows(&evened, pixelsPerMeter: dpi / 0.0254)
+            print(report.plainWords)
+            if let o = out {
+                try FileManager.default.createDirectory(at: o, withIntermediateDirectories: true)
+                try ImageFiles.save(evened, to: o.appendingPathComponent("crease-shadows." + ImageFiles.outputExtension))
+            }
+            exit(0)
+        }
         if flags["--even-light"] != nil {
             var evened = image
             let report = evenLight(&evened, pixelsPerMeter: dpi / 0.0254, ignore: [(255, 255, 255)])
@@ -327,10 +343,12 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--light-creases"] != nil { fo.creasesFromLight = true }
         if flags["--no-smooth"] != nil { fo.analysis.fold.smoothProfile = false }
         if let g = double("--smooth-gain") { fo.analysis.fold.smoothGain = g }
+        if let f = double("--flank") { fo.analysis.fold.flankWavelength = max(0, f) / 1000 }
         if flags["--no-square"] != nil { fo.squarePage = false }
         if flags["--no-polish"] != nil { fo.polishLines = false }
         if flags["--mesh"] != nil { fo.sheetMesh = true }
         if flags["--even-light"] != nil { fo.evenLight.enabled = true }
+        if flags["--crease-shadows"] != nil { fo.creaseShadows.enabled = true }
         var extraStills: [ExtraStill] = []
         if flags["--parallax"] != nil {
             fo.parallax.enabled = true
@@ -427,6 +445,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "gatefew": fo.mesh.gateFewLoud = v; fo.mesh.gateManyLoud = max(fo.mesh.gateManyLoud, v + 0.01)
                 case "gatemany": fo.mesh.gateManyLoud = v
                 case "polish": fo.mesh.polishAfter = v != 0
+                case "creasestrings": fo.mesh.creaseStrings = v != 0
                 default: fail("--mesh-opt: no option '\(kv[0])'")
                 }
             }
@@ -495,6 +514,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 print("  wrinkles: too little blank paper to tell")
             }
         }
+        if let e = s.creaseShadows { print("  \(e.plainWords)") }
         if let e = s.evenLight { print("  \(e.plainWords)") }
         if let e = t.edges { print(String(format: "  of which edge finding: %.3f", e)) }
         for w in s.warnings { print("  warning: \(w)") }
