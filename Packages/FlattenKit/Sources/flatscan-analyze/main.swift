@@ -11,6 +11,8 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --out dir         where to write report.json, report.txt and the flattened page
                         (default: <capture-folder>/analysis)
       --max-frames n    use only the first n depth frames
+      --depth-scale X   multiply every depth reading by X (default 1: the sensor's word; a trial
+                        value for one phone is 0.974, see docs/HISTORY.md)
       --max-panels n    most panels the tier-2 fit may use (default 4)
       --dpi n           resolution of the flattened page (default 150)
       --max-pixels n    most pixels in the flattened page before the DPI is lowered (default 6000000)
@@ -298,6 +300,7 @@ if let s = flags["--roi"] {
     options.roi = PixelRect(x: p[0], y: p[1], width: p[2], height: p[3])
 }
 if let v = int("--max-frames") { options.maxFrames = max(1, v) }
+if let v = double("--depth-scale"), v > 0 { options.depthScale = Float(v) }
 if let v = int("--max-panels") { options.fold.maxPanels = max(1, v) }
 if let v = double("--cell-mm") { options.cellSize = v / 1000 }
 if let v = int("--min-confidence") { options.region.minConfidence = UInt8(max(0, min(255, v))) }

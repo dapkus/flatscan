@@ -260,6 +260,10 @@ The app also writes these. Readers may use them but must not need them.
   sweep depth frames are kept at about ten a second. The flattener does not use
   any of this yet. Old captures lack it.
 - Still: `exposureOffset` is now written (it was measured but left out before).
+- Top level: `appBuild` (the app's build number, from build 29) and `thermalState`, the phone's
+  thermal state when the capture began: "nominal", "fair", "serious" or "critical". Recorded only: the
+  depth sensor reads the page 2 to 3% too far (HISTORY.md, 2026-12-15, "where the page's scale error
+  comes from"), and this is to tell whether that moves with a warm phone. Old captures lack it.
 
 ## Size
 
