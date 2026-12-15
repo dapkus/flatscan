@@ -872,8 +872,8 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                   worldToCamera: w2c, wideSearch: options.edges.wideSideSearch, log: &edgeLog)
         flatPage = fp
         edgeTime += now() - t
-        edgeLog.append(String(format: "outline unfolded: corners off square by %.2f°, opposite sides differ by %.2f%%",
-                              fp.worstAngleDeg, fp.sideMismatch * 100))
+        edgeLog.append(String(format: "outline unfolded: %.0f × %.0f mm, corners off square by %.2f°, opposite sides differ by %.2f%%",
+                              fp.lengthAlongS * 1000, fp.lengthAlongT * 1000, fp.worstAngleDeg, fp.sideMismatch * 100))
         // An outline that is not a rectangle once unfolded is doubtful: either a side is
         // wrong or the surface is.
         var conf = cp.confidence
