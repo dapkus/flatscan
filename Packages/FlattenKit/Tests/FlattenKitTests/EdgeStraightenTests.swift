@@ -34,8 +34,13 @@ final class EdgeStraightenTests: XCTestCase {
 
     private func finish(_ page: (RGB8Image, FlattenLayout, [Vec2]), straighten: EdgeStraightenOptions?) -> (RGB8Image, PageFinish) {
         var image = page.0, layout = page.1
+        // The shift alone: the trim's own straight pieces off, and white painted outside
+        // the paper so that the gaps show.
+        var to = TrimOptions()
+        to.straighten = false
+        to.paperFill = false
         let done = finishPagePicture(&image, layout: &layout, corners: page.2, creaseS: [], follow: true,
-                                     trimOptions: TrimOptions(), whiteOutside: true, shading: nil,
+                                     trimOptions: to, whiteOutside: true, shading: nil,
                                      paper: (short: 0.2159, long: 0.2794), straighten: straighten, background: grey)
         return (image, done)
     }

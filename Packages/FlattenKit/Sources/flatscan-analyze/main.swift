@@ -58,6 +58,8 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --even-light      with --lean or --score-image (then with --out): even the light on the
                         flattened page finely (shadows, wrinkle shading) and set its white
                         point; print is scaled with the paper under it, never clipped away
+      --straighten-edges  with --lean: move each trimmed side onto a straight line (see
+                        EdgeStraighten.swift; off by default)
       --crease-shadows  with --lean or --score-image (then with --out): even the light on a
                         crumpled page, following the paper only through gradual changes, so
                         that blocks of grey print keep their tone (an experiment: see
@@ -118,7 +120,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--sheet-condition", "--each-frame", "--half", "--crease-shadows", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--crease-shadows", "--straighten-edges", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -377,6 +379,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--no-square"] != nil { fo.squarePage = false }
         if flags["--no-polish"] != nil { fo.polishLines = false }
         if flags["--mesh"] != nil { fo.sheetMesh = true }
+        if flags["--straighten-edges"] != nil { fo.straightenEdges = true }
         if flags["--even-light"] != nil { fo.evenLight.enabled = true }
         if flags["--crease-shadows"] != nil { fo.creaseShadows.enabled = true }
         var extraStills: [ExtraStill] = []
