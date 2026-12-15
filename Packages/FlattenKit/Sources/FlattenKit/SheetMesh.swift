@@ -2328,6 +2328,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             if most > 0 { log.append(String(format: "creases: within the cusps' reach the photos' sheet of corrections is taken back out of %d depth points (%.1f mm at most): the fold's relief there is the cusp's alone", n, most * 1000)) }
         }
         var passes = max(1, o.traces), pass = -1
+        var fineSpoke = false
         while pass + 1 < passes {
             pass += 1
             let tTrace = ProcessInfo.processInfo.systemUptime
@@ -2516,12 +2517,19 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                             let strips = stripLift(mesh: mesh, ruled: read, bounds: page.bounds, alongS: along)
                             for q in found.lift.indices { found.lift[q] += strips[q] }
                         }
+                        if found.fine { fineSpoke = true }
                         sideLifts.append(found)
-                    } else if ruled[along] != nil, o.sideReliefWhole,
-                              let found = sideRelief(mesh: mesh, guides: sideGuides(mesh: mesh, traces: coarse.filter { $0.side.alongT != along }, eye: eye),
-                                                     alongS: along, minHeight: sideRidge == nil ? o.sideReliefMinHeight : o.sideReliefMoreHeight, options: o) {
-                        // The fine reading was not believed: the coarse one is asked.
-                        sideLifts.append(found)
+                    }
+                }
+                // Sides that say nothing read finely, at any look of this fit, are asked
+                // as they were found by colour (two sides that do not go together finely
+                // may do so smoothed).
+                if !ruled.isEmpty, !fineSpoke, o.sideReliefWhole {
+                    for along in [true, false] where !(along && (creaseLifted || (creaseSpoke && !o.crease.thenSides))) {
+                        if let found = sideRelief(mesh: mesh, guides: sideGuides(mesh: mesh, traces: coarse.filter { $0.side.alongT != along }, eye: eye),
+                                                  alongS: along, minHeight: sideRidge == nil ? o.sideReliefMinHeight : o.sideReliefMoreHeight, options: o) {
+                            sideLifts.append(found)
+                        }
                     }
                 }
             }
