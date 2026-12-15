@@ -23,14 +23,16 @@ enum FlattenPicture: String, CaseIterable, Identifiable {
     }
 }
 
-/// The forms the read text can be shown, copied and shared in.
+/// The forms the read text can be shown, copied and shared in. Lines comes
+/// first and is the default: the page's shape is opt-in until it has been
+/// checked against the app's own reader on real pages.
 enum TextForm: String, CaseIterable, Identifiable {
+    /// One line of the page per line, as read.
+    case lines
     /// Paragraphs, lists, and tables in columns.
     case layout
     /// The same as Markdown.
     case markdown
-    /// One line of the page per line, as read.
-    case lines
 
     var id: String { rawValue }
 
@@ -58,7 +60,12 @@ struct FlattenResultView: View {
     @State private var turning = false
     @State private var sharedPDF: SharedPDF?
     /// Which form of the text the Text tab shows, copies and shares.
-    @State private var textForm: TextForm = .layout
+    @State private var textForm: TextForm = .lines
+    /// The text in the chosen form, made once per reading and form (the
+    /// layout is worked out off the main thread), with the key it was made for.
+    @State private var formatted: (key: String, text: String)?
+    /// Counts loads, so that text made from an older reading is not shown.
+    @State private var loadCount = 0
     @State private var makingPDF = false
     @State private var pdfFailed = false
 
@@ -148,13 +155,14 @@ struct FlattenResultView: View {
     private var textPane: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let reading = display.text, reading.totals.words > 0 {
-                let text = shownText(reading)
+                let text = formatted?.key == textKey ? formatted?.text : nil
                 Picker("Form", selection: $textForm) {
                     ForEach(TextForm.allCases) { form in
                         Text(form.title).tag(form)
                     }
                 }
                 .pickerStyle(.segmented)
+                if let text {
                 HStack(spacing: 16) {
                     Button {
                         UIPasteboard.general.string = text
@@ -173,6 +181,7 @@ struct FlattenResultView: View {
                     Spacer()
                 }
                 .font(.callout)
+                }
                 Text(String(format: "%d words in %d lines, read in %.1f s.",
                             reading.totals.words, reading.totals.lines, reading.totals.seconds))
                     .font(.caption)
@@ -188,11 +197,16 @@ struct FlattenResultView: View {
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
-                ScrollView {
-                    Text(text)
-                        .font(.system(.footnote, design: .monospaced))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                if let text {
+                    ScrollView {
+                        Text(text)
+                            .font(.system(.footnote, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else if loading || redoing {
                 ProgressView()
@@ -206,15 +220,29 @@ struct FlattenResultView: View {
             }
         }
         .padding(.horizontal)
+        .task(id: textKey) { await makeShownText() }
     }
 
-    /// The text in the chosen form. Copy and Share give what is shown.
-    private func shownText(_ reading: TextReading) -> String {
-        switch textForm {
-        case .layout: return reading.structuredText
-        case .markdown: return reading.markdown
-        case .lines: return reading.plainText
+    /// Which reading and form the shown text must be made from.
+    private var textKey: String { "\(loadCount) \(textForm.rawValue)" }
+
+    /// Makes the text in the chosen form once, not on every redraw. Copy and
+    /// Share give what is shown.
+    private func makeShownText() async {
+        let key = textKey
+        guard let reading = display.text else { return }
+        let form = textForm
+        if form == .lines {
+            formatted = (key, reading.plainText)
+            return
         }
+        let text = await withCheckedContinuation { (done: CheckedContinuation<String, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                done.resume(returning: form == .layout ? reading.structuredText : reading.markdown)
+            }
+        }
+        guard !Task.isCancelled, key == textKey else { return }
+        formatted = (key, text)
     }
 
     private func sharePDF() {
@@ -328,6 +356,7 @@ struct FlattenResultView: View {
         Flattener.loadDisplay(captureFolder: captureFolder) { loaded in
             display = loaded
             loading = false
+            loadCount += 1
         }
     }
 
