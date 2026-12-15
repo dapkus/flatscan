@@ -107,6 +107,15 @@ struct ContentView: View {
         .onChange(of: choosingCopyFolder) { _, _ in noteSheets() }
     }
 
+    /// "Version 0.2 (74)": the version from App/project.yml, then the build
+    /// number TestFlight gave it. Shown at the foot of Settings.
+    static var versionLine: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "Version \(version) (\(build))"
+    }
+
     /// Settings, in a sheet over the running camera. "This scan" first: in
     /// Manual mode those values are set for every test scan.
     private var settingsSheet: some View {
@@ -123,8 +132,12 @@ struct ContentView: View {
                 Section {
                     testSheetsRow
                 }
-                Section("Storage") {
+                Section {
                     storageRow(inSettings: true)
+                } header: {
+                    Text("Storage")
+                } footer: {
+                    Text(Self.versionLine)
                 }
             }
             .font(.callout)
