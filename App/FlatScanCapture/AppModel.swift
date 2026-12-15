@@ -738,10 +738,14 @@ final class AppModel: ObservableObject {
             self.flatteningName = nil
             var succeeded = false
             var verdict: String?
+            var mark: String?
+            var markReason: String?
             switch result {
             case .success(let report):
                 succeeded = true
                 verdict = report.verdict
+                mark = report.mark
+                markReason = report.markReason
                 // The verdict first, so a glance says whether to move on.
                 switch report.verdict {
                 case "good": self.flattenStatus = "Good scan: \(name)"
@@ -755,7 +759,8 @@ final class AppModel: ObservableObject {
                 self.flattenStatusIsError = true
             }
             // If the capture is a page of a document, the page learns of it.
-            self.documents.pageFlattened(capture: name, verdict: verdict, succeeded: succeeded)
+            self.documents.pageFlattened(capture: name, verdict: verdict, succeeded: succeeded,
+                                         mark: mark, markReason: markReason)
             self.flattenGeneration += 1
             if copyAfter {
                 self.deliver(captureFolder: captureFolder)

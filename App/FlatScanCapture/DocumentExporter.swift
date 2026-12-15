@@ -1,5 +1,5 @@
 // A document's files to save or share: one searchable PDF, a JPEG per page,
-// or the text of every page. Made in the temporary folder, one page in
+// or the text of every page, plain or as Markdown. Made in the temporary folder, one page in
 // memory at a time.
 
 import Foundation
@@ -8,7 +8,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 enum ExportKind {
-    case pdf, jpegs, text
+    case pdf, jpegs, text, markdown
 }
 
 struct ExportResult {
@@ -115,22 +115,29 @@ enum DocumentExporter {
                 if done { result.urls.append(target) }
             }
             if result.urls.isEmpty { result.note = "The pictures could not be made." }
-        case .text:
+        case .text, .markdown:
+            // Plain text is the page's lines as read, as it always was. The
+            // page's shape (paragraphs, lists, tables) is opt-in: only the
+            // Markdown file carries it, until it is checked against the
+            // app's own reader on real pages.
+            let asMarkdown = kind == .markdown
             var parts: [String] = []
             for entry in ready {
-                let text = TextReader.load(captureFolder: entry.folder)?.plainText ?? ""
+                let reading = TextReader.load(captureFolder: entry.folder)
+                let text = ((asMarkdown ? reading?.markdown : reading?.plainText) ?? "")
+                    .trimmingCharacters(in: .newlines)
                 if document.pages.count > 1 {
-                    parts.append("--- Page \(entry.number) ---\n\n" + text)
+                    parts.append((asMarkdown ? "<!-- Page \(entry.number) -->\n\n" : "--- Page \(entry.number) ---\n\n") + text)
                 } else {
                     parts.append(text)
                 }
             }
-            let whole = parts.joined(separator: "\n\n")
+            let whole = parts.joined(separator: "\n\n") + "\n"
             if whole.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 result.note = "No text was read from these pages."
                 return result
             }
-            let target = folder.appendingPathComponent(base + ".txt")
+            let target = folder.appendingPathComponent(base + (asMarkdown ? ".md" : ".txt"))
             if (try? Data(whole.utf8).write(to: target, options: .atomic)) != nil {
                 result.urls = [target]
             } else {

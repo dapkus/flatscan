@@ -113,6 +113,8 @@ final class DocumentSession: ObservableObject {
                 document.pages[at].capture = capture
                 document.pages[at].state = .waiting
                 document.pages[at].verdict = nil
+                document.pages[at].mark = nil
+                document.pages[at].markReason = nil
                 document.pages[at].timeLimit = timeLimit
                 store(document)
                 currentID = document.id
@@ -178,11 +180,14 @@ final class DocumentSession: ObservableObject {
 
     /// A capture has been flattened, or could not be. Nothing happens if it
     /// is not a page of a document.
-    func pageFlattened(capture: String, verdict: String?, succeeded: Bool) {
+    func pageFlattened(capture: String, verdict: String?, succeeded: Bool,
+                       mark: String? = nil, markReason: String? = nil) {
         for var document in documents {
             guard let at = document.pages.firstIndex(where: { $0.capture == capture }) else { continue }
             document.pages[at].state = succeeded ? .done : .failed
             document.pages[at].verdict = succeeded ? verdict : nil
+            document.pages[at].mark = succeeded ? mark : nil
+            document.pages[at].markReason = succeeded ? markReason : nil
             store(document)
             finishPage(documentID: document.id, capture: capture, isFirst: at == 0)
             return
@@ -307,11 +312,25 @@ final class DocumentSession: ObservableObject {
         var todo: [URL] = []
         for var document in documents {
             var changed = false
+            // Pages made before marks existed: their mark, once, from the
+            // numbers saved with them.
+            for at in document.pages.indices where document.pages[at].state == .done && document.pages[at].mark == nil {
+                let folder = DocumentStore.captureFolder(document.pages[at].capture)
+                if let saved = Flattener.savedMark(in: folder) {
+                    document.pages[at].mark = saved.mark
+                    document.pages[at].markReason = saved.reason
+                    changed = true
+                }
+            }
             for at in document.pages.indices where document.pages[at].state == .waiting {
                 let folder = DocumentStore.captureFolder(document.pages[at].capture)
                 if Flattener.hasResult(in: folder) {
                     document.pages[at].state = .done
                     document.pages[at].verdict = Flattener.savedVerdict(in: folder)
+                    if let saved = Flattener.savedMark(in: folder) {
+                        document.pages[at].mark = saved.mark
+                        document.pages[at].markReason = saved.reason
+                    }
                     changed = true
                     finishPage(documentID: document.id, capture: document.pages[at].capture, isFirst: at == 0)
                 } else if FileManager.default.fileExists(atPath: folder.appendingPathComponent("capture.json").path) {

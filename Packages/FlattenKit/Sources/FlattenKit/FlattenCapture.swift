@@ -255,6 +255,9 @@ public struct FlattenSummary: Codable, Equatable {
     public var ironing: IroningReport? = nil
     /// What the fine evening of the light did, when it was switched on (EvenLight.swift).
     public var evenLight: EvenLightReport? = nil
+    /// How the page was captured: the photo's sharpness, glare, and whether the whole
+    /// page is in the photo (ScanQuality.swift). Nil in files written before it existed.
+    public var capture: CaptureQualityReport? = nil
     /// What the evening of crease shadows did, when it was switched on (CreaseShadows.swift).
     public var creaseShadows: CreaseShadowReport? = nil
 
@@ -890,8 +893,8 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                   worldToCamera: w2c, wideSearch: options.edges.wideSideSearch, log: &edgeLog)
         flatPage = fp
         edgeTime += now() - t
-        edgeLog.append(String(format: "outline unfolded: corners off square by %.2f°, opposite sides differ by %.2f%%",
-                              fp.worstAngleDeg, fp.sideMismatch * 100))
+        edgeLog.append(String(format: "outline unfolded: %.0f × %.0f mm, corners off square by %.2f°, opposite sides differ by %.2f%%",
+                              fp.lengthAlongS * 1000, fp.lengthAlongT * 1000, fp.worstAngleDeg, fp.sideMismatch * 100))
         // An outline that is not a rectangle once unfolded is doubtful: either a side is
         // wrong or the surface is.
         var conf = cp.confidence
@@ -1239,6 +1242,16 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     summary.linePolish = linePolish
     summary.edgeStraighten = edgeStraighten
     summary.parallax = parallaxReport
+    // How the page was captured, for the verdict (ScanQuality.swift).
+    var quality = CaptureQualityReport()
+    quality.photoEdgeWidthPixels = still.sharpness?.edgeWidthPixels
+    quality.photoMotionBlurPixels = still.motion?.blurPixels
+    if let corners = pageCorners {
+        quality.cornersOffPhoto = cornersOffPhoto(corners, photoWidth: image.width, photoHeight: image.height)
+        quality.blownShare = blownShare(of: image, corners: corners).map { ($0 * 1000).rounded() / 1000 }
+        quality.glareSpotShare = glareSpot(of: image, corners: corners).map { ($0 * 1000).rounded() / 1000 }
+    }
+    summary.capture = quality
     if options.reportWrinkles {
         summary.wrinkles = wrinkleSignal(flattened, mmPerPixel: 1000 / layout.pixelsPerMeter,
                                          background: options.background, options: options.wrinkles)
@@ -1420,8 +1433,14 @@ extension FlattenSummary {
             return (.retake, String(format: "too close (%.0f in); hold the phone 12–16 in away", d / 0.0254))
         }
         if pageFound == false { return (.retake, "the page's edges were not found") }
+        // How it was shot (ScanQuality.swift): a blurred photo or a page that runs off
+        // the photo cannot be mended by flattening, so they come before its own doubts.
+        let concerns = captureConcerns
+        if let worst = concerns.first, worst.grade == .retake { return (.retake, worst.reason) }
         if frameCount > 1, framesUsed == 1 { return (.check, "the phone or the page moved, so one depth reading was used") }
         if let c = pageConfidence, c < 0.7 { return (.check, "the page's outline is doubtful") }
+        // Advisory concerns are told among the warnings only.
+        if let first = concerns.first(where: { !$0.advisory }) { return (first.grade, first.reason) }
         if let first = warnings.first {
             let short = first.split(separator: ".").first.map(String.init) ?? first
             return (.check, short.prefix(1).lowercased() + short.dropFirst())

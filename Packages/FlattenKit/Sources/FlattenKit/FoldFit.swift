@@ -63,6 +63,20 @@ public struct FoldFitOptions {
     /// against the freedom taken) and its error is under this fraction of theirs.
     /// 1: the score decides. Lower asks for a plainer win.
     public var smoothGain = 1.0
+    /// Paper that has been folded rolls up to its crease over a few centimetres,
+    /// steepest at the crease itself. A curve smoothed for the page as a whole (waves
+    /// of 6 cm, say) cuts that corner, and paper measured along it comes out short: a
+    /// ridge of 60° rolling out over 3 cm lost 1.5 mm at each crease, so print beside
+    /// it was drawn squeezed. Between 8 mm and `flankReach` from each crease the curve
+    /// keeps sharp, it may therefore follow waves this short, meters, whatever the
+    /// smoothing chosen for the page, but only to steepen toward the crease, never to
+    /// round the crease off (see `solveFlanks`). Which curve is chosen, and where its
+    /// creases are, is decided as before; only its shape beside them is fitted again.
+    /// 0: one smoothing everywhere, as it was.
+    /// Off until real scans show a gain: on real folded sheets it left the shortfall at
+    /// the folds, enlarged a page that was already too large, and handwriting read worse.
+    public var flankWavelength = 0.0
+    public var flankReach = 0.03
     public init() {}
 }
 
@@ -706,6 +720,8 @@ public func fitFoldModel(points: [Vec3], weights: [Double]? = nil, toward: Vec3?
         so.minFoldAngleDeg = options.minFoldAngleDeg
         so.trimSigma = options.trimSigma
         so.penalty = options.penalty
+        so.flankWavelength = options.flankWavelength
+        so.flankReach = options.flankReach
         let sets = fits.keys.sorted().filter { $0 > 0 }.map { fits[$0]!.p.knots }
         if let sf = fitSmoothProfile(xs: xs, ys: ys, hs: hs, ws: weights0, phi: startPhi, kinkSets: sets,
                                      nEff: max(10, nEff), options: so) {
@@ -749,7 +765,7 @@ public func fitFoldModel(points: [Vec3], weights: [Double]? = nil, toward: Vec3?
     let model: FoldModel
     if let sf = smoothFit {
         model = FoldModel(origin: frame.origin, creaseDirection: d, profileAxis: a, normalAxis: b,
-                          alphas: sf.knots, betas: sf.values.map { $0 / scale }, creaseVertices: sf.kinks)
+                          alphas: sf.knots, betas: (sf.flankValues ?? sf.values).map { $0 / scale }, creaseVertices: sf.kinks)
     } else {
         var lo = Double.infinity, hi = -Double.infinity
         for i in 0..<n where fitter.ws[i] > 0 {
