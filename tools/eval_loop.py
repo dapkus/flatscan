@@ -138,7 +138,9 @@ def pick(cases, which, only):
 # ---------------------------------------------------------------- captures, prepared once
 
 def prepare(captures, case, cache):
-    """Unpack a capture for the Linux analyser: the best still as PPM, depth as it is."""
+    """Unpack a capture for the analyser. On Linux: the best still as PPM, depth as it is.
+    On a Mac: every still as the phone wrote it (JPEG), so the analyser decodes it with
+    ImageIO as the phone does, and `--parallax` has the other photos to compare."""
     dst = os.path.join(cache, case)
     if os.path.exists(os.path.join(dst, ".ready")):
         return dst
@@ -153,15 +155,19 @@ def prepare(captures, case, cache):
         stills = man.get("stills") or []
         best = man.get("bestStillIndex", stills[0]["index"] if stills else 0)
         still = next((s for s in stills if s["index"] == best), stills[0])
+        keep = {s["imageFile"] for s in stills} if MAC else {still["imageFile"]}
         for base, name in by_name.items():
-            if base.startswith(("depth_", "conf_")) or base == still["imageFile"]:
+            if base.startswith(("depth_", "conf_")) or base in keep:
                 with z.open(name) as src, open(os.path.join(tmp, base), "wb") as out:
                     shutil.copyfileobj(src, out)
-    jpg = os.path.join(tmp, still["imageFile"])
-    ppm = os.path.splitext(still["imageFile"])[0] + ".ppm"
-    Image.open(jpg).convert("RGB").save(os.path.join(tmp, ppm))
-    os.remove(jpg)
-    still["imageFile"] = ppm
+    if not MAC:
+        jpg = os.path.join(tmp, still["imageFile"])
+        ppm = os.path.splitext(still["imageFile"])[0] + ".ppm"
+        Image.open(jpg).convert("RGB").save(os.path.join(tmp, ppm))
+        os.remove(jpg)
+        still["imageFile"] = ppm
+    else:
+        man["stills"] = [s for s in stills if s["imageFile"] in keep]
     man["evalStillIndex"] = still["index"]
     json.dump(man, open(os.path.join(tmp, "capture.json"), "w"))
     open(os.path.join(tmp, ".ready"), "w").close()
@@ -721,13 +727,13 @@ def main():
     variant = shlex.split(a.variant)
     slug = re.sub(r"[^A-Za-z0-9]+", "_", a.variant).strip("_")
     run = key + ("-mac" if MAC else "") + ("-" + slug[:60] + "-" + hashlib.sha1(a.variant.encode()).hexdigest()[:6] if variant else "")
-    stamp = f"{SCORER}:{key}:{a.variant}:{reader_key}:{'mac' if MAC else 'linux'}:" + sha(os.path.join(captures, "tools", "eval_v2.py"),
+    stamp = f"{SCORER}:{key}:{a.variant}:{reader_key}:{'mac-jpeg' if MAC else 'linux'}:" + sha(os.path.join(captures, "tools", "eval_v2.py"),
                                                  os.path.join(HERE, "sheets", "score_d.py"),
                                                  os.path.join(HERE, "read_score.py"))[:10]
 
     t1 = time.time()
     with cf.ThreadPoolExecutor(a.jobs) as ex:
-        folders = dict(zip(cases, ex.map(lambda c: prepare(captures, c, os.path.join(out, "cache")), cases)))
+        folders = dict(zip(cases, ex.map(lambda c: prepare(captures, c, os.path.join(out, "cache-jpeg" if MAC else "cache")), cases)))
     prep_s = time.time() - t1
     jobs = [dict(case=c, info=cases[c], folder=folders[c], binary=binary,
                  rundir=os.path.join(out, "runs", run, c), variant=variant, captures=captures,
