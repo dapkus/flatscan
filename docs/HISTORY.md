@@ -1684,3 +1684,59 @@ to try is the photo (the cusp measured where photos can, or shading), a
 second fold found where depth shows a few degrees, and using the lean the
 sides find to place the crease. The held-out set, the app's reader, time on
 a phone.
+
+## 2026-12-15: reading order, columns and spreads
+
+- **Why.** On a cookbook spread the Text view read straight across both
+  pages, so a line of the left page and a line of the right came out as one;
+  a side box or ingredient list was woven into the text beside it line by
+  line. Paragraphs and lists were lost in the Lines view.
+- **What.** `ReadingOrder.swift` (FlattenKit, Foundation only) orders read
+  lines from their boxes alone. A gap at least two characters wide that runs
+  down through a stretch of rows is a gutter. The two sides are read one after
+  the other (page by page, column by column) only on strong evidence: each
+  side has three lines or more, they share at least half the shorter side's
+  height, and either their rows do not pair up and one side is running text
+  and the other words, not figures; or their rows pair up and both sides are
+  prose (long lines) with a gutter of four characters or more, or one is
+  running text and the other the cut edge of the next page (short word ends,
+  mostly lower case, all different). Rows pair when their boxes overlap by
+  0.4 of the smaller height or their middles are within 0.6 of it, so the
+  test holds at any scale. Anything else (a table, a bill, a form, a receipt,
+  labels beside figures, a line Vision cut in two at a curl) keeps the old
+  row order exactly: in doubt, a table. A paragraph that runs on past the
+  columns keeps its lines together; a footer under some of the columns comes
+  after all of them. Inside a column, lines one above the other never share
+  a row. With no columns found, the order is the old reader's, line for
+  line. Lines are only reordered, never changed.
+- **First try.** A looser version (columns whenever both sides were running
+  text, or one a worded list, or a chart's labels) split unruled tables on
+  real readings: an Item, Qty, Unit, Total table came out label column first,
+  then the figures. The rules above replaced it; tests now cover such a table
+  at five scales with jitter and a curve, a label block beside a figure block,
+  a line cut in two, and that every character comes out once.
+- **Where it is used.** The app's reader saves lines in this order (so the
+  PDF's hidden text and `text.txt` follow it; old readings are reordered when
+  shown or exported). The Lines view puts a blank line between columns.
+  `TextLayout` lays each column out on its own; the Text tab opens on Layout.
+  A word broken at a line's end is closed up without its hyphen when the
+  phone's word list knows the whole word, kept otherwise. Plain-text tables
+  have a tab between cells; list items keep the page's mark; rows of short
+  scattered labels with figures (a chart) are one block, apart from the text.
+- **Measured on saved Vision readings** (dev cases, reading-order score from
+  PR 74, line order only): book spreads 114130 37 → 7 %, 114157 45 → 10 %,
+  120328 42 → 0 %, 120419 12 → 1 %; booklet 100333 unchanged at 10.5 %;
+  line scores unchanged. Of 21 saved readings, 13 keep the old order exactly. Not
+  measured here: the receipt, bills, tables and letters without saved
+  readings; the Mac scores them.
+- **Version 0.7** (0.6 is another change's). What the person sees changed.
+  Not tried on a phone.
+- **Not done.** A paragraph that runs from the foot of one column to the top
+  of the next is two paragraphs. Nested lists are not indented. Text wrapped
+  round a box, a line Vision reads straight across a narrow gutter, columns
+  of short lines on shared baselines, and a chart's labels beside text fall
+  back to row order (inside a column, the labels are one block). A table
+  read at the wrong turn (the loop keeps the first reading's rotation) is a
+  separate matter, not touched here. Vision's RecognizeDocumentsRequest (iOS 26: paragraphs,
+  lists, tables) was not used: the app targets iOS 17 and it cannot be tried
+  here.
