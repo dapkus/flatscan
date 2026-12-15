@@ -58,7 +58,7 @@ V2_WINDOWS = [("flat", "141400", "141700"), ("across", "142100", "142800"),
 # on-object: paper on a 3D object (a sign taped over a cone), seen in the wild.
 # booklet: a mover's booklet opened, centre fold (colour); 100429 and 100448 are opened right out.
 # small: small cards and notes; a banknote three ways and a round, rigid coaster (its outline need not be a rectangle).
-# book: open bound cookbooks (two books), one spread per scan, pages curving down into the spine; text spreads, a chapter opener, photo plates.
+# book: open books, one spread per scan: two bound cookbooks (pages curving down into the spine; text spreads, a chapter opener, photo plates) and a spiral-bound one that lies flat (dense recipes, a cover).
 MAIL = {
     "mail-flat": "083115 083127 083143 083404 154558 154622 094301 201103 201151 201227 201356 201413 154406 154514 094807 094826",
     "mail-curled": "083612 083624 083754 083800 083806",
@@ -68,23 +68,23 @@ MAIL = {
     "on-object": "095100",
     "booklet": "100213 100250 100304 100333 100429",
     "small": "100824 100942 100957",
-    "book": "114130 114157 114248 114405 114430 114521 120328 120419",
+    "book": "114130 114157 114248 114405 114430 114521 120328 120419 121952 122100 122121",
 }
 # Real mail kept out of dev, for a final check only. Same form as MAIL.
 MAIL_HELDOUT = {
     "booklet": "100254 100338 100340 100448",
     "small": "100900 101123",
-    "book": "114147 114211 114353 114413 114511 114626 120403 120506",
+    "book": "114147 114211 114353 114413 114511 114626 120403 120506 122050 122108",
 }
 GROUPS = [w[0] for w in V2_WINDOWS] + list(MAIL)
 QUICK = "141413 142125 142630 143058 143550 144735 144808 083115 083612 084054".split()
 
 # name, unit, lower is better, floor below which a change is "no change"
 GEOMETRY = [("sim", 0.03), ("hom", 0.03), ("local30", 0.03), ("p95", 0.06), ("step", 0.3)]
-COLUMNS = ["sim", "hom", "local30", "p95", "found", "step", "cer", "ocer", "key", "vcer", "vocer", "vcer0", "vkey", "bend", "sec"]
+COLUMNS = ["sim", "hom", "local30", "p95", "found", "step", "cer", "ocer", "rows", "key", "vcer", "vocer", "vrows", "vcer0", "vkey", "bend", "sec"]
 LOWER_BETTER = {"sim", "hom", "local30", "p95", "step", "cer", "ocer", "vcer", "vocer", "vcer0", "bend", "sec"}
-READING = ("cer", "ocer", "key", "vcer", "vocer", "vcer0", "vkey")      # numbers with a spread over five readings
-TESSERACT = ("cer", "ocer", "key")                             # the ones that depend on the rotation Tesseract read at
+READING = ("cer", "ocer", "rows", "key", "vcer", "vocer", "vrows", "vcer0", "vkey")      # numbers with a spread over five readings
+TESSERACT = ("cer", "ocer", "rows", "key")                             # the ones that depend on the rotation Tesseract read at
 
 
 def sh(cmd, **kw):
@@ -509,7 +509,7 @@ def score_app_reading(row, picture, truth_path, reader, rundir):
     row["vturns"] = turns
     row["vadded"] = round(sum(added) / n, 1)
     row["vsec"] = round(sum(secs) / n, 2)
-    for tag, names in (("", {"cer": "vcer", "ocer": "vocer", "key": "vkey", "good": "vgood"}), ("0", {"cer": "vcer0"})):
+    for tag, names in (("", {"cer": "vcer", "ocer": "vocer", "rows": "vrows", "key": "vkey", "good": "vgood"}), ("0", {"cer": "vcer0"})):
         rd = reads[tag]
         for k, name in names.items():
             if k not in rd[0]:
@@ -598,7 +598,7 @@ def fmt(name, v):
         return ""
     if name == "found":
         return f"{v:.0f}"
-    if name in ("key", "vkey"):
+    if name in ("key", "vkey", "rows", "vrows"):
         return f"{v:.0f}"
     if name == "sec":
         return f"{v:.1f}"
@@ -684,7 +684,7 @@ def mean_delta(name, st):
 
 def table(results, base, show_cases=True):
     lines = []
-    W = {"sim": 7, "hom": 7, "local30": 8, "p95": 7, "found": 6, "step": 6, "cer": 12, "ocer": 12, "key": 5, "vcer": 12, "vocer": 12, "vcer0": 12,
+    W = {"sim": 7, "hom": 7, "local30": 8, "p95": 7, "found": 6, "step": 6, "cer": 12, "ocer": 12, "rows": 6, "key": 5, "vcer": 12, "vocer": 12, "vrows": 6, "vcer0": 12,
          "vkey": 5, "bend": 7, "sec": 6}
     shown = [c for c in COLUMNS if any(r.get(c) is not None for r in results.values())
              or any(r.get(c) is not None for r in (base or {}).values())]
@@ -745,6 +745,8 @@ def table(results, base, show_cases=True):
                          f"numbers read {st.get('vkey', float('nan')):.0f} % ({st['vcer_n']} pages)")
         if "vocer" in st:
             parts.append(f"app reader order errors {st['vocer']:.1f} % ({st['vocer_n']} pages)")
+        if "vrows" in st:
+            parts.append(f"table rows whole {st['vrows']:.0f} % ({st['vrows_n']} pages)")
         ds = [r["d"] for r in rows if r.get("d") and r["d"].get("misread") is not None]
         if ds:
             parts.append(f"sheet D misread {sum(d['misread'] for d in ds) / len(ds):.1f} %, wedge "
@@ -774,7 +776,8 @@ a tilt; within 30 mm; worst 5 %). found: corners read on sheet A, of 432. step: 
 across a fold, mm (eval_v2 fold_steps; each fold's place, and how much of it opens or slides, in the json). cer: % of characters misread
 by Tesseract, ± spread of five readings. key: % of numbers read exactly. vcer, vkey (Mac): the same by the
 app's own reader; vcer0: that reader with the skipped-line read-back off. ocer, vocer: reading order, % of
-characters misread when each reference paragraph must come out whole (pages with paragraph-marked references). bend: mm RMS that text lines bend.
+characters misread when each reference paragraph must come out whole (pages with paragraph-marked references).
+rows, vrows: % of the reference's table rows (marked `| `) whose cells come out together and in order. bend: mm RMS that text lines bend.
 sec: analyser's own time. page: the outline found, and the paper size it was snapped to."""
 
 

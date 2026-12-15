@@ -167,6 +167,10 @@ two files it needs, built for Mac Catalyst as `tools/app_reader`. That adds thre
   `vocer` joins each paragraph of the reference (blank lines mark them; words broken by a hyphen at a
   line's end are joined) and asks for it whole, in order, somewhere in the reading. Given only for
   references that mark paragraphs.
+- `vrows` (and `rows`): tables. `vocer` counts characters, so a short table row read out of order
+  costs little. In the reference each row is one paragraph, cells one per line left to right, its
+  first line marked `| `; `vrows` is the % of those rows found whole and in order (within 10 % edits).
+  A list item is one paragraph with its marker; it needs no `| `.
 
 A Mac run also keeps every photo of a capture as the phone's JPEG, decoded by ImageIO as on
 the phone, in `cache-jpeg`. Linux keeps only the best photo, as PPM. That is why `--parallax`

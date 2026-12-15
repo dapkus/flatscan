@@ -141,11 +141,19 @@ def join_lines(lines):
     return out
 
 
+class Row(str):
+    """A reference paragraph that is one table row: its first line began with `| ` in the file."""
+
+
+ROW_WHOLE = 0.1     # a row counts as found whole when its cells come out together, in order, within this share of edits
+
+
 def load_truth(path):
     """(lines, paragraphs) from a reference transcript: one line of the file per line of
     print, `#` lines skipped. Blank lines mark paragraphs; with none, paragraphs is None
-    and ocer is not given."""
-    lines, paras, cur, marked = [], [], [], False
+    and ocer is not given. A paragraph whose first line starts `| ` is a table row (cells
+    one per line, left to right); the marker is not part of the text. Rows give `rows`."""
+    lines, paras, cur, marked, rows = [], [], [], False, set()
     for raw in open(path, encoding="utf-8"):
         if raw.startswith("#"):
             continue
@@ -157,11 +165,14 @@ def load_truth(path):
             continue
         if paras and not cur:
             marked = True
+        if not cur and line.startswith("| "):
+            rows.add(len(paras))
+            line = line[2:]
         lines.append(line)
         cur.append(line)
     if cur:
         paras.append(cur)
-    return lines, ([join_lines(p) for p in paras] if marked else None)
+    return lines, ([(Row if i in rows else str)(join_lines(p)) for i, p in enumerate(paras)] if marked else None)
 
 
 def score(words, truth, paras=None):
@@ -185,6 +196,9 @@ def score(words, truth, paras=None):
         text = join_lines([" ".join(v) for v in read.values()])
         m = sum(len(p) for p in paras)
         r["ocer"] = 100 * sum(semi_global(p, text) for p in paras) / max(1, m)
+        rows = [p for p in paras if isinstance(p, Row)]
+        if rows:   # % of table rows whose cells come out together and in order
+            r["rows"] = 100 * sum(semi_global(p, text) <= ROW_WHOLE * len(p) for p in rows) / len(rows)
     return r
 
 
