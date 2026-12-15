@@ -307,17 +307,19 @@ final class SheetMeshTests: XCTestCase {
     /// A flat net under a sheet that truly has a gutter across it (a valley with a hump
     /// either side, as a sheet folded in half and opened lies), and the two long sides of
     /// the paper as sight lines to its true edges. `only` bends one side alone.
-    private func gutter(depth: Double, onlyOneSide: Bool = false, lean: Double = 0, lowEnd: Double = 0) -> (mesh: SheetMesh, guides: [MeshGuide], eye: Vec3, truth: SurfaceSheet) {
+    private func gutter(depth: Double, onlyOneSide: Bool = false, lean: Double = 0, lowEnd: Double = 0, narrow: Bool = false) -> (mesh: SheetMesh, guides: [MeshGuide], eye: Vec3, truth: SurfaceSheet) {
         let length = 0.2794, width = 0.2159
         func rise(_ s: Double) -> Double {
             // Humps `depth` high, 45 mm either side of the middle; the fold and the ends lie low.
+            // `narrow`: a valley `depth` deep and 30 mm to either side instead, the rest of the sheet flat.
             let d = abs(s - length / 2)
+            if narrow { return -depth * max(0, 1 - d / 0.03) }
             return d < 0.045 ? depth * d / 0.045 : depth * max(0, 1 - (d - 0.045) / 0.07)
         }
         // `lean`: the fold crosses the sheet at a slant, this much further along at the far side.
-        // `lowEnd`: the paper's first end stands this high, falling away over 40 mm, where the net lies flat.
+        // `lowEnd`: the paper's first end stands this high, falling away over 80 mm, where the net lies flat.
         let truth = SurfaceSheet(length: length, width: width) { s, t in
-            Vec3(s - 0.14, t - 0.108, rise(s - lean * (t / width - 0.5)) + lowEnd * max(0, 1 - s / 0.04))
+            Vec3(s - 0.14, t - 0.108, rise(s - lean * (t / width - 0.5)) + lowEnd * max(0, 1 - s / 0.08))
         }
         let flat = SurfaceSheet(length: length, width: width) { s, t in Vec3(s - 0.14, t - 0.108, 0) }
         let (mesh, _, eye) = underRead(flat, share: 1, h: 0.006)
@@ -363,7 +365,7 @@ final class SheetMeshTests: XCTestCase {
 
     func testAFoldThatLeansIsReadWhereItLiesOnEachSide() throws {
         // The fold lies 24 mm further along at the far side than at the near one.
-        let (mesh, guides, _, truth) = gutter(depth: 0.009, lean: 0.024)
+        let (mesh, guides, _, truth) = gutter(depth: 0.009, lean: 0.024, narrow: true)
         func worst(_ o: SheetMeshOptions) -> Double? {
             guard let found = sideRelief(mesh: mesh, guides: guides, alongS: true, minHeight: o.sideReliefMinHeight, options: o) else { return nil }
             var worst = 0.0
@@ -379,23 +381,23 @@ final class SheetMeshTests: XCTestCase {
         let leaning = try XCTUnwrap(worst(o))
         o.sideSlantMost = 0
         let square = worst(o)
-        print(String(format: "sides over a gutter that leans 24 mm: read along leaning lines the height is off by %.1f mm at most; read square across, %@",
+        print(String(format: "sides over a valley that leans 24 mm: read along leaning lines the height is off by %.1f mm at most; read square across, %@",
                      leaning * 1000, square.map { String(format: "%.1f mm", $0 * 1000) } ?? "the sides do not go together"))
         XCTAssertLessThan(leaning, 0.004)
         if let square = square { XCTAssertLessThan(leaning, square - 0.001) }
     }
 
     func testALowEndDoesNotTiltTheSidesLineWhenTheWholeSideIsRead() throws {
-        // Both sides' first ends stand 6 mm off a net that lies flat there: a line through the
-        // ends tilts and reads that error into the gutter; the line the whole side lies nearest does not.
-        let (mesh, guides, _, _) = gutter(depth: 0.009, lowEnd: 0.006)
-        let (_, _, _, plainTruth) = gutter(depth: 0.009)
+        // Both sides' first ends stand off a net that lies flat there (10 mm at the corner): a line
+        // through the ends tilts and reads that error into the fold; the line the whole side lies nearest does not.
+        let (mesh, guides, _, _) = gutter(depth: 0.009, lowEnd: 0.010, narrow: true)
+        let (_, _, _, plainTruth) = gutter(depth: 0.009, narrow: true)
         func worst(_ o: SheetMeshOptions) throws -> Double {
             let found = try XCTUnwrap(sideRelief(mesh: mesh, guides: guides, alongS: true, minHeight: o.sideReliefMinHeight, options: o))
             var worst = 0.0
             for i in 4..<(mesh.nx - 4) {
                 let s = mesh.s0 + Double(i) * mesh.spacing
-                guard s > 0.3 * plainTruth.length, s < 0.85 * plainTruth.length else { continue }
+                guard s > 0.35 * plainTruth.length, s < 0.85 * plainTruth.length else { continue }
                 worst = max(worst, abs(found.lift[(mesh.ny / 2) * mesh.nx + i] - plainTruth.point(s, 0).z))
             }
             return worst
@@ -404,9 +406,9 @@ final class SheetMeshTests: XCTestCase {
         let byEnds = try worst(o)
         o.sideReliefWhole = true
         let byWhole = try worst(o)
-        print(String(format: "sides over a gutter with one end 6 mm off the net: the gutter's height is off by %.1f mm with the line through the ends, %.1f mm with the whole side's line",
+        print(String(format: "sides over a valley with one end of the sheet off the net: the valley's height is off by %.1f mm with the line through the ends, %.1f mm with the whole side's line",
                      byEnds * 1000, byWhole * 1000))
-        XCTAssertLessThan(byWhole, byEnds)
+        XCTAssertLessThan(byWhole, byEnds - 0.0005)
         XCTAssertLessThan(byWhole, 0.004)
     }
 
