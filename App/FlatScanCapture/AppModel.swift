@@ -42,15 +42,15 @@ struct Trouble: Equatable {
 }
 
 final class AppModel: ObservableObject {
-    static let labels = ["flat", "trifold", "halffold", "curled", "wrinkled", "other"]
     static let burstDurations: [Double] = [0.5, 1.0, 2.0]
 
-    @Published var label = "flat"
+    /// The app does not ask what the page looks like (flat, folded, the light):
+    /// a session on the Mac labels each uploaded scan from its photos, into the
+    /// captures INDEX. Set only by Test sheets, for the next scan alone; nil
+    /// leaves `label` out of capture.json.
+    @Published var label: String? = nil
+    /// What the person typed, for what a photo cannot show.
     @Published var notes = ""
-    /// Manual mode's optional lighting label ("None" leaves it out). For
-    /// evaluation only: written into the capture, never given to the flattener.
-    static let lights = ["None", "Window", "Ceiling lights", "Overhead single", "Desk lamp", "Dim", "Mixed"]
-    @Published var lightLabel = "None"
     /// The paper's size. "auto" leaves it to the flattener, which names the paper from
     /// the page's shape. Any other choice is the person's word, kept between launches
     /// and written into the capture as the answer key for the measured size.
@@ -435,7 +435,6 @@ final class AppModel: ObservableObject {
                 label: label,
                 notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
                 paper: paper == "auto" ? nil : paper,
-                lightLabel: scanMode == .manual && lightLabel != "None" ? lightLabel : nil,
                 deviceModel: DeviceInfo.modelIdentifier,
                 systemVersion: DeviceInfo.systemVersion,
                 settings: settings)
@@ -448,6 +447,11 @@ final class AppModel: ObservableObject {
                 trouble = Trouble(text: "The scan could not start: \(error.localizedDescription)")
             }
             return false
+        }
+        // A Test sheets step names one scan only; its notes went with it.
+        if label != nil {
+            label = nil
+            notes = ""
         }
 
         isCapturing = true

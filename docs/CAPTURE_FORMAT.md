@@ -10,7 +10,7 @@ which have no `depthEncoding` and hold `Float32` depth.
 One capture is one folder. One capture is one burst of one page.
 
 ```
-<label>-<source>-<yyyyMMdd-HHmmss>/
+<label>-<source>-<yyyyMMdd-HHmmss>/   (label "scan" when capture.json has none)
   capture.json
   depth_0000.bin      one per depth frame
   conf_0000.bin       one per depth frame, if the source gives confidence
@@ -48,7 +48,6 @@ API delivers them). The app never rotates them.
   "formatVersion": 2,
   "depthEncoding": "uint16_0.05mm",
   "source": "arkit",
-  "label": "trifold",
   "notes": "",
   "createdAt": "2026-12-11T21:50:00Z",
   "deviceModel": "iPhone16,1",
@@ -122,6 +121,14 @@ API delivers them). The app never rotates them.
 - ARKit may repeat one depth map across consecutive frames. The app records
   every frame; readers that count independent readings must drop repeats.
 - The folder timestamp is local time. `createdAt` is UTC.
+- `label` is optional. Captures from app versions before 0.4 carry the
+  label picked in the app (`flat`, `trifold`, `halffold`, `curled`,
+  `wrinkled`, `other`); it was often left at `flat` and is not to be trusted.
+  From 0.4 the app leaves it out, except for a Test sheets scan, where it is
+  the step (`sheetB_thirds`). What a page looks like is labelled afterwards,
+  from the photos, by the Mac session, in the captures repo's INDEX; readers
+  must not need `label`, and the flattener never reads it or `notes`.
+  `notes` is free text, for what a photo cannot show.
 - Unknown keys must be ignored by readers.
 
 ## Optional extras
@@ -201,9 +208,10 @@ The app also writes these. Readers may use them but must not need them.
   `ambientIntensityMax`, `ambientColorTemperature` (median, kelvin) and
   `frames`. Each still also carries `exposureOffset` (EV) beside its
   `exposureDuration` and `iso`. Top level: `lightLabel`, the person's word for
-  the lighting (Manual mode's Light picker: Window, Ceiling lights, Overhead
-  single, Desk lamp, Dim, Mixed), absent when not said. Both are for
-  evaluation only; the flattener reads neither. Old captures lack them.
+  the lighting (Window, Ceiling lights, Overhead single, Desk lamp, Dim,
+  Mixed), written only by app versions before 0.4, which had a Light picker;
+  still read, absent from newer captures. Both are for evaluation only; the
+  flattener reads neither. Old captures lack them.
 - Top level (ARKit): `sheetCondition`, how crumpled the sheet looked while
   scanning (FlattenKit's `SheetCondition`). Up to 10 frames, at least 0.1 s
   apart, are measured on the 640-wide preview and the depth map; the values

@@ -1213,3 +1213,32 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   Not tried on a phone; the app does not build on Linux.
 - **Version 0.3.** The hints changed, so `MARKETING_VERSION` went from 0.2
   to 0.3.
+
+## 2026-12-15: no labels asked in the app
+
+- **Why.** This morning every scan was labelled "flat" in the app, and most
+  were not: the label picker was left as it stood. The user decided: "Rather
+  than collect the labels on the doc manually in the app, I'd rather have the
+  Mac agent fill in the labels by looking at the images. I think it will be
+  more accurate that way." From now on a separate session on the Mac labels
+  each uploaded scan from its photos, in the captures repo's INDEX.
+- **What went.** The label picker (flat, trifold, halffold, curled,
+  wrinkled, other) in Settings → This scan, and Manual mode's Light picker.
+  The Manual summary row under the picker now shows only how the scan is
+  taken: paper, burst or time limit, sweep.
+- **What stayed.** Paper size (the flattener uses it to hold the page's
+  sides), the note (renamed to say it is for what a photo cannot show, e.g.
+  "single overhead light"), "Start by itself", burst, stills, sweep and the
+  other Manual controls, which change how a scan is taken. The app's own
+  `sheetCondition` verdict is measured, not asked, and stays. Test sheets
+  still name the next scan by its step (`sheetB_thirds`), since that is the
+  instruction the tester followed and it keeps the checklist's ticks; the
+  step's label and notes now apply to that one scan and are cleared after.
+- **capture.json.** `label` and `lightLabel` are still read but no longer
+  written (absent rather than a default like "flat", so a default is not
+  mistaken for a fact). A capture with no label is filed as
+  `scan-<source>-<time>`. FlattenKit already read a missing `label` as "";
+  the flattener reads neither field, and the eval tools take labels from
+  the INDEX, not from the app.
+- **Version 0.4.** What the person sees changed, so `MARKETING_VERSION` went
+  from 0.3 to 0.4. Not tried on a phone; the app does not build on Linux.
