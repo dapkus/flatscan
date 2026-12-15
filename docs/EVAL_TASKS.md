@@ -10,9 +10,10 @@ Last updated: 2026-12-14 (latest build at the time: 39; next build adds the crum
 
 Use Manual mode, 28–30 cm, sharing on.
 
-1. **Sweep scans.** Burst 3–4 s, all stills. Hold still half a second, then slide the phone 5 cm sideways over about two seconds.
+1. **Sweep scans.** Burst 3–4 s, all stills. Hold still half a second, then slide the phone 5 cm over about two seconds. **Slide across the folds, not along them** (a letter folded in thirds: slide the way you would read down the page). Folds both ways, or crumpled: slide diagonally.
    - Crumpled sheets A and C, twice each. Sheet B once. One real crumpled receipt.
-   - One of each again, sliding diagonally.
+   - One folded sheet twice more: once sliding along the fold, once across it, so we can measure the difference.
+   - A few folded sheets flipped over (peaks down instead of up).
 2. **Light.** Sheet B folded, sheet C crumpled, and one colour item (below), each under: window light from one side; the room with recessed ceiling lights; one desk lamp; a dim room. Twelve scans. Put the light in the note field.
 3. **Colour.** Two or three things already printed in colour: a magazine page, a flyer, a coloured envelope or pastel form. Scan each flat and well lit, then folded or crumpled. The flat scan is the answer key.
 
