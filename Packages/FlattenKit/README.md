@@ -1,10 +1,16 @@
 # FlattenKit
 
-The math for FlatScan, and the tool that measures Phase 0 captures. Pure Swift,
-no dependencies, no Apple-only imports in the library. It builds and tests on
-Linux and macOS.
+The math for FlatScan: the flattening the phone app runs, the scorers that
+measure it, and `flatscan-analyze`, the command-line tool that analyses and
+scores captures. Pure Swift, no dependencies, no Apple-only imports in the
+library. It builds and tests on Linux and macOS.
 
 Read `docs/SPEC.md`, `docs/PLAN.md` and `docs/CAPTURE_FORMAT.md` first.
+`docs/PLAN.md` says which steps are on in the app and which are off.
+
+There are three targets. `FlattenKit` is the library the app links.
+`FlattenEval` holds the scorers for the printed dot target; it is evaluation
+only and the app does not link it. `flatscan-analyze` is the tool.
 
 ## What is here
 
@@ -18,20 +24,36 @@ Read `docs/SPEC.md`, `docs/PLAN.md` and `docs/CAPTURE_FORMAT.md` first.
 | `Plane.swift` | Least-squares and RANSAC plane fits, residual statistics |
 | `PageRegion.swift` | Which depth pixels are the page: a given rectangle, or the dominant surface near the centre |
 | `PageEdges.swift` | The page's outline from the photo and the depth together: the photo redrawn from straight above the page's plane, line candidates, the four-sided outline, its check in the unfolded page |
-| `FoldModel.swift` | Tier-2 surface (flat panels, parallel creases) and the unfold map both ways |
-| `FoldFit.swift` | Fits that surface to noisy points and chooses the number of panels |
+| `FoldModel.swift` | Flat panels at parallel creases, and the unfold map both ways |
+| `FoldFit.swift`, `SmoothProfile.swift` | Fit that surface to noisy points and choose the number of panels, or a smooth curve across the bend |
 | `Stacking.swift` | Merges a burst into a height field, fine-aligns frames, checks for page motion, noise-against-frames curve |
+| `SheetMesh.swift` | The net: a mesh settled on the depth, then on the photo's print lines and the paper's sides; the app flattens through it |
+| `CreaseWitness.swift`, `CreaseLayer.swift`, `CrossFold.swift` | Creases placed by several witnesses, their shape, and folds across the first set. Off in the app |
+| `ParallaxRelief.swift` | Fine relief from how print shifts between the capture's photos. Off in the app |
 | `Image.swift`, `Flatten.swift` | RGB image, bilinear sampling, PPM, and the flatten-to-image resampler |
+| `Trim.swift` | Trim to the paper's edge, square the page, snap to a common paper size |
+| `Shading.swift`, `SeamLight.swift` | Even the light panel by panel and across fold seams |
+| `EdgeStraighten.swift`, `LinePolish.swift` | Move trimmed sides onto straight lines; straighten leftover wobble by the print's own lines |
+| `Wrinkles.swift` | Report whether fine wrinkles look to be left |
+| `ScanQuality.swift`, `SheetCondition.swift`, `GuidedSweep.swift` | After-scan verdict, flat / bent / crumpled from one frame, and the phone's sweep after the photo (records photos only) |
+| `Ironing.swift` | The arithmetic around the optional UVDoc model; the model itself runs in the app |
+| `TextLayout.swift` | Headings, paragraphs, lists and tables from where read text sits on the page |
 | `Synthetic.swift` | A virtual folded sheet and LiDAR phone, with known answers; the sheet alone, on a desk, or on a notice board among other sheets |
 | `Pipeline.swift` | Steps shared by the report and the app path: load, judge the pose, find the page, bring frames into the page frame |
-| `TargetScore.swift` | The yardstick: finds the dots of the printed target (`docs/target`) in a picture and says how far each lies from where it was printed; the target's geometry; the photo-only baseline |
-| `LineScore.swift` | A second yardstick for any printed page: how straight and how parallel its lines of print are, and how straight its margin |
+| `LightMap.swift` | Luminance of every pixel, and the mean light in a window round each |
+| `LineScore.swift` | A yardstick for any printed page: how straight and how parallel its lines of print are, and how straight its margin |
 | `Analysis.swift` | The whole measurement for one capture, and the report |
 | `FlattenCapture.swift` | `flattenCapture`, the lean path the phone app runs: one capture and one photo in; the flattened picture, the single-plane picture, numbers and warnings out |
+
+`Sources/FlattenEval/TargetScore.swift` is the other yardstick: it finds the dots
+of the printed target (`docs/target`) in a picture and says how far each lies from
+where it was printed; it holds the target's geometry and the photo-only baseline.
 
 `Sources/flatscan-analyze` — the command-line tool.
 
 `Tests/FlattenKitTests` — XCTest suite. Everything runs on synthetic data.
+`EvaluationIsolationTests` fails if the flattening code refers to the test
+sheets or the target.
 
 ## Run the tests
 
@@ -47,7 +69,8 @@ On Linux, or anywhere with Docker:
 docker run --rm -v "$PWD":/pkg -w /pkg swift:6.0-noble swift test
 ```
 
-The suite takes about two minutes in a debug build.
+CI runs it optimized, `swift test -c release -Xswiftc -enable-testing`, which takes
+about two minutes; a debug build takes much longer.
 
 ## Analyze a capture
 
@@ -151,6 +174,10 @@ This calls `flattenCapture` and writes the flattened picture, the single-plane
 picture and `flatten.json`, and prints the time per stage. On Linux a JPEG photo
 cannot be decoded, so a gradient of the same size stands in; that is enough for
 timing.
+
+The tool's defaults are the library's, not the app's: the app also turns on the
+net and asks for 300 dpi. To match it, add `--mesh --dpi 300` (and `--paper
+letter` when the paper is known).
 
 `flattenCapture` looks for the page's edges in the photo, fits the folds to the
 depth readings inside the outline only, and crops both pictures to the page.
@@ -360,12 +387,16 @@ the verdict.
   assumes depth noise is independent from frame to frame. If ARKit smooths
   depth over time, stacking will gain less than shown. The stacking curve in
   the report measures exactly this on real captures.
-- Tier 2 only: one set of parallel creases, at most four panels. A sheet
-  folded both ways, or a curled one, is approximated by panels.
+- The quick pass fits one set of parallel creases, at most four panels, or a
+  smooth curve. The net (`--mesh`) models more, but fine wrinkles are beyond what
+  depth can show. A sheet folded both ways is not handled by default (`--cross`
+  is off).
 - The outer 6 mm of the page region is left out of every fit, because depth
   noise biases the rim. The flattened image extends the outer panels straight
   to cover it.
 - Lens distortion of the still is not corrected.
+- The synthetic sheets are ideal ones. A gain on them has often failed to show on
+  real scans; see the lessons in `docs/PLAN.md`.
 - Depth cannot see a flat page sliding in its own plane, or any page sliding
   along its creases. Fine alignment leaves those directions alone, and the
   page-motion check cannot flag them.

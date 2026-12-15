@@ -38,7 +38,7 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         --crease-opt band=MM,window=MM,gain=X,min=MM,most=MM,blur=MM,move=MM,agree=MM,sides=0|1
       --smooth-gain X   with --lean: use the curve when its fit error is under X times the panels' (default 1: the score decides)
       --flank MM        with --lean: beside a crease the smooth curve keeps sharp, the paper may roll
-                        up to the crease in waves this short (default 15; 0: one smoothing everywhere)
+                        up to the crease in waves this short (default 0: one smoothing everywhere; 15 is a trial value)
       --no-square       with --lean: do not warp the page to a true rectangle
       --no-polish       with --lean: do not straighten the print by its own lines
       --shape NAME      with --synthetic: cone (one corner lifted by --lift-mm, default 40),
