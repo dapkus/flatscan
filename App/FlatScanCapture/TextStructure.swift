@@ -7,12 +7,15 @@ import FlattenKit
 
 extension TextReading {
     /// The page's blocks in reading order.
+    /// Columns and the pages of a spread are read one after another; a word
+    /// broken at a line's end is closed up, its hyphen dropped when the
+    /// phone's word list knows the whole word.
     var layout: TextLayout.Document {
         TextLayout.read(lines.map { line in
             let box = Self.levelBox(line)
             return TextLayout.Piece(text: line.text, x: box.x, y: box.y, width: box.width,
                                     height: box.height, confidence: line.confidence)
-        })
+        }, isWord: TextReader.wordTest())
     }
 
     /// The text with its shape kept, as plain text: paragraphs joined, a
