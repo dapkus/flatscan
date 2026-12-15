@@ -765,7 +765,12 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     // the print's shift between photos says the paper is, and the folds fitted again.
     var parallaxReport: ParallaxReport?
     var reliefField: ReliefField?
-    if options.parallax.enabled, !extraStills.isEmpty, !borrowStillPose {
+    // With the crease layer on and parallax itself off, the photos are still compared
+    // where they can name heights, for the cusps' heights alone (CuspHeight.swift): the
+    // depth points are then left where depth has them.
+    let cuspHeightsOnly = !options.parallax.enabled && options.sheetMesh && options.mesh.crease.enabled && options.mesh.crease.layer
+        && options.mesh.crease.heightsFromPhotos
+    if options.parallax.enabled || cuspHeightsOnly, !extraStills.isEmpty, !borrowStillPose {
         let t = now()
         progress?("comparing the photos")
         let f = max(1, Int((Double(image.width) / Double(max(1, options.parallax.workWidth))).rounded()))
@@ -778,11 +783,25 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             others.append(ParallaxView(gray: GrayImage(e.image, factor: f), k: ke.binned(f), worldToCamera: we))
         }
         let world = cells.points.map { l2w.transformPoint($0) }
-        let made = parallaxRelief(reference: ParallaxView(gray: GrayImage(image, factor: f), k: k.binned(f), worldToCamera: w2c),
-                                  others: others, points: world, options: options.parallax, pixelScale: Double(f),
+        var parallaxOptions = options.parallax
+        if cuspHeightsOnly { parallaxOptions.minBaseline = max(parallaxOptions.minBaseline, parallaxOptions.witnessBaseline) }
+        var made = parallaxRelief(reference: ParallaxView(gray: GrayImage(image, factor: f), k: k.binned(f), worldToCamera: w2c),
+                                  others: others, points: world, options: parallaxOptions, pixelScale: Double(f),
                                   log: { edgeLog.append($0) })
+        if cuspHeightsOnly {
+            // Only the patches are kept, for the cusps; the surface stays depth's.
+            if var field = made.field, field.namesHeights {
+                for q in field.grid.v.indices { field.grid.v[q] = 0 }
+                reliefField = field
+                made.report.reason = "the photos are kept for the height of creases only"
+            } else if made.report.used {
+                made.report.reason = "the photos are too near each other to name a crease's height"
+            }
+            made.report.used = false
+            made.report.changeRmsMM = nil; made.report.changeMaxMM = nil
+        }
         parallaxReport = made.report
-        if let field = made.field {
+        if !cuspHeightsOnly, let field = made.field {
             let movedPoints = world.map { page.frame.toLocal(field.corrected($0)) }
             var foldOptions = opt.fold
             foldOptions.penalty *= options.parallax.fitPenalty
@@ -933,7 +952,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         if n <= 1 { meshOptions.singleReading = true }
         sheet = fitSheetMesh(model: model, page: fp, points: cells.points.map { l2w.transformPoint($0) },
                              weights: cells.weights, reading: reading, still: image, intrinsics: k,
-                             worldToCamera: w2c, shrink: options.edges.shrink, fallOff: fit.fallOff, options: meshOptions)
+                             worldToCamera: w2c, shrink: options.edges.shrink, fallOff: fit.fallOff, relief: reliefField, options: meshOptions)
         if let m = sheet {
             flatPage = m.page
             edgeLog.append(contentsOf: m.log)

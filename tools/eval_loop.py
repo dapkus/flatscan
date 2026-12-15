@@ -40,6 +40,7 @@ SWIFT_IMAGE = "swift:6.0-noble"
 # The app flattens with FlattenOptions.app (FlattenCapture.swift): sheetMesh, 300 dpi, 10 million pixels.
 # These flags say the same to the analyser; change them together.
 APP_FLAGS = ["--lean", "--mesh", "--dpi", "300", "--max-pixels", "10000000"]
+PHOTO_FLAGS = {"--parallax", "--crease-witnesses"}   # analyser flags that need every photo of a capture, not only the best
 BARS = "bars 143.1/190.8"        # the test prints came out at 0.954 size; their scale bars measure this
 LETTER = (279.4, 215.9)
 A_CORNERS = 432
@@ -139,8 +140,10 @@ def pick(cases, which, only):
 
 # ---------------------------------------------------------------- captures, prepared once
 
-def prepare(captures, case, cache):
-    """Unpack a capture for the analyser. On Linux: the best still as PPM, depth as it is.
+def prepare(captures, case, cache, every_photo=False):
+    """Unpack a capture for the analyser. On Linux: the best still as PPM, depth as it is;
+    with `every_photo`, every still (in a cache of its own), for a variant that compares
+    photos: without them `--parallax` is the plain run under another name.
     On a Mac: every still as the phone wrote it (JPEG), so the analyser decodes it with
     ImageIO as the phone does, and `--parallax` has the other photos to compare."""
     dst = os.path.join(cache, case)
@@ -157,17 +160,20 @@ def prepare(captures, case, cache):
         stills = man.get("stills") or []
         best = man.get("bestStillIndex", stills[0]["index"] if stills else 0)
         still = next((s for s in stills if s["index"] == best), stills[0])
-        keep = {s["imageFile"] for s in stills} if MAC else {still["imageFile"]}
+        keep = {s["imageFile"] for s in stills} if MAC or every_photo else {still["imageFile"]}
         for base, name in by_name.items():
             if base.startswith(("depth_", "conf_")) or base in keep:
                 with z.open(name) as src, open(os.path.join(tmp, base), "wb") as out:
                     shutil.copyfileobj(src, out)
     if not MAC:
-        jpg = os.path.join(tmp, still["imageFile"])
-        ppm = os.path.splitext(still["imageFile"])[0] + ".ppm"
-        Image.open(jpg).convert("RGB").save(os.path.join(tmp, ppm))
-        os.remove(jpg)
-        still["imageFile"] = ppm
+        for s in (stills if every_photo else [still]):
+            jpg = os.path.join(tmp, s["imageFile"])
+            if not os.path.exists(jpg):
+                continue
+            ppm = os.path.splitext(s["imageFile"])[0] + ".ppm"
+            Image.open(jpg).convert("RGB").save(os.path.join(tmp, ppm))
+            os.remove(jpg)
+            s["imageFile"] = ppm
     else:
         man["stills"] = [s for s in stills if s["imageFile"] in keep]
     man["evalStillIndex"] = still["index"]
@@ -735,7 +741,10 @@ def main():
 
     t1 = time.time()
     with cf.ThreadPoolExecutor(a.jobs) as ex:
-        folders = dict(zip(cases, ex.map(lambda c: prepare(captures, c, os.path.join(out, "cache-jpeg" if MAC else "cache")), cases)))
+        # On Linux a variant that uses the capture's other photos gets them all; every other
+        # run keeps the one-photo cache, so its results stay what they were.
+        every = not MAC and any(v in PHOTO_FLAGS for v in variant)
+        folders = dict(zip(cases, ex.map(lambda c: prepare(captures, c, os.path.join(out, "cache-jpeg" if MAC else "cache-photos" if every else "cache"), every), cases)))
     prep_s = time.time() - t1
     jobs = [dict(case=c, info=cases[c], folder=folders[c], binary=binary,
                  rundir=os.path.join(out, "runs", run, c), variant=variant, captures=captures,

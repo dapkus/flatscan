@@ -332,6 +332,8 @@ public struct SheetMesh: Equatable {
     /// coordinates below are the paper's own, which is longer than the net across each
     /// crease; with none, the paper is the net.
     public var creases: [SheetCrease] = []
+    /// Added to the creases' height everywhere (see `measureCreases`), meters.
+    var creaseLevel = 0.0
     var cr: Double
     var sr: Double
 
@@ -1721,7 +1723,7 @@ struct SheetMeshFit {
 /// placed consistently with them (for what lies beyond the outline).
 func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Double]?, reading: DepthReading?,
                   still: RGB8Image, intrinsics k: Intrinsics, worldToCamera w2c: Mat4, shrink: Double,
-                  fallOff: [EdgeFallOff] = [], options o: SheetMeshOptions) -> SheetMeshFit? {
+                  fallOff: [EdgeFallOff] = [], relief: ReliefField? = nil, options o: SheetMeshOptions) -> SheetMeshFit? {
     let t0 = ProcessInfo.processInfo.systemUptime
     var log: [String] = []
     guard points.count >= 200 else { return nil }
@@ -1981,6 +1983,22 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     if o.lines || (o.sides && canGrow) {
         let tPhoto = ProcessInfo.processInfo.systemUptime
         let eye = w2c.inverseRigid.t
+        // One owner of a fold's relief (CuspHeight.swift): where a cusp is laid, what
+        // the photos' smooth sheet of corrections added to the depth points within the
+        // cusp's reach is taken back out, so the fold's relief is not counted twice.
+        var unreleased: [Vec3]?
+        func releaseRelief() {
+            guard let rel = relief else { return }
+            if unreleased == nil { unreleased = data.map { $0.p } }
+            guard let was = unreleased, was.count == data.count else { return }
+            var n = 0, most = 0.0
+            for q in data.indices where !data[q].grown {
+                let r = rel.released(was[q], sp: data[q].sp, tp: data[q].tp, mesh: mesh)
+                data[q].p = r.p
+                if r.back != 0 { n += 1; most = max(most, abs(r.back)) }
+            }
+            if most > 0 { log.append(String(format: "creases: within the cusps' reach the photos' sheet of corrections is taken back out of %d depth points (%.1f mm at most): the fold's relief there is the cusp's alone", n, most * 1000)) }
+        }
         var passes = max(1, o.traces), pass = -1
         while pass + 1 < passes {
             pass += 1
@@ -2048,20 +2066,55 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             var creaseLifted = false
             if o.crease.enabled, o.crease.layer {
                 if cuspLook == 0 {
-                    let found = findCusps(mesh: mesh, bounds: netPage.bounds, guides: guides, options: o.crease)
+                    var found = findCusps(mesh: mesh, bounds: netPage.bounds, guides: guides, options: o.crease)
                     log += found.log
+                    if let rel = relief, rel.namesHeights {
+                        // And those only the photos show.
+                        let more = findCuspsByParallax(mesh: mesh, bounds: netPage.bounds, patches: rel.patches, known: found.creases, options: o.crease)
+                        log += more.log
+                        for c in more.creases {
+                            found.creases.append(c)
+                            var report = CreaseWitnessReport(index: found.creases.count, depthAtMM: -1,
+                                                             atMM: (((abs(c.alongT) > abs(c.alongS) ? c.sp - netPage.bounds.sMin : c.tp - netPage.bounds.tMin)) * 1e4).rounded() / 10,
+                                                             votes: [], placedBy: ["parallax"])
+                            report.applied = true
+                            found.reports.append(report)
+                        }
+                    }
                     if !found.creases.isEmpty {
                         mesh.creases = found.creases
-                        mesh.measureCreases()
+                        mesh.measureCreases(keepMean: o.crease.keepMean, netTurn: o.crease.netTurn, mostStretch: o.crease.mostStretch)
                         cuspReports = found.reports
                         page = paperPage(netPage, mesh: mesh)
                         passes = max(passes, min(o.reliefPasses, pass + 2))
+                        releaseRelief()
                     }
                     cuspLook = 1
                 } else if cuspLook == 1, !mesh.creases.isEmpty {
-                    let said = refineCusps(mesh: &mesh, bounds: netPage.bounds, guides: guides, options: o.crease)
-                    log += said
-                    if !said.isEmpty { mesh.measureCreases(); page = paperPage(netPage, mesh: mesh) }
+                    if let rel = relief, rel.namesHeights {
+                        // The photos name the height: theirs is taken, not the kinks'.
+                        let said = measureCuspsByParallax(mesh: &mesh, patches: rel.patches, options: o.crease)
+                        log += said.log
+                        if said.changed {
+                            mesh.measureCreases(keepMean: o.crease.keepMean, netTurn: o.crease.netTurn, mostStretch: o.crease.mostStretch); page = paperPage(netPage, mesh: mesh)
+                            cuspReports = cuspReports.map { reports in
+                                said.kept.compactMap { k -> CreaseWitnessReport? in
+                                    guard k.was < reports.count else { return nil }
+                                    var r = reports[k.was]
+                                    if let f = k.read {
+                                        r.votes.append(CreaseVote(witness: "parallax", offsetMM: 0, sigmaMM: (f.sigma * 1e5).rounded() / 100, strength: (f.gain * 1000).rounded() / 1000))
+                                        r.reachMM = (f.reachOther * 1e4).rounded() / 10
+                                    }
+                                    return r
+                                }
+                            }
+                            releaseRelief()
+                        }
+                    } else {
+                        let said = refineCusps(mesh: &mesh, bounds: netPage.bounds, guides: guides, options: o.crease)
+                        log += said
+                        if !said.isEmpty { mesh.measureCreases(keepMean: o.crease.keepMean, netTurn: o.crease.netTurn, mostStretch: o.crease.mostStretch); page = paperPage(netPage, mesh: mesh) }
+                    }
                     cuspLook = 2
                 }
             }
@@ -2133,7 +2186,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                     plain.sideRelief = false
                     guard var fit = fitSheetMesh(model: model, page: page, points: points, weights: weights, reading: reading,
                                                  still: still, intrinsics: k, worldToCamera: w2c, shrink: shrink,
-                                                 fallOff: fallOff, options: plain) else { return nil }
+                                                 fallOff: fallOff, relief: relief, options: plain) else { return nil }
                     fit.log.insert(String(format: "mesh: the paper's sides still bend as over %.1f mm after the net was moved %.1f mm for them: they are not read as paper the depth missed, and the net is fitted without them",
                                           abs(found.relief.height) * 1000, abs(was) * 1000), at: 0)
                     fit.summary.seconds = ((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded() / 1000
@@ -2170,7 +2223,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             }
             // The net has moved under the cusps: their paper is measured on it again.
             if !mesh.creases.isEmpty {
-                mesh.measureCreases()
+                mesh.measureCreases(keepMean: o.crease.keepMean, netTurn: o.crease.netTurn, mostStretch: o.crease.mostStretch)
                 page = paperPage(netPage, mesh: mesh)
                 for c in mesh.creases { log.append(String(format: "creases: on the net as it lies the cusp holds %.1f mm more paper than the net under it", c.extra(v: 0) * 1000)) }
             }
@@ -2315,6 +2368,30 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
         summary.grownNetAboveEndMM = netAboveGrown().map { r2($0 * 1000) }
     } else if o.lines || o.sides {
         summary.printLines = 0; summary.printPoints = 0
+    }
+    // The print is the judge of a cusp. Paper laid at a crease moves the print about it;
+    // if the height is right, lines of print come out as straight as they were or
+    // straighter, and where it is too much they are bent or pulled apart (a gap opened
+    // in a table, a row squeezed). So the sheet is also fitted with no cusps, and the
+    // cusps are kept only if the print is then no less straight than without them.
+    if !mesh.creases.isEmpty, o.crease.printJudges, let with = summary.printEndRmsMM {
+        var plain = o
+        plain.crease.enabled = false
+        // One owner of a fold's relief: where the photos' sheet of corrections has
+        // already moved the depth points, the fold is held once. A cusp takes it over
+        // only if the print is then straighter, not merely no worse.
+        let owned = relief?.moves ?? false
+        let slack = owned ? 0 : o.crease.printSlack, slackMM = owned ? 0 : o.crease.printSlackMM
+        if let other = fitSheetMesh(model: model, page: netPage, points: points, weights: weights, reading: reading, still: still, intrinsics: k,
+                                    worldToCamera: w2c, shrink: shrink, fallOff: fallOff, relief: relief, options: plain),
+           let without = other.summary.printEndRmsMM, with > without * (1 + slack) + slackMM {
+            var fit = other
+            fit.log = log.filter { $0.hasPrefix("creases:") } + [String(format: "creases: with the cusps laid the lines of print are %.2f mm off straight, without them %.2f mm: the print does not bear the cusps out, and they are not laid", with, without)] + other.log
+            fit.summary.seconds = ((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded() / 1000
+            return fit
+        } else {
+            log.append(String(format: "creases: with the cusps laid the lines of print are %.2f mm off straight: no less straight than without them, and the cusps stay", with))
+        }
     }
     return SheetMeshFit(mesh: mesh, page: newPage, summary: summary, log: log, crossCreases: creaseT)
 }

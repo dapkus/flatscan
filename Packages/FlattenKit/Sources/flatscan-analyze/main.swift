@@ -364,6 +364,19 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "each": fo.mesh.crease.cuspEachSide = v
                 case "cuspmin": fo.mesh.crease.cuspMinHeight = v / 1000
                 case "every": fo.mesh.crease.cuspEvery = v / 1000
+                case "explain": fo.mesh.crease.explain = v != 0
+                case "mean": fo.mesh.crease.keepMean = v != 0
+                case "turn": fo.mesh.crease.netTurn = v
+                case "judge": fo.mesh.crease.printJudges = v != 0
+                case "stretch": fo.mesh.crease.mostStretch = v
+                case "square": fo.mesh.crease.squareTilt = v
+                case "bow": fo.mesh.crease.overBow = v
+                case "prior": fo.mesh.crease.kinkShapePrior = v != 0
+                case "perheight": fo.mesh.crease.reachPerHeight = v
+                case "mostkink": fo.mesh.crease.mostKinkHeight = v / 1000
+                case "photos": fo.mesh.crease.heightsFromPhotos = v != 0
+                case "pz": fo.mesh.crease.cuspParallaxZ = v
+                case "pleast": fo.mesh.crease.cuspParallaxLeast = v / 1000
                 default: fail("--crease-opt: unknown \(kv[0])")
                 }
             }
@@ -383,8 +396,10 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         }
         if flags["--crease-shadows"] != nil { fo.creaseShadows.enabled = true }
         var extraStills: [ExtraStill] = []
-        if flags["--parallax"] != nil {
-            fo.parallax.enabled = true
+        if flags["--parallax"] != nil { fo.parallax.enabled = true }
+        // The other photos: for parallax relief, and with the crease layer on for the
+        // height of creases (which needs them further apart).
+        if fo.parallax.enabled || (fo.sheetMesh && fo.mesh.crease.enabled && fo.mesh.crease.layer && fo.mesh.crease.heightsFromPhotos) {
             for other in capture.manifest.stills where other.index != index {
                 if let im = ImageFiles.load(folder.appendingPathComponent(other.imageFile)) {
                     extraStills.append(ExtraStill(record: other, image: im))
