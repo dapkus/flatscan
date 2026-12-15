@@ -13,6 +13,13 @@ runs it on each capture as the app does (best still, net flattening, 300 dpi,
 10 megapixel cap, default shading), scores the flattened page, and prints a
 table by page condition. See docs/EVAL_LOOP.md for what each number means.
 
+On a Mac it builds natively (no docker) and also reads each page with the
+app's own text reader (App/FlatScanCapture/TextReader.swift, built for Mac
+Catalyst as tools/app_reader): columns vcer and vkey, and vcer0, the same
+reader with the skipped-line read-back turned off. Tesseract's columns (cer,
+key) are filled only where tesseract is installed. Mac and Linux builds of
+the analyser are kept apart, so their results never mix in one cache.
+
 The captures are private: they live in another repository and are passed with
 --captures. Results go to --out (outside this repository by default). Nothing
 here is linked into the app or FlattenKit; the tool knows the test sheets, the
@@ -23,8 +30,12 @@ import subprocess, sys, time, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-DEFAULT_OUT = "/tmp/claude-0/s/729248745133/scratchpad/evalloop"
-SCORER = 4                       # bump when the scoring changes, so old cached scores are not reused
+DEFAULT_OUT = (os.path.expanduser("~/Library/Caches/flatscan-evalloop") if sys.platform == "darwin"
+               else "/tmp/claude-0/s/729248745133/scratchpad/evalloop")
+MAC = sys.platform == "darwin"
+APP_READER_SOURCES = ["App/FlatScanCapture/TextReader.swift", "App/FlatScanCapture/PageTurnGeometry.swift",
+                      "App/FlatScanCapture/LineRecovery.swift", "tools/app_reader/main.swift"]
+SCORER = 6                       # bump when the scoring changes, so old cached scores are not reused
 SWIFT_IMAGE = "swift:6.0-noble"
 APP_FLAGS = ["--lean", "--mesh", "--dpi", "300", "--max-pixels", "10000000"]
 BARS = "bars 143.1/190.8"        # the test prints came out at 0.954 size; their scale bars measure this
@@ -49,8 +60,9 @@ QUICK = "141413 142125 142630 143058 143550 144735 144808 083115 083612 084054".
 
 # name, unit, lower is better, floor below which a change is "no change"
 GEOMETRY = [("sim", 0.03), ("hom", 0.03), ("local30", 0.03), ("p95", 0.06)]
-COLUMNS = ["sim", "hom", "local30", "p95", "found", "cer", "key", "bend", "sec"]
-LOWER_BETTER = {"sim", "hom", "local30", "p95", "cer", "bend", "sec"}
+COLUMNS = ["sim", "hom", "local30", "p95", "found", "cer", "key", "vcer", "vcer0", "vkey", "bend", "sec"]
+LOWER_BETTER = {"sim", "hom", "local30", "p95", "cer", "vcer", "vcer0", "bend", "sec"}
+READING = ("cer", "key", "vcer", "vcer0", "vkey")      # numbers with a spread over five readings
 
 
 def sh(cmd, **kw):
@@ -172,6 +184,8 @@ def kit_hash(repo):
 
 def build(repo, out, rebuild=False):
     key = kit_hash(repo)
+    if MAC:
+        return build_native(repo, out, key, rebuild)
     bindir = os.path.join(out, "bin", key)
     binary = os.path.join(bindir, "flatscan-analyze")
     if os.path.exists(binary) and not rebuild:
@@ -199,6 +213,50 @@ def build(repo, out, rebuild=False):
     return binary, key, time.time() - t
 
 
+def build_native(repo, out, key, rebuild):
+    """macOS: swift build in place of docker. The binary is kept apart from Linux ones (key-mac)."""
+    bindir = os.path.join(out, "bin", key + "-mac")
+    binary = os.path.join(bindir, "flatscan-analyze")
+    if os.path.exists(binary) and not rebuild:
+        return binary, key, 0.0
+    os.makedirs(bindir, exist_ok=True)
+    t = time.time()
+    with open(os.path.join(out, "build.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if os.path.exists(binary) and not rebuild:
+            return binary, key, 0.0
+        print(f"building the analyser ({key}, macOS) ...", file=sys.stderr, flush=True)
+        scratch = os.path.join(out, "build-mac")
+        r = sh(["swift", "build", "-c", "release", "--package-path", os.path.join(repo, "Packages", "FlattenKit"),
+                "--scratch-path", scratch, "--product", "flatscan-analyze"])
+        built = os.path.join(scratch, "release", "flatscan-analyze")
+        if r.returncode != 0 or not os.path.exists(built):
+            sys.exit("the analyser did not build:\n" + r.stdout[-4000:] + r.stderr[-2000:])
+        shutil.copy2(built, binary + ".new")
+        os.replace(binary + ".new", binary)
+    return binary, key, time.time() - t
+
+
+def build_app_reader(repo, out):
+    """macOS: the app's TextReader as a command, built for Mac Catalyst (it imports UIKit)."""
+    srcs = [os.path.join(repo, f) for f in APP_READER_SOURCES]
+    key = sha(*srcs)[:12]
+    binary = os.path.join(out, "bin", "app_reader-" + key)
+    if os.path.exists(binary):
+        return binary, key
+    sdk = sh(["xcrun", "--sdk", "macosx", "--show-sdk-path"]).stdout.strip()
+    ios = os.path.join(sdk, "System", "iOSSupport")
+    print(f"building the app's text reader ({key}) ...", file=sys.stderr, flush=True)
+    r = sh(["xcrun", "swiftc", "-O", "-sdk", sdk, "-target", "arm64-apple-ios17.0-macabi",
+            "-Fsystem", os.path.join(ios, "System", "Library", "Frameworks"),
+            "-I", os.path.join(ios, "usr", "lib", "swift"), "-L", os.path.join(ios, "usr", "lib", "swift"),
+            *srcs, "-o", binary + ".new"])
+    if r.returncode != 0:
+        sys.exit("the app's text reader did not build:\n" + (r.stdout + r.stderr)[-4000:])
+    os.replace(binary + ".new", binary)
+    return binary, key
+
+
 # ---------------------------------------------------------------- one case: run, then score
 
 def run_case(job):
@@ -209,7 +267,7 @@ def run_case(job):
         return {"case": job["case"], **job["info"], "flags": ["tool-error"], "error": f"{type(e).__name__}: {e}"}
 
 
-def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stamp):
+def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stamp, reader=None):
     os.makedirs(rundir, exist_ok=True)
     saved = os.path.join(rundir, "result.json")
     if not fresh and os.path.exists(saved):
@@ -219,7 +277,7 @@ def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stam
             return row
     row = {"case": case, **info, "flags": [], "stamp": stamp}
     still = json.load(open(os.path.join(folder, "capture.json"))).get("evalStillIndex", 0)
-    for f in ("flatten.json", "flattened.ppm", "plain.ppm"):
+    for f in ("flatten.json", "flattened.ppm", "plain.ppm", "flattened.png", "plain.png"):
         if os.path.exists(os.path.join(rundir, f)):
             os.remove(os.path.join(rundir, f))
     t = time.time()
@@ -231,6 +289,8 @@ def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stam
     row["wall_flatten"] = round(time.time() - t, 1)
     open(os.path.join(rundir, "log.txt"), "w").write(log)
     picture = os.path.join(rundir, "flattened.ppm")
+    if not os.path.exists(picture):                          # the Mac build writes PNG
+        picture = os.path.join(rundir, "flattened.png")
     summary = os.path.join(rundir, "flatten.json")
     if code != 0 or not os.path.exists(picture) or not os.path.exists(summary):
         row["flags"].append("crashed" if code != 0 else "no-picture")
@@ -269,7 +329,12 @@ def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stam
             truth = os.path.join(captures, "targets", "v2", "sheetB-text.txt")
         elif info["sheet"] == "mail":
             truth = os.path.join(captures, "experiments", "ocr", "truth", case + ".txt")
-        score_reading(row, picture, truth)
+        if shutil.which("tesseract"):
+            score_reading(row, picture, truth)
+        if reader and info["sheet"] == "D":
+            score_sheet_d(row, picture, reader)
+        elif reader:
+            score_app_reading(row, picture, truth, reader, rundir)
         score_lines(row, picture, dpi, binary, rundir)
     row["wall_score"] = round(time.time() - t, 1)
 
@@ -277,7 +342,7 @@ def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stam
     from PIL import Image
     Image.MAX_IMAGE_PIXELS = None
     Image.open(picture).convert("RGB").save(os.path.join(rundir, "flattened.jpg"), quality=90)
-    for f in ("flattened.ppm", "plain.ppm"):
+    for f in ("flattened.ppm", "plain.ppm", "flattened.png", "plain.png"):
         if os.path.exists(os.path.join(rundir, f)):
             os.remove(os.path.join(rundir, f))
     json.dump(row, open(saved, "w"), indent=1)
@@ -312,6 +377,71 @@ def score_geometry(row, picture, dpi, sheet, captures, rundir):
         row["flow_kept"] = g.get("flow_kept")
     if row.get("scale") and abs(row["scale"] - 1) > 0.02:
         row["flags"].append(f"scale-{row['scale']:.3f}")
+
+
+def score_app_reading(row, picture, truth_path, reader, rundir):
+    """Mac: the app's own reader (Apple Vision, as TextReader runs it), five readings from 1.0x down
+    to 0.8x as for Tesseract; with the skipped-line read-back (vcer, vkey) and without it (vcer0).
+    The first reading picks the way up; the rest keep it, so all ten are read the same way up."""
+    sys.path.insert(0, HERE)
+    import read_score as rs
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = None
+    truth = None
+    if truth_path and os.path.exists(truth_path):
+        truth = [rs.ns(l) for l in open(truth_path, encoding="utf-8") if rs.ns(l) and not l.startswith("#")]
+    image = Image.open(picture).convert("RGB")
+    tmp = os.path.join(rundir, "reading.png")
+    turns, added, secs = None, [], []
+    reads = {"": [], "0": []}
+    n = 5
+    for i in range(n):
+        f = 1.0 - 0.2 * i / (n - 1)
+        im = image if f == 1.0 else image.resize((round(image.width * f), round(image.height * f)), Image.LANCZOS)
+        im.save(tmp)
+        for tag, flags in (("", []), ("0", ["--no-recovery"])):
+            r = sh([reader, tmp, *flags] + (["--turns", str(turns)] if turns is not None else []), timeout=600)
+            if r.returncode != 0:
+                raise RuntimeError("app reader: " + (r.stderr or "failed")[-200:])
+            d = json.loads(r.stdout)
+            if turns is None:
+                turns = d["turns"]
+            words = [(w, 100 * l["confidence"], k) for k, l in enumerate(d["lines"]) for w in l["text"].split()]
+            reads[tag].append(rs.score(words, truth))
+            if tag == "":
+                added.append(d["recovered"]); secs.append(d["seconds"])
+    os.remove(tmp)
+    row["vturns"] = turns
+    row["vadded"] = round(sum(added) / n, 1)
+    row["vsec"] = round(sum(secs) / n, 2)
+    for tag, names in (("", {"cer": "vcer", "key": "vkey", "good": "vgood"}), ("0", {"cer": "vcer0"})):
+        rd = reads[tag]
+        for k, name in names.items():
+            if k not in rd[0]:
+                continue
+            vals = [r.get(k, rd[0][k]) for r in rd]
+            mean = sum(vals) / n
+            row[name] = round(mean, 2)
+            row[name + "_noise"] = round((sum((v - mean) ** 2 for v in vals) / n) ** 0.5, 2)
+    if row.get("vcer", 0) > 10:
+        row["flags"].append("vcer>10")
+
+
+def score_sheet_d(row, picture, reader):
+    """Sheet D with the app's reader (tools/sheets/score_d.py). Its figures stay in row["d"], apart from
+    sheets B and mail (vcer, vkey), because the sheet mixes 4 pt type and 15 % ink with ordinary print."""
+    sys.path.insert(0, os.path.join(HERE, "sheets"))
+    import score_d
+    layout = json.load(open(os.path.join(REPO, "docs", "target", "v2", "layout-sheetD.json")))
+    r = score_d.score(picture, layout, reader)
+    row["d"] = {"misread": r["sheet"]["misread_pct"], "numbers": r["sheet"]["numbers_pct"],
+                "helvetica_pt": (r.get("helvetica") or {}).get("smallest_pt"),
+                "courier_pt": (r.get("courier") or {}).get("smallest_pt"),
+                "faintest_ink": (r.get("faint") or {}).get("faintest_ink"),
+                "receipt": (r.get("receipt") or {}).get("misread_pct"),
+                "wedge_apart": (r.get("wedge") or {}).get("distinct_of_10"),
+                "ramp_falling": (r.get("ramp") or {}).get("falling_share"),
+                "placed_by": r.get("placed_by_lines")}
 
 
 def score_reading(row, picture, truth_path):
@@ -367,7 +497,7 @@ def fmt(name, v):
         return ""
     if name == "found":
         return f"{v:.0f}"
-    if name == "key":
+    if name in ("key", "vkey"):
         return f"{v:.0f}"
     if name == "sec":
         return f"{v:.1f}"
@@ -385,9 +515,9 @@ def threshold(name, a, b):
         return 4
     if name == "sec":
         return max(1.0, 0.25 * max(a.get("sec") or 0, b.get("sec") or 0))
-    if name in ("cer", "key"):
+    if name in READING:
         se = math.hypot(a.get(name + "_noise", 0), b.get(name + "_noise", 0)) / math.sqrt(5)
-        return max(0.3 if name == "cer" else 1.5, 2 * se)
+        return max(1.5 if name.endswith("key") else 0.3, 2 * se)
     return 0
 
 
@@ -402,7 +532,7 @@ def delta(name, new, old):
     if name == "sec":                 # shown, never judged: the machine's load moves it
         return f"{d:+.1f}", 0
     better = (d < 0) == (name in LOWER_BETTER)
-    digits = 0 if name in ("found", "key") else 2
+    digits = 0 if name in ("found", "key", "vkey") else 2
     return f"{d:+.{digits}f}{'✓' if better else '✗'}", 1 if better else -1
 
 
@@ -422,17 +552,17 @@ def group_stats(rows, base=None):
             continue
         out[name] = sum(r[name] for r in have) / len(have)
         out[name + "_n"] = len(have)
-        if name in ("cer", "key"):
+        if name in READING:
             out[name + "_noise"] = math.sqrt(sum(r.get(name + "_noise", 0) ** 2 for r in have)) / len(have)
         if base is not None:
             out[name + "_base"] = sum(base[r["case"]][name] for r in have) / len(have)
-            if name in ("cer", "key"):
+            if name in READING:
                 out[name + "_base_noise"] = math.sqrt(sum(base[r["case"]].get(name + "_noise", 0) ** 2 for r in have)) / len(have)
     return out
 
 
 def hard_flags(r):
-    return [f for f in r.get("flags", []) if f not in ("cer>10",)]
+    return [f for f in r.get("flags", []) if f not in ("cer>10", "vcer>10")]
 
 
 def mean_delta(name, st):
@@ -440,9 +570,9 @@ def mean_delta(name, st):
         return "", None
     new = {name: st[name], name + "_noise": st.get(name + "_noise", 0), "sec": st.get("sec")}
     old = {name: st[name + "_base"], name + "_noise": st.get(name + "_base_noise", 0), "sec": st.get("sec_base")}
-    if name in ("cer", "key"):                      # the mean of several pages is steadier than one page
+    if name in READING:                             # the mean of several pages is steadier than one page
         d = st[name] - st[name + "_base"]
-        th = max(0.15 if name == "cer" else 0.8, 2 * math.hypot(new[name + "_noise"], old[name + "_noise"]) / math.sqrt(5))
+        th = max(0.8 if name.endswith("key") else 0.15, 2 * math.hypot(new[name + "_noise"], old[name + "_noise"]) / math.sqrt(5))
         if abs(d) <= th:
             return "·", 0
         better = (d < 0) == (name in LOWER_BETTER)
@@ -452,8 +582,11 @@ def mean_delta(name, st):
 
 def table(results, base, show_cases=True):
     lines = []
-    W = {"sim": 7, "hom": 7, "local30": 8, "p95": 7, "found": 6, "cer": 12, "key": 5, "bend": 7, "sec": 6}
-    head = f"{'case':<8}{'sh':<5}" + "".join(f"{c:>{W[c]}}" for c in COLUMNS) + "  page / flags"
+    W = {"sim": 7, "hom": 7, "local30": 8, "p95": 7, "found": 6, "cer": 12, "key": 5, "vcer": 12, "vcer0": 12,
+         "vkey": 5, "bend": 7, "sec": 6}
+    shown = [c for c in COLUMNS if any(r.get(c) is not None for r in results.values())
+             or any(r.get(c) is not None for r in (base or {}).values())]
+    head = f"{'case':<8}{'sh':<5}" + "".join(f"{c:>{W[c]}}" for c in shown) + "  page / flags"
     tally = {1: 0, -1: 0, 0: 0}
     headlines = []
     for group in GROUPS:
@@ -463,20 +596,24 @@ def table(results, base, show_cases=True):
         lines += ["", f"== {group} ({len(rows)}) ==", head]
         for r in rows:
             cells = ""
-            for c in COLUMNS:
+            for c in shown:
                 t = fmt(c, r.get(c))
-                if c == "cer" and r.get("cer") is not None:
-                    t += f"±{r.get('cer_noise', 0):.1f}"
+                if c in ("cer", "vcer", "vcer0") and r.get(c) is not None:
+                    t += f"±{r.get(c + '_noise', 0):.1f}"
                 cells += f"{t:>{W[c]}}"
             extra = page_text(r)
+            if r.get("d"):
+                d = r["d"]
+                extra += (f"  D: misread {d['misread']:.1f} %, smallest {d['helvetica_pt']}/{d['courier_pt']} pt,"
+                          f" faintest ink {d['faintest_ink']}, receipt {d['receipt']} %, wedge {d['wedge_apart']}/10")
             if r.get("flags"):
                 extra += "  " + " ".join(r["flags"]).upper()
             if show_cases:
                 lines.append(f"{r['case'][-6:]:<8}{r['sheet']:<5}{cells}  {extra}")
             b = (base or {}).get(r["case"])
             if b:
-                ds = [delta(c, r, b) for c in COLUMNS]
-                verdicts = [v for (_, v), c in zip(ds, COLUMNS) if v is not None and c != "sec"]
+                ds = [delta(c, r, b) for c in shown]
+                verdicts = [v for (_, v), c in zip(ds, shown) if v is not None and c != "sec"]
                 v = -1 if -1 in verdicts else 1 if 1 in verdicts else 0
                 was, now = set(hard_flags(b)), set(hard_flags(r))
                 if now - was:
@@ -488,26 +625,33 @@ def table(results, base, show_cases=True):
                     note = ""
                     if was != now:
                         note = "  flags were: " + (" ".join(sorted(was)).upper() or "none")
-                    lines.append(f"{'  vs base':<13}" + "".join(f"{t:>{W[c]}}" for (t, _), c in zip(ds, COLUMNS)) + note)
+                    lines.append(f"{'  vs base':<13}" + "".join(f"{t:>{W[c]}}" for (t, _), c in zip(ds, shown)) + note)
         st = group_stats(rows)
-        lines.append(f"{'mean':<13}" + "".join(f"{fmt(c, st.get(c)):>{W[c]}}" for c in COLUMNS)
+        lines.append(f"{'mean':<13}" + "".join(f"{fmt(c, st.get(c)):>{W[c]}}" for c in shown)
                      + f"  {st['flagged']} of {st['cases']} flagged")
         parts = []
         if "sim" in st:
             parts.append(f"placement {st['sim']:.2f} mm, local {st['local30']:.2f} mm ({st['sim_n']} sheets)")
         if "cer" in st:
             parts.append(f"reading errors {st['cer']:.1f} %, numbers read {st.get('key', float('nan')):.0f} % ({st['cer_n']} pages)")
+        if "vcer" in st:
+            parts.append(f"app reader errors {st['vcer']:.1f} % ({st.get('vcer0', float('nan')):.1f} % without read-back), "
+                         f"numbers read {st.get('vkey', float('nan')):.0f} % ({st['vcer_n']} pages)")
+        ds = [r["d"] for r in rows if r.get("d") and r["d"].get("misread") is not None]
+        if ds:
+            parts.append(f"sheet D misread {sum(d['misread'] for d in ds) / len(ds):.1f} %, wedge "
+                         f"{sum(d['wedge_apart'] or 0 for d in ds) / len(ds):.1f}/10 apart ({len(ds)} pages)")
         if "bend" in st:
             parts.append(f"lines bend {st['bend']:.2f} mm")
         parts.append(f"{st['flagged']} of {st['cases']} flagged")
         hl = f"{group}: " + "; ".join(parts)
         if base:
             sb = group_stats(rows, base)
-            md = [mean_delta(c, sb) for c in COLUMNS]
+            md = [mean_delta(c, sb) for c in shown]
             if any(t for t, _ in md):
-                lines.append(f"{'  vs base':<13}" + "".join(f"{t:>{W[c]}}" for (t, _), c in zip(md, COLUMNS))
+                lines.append(f"{'  vs base':<13}" + "".join(f"{t:>{W[c]}}" for (t, _), c in zip(md, shown))
                              + f"  (over the cases both have)")
-            ch = [f"{c} {t}" for (t, v), c in zip(md, COLUMNS) if v]
+            ch = [f"{c} {t}" for (t, v), c in zip(md, shown) if v]
             hl += "  | vs base: " + (", ".join(ch) if ch else "no change")
         headlines.append(hl)
     lines += ["", "HEADLINES"] + ["  " + h for h in headlines]
@@ -518,8 +662,9 @@ def table(results, base, show_cases=True):
 
 
 LEGEND = """sim/hom/local30/p95: mm that printed points sit from where they belong (whole page; after allowing
-a tilt; within 30 mm; worst 5 %). found: corners read on sheet A, of 432. cer: % of characters misread,
-± spread of five readings. key: % of numbers read exactly. bend: mm RMS that text lines bend.
+a tilt; within 30 mm; worst 5 %). found: corners read on sheet A, of 432. cer: % of characters misread
+by Tesseract, ± spread of five readings. key: % of numbers read exactly. vcer, vkey (Mac): the same by the
+app's own reader; vcer0: that reader with the skipped-line read-back off. bend: mm RMS that text lines bend.
 sec: analyser's own time. page: the outline found, and the paper size it was snapped to."""
 
 
@@ -537,6 +682,7 @@ def main():
     ap.add_argument("--fresh", action="store_true", help="do not reuse cached runs of this build")
     ap.add_argument("--rebuild", action="store_true")
     ap.add_argument("--summary", action="store_true", help="group means and headlines only")
+    ap.add_argument("--no-app-reader", action="store_true", help="on a Mac, skip the app's own reader")
     a = ap.parse_args()
 
     t0 = time.time()
@@ -556,10 +702,12 @@ def main():
     if not cases:
         sys.exit("no cases")
     binary, key, build_s = build(os.path.abspath(a.repo), out, a.rebuild)
+    reader, reader_key = build_app_reader(os.path.abspath(a.repo), out) if MAC and not a.no_app_reader else (None, "-")
     variant = shlex.split(a.variant)
     slug = re.sub(r"[^A-Za-z0-9]+", "_", a.variant).strip("_")
-    run = key + ("-" + slug[:60] + "-" + hashlib.sha1(a.variant.encode()).hexdigest()[:6] if variant else "")
-    stamp = f"{SCORER}:{key}:{a.variant}:" + sha(os.path.join(captures, "tools", "eval_v2.py"),
+    run = key + ("-mac" if MAC else "") + ("-" + slug[:60] + "-" + hashlib.sha1(a.variant.encode()).hexdigest()[:6] if variant else "")
+    stamp = f"{SCORER}:{key}:{a.variant}:{reader_key}:{'mac' if MAC else 'linux'}:" + sha(os.path.join(captures, "tools", "eval_v2.py"),
+                                                 os.path.join(HERE, "sheets", "score_d.py"),
                                                  os.path.join(HERE, "read_score.py"))[:10]
 
     t1 = time.time()
@@ -568,7 +716,7 @@ def main():
     prep_s = time.time() - t1
     jobs = [dict(case=c, info=cases[c], folder=folders[c], binary=binary,
                  rundir=os.path.join(out, "runs", run, c), variant=variant, captures=captures,
-                 fresh=a.fresh, stamp=stamp) for c in cases]
+                 fresh=a.fresh, stamp=stamp, reader=reader) for c in cases]
     jobs.sort(key=lambda j: j["info"]["sheet"] in "AC")         # reading cases first: they take longest
     t1 = time.time()
     results = {}
@@ -583,7 +731,8 @@ def main():
     dirty = bool(sh(["git", "-C", a.repo, "status", "--porcelain", "Packages/FlattenKit"]).stdout.strip())
     text, headlines = table(results, (base or {}).get("cases"), show_cases=not a.summary)
     cached = sum(1 for r in results.values() if r.get("cached"))
-    meta = {"head": head + ("+edits" if dirty else ""), "kit": key, "variant": a.variant, "set": a.cases or a.set,
+    meta = {"head": head + ("+edits" if dirty else ""), "kit": key, "platform": "mac" if MAC else "linux",
+            "app_reader": reader_key, "tesseract": bool(shutil.which("tesseract")), "variant": a.variant, "set": a.cases or a.set,
             "cases": len(results), "when": time.strftime("%Y-%m-%d %H:%M:%S"), "jobs": a.jobs,
             "seconds": {"build": round(build_s, 1), "prepare": round(prep_s, 1), "run": round(run_s, 1),
                         "total": round(time.time() - t0, 1)}, "from_cache": cached,

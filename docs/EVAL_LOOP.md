@@ -129,3 +129,21 @@ Results name private captures and the pictures show them. Keep them out of this 
   them, and `EvaluationIsolationTests` must keep passing.
 - Tune on `dev`. Check on `heldout` once, at the end.
 - Look at the pictures of the worst cases before believing a mean.
+
+## On a Mac
+
+`tools/eval_loop.py` builds the analyser natively there (no docker) and also reads every
+reading page with the app's own text reader: `App/FlatScanCapture/TextReader.swift`, with the
+two files it needs, built for Mac Catalyst as `tools/app_reader`. That adds three columns:
+
+- `vcer`, `vkey`: misread % and numbers read, as `cer` and `key` but by the app's reader.
+- `vcer0`: the same reader with the skipped-line read-back turned off, to show what the read-back buys.
+
+Tesseract's `cer` and `key` are filled only where `tesseract` is installed. Sheet D pages are
+scored by `tools/sheets/score_d.py`: smallest type read, faintest ink read, receipt, grey wedge and
+ramp. Their figures stay apart from sheet B and mail and show at the end of each D row.
+Mac results are cached apart from Linux ones (the build key ends in `-mac`), and the default
+`--out` there is `~/Library/Caches/flatscan-evalloop`.
+
+    tools/eval_loop.py --captures ~/flatscan-captures --save-baseline mac-02ed59a
+    tools/eval_loop.py --captures ~/flatscan-captures --against mac-02ed59a
