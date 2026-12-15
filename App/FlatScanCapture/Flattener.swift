@@ -390,7 +390,8 @@ enum Flattener {
                              verdict: verdict.grade.rawValue,
                              verdictReason: verdict.reason,
                              details: details,
-                             warnings: summary.warnings,
+                             // How it was shot first: those are the ones a new scan mends.
+                             warnings: summary.captureConcerns.map(\.sentence) + summary.warnings,
                              notes: summary.notes,
                              stillFile: summary.stillFile)
     }
