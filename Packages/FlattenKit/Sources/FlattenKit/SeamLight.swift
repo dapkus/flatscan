@@ -215,8 +215,8 @@ private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRow
     guard ns >= 6, nd >= 8 else { return false }
 
     /// Bare paper in a box of the page, every channel; nil when too little of it is page.
-    var hist = [Int](repeating: 0, count: 3 * 256)
-    func paper(_ image: RGB8Image, along a0: Int, _ a1: Int, across c0: Int, _ c1: Int) -> (Double, Double, Double)? {
+    /// `hist` is room for the count, 3 × 256, each band of stations its own.
+    func paper(_ hist: inout [Int], _ image: RGB8Image, along a0: Int, _ a1: Int, across c0: Int, _ c1: Int) -> (Double, Double, Double)? {
         for i in 0..<hist.count { hist[i] = 0 }
         var n = 0
         let total = max(1, (a1 - a0) * (c1 - c0))
@@ -250,29 +250,36 @@ private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRow
     let fine = max(2, Int((0.0005 * ppm).rounded()))
     let look = Int((0.008 * ppm).rounded()) / fine
     var pos = [Double](repeating: 0, count: ns)
-    for s in 0..<ns {
-        let a0 = aLo + s * sp
-        let c0 = seam.at + seam.slope * (Double(a0) + Double(sp) / 2 - aMid)
-        pos[s] = c0
-        var prof: [(Double, Double, Double)?] = []
-        let start = Int(c0) - look * fine
-        for j in 0..<(2 * look) {
-            prof.append(paper(image, along: a0, a0 + sp, across: start + j * fine, start + (j + 1) * fine))
-        }
-        var best = 0.0
-        let k = 4
-        guard prof.count > 2 * k else { continue }
-        for j in k...(prof.count - k) {
-            var lo = [0.0, 0.0, 0.0], hi = [0.0, 0.0, 0.0]
-            var whole = true
-            for o in 0..<k {
-                guard let a = prof[j - 1 - o], let b = prof[j + o] else { whole = false; break }
-                lo[0] += log(a.0); lo[1] += log(a.1); lo[2] += log(a.2)
-                hi[0] += log(b.0); hi[1] += log(b.1); hi[2] += log(b.2)
+    // Each station alone, read from the picture as it is: the stations run in bands at
+    // once (Flatten.swift), here and in step 3.
+    pos.withUnsafeMutableBufferPointer { pos in
+        concurrentBands(ns, minBand: 1) { stations in
+            var hist = [Int](repeating: 0, count: 3 * 256)
+            for s in stations {
+                let a0 = aLo + s * sp
+                let c0 = seam.at + seam.slope * (Double(a0) + Double(sp) / 2 - aMid)
+                pos[s] = c0
+                var prof: [(Double, Double, Double)?] = []
+                let start = Int(c0) - look * fine
+                for j in 0..<(2 * look) {
+                    prof.append(paper(&hist, image, along: a0, a0 + sp, across: start + j * fine, start + (j + 1) * fine))
+                }
+                var best = 0.0
+                let k = 4
+                guard prof.count > 2 * k else { continue }
+                for j in k...(prof.count - k) {
+                    var lo = [0.0, 0.0, 0.0], hi = [0.0, 0.0, 0.0]
+                    var whole = true
+                    for o in 0..<k {
+                        guard let a = prof[j - 1 - o], let b = prof[j + o] else { whole = false; break }
+                        lo[0] += log(a.0); lo[1] += log(a.1); lo[2] += log(a.2)
+                        hi[0] += log(b.0); hi[1] += log(b.1); hi[2] += log(b.2)
+                    }
+                    guard whole else { continue }
+                    let d = (0..<3).map { abs(hi[$0] - lo[$0]) / Double(k) }.max()!
+                    if d > best { best = d; pos[s] = Double(start + j * fine) }
+                }
             }
-            guard whole else { continue }
-            let d = (0..<3).map { abs(hi[$0] - lo[$0]) / Double(k) }.max()!
-            if d > best { best = d; pos[s] = Double(start + j * fine) }
         }
     }
     let raw = pos
@@ -284,15 +291,21 @@ private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRow
     // 3. Bare paper on each side, cell by cell outwards. lev[side][s][d][ch], log.
     var lev = [Double](repeating: .nan, count: 2 * ns * nd * 3)
     @inline(__always) func li(_ side: Int, _ s: Int, _ d: Int) -> Int { ((side * ns + s) * nd + d) * 3 }
-    for s in 0..<ns {
-        let a0 = aLo + s * sp
-        let p = Int(pos[s].rounded())
-        for d in 0..<nd {
-            if let v = paper(image, along: a0, a0 + sp, across: p - keep - (d + 1) * cp, p - keep - d * cp) {
-                let i = li(0, s, d); lev[i] = log(v.0); lev[i + 1] = log(v.1); lev[i + 2] = log(v.2)
-            }
-            if let v = paper(image, along: a0, a0 + sp, across: p + keep + d * cp, p + keep + (d + 1) * cp) {
-                let i = li(1, s, d); lev[i] = log(v.0); lev[i + 1] = log(v.1); lev[i + 2] = log(v.2)
+    let stationPos = pos
+    lev.withUnsafeMutableBufferPointer { lev in
+        concurrentBands(ns, minBand: 1) { stations in
+            var hist = [Int](repeating: 0, count: 3 * 256)
+            for s in stations {
+                let a0 = aLo + s * sp
+                let p = Int(stationPos[s].rounded())
+                for d in 0..<nd {
+                    if let v = paper(&hist, image, along: a0, a0 + sp, across: p - keep - (d + 1) * cp, p - keep - d * cp) {
+                        let i = li(0, s, d); lev[i] = log(v.0); lev[i + 1] = log(v.1); lev[i + 2] = log(v.2)
+                    }
+                    if let v = paper(&hist, image, along: a0, a0 + sp, across: p + keep + d * cp, p + keep + (d + 1) * cp) {
+                        let i = li(1, s, d); lev[i] = log(v.0); lev[i + 1] = log(v.1); lev[i + 2] = log(v.2)
+                    }
+                }
             }
         }
     }
@@ -443,38 +456,42 @@ private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRow
     let reach = Double(keep + nd * cp)
     gain.withUnsafeBufferPointer { g in
         image.pixels.withUnsafeMutableBufferPointer { px in
-            for al in aLo...aHi {
-                let sf = min(max((Double(al - aLo) + 0.5) / Double(sp) - 0.5, 0), Double(ns - 1))
-                let s0 = min(ns - 2, Int(sf)), s1 = s0 + 1
-                let ax = sf - Double(s0)
-                let line = pos[s0] * (1 - ax) + pos[s1] * ax
-                let from = max(cLo, Int((line - reach).rounded(.up))), to = min(cHi, Int((line + reach).rounded(.down)))
-                guard from <= to else { continue }
-                for ac in from...to {
-                    let x = alongX ? al : ac, y = alongX ? ac : al
-                    guard x >= rows.lo[y], x <= rows.hi[y] else { continue }
-                    let dd = Double(ac) - line
-                    // Nearer the line than was measured, the fade is carried on as it runs
-                    // over the first two cells.
-                    let df = min(max((abs(dd) - Double(keep)) / Double(cp) - 0.5, -1.5), Double(nd - 1))
-                    let d0 = max(0, min(nd - 2, Int(df.rounded(.down)))), ad = df - Double(d0)
-                    @inline(__always) func at(_ side: Int, _ ch: Int) -> Double {
-                        let i00 = ((side * ns + s0) * nd + d0) * 3 + ch, i10 = ((side * ns + s1) * nd + d0) * 3 + ch
-                        let v = (g[i00] * (1 - ax) + g[i10] * ax) * (1 - ad) + (g[i00 + 3] * (1 - ax) + g[i10 + 3] * ax) * ad
-                        return min(options.maxGain, max(options.minGain, v))
-                    }
-                    let i = (y * w + x) * 3
-                    for ch in 0..<3 {
-                        var k: Double
-                        if abs(dd) < blend {
-                            let u = (dd + blend) / (2 * blend), m = u * u * (3 - 2 * u)
-                            k = at(0, ch) * (1 - m) + at(1, ch) * m
-                        } else {
-                            k = at(dd < 0 ? 0 : 1, ch)
+            // Each pixel alone, in place: the stretches along the line run in bands at once.
+            concurrentBands(aHi - aLo + 1) { band in
+                let along = (aLo + band.lowerBound)..<(aLo + band.upperBound)
+                for al in along {
+                    let sf = min(max((Double(al - aLo) + 0.5) / Double(sp) - 0.5, 0), Double(ns - 1))
+                    let s0 = min(ns - 2, Int(sf)), s1 = s0 + 1
+                    let ax = sf - Double(s0)
+                    let line = pos[s0] * (1 - ax) + pos[s1] * ax
+                    let from = max(cLo, Int((line - reach).rounded(.up))), to = min(cHi, Int((line + reach).rounded(.down)))
+                    guard from <= to else { continue }
+                    for ac in from...to {
+                        let x = alongX ? al : ac, y = alongX ? ac : al
+                        guard x >= rows.lo[y], x <= rows.hi[y] else { continue }
+                        let dd = Double(ac) - line
+                        // Nearer the line than was measured, the fade is carried on as it runs
+                        // over the first two cells.
+                        let df = min(max((abs(dd) - Double(keep)) / Double(cp) - 0.5, -1.5), Double(nd - 1))
+                        let d0 = max(0, min(nd - 2, Int(df.rounded(.down)))), ad = df - Double(d0)
+                        @inline(__always) func at(_ side: Int, _ ch: Int) -> Double {
+                            let i00 = ((side * ns + s0) * nd + d0) * 3 + ch, i10 = ((side * ns + s1) * nd + d0) * 3 + ch
+                            let v = (g[i00] * (1 - ax) + g[i10] * ax) * (1 - ad) + (g[i00 + 3] * (1 - ax) + g[i10 + 3] * ax) * ad
+                            return min(options.maxGain, max(options.minGain, v))
                         }
-                        if abs(dd) > reach { k = 1 }
-                        let v = Double(px[i + ch]) * k
-                        px[i + ch] = v >= 255 ? 255 : UInt8(v + 0.5)
+                        let i = (y * w + x) * 3
+                        for ch in 0..<3 {
+                            var k: Double
+                            if abs(dd) < blend {
+                                let u = (dd + blend) / (2 * blend), m = u * u * (3 - 2 * u)
+                                k = at(0, ch) * (1 - m) + at(1, ch) * m
+                            } else {
+                                k = at(dd < 0 ? 0 : 1, ch)
+                            }
+                            if abs(dd) > reach { k = 1 }
+                            let v = Double(px[i + ch]) * k
+                            px[i + ch] = v >= 255 ? 255 : UInt8(v + 0.5)
+                        }
                     }
                 }
             }
