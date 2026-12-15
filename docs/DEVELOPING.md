@@ -57,6 +57,23 @@ A change to FlattenKit's public names can break the app build.
 
 [App/README.md](../App/README.md) explains the screen and the two modes.
 
+## The release train
+
+Work lands on `main` by pull request and goes out by itself:
+
+1. Open a pull request against `main`. The Auto-merge workflow asks GitHub to
+   squash it in once the three CI jobs pass. Label it `hold` to keep it out.
+2. Twice an hour the TestFlight workflow looks at `main`. If it has moved since
+   the last build sent, it runs the tests on `main` as merged, sends a build
+   and tags that commit `testflight/N`, N being the build number.
+3. A change merged while a build is under way goes out with the next one.
+
+Build numbers skip: every look counts, built or not.
+
+One-time settings on GitHub: `main` is the default branch; Settings, General,
+"Allow auto-merge" is on; a rule on `main` requires a pull request and the
+checks `flattenkit-linux`, `flattenkit-macos` and `capture-app`.
+
 ## Send a build to TestFlight
 
 For installing without a cable. On GitHub, open Actions, choose TestFlight,

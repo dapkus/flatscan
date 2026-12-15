@@ -218,7 +218,7 @@ struct DocumentView: View {
             if !focused { documents.rename(documentID, to: name) }
         }
         .onDisappear { documents.rename(documentID, to: name) }
-        .sheet(item: $openedPage) { target in
+        .fullScreenCover(item: $openedPage) { target in
             PageSheet(target: target) {
                 // Rescan: once the page has closed, back to the camera.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { backToCamera() }
