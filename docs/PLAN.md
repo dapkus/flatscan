@@ -211,6 +211,7 @@ Behind a switch, and off:
 | Parallax and measured cusps only where the photos can measure (two or more, the farthest 12 mm away) | CLI `--photo-relief` (`reliefWhenPhotosMeasure`) | Crumpled sweeps placed better (1.53 to 1.34 mm) and no group's placement worse, but on sweep 233141 the relief draws a line of text a third taller at a fold and it reads worse; with the strip guard that line is right, but crumpled sweep 233435 is placed worse (1.40 to 1.49 mm) and sweep 233408 reads worse by Tesseract |
 | A multiplier on every depth reading | CLI `--depth-scale X` (`AnalysisOptions.depthScale`) | For trials only; no value is built in. The error it would correct belongs to the sheet, not the phone |
 | Readings beside a lifted edge raise the net only | CLI `--mesh-opt edgeband=20,edgelow=0.3` | The outline no longer lies past the paper, but placement is no better and a little worse on crumpled and folded sheets. Right ends alone cannot help: the low ends were offsetting the folds' lost length. To be judged only together with a fix for the folds; that pair is being built as one option |
+| Ends and folds together: lifted-edge readings as floors with a band that follows the drop, the sides read against the whole side, folds that lean | CLI `--ends-and-folds` | Across 1.16 to 0.79 mm, folded 1.57 to 1.31, thirds 1.15 to 1.07 and the page's span comes right, but two thirds sheets place worse (143718 0.80 to 1.19, 143837 0.86 to 1.00) and mail-flat reads 0.5 points worse by Tesseract. It sets the ends right and does not give the folds their length (HISTORY, 2026-12-15) |
 | Crease witnesses and the cusp layer where the photos cannot measure | CLI `--crease-witnesses` | Thirds and folded placement improve; reading gets worse on some pages. Cusps are now laid only where measured by photos: heights from kinks alone (`--crease-opt kink=1`) and cusps the photos alone show (`photoonly=1`) are for experiments |
 | Cross folds | Removed (was CLI `--cross`) | No gain on real scans; a crumpled page went astray; 1 better, 1 worse on held-out |
 | Crease length (`--flank 15`, `--mesh-opt creasestrings=1`) | CLI | On real folded sheets it left the shortfall, grew a page already too large, and handwriting read worse |
@@ -260,9 +261,6 @@ request.
 
 - **Page edges on real scans** (branch `claude/page-edges-real`): the seven
   failures listed below.
-- **Ends and folds together**, as one option, off by default (branch
-  `claude/ends-and-folds`). This is also the work of giving fold height one
-  owner.
 - **Scan replay** (branch `claude/scan-replay`): the scan-judging logic moves
   into FlattenKit so recorded scan logs can be replayed as tests.
 - **Screens in the simulator** (PR 70): CI screenshots of every screen.
@@ -385,8 +383,12 @@ measured.
    1.76 to 1.62 mm on six sheets; HISTORY.md, 2026-12-15). The cause is the
    height beside the crease. The cusp layer's length is about 2 mm too much
    at the first crease of the thirds sheets and 1 mm too little at the
-   second. The fold work now runs with the lifted ends, as one option
-   (Running now).
+   second. `--ends-and-folds` (off) sets the lifted ends right and reads the
+   sides along leaning folds, but does not give the folds their length: the
+   net is 3 mm short about the first fold of a thirds sheet and depth has no
+   height to give it (it misses a 6 mm arch behind the fold and shows the
+   second fold as 4 degrees). Next: a fold height from the photo, and a
+   second fold found where depth shows only a few degrees.
 2. **Crumpled paper.** 0.85 to 3.12 mm RMS on sheet C; Tesseract misread on
    sheet B near 30%. Depth cannot see fine wrinkles. Paper white runs from
    about 175 to 255 on crumpled pages. No flattening, light or reading step
