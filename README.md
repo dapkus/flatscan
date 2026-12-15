@@ -21,7 +21,8 @@ test harness for recording captures and has grown into the scanner. By the
 plan's checklist the project is still in Phase 0: the go or no-go decision on
 the method has not been made. Much of Phases 1 and 2 is built around it. Folded
 mail is close; crumpled paper is not solved. [docs/PLAN.md](docs/PLAN.md) says
-what is on, what is off and what is open, as of 15 December 2026.
+what is on, what is off, what is open and what comes next, as of 15 December
+2026. The app is at version 0.4.
 
 What works today:
 
@@ -33,8 +34,9 @@ What works today:
 - Read the print with Apple Vision. Show the text. Make a PDF whose text can
   be searched and copied.
 - Multi-page documents: add, insert, rescan, reorder, turn and delete pages;
-  save a PDF, JPEGs or the text through the Files picker; share the PDF; a
-  list of past documents, from which several can be shared or deleted at once.
+  choose a look (Original, Clean colour, Greyscale, Black & white); save a
+  PDF, JPEGs, PNGs or the text through the Files picker; share the PDF; a list
+  of past documents, from which several can be shared or deleted at once.
 - Keep every raw capture, and optionally send it to a private store for
   analysis.
 - Print four test sheets from the app and score scans of them off the phone,
@@ -44,14 +46,18 @@ What does not work yet, from the plan's open problems and the first run of the
 sheet scorers on 14 test pages (see
 [the history](docs/HISTORY.md#third-round-pull-requests-and-the-first-sheet-scorers)):
 
+- **The page is not always found.** A dark table or a dark spine can be taken
+  for the page's edge; a banknote, a round coaster or paper on a 3D object may
+  not be found at all; a note on an envelope can lose out to the envelope.
+  Small things pull the phone nearer than the depth sensor works well.
+
 - **Crumpled paper is not flattened well.** Five crumpled scans of the
   speckle sheet came out between 0.85 and 3.12 mm RMS from true, with worst
   points from 2.9 to 12.8 mm. The depth sensor cannot see fine wrinkles.
 - **Paper is lost at creases.** Folded sheets come out 1.2 to 3.2 mm short
   across each crease.
-- **Edges are only partly straight.** A side with shadow, print or a notch
-  just inside its edge is left as found, so some folded pages are barely
-  straightened; crumpled and curled sides stay irregular.
+- **Edges are only partly straight.** A side is held where print runs along
+  it or much of it is in doubt; crumpled and curled sides stay irregular.
 - **Light is uneven on crumpled pages**, with clipped highlights.
 - **Reading is imperfect.** Receipts read 7.2% wrong and handwriting 22.3% on
   the development set. Text can be shown as lines, or as layout or Markdown
@@ -59,8 +65,8 @@ sheet scorers on 14 test pages (see
   page and not yet tuned).
 - **Capture still lets bad scans through.** The after-scan checks and the
   scan screen have not been tried on a phone with real thresholds.
-- Not built: dragging the corners when the outline is wrong; colour, grey and
-  black-and-white modes; PNG export; direct Google Drive sign-in.
+- Not built: dragging the corners when the outline is wrong; HEIC and TIFF
+  export; direct Google Drive sign-in.
 - Page size is not yet trustworthy to the 2% the spec asks for.
 
 ## How it works
@@ -128,8 +134,8 @@ skipped are read back from their own strips. All of it happens on the phone.
 
 **PDF, documents, export.** The PDF is the flattened picture with the text
 laid over it unseen. A scan is a page of a document; a document is a folder
-on the phone that names its captures. Export is a PDF, a JPEG per page, or
-the text.
+on the phone that names its captures. Each page can be shown in one of four
+looks. Export is a PDF, a JPEG or PNG per page, or the text.
 
 **Uploading captures (optional).** Each capture can be sent as a zip to a
 private S3 bucket, so that real scans reach the analysis without a Mac in
@@ -177,7 +183,8 @@ swift test
 CI runs the package tests on Linux and macOS and builds the app without
 signing. Work goes to `main` by pull request; twice an hour a workflow sends
 any new `main` to TestFlight. Signing, the release train, the S3 bucket and
-the analysis tool are covered in [docs/DEVELOPING.md](docs/DEVELOPING.md).
+the analysis tool are covered in [docs/DEVELOPING.md](docs/DEVELOPING.md),
+with the rule for bumping the version.
 App usage is in [App/README.md](App/README.md).
 
 ## Read more
@@ -189,6 +196,7 @@ App usage is in [App/README.md](App/README.md).
   measurements.
 - [docs/EVAL_LOOP.md](docs/EVAL_LOOP.md): scoring a build on a fixed set of
   captures.
+- [docs/EVAL_TASKS.md](docs/EVAL_TASKS.md): things to try on the phone.
 - [docs/DEVELOPING.md](docs/DEVELOPING.md): building, the scan screen, how
   flattening and reading are wired, CI, the rules of the road.
 - [docs/CAPTURE_FORMAT.md](docs/CAPTURE_FORMAT.md): the files a capture

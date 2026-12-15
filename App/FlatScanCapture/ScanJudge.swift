@@ -11,6 +11,7 @@
 
 import CoreGraphics
 import CoreVideo
+import FlattenKit
 import Foundation
 import simd
 
@@ -38,6 +39,7 @@ enum ScanCheck: String, CaseIterable {
     static func title(forMissing name: String) -> String {
         if name == ScanJudge.holdName { return "a sharp photo of the whole page" }
         if name == ScanJudge.focusName { return "focus" }
+        if name == ScanJudge.nearName { return "a safe distance from the page" }
         return ScanCheck(rawValue: name)?.title ?? name
     }
 
@@ -118,6 +120,7 @@ enum ScanTuning {
     /// this much more than `minPixelsPerMM`, so it does not flicker.
     static let coarseClearFactor: Float = 1.05
     /// Once "Move back a little" stands, it clears only beyond this distance.
+    /// While it stands a scan does not end "good" (ScanDistance.mayEndGood).
     static let nearClearMeters: Float = 0.27
     static let resolutionPatienceSeconds: Double = 1.5
     /// Before a scan the same cue stands this long, then gives way.
@@ -168,8 +171,23 @@ enum ScanTuning {
     /// knee on it; `nonFlatResidualMM` is the much tighter "bent" mark.
     static let sheetPlaneResidualMM: Float = 12
 
-    /// "Start by itself": the page seen, whole and still for this long.
+    /// "Start by itself": the page seen, whole and still for this long,
     static let autoStartSeconds: Double = 0.6
+    /// and not still approaching: the distance has not fallen by more than
+    /// `settleFallMeters` over the last `settleWindowSeconds`. Without it the
+    /// hand coming in after "Move closer" (beyond `closerBeyondMeters`) started
+    /// the scan at the first good frame and carried on inside `nearMeters`.
+    /// "Steady" alone allows about 2 cm/s of slide.
+    static let settleWindowSeconds: Double = 0.5
+    static let settleFallMeters: Float = 0.008
+
+    /// The shown hint goes from "Move closer" straight to "Move back a little",
+    /// or back, only once the new one has stood this long (OppositeCueHold).
+    /// The checks themselves are not held; only the words on the screen.
+    static let cueFlipSeconds: Double = 0.4
+    static func cueHold() -> OppositeCueHold {
+        OppositeCueHold(first: "Move closer", second: "Move back a little", flipSeconds: cueFlipSeconds)
+    }
 
     /// Used for the smear estimate until the first photo shows the real ratio
     /// of photo width to video width (4032 / 1920).
@@ -203,6 +221,9 @@ enum ScanTuning {
             "outlineMinAreaShare": Double(outlineMinAreaShare),
             "outlineCloserBeyondMeters": Double(outlineCloserBeyondMeters),
             "autoStartSeconds": autoStartSeconds,
+            "settleWindowSeconds": settleWindowSeconds,
+            "settleFallMeters": Double(settleFallMeters),
+            "cueFlipSeconds": cueFlipSeconds,
             "sheetPlaneResidualMM": Double(sheetPlaneResidualMM),
             "sharpEdgeWidthPixels": Double(sharpEdgeWidthPixels),
             "edgeWidthTiePixels": Double(edgeWidthTiePixels),
@@ -782,6 +803,13 @@ final class ScanJudge {
     /// Recorded under `missing`, beside "steady", when the phone was held
     /// still enough but no photo came out sharp: focus, not motion.
     static let focusName = "focus"
+    /// Recorded under `missing` when a scan that did not end well ended with
+    /// "Move back a little" standing: the phone was too near the page.
+    static let nearName = "near"
+    /// "Move back a little" stood on the latest frame.
+    private var tooNearNow = false
+    /// Keeps the two distance cues from flipping back and forth on screen.
+    private var cueHold = ScanTuning.cueHold()
 
     private struct StillNote {
         var index: Int
@@ -869,6 +897,14 @@ final class ScanJudge {
 
         let page = Self.pageState(reading, scanSeconds: elapsed)
         let pageMet = page.met
+        // Too near holds the scan open, as a blocking cue: the page photo may be
+        // in hand, but the depth now is not to be trusted. Photos taken now do
+        // not count as page photos either (the page is not met).
+        if let meters = reading.depth?.medianMeters {
+            tooNearNow = Self.tooNear(meters, latched: reading.nearLatched)
+        } else {
+            tooNearNow = false
+        }
         let pageCue = page.cue
         pageHistory.append((reading.timestamp, pageMet))
         if pageHistory.count > 600 { pageHistory.removeFirst(pageHistory.count - 600) }
@@ -965,7 +1001,9 @@ final class ScanJudge {
         // One instruction: the most important thing to do now.
         var cue: String?
         var cueSymbol: String?
-        if photoInHand, !needSide, unmet.subtracting([.light]).isEmpty {
+        if tooNearNow {
+            cue = "Move back a little"
+        } else if photoInHand, !needSide, unmet.subtracting([.light]).isEmpty {
             // Photo taken and the page measured: nothing more to ask of the
             // hand. Only the light, or the last instant, is waited for.
             cue = lightMet ? "Hold still" : lightCue
@@ -984,6 +1022,7 @@ final class ScanJudge {
         } else {
             cue = "Hold still"
         }
+        cue = cueHold.update(cue, time: reading.timestamp)
         if cue != lastCue {
             lastCue = cue
             if let cue, cues.count < 40 {
@@ -1000,15 +1039,18 @@ final class ScanJudge {
         snapshot.fraction = needed.isEmpty ? 1 : Double(needed.count - unmet.count) / Double(needed.count)
         snapshot.holding = pageMet && steadyNow && !focusing
         // The ring stops short of full until every check is met as well.
-        snapshot.progress = unmet.isEmpty ? holdShare : min(0.9, holdShare)
+        snapshot.progress = unmet.isEmpty && !tooNearNow ? holdShare : min(0.9, holdShare)
 
         var decision = ScanDecision.goOn
         // Good: every check met and either the page photo is in hand or the
         // hold is full. The hold alone used to be required as well, so a
         // scan with its sharp photo taken at 0.3 s still ran to the time
         // limit if the hand then moved or the page slipped to the edge.
-        if unmet.isEmpty, elapsed >= ScanTuning.minSeconds,
-           photoInHand || held >= ScanTuning.holdSeconds {
+        // Never while "Move back a little" stands: the time limit, or a press,
+        // ends a scan that stays too near.
+        let checksDone = unmet.isEmpty && elapsed >= ScanTuning.minSeconds
+            && (photoInHand || held >= ScanTuning.holdSeconds)
+        if ScanDistance.mayEndGood(checksDone: checksDone, tooNear: tooNearNow) {
             decision = .good
             snapshot.progress = 1
         } else if elapsed >= options.maxSeconds {
@@ -1058,8 +1100,13 @@ final class ScanJudge {
             if let meters = median, meters > ScanTuning.farMeters {
                 return (false, "Move closer")
             }
-            if outline.areaShare < ScanTuning.outlineMinAreaShare,
-               (median ?? 1) > ScanTuning.outlineCloserBeyondMeters {
+            // Not when the page already spans the view one way (a wide page):
+            // coming closer would push it off the edge.
+            if ScanDistance.asksCloserForArea(areaShare: outline.areaShare, extentShare: outline.extentShare,
+                                              meters: median,
+                                              minAreaShare: ScanTuning.outlineMinAreaShare,
+                                              roomShare: ScanTuning.closerRoomShare,
+                                              beyondMeters: ScanTuning.outlineCloserBeyondMeters) {
                 return (false, "Move closer")
             }
             let patient: Bool
@@ -1084,7 +1131,8 @@ final class ScanJudge {
     /// Nearer than the lens and the depth sensor work. Once said, it stands
     /// until the phone is clearly beyond the limit.
     static func tooNear(_ meters: Float, latched: Bool) -> Bool {
-        meters < (latched ? ScanTuning.nearClearMeters : ScanTuning.nearMeters)
+        ScanDistance.tooNear(meters, latched: latched,
+                             near: ScanTuning.nearMeters, clear: ScanTuning.nearClearMeters)
     }
 
     /// The page is small in the view, far enough to come closer, and has too
@@ -1112,6 +1160,9 @@ final class ScanJudge {
     /// One plain sentence for a scan that ran out of time: what went wrong
     /// and what to do. `missing` is the record's list.
     static func problemSentence(missing: [String]) -> String {
+        if missing.contains(nearName) {
+            return "The phone was too close to the page. Hold it a little higher and try again."
+        }
         if missing.contains(ScanCheck.page.rawValue) {
             return "I could not see the whole page. Point at it and try again."
         }
@@ -1314,6 +1365,10 @@ final class ScanJudge {
         }
         // No sharp photo although one was taken with the phone still: the
         // trouble was focus, not the hand.
+        // Ended (not well) with "Move back a little" standing.
+        if options.endWhenGood, endedBy != "good", tooNearNow {
+            missing.insert(Self.nearName, at: 0)
+        }
         if missing.contains(ScanCheck.steady.rawValue),
            stills.contains(where: { $0.edgeWidth != nil && ($0.blur ?? .infinity) <= ScanTuning.sharpBlurPixels }) {
             missing.append(Self.focusName)

@@ -713,20 +713,6 @@ struct BlurredCreaseFit {
     var sseHinge: Double
     /// One sigma of the place, meters.
     var sigma: Double
-
-    /// What the sensor loses at `x`: the true paper less its reading, meters.
-    func deficit(at x: Double, blur: Double) -> Double {
-        let d = x - at
-        func truth(_ d: Double) -> Double { turn * max(0, d) + height * creaseShape(d, reach: reach, power: power) }
-        var num = 0.0, den = 0.0
-        let steps = 24
-        for k in -steps...steps {
-            let e = Double(k) / Double(steps) * 3 * blur
-            let g = exp(-0.5 * (e / blur) * (e / blur))
-            num += g * truth(d + e); den += g
-        }
-        return truth(d) - num / den
-    }
 }
 
 /// Fits `h ≈ blur ∗ (level + slope·x + turn·(x − at)₊ + height·shape((x − at)/reach))`
