@@ -101,8 +101,9 @@ final class EdgeStraightenTests: XCTestCase {
             }
         }
         // With the broad wander carried in too (the default), the ruled line 30 mm down,
-        // straight to begin with, stays straight and where it was: this wave is too fine
-        // to reach it.
+        // straight to begin with, stays straight (this wave is too fine to reach it; what
+        // reaches it is the side's place as a whole, which moves the line as one) and
+        // moves by well under a millimetre.
         let (full, fullDone) = finish(page, straighten: EdgeStraightenOptions())
         XCTAssertTrue(try XCTUnwrap(fullDone.straightened).applied)
         XCTAssertLessThan(whiteAlongTop(full), before / 4)
@@ -114,9 +115,11 @@ final class EdgeStraightenTests: XCTestCase {
             }
             return wsum > 0 ? sum / wsum : -1
         }
-        for x in stride(from: Int(0.03 * ppm), to: Int(0.25 * ppm), by: 37) {
-            XCTAssertEqual(lineRow(full, x), lineRow(plain, x), accuracy: 0.5, "ruled line at x \(x)")
-        }
+        let xs = Array(stride(from: Int(0.03 * ppm), to: Int(0.25 * ppm), by: 37))
+        let was = xs.map { lineRow(plain, $0) }, now = xs.map { lineRow(full, $0) }
+        let wander = { (rows: [Double]) in wanderAboutLine(xs.map(Double.init), rows).most }
+        XCTAssertLessThanOrEqual(wander(now), wander(was) + 0.3)
+        for (a, b) in zip(was, now) { XCTAssertEqual(a, b, accuracy: 0.0006 * ppm) }
     }
 
     /// An edge bowed by a few millimetres over the whole side is the paper's shape gone
@@ -193,6 +196,43 @@ final class EdgeStraightenTests: XCTestCase {
         XCTAssertEqual(mid, beside, accuracy: 0.15 * mm)
         XCTAssertGreaterThan(plan.report.sideStraightMM[0], 1.0)
         XCTAssertLessThan(plan.report.sideStraightLeftMM[0], 0.3)
+    }
+
+    /// Print running along a side a little way in decides how far in the side's broad
+    /// wander is carried: a rule that bows with the edge is straightened with it; a rule
+    /// that is straight while the edge bows is left straight.
+    func testPrintAlongTheSideHoldsTheShiftToIt() throws {
+        let m = Int((0.012 * ppm).rounded())
+        let w = Int((0.2 * ppm).rounded()) + 2 * m, h = Int((0.15 * ppm).rounded()) + 2 * m
+        let quad = [Vec2(Double(m), Double(m)), Vec2(Double(w - m), Double(m)),
+                    Vec2(Double(w - m), Double(h - m)), Vec2(Double(m), Double(h - m))]
+        func bow(_ x: Int) -> Double { 0.003 * ppm * sin(Double.pi * Double(x - m) / Double(w - 2 * m)) }
+        func run(follow: Double) throws -> EdgeStraightenReport {
+            var im = RGB8Image(width: w, height: h, fill: paper)
+            for x in m..<(w - m) {
+                let y0 = Double(m) + 0.012 * ppm + follow * bow(x)
+                for y in Int(y0 - 2)...Int(y0 + 2) { im.setPixel(x, y, (30, 30, 30)) }
+            }
+            var o = TrimOptions(); o.minValidShare = 2
+            var trim = try XCTUnwrap(findPageTrim(im, page: quad, pixelsPerMeter: ppm, options: o))
+            let side = trim.sides[0]
+            trim.sides[0].offsets = (0..<side.offsets.count).map { j in
+                -bow(Int((side.a.x + side.d.x * Double(j) * side.spacing).rounded()))
+            }
+            trim.sides[0].found = side.offsets.count
+            let identity = [1.0, 0, 0, 0, 1, 0, 0, 0, 1]
+            return planEdgeStraightening(trim: trim, toPicture: identity, corners: quad, pixelsPerMeter: ppm,
+                                         image: im, options: EdgeStraightenOptions()).report
+        }
+        let follows = try run(follow: 0.8)
+        XCTAssertTrue(follows.applied, follows.why)
+        XCTAssertEqual(follows.printSides, 1)
+        XCTAssertEqual(follows.printShortened + follows.printHeld, 0)
+        XCTAssertLessThan(follows.printLeftMM, follows.printMM * 0.7)
+        let straight = try run(follow: 0)
+        XCTAssertEqual(straight.printSides, 1)
+        XCTAssertEqual(straight.printShortened + straight.printHeld, 1)
+        XCTAssertLessThanOrEqual(straight.printLeftMM, straight.printMM + 0.03)
     }
 
     /// A darker band along the whole side just inside the edge (the paper's own rim, or

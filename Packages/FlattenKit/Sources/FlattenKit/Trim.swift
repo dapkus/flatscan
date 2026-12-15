@@ -1415,7 +1415,7 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
                         let px = Double(max(0, padL)), py = Double(max(0, padT))
                         let plan = planEdgeStraightening(trim: t, toPicture: h, corners: to.map { Vec2($0.x + px, $0.y + py) },
                                                          pixelsPerMeter: work.pixelsPerMeter, tableInside: tableInside,
-                                                         options: so)
+                                                         image: image, options: so)
                         shift = plan.field
                         done.straightened = plan.report
                     }

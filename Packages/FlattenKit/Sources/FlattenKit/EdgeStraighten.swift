@@ -53,6 +53,13 @@ public struct EdgeStraightenOptions {
     /// The broad part is the wander about the side's own best line (its place and lean,
     /// which the squaring set, then fade within `falloff`), not about the picture's side.
     public var broadAboutLine = false
+    /// Print running along a side (5 to 40 mm in) must not come out less straight: the
+    /// broad part is dropped, or the side left as it is, when it would. `printSlack`,
+    /// meters, is what counts as no worse; `printCover` the share of the side the print
+    /// must be read along for the check to speak.
+    public var printCheck = true
+    public var printSlack = 0.00003
+    public var printCover = 0.3
     /// The shifts are kept on a grid this fine, meters.
     public var cell = 0.001
     /// The page is left alone when, along any side, more than this share of what lies
@@ -98,6 +105,15 @@ public struct EdgeStraightenReport: Codable, Equatable {
     /// -1 where the side's edge was not measured.
     public var sideStraightMM = [-1.0, -1.0, -1.0, -1.0]
     public var sideStraightLeftMM = [-1.0, -1.0, -1.0, -1.0]
+    /// Sides along which print running a little way in was read; of them, those on
+    /// which the shift was kept to the edge (the print did not follow the edge's broad
+    /// wander) and those left as they were (moving them made the print less straight).
+    /// The print's wander about its best line, RMS over those sides, before and after, mm.
+    public var printSides = 0
+    public var printShortened = 0
+    public var printHeld = 0
+    public var printMM = 0.0
+    public var printLeftMM = 0.0
     public var why = ""
 }
 
@@ -326,6 +342,118 @@ func notPaperInsideEdge(_ image: RGB8Image, trim: PageTrim, look: Double, rim: D
     }
 }
 
+/// Print that runs along a side, a little way in (lines of text, a rule, a margin's
+/// edge, rows of a pattern): how its depth wanders along the side. The band from `near`
+/// to `far` inside the side's straight line is read in windows `window` wide, `step`
+/// apart; each window's profile across the band is lined up with the side's typical
+/// profile. Windows that do not match it well (blank paper, print that does not run
+/// along the side, such as speckle or a picture) are left out. Each result is a place
+/// along the side, working pixels, and the print's depth from the line there; nil when
+/// the band holds no such print.
+struct PrintAlongSide {
+    var along: [Double] = []
+    var depth: [Double] = []
+    /// Windows read in all.
+    var windows = 0
+}
+
+func printAlongSide(_ image: RGB8Image, side s: TrimSide, pixelsPerMeter ppm: Double, near: Double = 0.005,
+                    far: Double = 0.04, window: Double = 0.006, step: Double = 0.002) -> PrintAlongSide? {
+    let dv = max(0.5, 0.00025 * ppm)
+    let d0 = near * ppm, d1 = far * ppm
+    let count = Int(((d1 - d0) / dv).rounded(.down)) + 1
+    let lag = Int((0.003 * ppm / dv).rounded())
+    guard count > 2 * lag + 8, s.length > 4 * window * ppm else { return nil }
+    let half = window * ppm / 2, du = max(0.5, 0.0005 * ppm)
+    var centres: [Double] = []
+    var u = half + 0.01 * ppm
+    while u < s.length - half - 0.01 * ppm { centres.append(u); u += step * ppm }
+    guard centres.count >= 8 else { return nil }
+    // Each window's mean brightness at each depth.
+    var profiles: [[Double]] = []
+    var usable: [Bool] = []
+    for c in centres {
+        var row = [Double](repeating: 0, count: count)
+        var ok = true
+        for k in 0..<count {
+            let v = -(d0 + Double(k) * dv)
+            var sum = 0.0, n = 0.0
+            var w = c - half
+            while w <= c + half {
+                if let q = image.sample(x: s.a.x + s.d.x * w + s.n.x * v, y: s.a.y + s.d.y * w + s.n.y * v) {
+                    sum += q.0 + q.1 + q.2; n += 1
+                }
+                w += du
+            }
+            if n == 0 { ok = false; break }
+            row[k] = sum / n
+        }
+        profiles.append(row); usable.append(ok)
+    }
+    // The side's typical profile, and each window's best lag against it.
+    func median(_ v: [Double]) -> Double { let s = v.sorted(); return s.isEmpty ? 0 : s[s.count / 2] }
+    var reference = (0..<count).map { k in median(profiles.indices.filter { usable[$0] }.map { profiles[$0][k] }) }
+    var out = PrintAlongSide()
+    out.windows = centres.count
+    for pass in 0..<2 {
+        var lags = [Double?](repeating: nil, count: centres.count)
+        let rMean = reference[lag..<(count - lag)].reduce(0, +) / Double(count - 2 * lag)
+        let rDev = reference[lag..<(count - lag)].map { $0 - rMean }
+        let rNorm = rDev.reduce(0) { $0 + $1 * $1 }.squareRoot()
+        // Print shows as contrast: a reference with almost none says there is no print.
+        guard rNorm / Double(rDev.count).squareRoot() > 6 else { return nil }
+        for (i, row) in profiles.enumerated() where usable[i] {
+            var scores = [Double](repeating: -1, count: 2 * lag + 1)
+            for l in -lag...lag {
+                let seg = row[(lag + l)..<(count - lag + l)]
+                let m = seg.reduce(0, +) / Double(seg.count)
+                var dot = 0.0, nn = 0.0
+                for (k, x) in seg.enumerated() { dot += (x - m) * rDev[k]; nn += (x - m) * (x - m) }
+                scores[l + lag] = nn > 0 ? dot / (nn.squareRoot() * rNorm) : -1
+            }
+            guard let best = scores.indices.max(by: { scores[$0] < scores[$1] }), scores[best] > 0.7,
+                  best > 0, best < 2 * lag else { continue }
+            let a = scores[best - 1], b = scores[best], c = scores[best + 1]
+            let den = a - 2 * b + c
+            let off = den < 0 ? 0.5 * (a - c) / den : 0
+            lags[i] = (Double(best - lag) + off) * dv
+        }
+        if pass == 0 {
+            // Line the windows up and take the typical profile again.
+            var aligned: [[Double]] = []
+            for (i, row) in profiles.enumerated() {
+                guard let l = lags[i] else { continue }
+                let shift = Int((l / dv).rounded())
+                aligned.append((0..<count).map { row[min(count - 1, max(0, $0 + shift))] })
+            }
+            if aligned.count >= 8 { reference = (0..<count).map { k in median(aligned.map { $0[k] }) } }
+            continue
+        }
+        // The print's depth: where the typical profile is darkest, then each window's lag.
+        let ink = (0..<count).map { max(0, (reference.max() ?? 0) - reference[$0]) }
+        let inkSum = ink.reduce(0, +)
+        let printDepth = d0 + (inkSum > 0 ? (0..<count).reduce(0.0) { $0 + Double($1) * dv * ink[$1] } / inkSum : 0)
+        for (i, l) in lags.enumerated() {
+            guard let l = l else { continue }
+            out.along.append(centres[i]); out.depth.append(printDepth + l)
+        }
+    }
+    return out.along.count >= 8 ? out : nil
+}
+
+/// RMS and largest distance of points (along, depth) from their best straight line.
+func wanderAboutLine(_ along: [Double], _ depth: [Double]) -> (rms: Double, most: Double) {
+    let n = Double(along.count)
+    guard along.count >= 2 else { return (0, 0) }
+    let ma = along.reduce(0, +) / n, md = depth.reduce(0, +) / n
+    var saa = 0.0, sad = 0.0
+    for i in along.indices { saa += (along[i] - ma) * (along[i] - ma); sad += (along[i] - ma) * (depth[i] - md) }
+    let b = saa > 0 ? sad / saa : 0
+    var sq = 0.0, most = 0.0
+    for i in along.indices { let r = depth[i] - md - b * (along[i] - ma); sq += r * r; most = max(most, abs(r)) }
+    return ((sq / n).squareRoot(), most)
+}
+
 /// The farthest a side's trimmed edge (places along it and depths, pixels) lies from
 /// its own best straight line, mm.
 func straightnessMM(_ pts: [(along: Double, depth: Double)], pixelsPerMeter ppm: Double) -> Double {
@@ -345,7 +473,8 @@ func straightnessMM(_ pts: [(along: Double, depth: Double)], pixelsPerMeter ppm:
 /// trim's sides (side i runs from corner i to corner i + 1). The field is nil when no
 /// side is to be moved; the report says why.
 func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2], pixelsPerMeter ppm: Double,
-                           tableInside: [[Bool]] = [], options o: EdgeStraightenOptions) -> (field: EdgeShiftField?, report: EdgeStraightenReport) {
+                           tableInside: [[Bool]] = [], image: RGB8Image? = nil,
+                           options o: EdgeStraightenOptions) -> (field: EdgeShiftField?, report: EdgeStraightenReport) {
     var report = EdgeStraightenReport()
     guard trim.sides.count == 4, corners.count == 4, h.count == 9, ppm > 0 else {
         report.why = "the page has no four sides"
@@ -442,9 +571,53 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         }
         if heldHere || wander.count < 8 { heldSides += 1; still(); continue }
         if rms < o.minWander * ppm { still(); continue }
-        let table = makeEdgeShiftTable(wander: wander, length: across ? width : height, pixelsPerMeter: ppm, options: o,
+        var table = makeEdgeShiftTable(wander: wander, length: across ? width : height, pixelsPerMeter: ppm, options: o,
                                        broadLimit: broadLimit)
         guard table.cols > 0 else { still(); continue }
+        // Print running along the side a little way in must come out as straight as it
+        // was, or straighter: the shift is carried in only as far as the print agrees.
+        if o.printCheck, let im = image, let pr = printAlongSide(im, side: s, pixelsPerMeter: ppm) {
+            var pa: [Double] = [], pd: [Double] = []
+            for (k, u) in pr.along.enumerated() {
+                let v = -pr.depth[k]
+                let p = applyHomography(h, s.a.x + s.d.x * u + s.n.x * v, s.a.y + s.d.y * u + s.n.y * v)
+                switch which {
+                case 0: pa.append(p.x - field.left); pd.append(p.y - field.top)
+                case 2: pa.append(p.x - field.left); pd.append(field.bottom - p.y)
+                case 3: pa.append(p.y - field.top); pd.append(p.x - field.left)
+                default: pa.append(p.y - field.top); pd.append(field.right - p.x)
+                }
+            }
+            if Double(pa.count) >= o.printCover * Double(pr.windows) {
+                let before = wanderAboutLine(pa, pd)
+                func after(_ t: EdgeShiftTable) -> (rms: Double, most: Double) {
+                    wanderAboutLine(pa, pa.indices.map { pd[$0] - t.shift(along: pa[$0], depth: pd[$0]) })
+                }
+                var fineOnly = o
+                fineOnly.broadMaxMove = 0
+                let candidates = o.broadMaxMove > 0
+                    ? [table, makeEdgeShiftTable(wander: wander, length: across ? width : height, pixelsPerMeter: ppm,
+                                                 options: fineOnly)]
+                    : [table]
+                let rmsSlack = o.printSlack * ppm, mostSlack = 2 * o.printSlack * ppm
+                var chosen: (EdgeShiftTable, (rms: Double, most: Double))?
+                for t in candidates {
+                    let a = after(t)
+                    if a.rms <= before.rms + rmsSlack, a.most <= before.most + mostSlack { chosen = (t, a); break }
+                }
+                report.printSides += 1
+                report.printMM += before.rms * before.rms
+                if let c = chosen {
+                    if c.0.rows != table.rows || c.0.values != table.values { report.printShortened += 1 }
+                    table = c.0
+                    report.printLeftMM += c.1.rms * c.1.rms
+                } else {
+                    report.printHeld += 1
+                    report.printLeftMM += before.rms * before.rms
+                    still(); continue
+                }
+            }
+        }
         for w in seen {
             let moved = table.shift(along: w.along, depth: 0)
             before += w.depth * w.depth
@@ -468,6 +641,10 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         report.outlineMM = (allBefore / Double(allCount)).squareRoot() * 1000 / ppm
         report.outlineLeftMM = (allAfter / Double(allCount)).squareRoot() * 1000 / ppm
     }
+    if report.sides == 0, report.printSides > 0 {
+        report.printMM = (report.printMM / Double(report.printSides)).squareRoot() * 1000 / ppm
+        report.printLeftMM = (report.printLeftMM / Double(report.printSides)).squareRoot() * 1000 / ppm
+    }
     guard report.sides > 0, count > 0 else {
         if kept > 0 || unseen > 0 || heldSides > 0 {
             report.why = "no side to move: \(unseen) not seen clearly, \(kept) with paper kept past it, \(heldSides) with mostly table, shadow or print just inside it"
@@ -477,6 +654,10 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         return (nil, report)
     }
     let mm = 1000 / ppm
+    if report.printSides > 0 {
+        report.printMM = (report.printMM / Double(report.printSides)).squareRoot() * mm
+        report.printLeftMM = (report.printLeftMM / Double(report.printSides)).squareRoot() * mm
+    }
     report.applied = true
     report.wanderMM = (before / Double(count)).squareRoot() * mm
     report.leftMM = (after / Double(count)).squareRoot() * mm

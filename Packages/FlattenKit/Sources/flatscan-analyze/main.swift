@@ -70,6 +70,8 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         how broad (EdgeStraightenOptions; --edge-broad-move 0 turns it off)
       --edge-broad-about-line
                         the broad part is the side's wander about its own best line
+      --edge-no-print-check
+                        do not hold the straightening to the print along the sides
       --crease-shadows  with --lean or --score-image (then with --out): even the light on a
                         crumpled page, following the paper only through gradual changes, so
                         that blocks of grey print keep their tone (an experiment: see
@@ -130,7 +132,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--crease-shadows", "--straighten-edges", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--crease-shadows", "--straighten-edges", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--edge-broad-about-line", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -409,6 +411,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if let v = double("--edge-broad-reach") { fo.edgeStraighten.broadFalloff = max(0, v) / 1000 }
         if let v = double("--edge-broad-smooth") { fo.edgeStraighten.broadSmooth = max(0, v) / 1000 }
         if flags["--edge-broad-about-line"] != nil { fo.edgeStraighten.broadAboutLine = true }
+        if flags["--edge-no-print-check"] != nil { fo.edgeStraighten.printCheck = false }
         if flags["--even-light"] != nil { fo.evenLight.enabled = true }
         if flags["--crease-shadows"] != nil { fo.creaseShadows.enabled = true }
         var extraStills: [ExtraStill] = []
