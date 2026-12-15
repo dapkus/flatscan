@@ -325,10 +325,15 @@ public func polishLines(_ image: inout RGB8Image, mmPerPixel: Double, creases: [
     func length(_ l: [TextLine]) -> Double { l.reduce(0) { $0 + $1.along.last! - $1.along.first! + lineOptions.stripMM } }
     let widthMM = Double(image.width) * mmPerPixel, heightMM = Double(image.height) * mmPerPixel
 
-    var traced: [Bool: [TextLine]] = [
-        true: tracePrint(image, mmPerPixel: mmPerPixel, alongX: true, options: lineOptions),
-        false: tracePrint(image, mmPerPixel: mmPerPixel, alongX: false, options: lineOptions),
-    ]
+    // The two directions are traced at once: each reads the picture and nothing else.
+    var both: [[TextLine]] = [[], []]
+    let picture = image
+    both.withUnsafeMutableBufferPointer { out in
+        DispatchQueue.concurrentPerform(iterations: 2) { k in
+            out[k] = tracePrint(picture, mmPerPixel: mmPerPixel, alongX: k == 0, options: lineOptions)
+        }
+    }
+    var traced: [Bool: [TextLine]] = [true: both[0], false: both[1]]
     // The direction with more print first.
     let order = length(traced[true]!) >= length(traced[false]!) ? [true, false] : [false, true]
     for alongX in order { for round in 0..<Swift.max(1, options.rounds) {
