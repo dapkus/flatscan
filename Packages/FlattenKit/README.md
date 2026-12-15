@@ -29,12 +29,14 @@ only and the app does not link it. `flatscan-analyze` is the tool.
 | `Stacking.swift` | Merges a burst into a height field, fine-aligns frames, checks for page motion, noise-against-frames curve |
 | `SheetMesh.swift` | The net: a mesh settled on the depth, then on the photo's print lines and the paper's sides; the app flattens through it |
 | `CreaseWitness.swift`, `CreaseLayer.swift`, `CrossFold.swift` | Creases placed by several witnesses, their shape, and folds across the first set. Off in the app |
+| `CuspHeight.swift` | A crease's cusp height, measured between the capture's photos. Off in the app |
 | `ParallaxRelief.swift` | Fine relief from how print shifts between the capture's photos. Off in the app |
-| `Image.swift`, `Flatten.swift` | RGB image, bilinear sampling, PPM, and the flatten-to-image resampler |
+| `Image.swift`, `Flatten.swift` | RGB image, bilinear sampling, PPM, the flatten-to-image resampler, and `concurrentBands`, which runs work in bands of rows on every core with the same output as one core |
 | `Trim.swift` | Trim to the paper's edge, square the page, snap to a common paper size |
 | `Shading.swift`, `SeamLight.swift` | Even the light panel by panel and across fold seams |
 | `EdgeStraighten.swift`, `LinePolish.swift` | Move trimmed sides onto straight lines; straighten leftover wobble by the print's own lines |
 | `Wrinkles.swift` | Report whether fine wrinkles look to be left |
+| `PageLook.swift` | Page looks made from the flattened picture: Original, Clean colour, Greyscale, Black & white |
 | `ScanQuality.swift`, `SheetCondition.swift`, `GuidedSweep.swift` | After-scan verdict, flat / bent / crumpled from one frame, and the phone's sweep after the photo (records photos only) |
 | `TextLayout.swift` | Headings, paragraphs, lists and tables from where read text sits on the page |
 | `Synthetic.swift` | A virtual folded sheet and LiDAR phone, with known answers; the sheet alone, on a desk, or on a notice board among other sheets |

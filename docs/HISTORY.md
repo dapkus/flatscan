@@ -749,6 +749,18 @@ pull request changes what the person sees or what a scan comes out as
 (docs/DEVELOPING.md has the rule). Settings shows "Version 0.2 (74)" at its
 foot, so a report can name the version it was made with.
 
+## 2026-12-15: speed, and a docs refresh
+
+- **Speed (PRs 57, 58).** Resampling, the net's solver, stacking,
+  trim, and the light and seam evening run in bands of rows on every core.
+  Each value goes through the same operations in the same order, so the
+  picture is the same byte for byte. On the Mac a page went from 2.9 s to
+  1.31 s.
+- **Docs refresh.** README, App README, FlattenKit README, SPEC, PLAN,
+  DEVELOPING, EVAL_LOOP and EVAL_TASKS checked against the code after PRs 53
+  to 64. PLAN now holds what is running, the next tasks in order, and a plan
+  for testing the app.
+
 ## Removed ideas
 
 - **2026-12-15: "Iron out wrinkles" (UVDoc).** The experimental switch, `Ironing.swift`,

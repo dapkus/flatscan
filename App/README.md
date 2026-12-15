@@ -6,7 +6,7 @@ is "FlatScan Capture". The app has two modes.
 
 - **Scan** is the product. One tap runs a scan until it has a sharp photo of
   the whole page, flattens it on the phone, reads the print, and adds the page
-  to a document. Documents are saved as a PDF, JPEGs or text.
+  to a document. Documents are saved as a PDF, JPEGs, PNGs or text.
 - **Manual** shows every control and records one capture at a time, in the
   documented [capture format](../docs/CAPTURE_FORMAT.md), for testing. It
   joins no document.
@@ -39,15 +39,16 @@ them, and run `xcodegen` again.
 **Scan mode.** Point at the page; the screen draws its outline and gives one
 instruction at a time ("Hold still", "Move closer", "More light"). Tap the
 shutter. A ring fills while the phone is held still; the scan ends when it is
-good (at least 0.8 s, at most 4 s) or when time runs out, and then offers
-**Retake** or **Keep**. Under the camera a strip shows the pages. A spinner
-means the page is not flattened yet; an orange triangle means it should be
-checked. Tap a page to open it; **Done** shows the document, with Save PDF,
-JPEGs or text through the Files picker, and Share PDF. **Documents**, left of
-the shutter, lists past documents, from which several can be shared or
-deleted at once. The gear opens Settings: label, paper, notes, test sheets
-and storage. "Start by itself when the page is still" is off unless switched
-on.
+good (at least 0.8 s, at most 4 s). If time runs out first, the screen says
+what went wrong and offers **Retake** or **Keep**. Under the camera a strip
+shows the pages. A spinner means the page is not flattened yet; a dot means
+it should be checked (red for a clear fault, else amber). Tap a page to open
+it; **Done** shows the document, with a Look picker (Original, Clean,
+Grey, B&W), Save PDF, JPEGs, PNGs, text or Markdown through the Files picker,
+and Share PDF. **Documents**, left of the shutter, lists past documents, from
+which several can be shared or deleted at once. The gear opens Settings:
+label, paper, notes, test sheets and storage, with the version and build at
+the foot. "Start by itself" is off unless switched on.
 
 **Manual mode.** Choose a label and, if you like, a note. Hold the
 phone over the page so the cross sits on the paper, check the distance, and
@@ -104,8 +105,9 @@ The results are saved in the capture folder: `flattened.jpg`, `plain.jpg`,
 way up is stored turned upright; `ocr.json` says by how much (`turnedBy`).
 The photos as taken are never changed.
 
-One option is off by default, in Settings under Manual: "Sharpen creases
-from all photos (experimental, slower)". What it does is in DEVELOPING.md.
+One option is off by default, in Settings under "After a capture" (Manual
+mode): "Sharpen creases from all photos (experimental, slower)". What it does
+is in DEVELOPING.md.
 
 What it cannot do yet (the numbers are in PLAN.md): crumpled paper is not
 flattened well, paper is lost at creases, and the page's size is not yet

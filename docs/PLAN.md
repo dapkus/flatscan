@@ -3,10 +3,12 @@
 Read [SPEC.md](SPEC.md) first. What was tried and dropped, with numbers, is
 in [HISTORY.md](HISTORY.md). This file says what is true now.
 
-Where this stands (2026-12-15): still Phase 0 by the checklist, with much of
-Phases 1 and 2 built around it. The go or no-go on the method is not made.
-The app flattens on the phone, reads the print, and builds multi-page
-documents. Folded mail is close. Crumpled paper is not solved.
+Where this stands (2026-12-15, version 0.2): still Phase 0 by the checklist,
+with much of Phases 1 and 2 built around it. The go or no-go on the method is
+not made. The app flattens on the phone, reads the print, and builds
+multi-page documents. Folded mail is close. Crumpled paper is not solved.
+Finding the page's edge is now the top quality problem. What comes next, in
+order, is under [Next](#next-in-order).
 
 ## What "good" means (set 2026-12-14)
 
@@ -53,7 +55,9 @@ Kept word for word from where they were set.
   Keep them out of this repository."
 - **Tune on dev, check on held-out once** (EVAL_LOOP.md): "Tune on `dev`.
   Check on `heldout` once, at the end." "Look at the pictures of the worst
-  cases before believing a mean."
+  cases before believing a mean." "A scan placed in held-out is not flattened
+  or looked at, beyond its original still, before a final check." "New real
+  scans alternate between dev and held-out within each kind, dev first."
 - **Licences before any paid release:** check the terms of any outside model
   or its training data, or retrain on clean data. The one model the app had,
   UVDoc (MIT code and weights, but training data with third-party terms: DTD
@@ -134,14 +138,17 @@ printed rule is not taken for a side.
 laying it flat is a lookup: for each pixel of the flat page find where it sat
 in space, then where that landed in the photo, and copy the colour. The app
 asks for 300 dpi and caps the picture at 10 million pixels. Everything runs on
-the CPU; Metal was not needed.
+the CPU; Metal was not needed. The slow steps (resampling, the net's solver,
+stacking, trim, light and seam evening) run in bands of rows on every core and
+give the same bytes as one core: 2.9 s a page down to 1.31 s on the Mac.
 
 **After resampling.** Trim to the paper's edge, painting out table and the
 rim (`Trim.swift`); square the page; snap to a common paper size when it is
-close (bounded, so a page that is not that size is not stretched); even the
-light panel by panel and across fold seams (`Shading.swift`, `SeamLight.swift`);
-move each trimmed side onto the picture's straight side when only bare paper
-lies just inside it (`EdgeStraighten.swift`); straighten leftover wobble by the
+close (within 4%, or 5% for a sheet that does not lie flat, so a page that is
+not that size is not stretched); even the light panel by panel and across
+fold seams (`Shading.swift`, `SeamLight.swift`); move each trimmed side onto
+the picture's straight side where bare paper lies just inside it
+(`EdgeStraighten.swift`); straighten leftover wobble by the
 print's own lines (`LinePolish.swift`), undone if the lines are no straighter;
 report whether fine wrinkles look left (`Wrinkles.swift`).
 
@@ -157,16 +164,20 @@ whether the page was shot well (whole page in view, sharp photo) and flattened
 well. Hard light and wrinkles left are advice only.
 
 **Documents.** A scan is a page of a document: a folder naming its captures.
-Add, insert, rescan, reorder, turn and delete pages; save PDF, JPEGs or text
-through the Files picker; share the PDF; select several documents to share or
-delete. Raw captures may be uploaded to a private bucket for analysis; the key
-can only add files. Phone storage is guarded and uploaded scans trimmed.
+Add, insert, rescan, reorder, turn and delete pages; four page looks
+(Original, Clean colour, Greyscale, Black & white) for the document or one
+page, used by export; save PDF, JPEGs, PNGs or text through the Files picker;
+share the PDF; select several documents to share or delete. Raw captures may
+be uploaded to a private bucket for analysis; the key can only add files.
+Phone storage is guarded and uploaded scans trimmed.
 
 **Release.** `main` goes to TestFlight by a half-hourly train
-(`.github/workflows/testflight.yml`); builds up to 56 have been sent. The
-repository's default branch is still a session branch, "Allow auto-merge" is
-off and `main` has no protection rule, so the Auto-merge workflow does nothing
-until those are set (it checks first). DEVELOPING.md describes the train.
+(`.github/workflows/testflight.yml`); builds up to 75 have been sent. The
+version is 0.2, shown at the foot of Settings with the build number, and is
+bumped by the rule in DEVELOPING.md. The repository's default branch is still
+a session branch, "Allow auto-merge" is off and `main` has no protection rule,
+so the Auto-merge workflow does nothing until those are set (it checks
+first). DEVELOPING.md describes the train.
 
 ## What is on, and what is off
 
@@ -177,9 +188,11 @@ On by default in the app: everything under Architecture above, that is:
 stacking; edge finding; fold fit; the net, at 300 dpi; edge fall-off and side
 relief; trim with paper fill and clean rim; squaring and paper snap; panel
 shading with seam evening (a page with no crease in the model needs a step of
-8% to count a seam); edge straightening with its guard (a side with anything
-but bare paper within 3 mm inside the edge, at more than 3% of its stations, is
-left as it is); line polish; the wrinkle report; scan-until-good with sharp
+8% to count a seam); edge straightening with its guards (a station with
+anything but bare paper within 3 mm inside the edge is set aside with its
+neighbours and the shift carried across it; a side is left as it is when more
+than 30% of its stations are set aside, or when print running along it would
+come out less straight); line polish; the wrinkle report; scan-until-good with sharp
 photo measuring; the verdict and page mark; Vision reading with merge, small
 print and read-back.
 
@@ -189,21 +202,105 @@ Behind a switch, and off:
 |---|---|---|
 | Parallax relief from the capture's other photos | App: "Sharpen creases from all photos (experimental, slower)"; CLI `--parallax` | No clear difference on ordinary mail; the other photos are taken at steady moments, so there is little baseline. Needs at least two other placed photos and 6 mm of motion |
 | Parallax and measured cusps only where the photos can measure (two or more, the farthest 12 mm away) | CLI `--photo-relief` (`reliefWhenPhotosMeasure`) | Crumpled sweeps placed better (1.53 to 1.34 mm) and no group's placement worse, but on sweep 233141 the relief draws a line of text a third taller at a fold and it reads worse; with the strip guard that line is right, but crumpled sweep 233435 is placed worse (1.40 to 1.49 mm) and sweep 233408 reads worse by Tesseract |
-| Readings beside a lifted edge raise the net only | CLI `--mesh-opt edgeband=20,edgelow=0.3` | The outline no longer lies past the paper, but placement is no better and a little worse on crumpled and folded sheets. Right ends alone cannot help: the low ends were offsetting the folds' lost length. To be judged only together with a fix for the folds |
+| Readings beside a lifted edge raise the net only | CLI `--mesh-opt edgeband=20,edgelow=0.3` | The outline no longer lies past the paper, but placement is no better and a little worse on crumpled and folded sheets. Right ends alone cannot help: the low ends were offsetting the folds' lost length. To be judged only together with a fix for the folds; that pair is being built as one option |
 | Crease witnesses and the cusp layer where the photos cannot measure | CLI `--crease-witnesses` | Thirds and folded placement improve; reading gets worse on some pages. Cusps are now laid only where measured by photos: heights from kinks alone (`--crease-opt kink=1`) and cusps the photos alone show (`photoonly=1`) are for experiments |
 | Cross folds | CLI `--cross` | No gain on real scans; a crumpled page went astray |
-| Crease length (`--flank 15`, `--mesh-opt creasestrings=1`) | CLI | On real folded sheets it left the shortfall, grew a page already too large, and handwriting read worse. The `--flank` help text in `main.swift` still says its default is 15; the code default is 0 |
+| Crease length (`--flank 15`, `--mesh-opt creasestrings=1`) | CLI | On real folded sheets it left the shortfall, grew a page already too large, and handwriting read worse |
 | Straight-piece trim | CLI `--trim-straight` | Hardly straightens the outline; moved pages the wrong way |
 | Structured text (tables, headings, paragraphs) | Text tab: Layout, Markdown | Opt-in; thresholds not tuned against Vision; no pages in two columns |
 | Guided sweep | Manual "Sweep"; Scan mode on a rescan of a bent, crumpled or poor page | Records photos only. Flattening does not use them |
 | Sheet condition | none | Recorded in `capture.json`; nothing acts on it |
 | Start by itself | App switch | Off unless switched on |
 
-Tried and removed or being removed from the code: fine light evening
-(`EvenLight`), crease shadows (`CreaseShadows`, removed 2026-12-15) and creases by light
-(`CreaseLight`). See HISTORY.md.
+Tried and removed from the code: fine light evening (`EvenLight`), crease
+shadows (`CreaseShadows`), creases by light (`CreaseLight`), wrinkle ironing
+(UVDoc) and the non-LiDAR recorder. See HISTORY.md.
 
-## Open problems and next steps
+## Done since 14 December
+
+By pull request number. The numbers behind each are in HISTORY.md or the pull
+request.
+
+- Page length measured; a sheet that does not lie flat may snap 5% to its
+  paper, not 4% (53).
+- Straighter edges: one speck no longer freezes a side, and a side is held
+  where print runs along it (54). Outline error on 60 dev pages, 1.05 to
+  0.68 mm RMS.
+- Save PNGs (55).
+- Steadier reading scores on Linux: a case is read at its baseline's turn (56).
+- Speed: 2.9 s to 1.31 s a page on the Mac, the same bytes (57, 58).
+- Measured cusps, and photo relief with a strip guard, merged off (59).
+- The Done button keeps to one line (60).
+- Lifted ends measured: the errors at the ends and at the folds cancel; only
+  fixing both works (62).
+- Version 0.2, shown in Settings, with a rule for bumping it (63).
+- New eval groups from real use: booklet, on-object and small (61, 64). Dev
+  now holds 71 cases, held-out 39.
+
+## Running now
+
+- **Scan start** (PR 66): no "good" while the phone is too near; "Start by
+  itself" waits until the phone stops coming closer. Sets version 0.3.
+- **Ends and folds together**, as one option, off by default (branch
+  `claude/ends-and-folds`). This is also the work of giving fold height one
+  owner.
+- **Depth scale** (branch `claude/depth-scale`).
+- **Page finding, speed round 3** (branch `claude/flatten-speed-3`).
+- **Cleanup**: dead crease code and cross folds out (PR 65).
+
+## Next, in order
+
+1. **Page edges.** Now the top quality problem. Seven real failures from one
+   morning (15 December):
+   - the outline takes in a dark table (094807);
+   - a dark spine read as the page's edge, half the page lost (100304,
+     094826);
+   - paper on a 3D object, no page found (095100, a sign on a cone; the bend
+     itself was handled well);
+   - a folded banknote, no page found (100824);
+   - a note on an envelope: the envelope taken, not the note (100942);
+   - a round coaster, no page found (100957).
+
+   Waits for speed round 3, which works in the same code.
+2. **Small items.** To fill the view they pull the phone inside 25 cm, where
+   LiDAR is unreliable (100957 stayed at 23 cm the whole scan). They likely
+   need a path led by the photo. Ties to 1. This takes in the old task of
+   small cards and tented placards.
+3. **App validation.** See [below](#app-validation).
+4. **A smarter guard for measured folds**, one that tells a real ridge from a
+   false step, so that photo relief can go on for crumpled sheets (open
+   problem 3).
+5. **The step across a lengthwise fold.**
+6. **Use the slow sweep's photos in flattening.** The guided sweep records
+   them; nothing reads them yet.
+7. **Cleanup.** One estimate of paper brightness (three exist). Split the
+   largest files: `SheetMesh.swift` 2,547 lines, `PageEdges.swift` 1,955,
+   `FlattenCapture.swift` 1,541, `Trim.swift` 1,514; in the app
+   `ScanJudge.swift` 1,427, `ContentView.swift` 1,351. The `analyze()` report
+   mode is still called from about 25 places in the tests, so it cannot simply
+   go.
+
+Waiting on the user: the phone checks in [EVAL_TASKS.md](EVAL_TASKS.md); and
+more test variety, which is still thin for colour beyond the booklet, window
+light, and a single overhead light.
+
+## App validation
+
+The app, about 14,000 lines, has no tests of its own. CI only compiles it;
+beyond that only the owner's phone checks it. The plan:
+
+- Move app logic into FlattenKit, where it can be tested. The scan judge
+  first; `ScanDistance` (PR 66) is the start.
+- Replay recorded scans (`scan.cues`, the distances on each photo) as
+  regression tests.
+- Check the screens in the simulator at normal and large text sizes. A Mac
+  session is trying the simulator now.
+- Answer what the eleven scans of 15 December left open. Five needed a press
+  to start; the cause is unknown. One scan of a wide page showed "Move back a
+  little" for 4 s and never found the page. Six ended "good" at 0.8 s with one
+  photo, which is thin for parallax.
+
+## Open problems
 
 Numbers are from the dev set unless stated; see HISTORY.md for how they were
 measured.
@@ -216,9 +313,10 @@ measured.
    direction; depth cannot do better than about 3 degrees), but that is not
    the cause of the step: given the true crease lines, the steps stay (mean
    1.76 to 1.62 mm on six sheets; HISTORY.md, 2026-12-15). The cause is the
-   height beside the crease. Next: the cusp layer; its length is about 2 mm
-   too much at the first crease of the thirds sheets and 1 mm too little at
-   the second. The held-out set has not been run for it.
+   height beside the crease. The cusp layer's length is about 2 mm too much
+   at the first crease of the thirds sheets and 1 mm too little at the
+   second. The fold work now runs with the lifted ends, as one option
+   (Running now).
 2. **Crumpled paper.** 0.85 to 3.12 mm RMS on sheet C; Tesseract misread on
    sheet B near 30%. Depth cannot see fine wrinkles. Paper white runs from
    about 175 to 255 on crumpled pages. No flattening, light or reading step
@@ -234,8 +332,9 @@ measured.
    taller) and the page reads worse. A strip guard (no 5 mm strip drawn more
    than 10% longer than depth draws it) puts that line right but costs a
    crumpled sweep its placement gain (233435 sim 1.40 to 1.49). Next: a guard
-   that tells a false step from a crumpled sheet's real ridges. Sheets folded
-   in thirds and across rarely qualify (photos 1 to 10 mm apart).
+   that tells a false step from a crumpled sheet's real ridges (Next, 4).
+   Sheets folded in thirds and across rarely qualify (photos 1 to 10 mm
+   apart).
 4. **Page size.** Not yet trustworthy to the spec's 2%. Three causes, measured
    (HISTORY.md, 2026-12-15, "why folded sheets come out too long"): depth's
    scale, 2.5 to 3.1% large on flat sheets and not the same from scan to scan,
@@ -252,14 +351,18 @@ measured.
    the ends the page comes right (279.9 to 282.1 by 215.4 to 216.9) and
    placement gets worse on thirds sheets (1.08 to 1.24), because the low ends
    made the side relief overstate the folds, which gave back the folds' lost
-   length. With true height everywhere placement is 0.2 to 0.6 mm. Next: do
-   not ship an ends fix alone; pair `edgeBand` with the fold work of problem 1
-   and score the two together (first look, five sheets, with crease
-   witnesses: page right, placement 0.90 to 0.87). The test prints came out
-   at 0.954 scale; a ruler check of the dot target is still owed.
-5. **Edges.** Folded sheets whose sides show shadow or a notch within 3 mm of
-   the edge are held, so they are barely straightened; crumpled and curled sides
-   stay irregular. The straight-piece trim is not the answer.
+   length. With true height everywhere placement is 0.2 to 0.6 mm. So an ends
+   fix does not ship alone; `edgeBand` and the fold work of problem 1 are being
+   built and scored together (first look, five sheets, with crease witnesses:
+   page right, placement 0.90 to 0.87). Depth's own scale is studied apart.
+   The test prints came out at 0.954 scale; a ruler check of the dot target is
+   still owed.
+5. **Edges.** Two problems. Finding the edge: the outline fails on dark
+   tables, dark spines, small and round things, and paper on paper (Next, 1).
+   Straightening it: since PR 54 a doubtful station no longer freezes a side,
+   but crumpled and curled sides stay irregular, and a few pages keep one
+   side wavier than 7 mm where the outline is unsure. The straight-piece trim
+   is not the answer.
 6. **Reading.** App reader on the dev set: receipts 7.2% misread, handwriting
    22.3%. What fails first: tiny print, blur at capture, Vision dropping lines.
    Three curled letters (083612, 083624, 083800) need a check with the app's
@@ -267,15 +370,15 @@ measured.
 7. **Capture still lets bad scans through, and none of the capture work has
    been tried on a phone**: the after-scan checks, the page mark, the sweep arrow
    and timing, the new scan screen. Their thresholds are guesses. Use
-   [EVAL_TASKS.md](EVAL_TASKS.md).
+   [EVAL_TASKS.md](EVAL_TASKS.md), and see [App validation](#app-validation).
 8. **Not built.** Dragging the corners when the outline is wrong (a page whose
-   outline is wrong can only be rescanned); colour, grey and black-and-white
-   choice; PNG, HEIC, TIFF; choosing a page size; direct Google Drive sign-in;
-   a quick pass that judges the capture at once, with the fine pass in the
-   background (the verdict now comes with the finished page); lens distortion
-   correction; a page that is not a rectangle gets the rectangle around it;
-   white on white with no depth step is not found; an outline kink is not used
-   to locate creases; edge evidence is not stacked over the burst; UI tests.
+   outline is wrong can only be rescanned); HEIC and TIFF; choosing a page
+   size; direct Google Drive sign-in; a quick pass that judges the capture at
+   once, with the fine pass in the background (the verdict now comes with the
+   finished page); lens distortion correction; a page that is not a rectangle
+   gets the rectangle around it; white on white with no depth step is not
+   found; an outline kink is not used to locate creases; edge evidence is not
+   stacked over the burst.
 9. **Phase status.** Phase 0 is open: the test set now has half folds, curls, zigzags and
    crumpled sheets, but the tri-fold
    exit test (straight text lines across both folds) is not formally passed,
@@ -305,13 +408,16 @@ measured.
   sheets A and C, reading on sheets B and D and real mail, by group, with noise
   bands. `tools/sheets` scores shape; `tools/read_score.py` reading (five
   readings, since one Tesseract reading of a receipt is worth plus or minus 5
-  points); `tools/judge` compares variants blind.
+  points); `tools/judge` compares variants blind. Dev holds 71 cases and
+  held-out 39. The Mac baselines are `mac-main-c0057a9` (dev, 71 cases) and
+  `mac-main-7bf0a13-heldout` (33 cases, from before the six held-out scans of
+  15 December).
 - **Test sheets:** four printed sheets carried in the app, with their answers in
   `docs/target/v2`.
-- **App:** no UI tests exist.
-- A Mac is needed to decode JPEG in the analyser on a Mac and to score with the
-  app's own reader; Linux reads PPM only. The app runs only on a LiDAR iPhone;
-  CI builds it and TestFlight installs it.
+- **App:** no tests of its own; see [App validation](#app-validation).
+- A Mac is needed to decode JPEG in the analyser and to score with the app's
+  own reader; Linux reads PPM only. The app runs only on a LiDAR iPhone; CI
+  builds it and TestFlight installs it.
 
 ## Lessons
 
