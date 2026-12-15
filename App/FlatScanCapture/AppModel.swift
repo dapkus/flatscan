@@ -753,6 +753,9 @@ final class AppModel: ObservableObject {
                 self.flattenStatus = "Flattening \(name) failed: \(error.localizedDescription)"
                 self.flattenStatusIsError = true
             }
+            #if DEBUG && targetEnvironment(simulator)
+            SimCaptureFeed.noteFlatten(self.flattenStatus + ((markReason ?? "").isEmpty ? "" : " (\(mark ?? ""): \(markReason ?? ""))"))
+            #endif
             // If the capture is a page of a document, the page learns of it.
             self.documents.pageFlattened(capture: name, verdict: verdict, succeeded: succeeded,
                                          mark: mark, markReason: markReason)

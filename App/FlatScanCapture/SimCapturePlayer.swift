@@ -21,6 +21,9 @@ import simd
 final class SimCapturePlayer: StillSource {
     static let argument = "-simCapture"
 
+    /// The app was launched to play a simulated session.
+    static var isAsked: Bool { ProcessInfo.processInfo.arguments.contains(argument) }
+
     /// The script named after -simCapture, if the app was launched with one.
     static func fromLaunchArguments() -> SimCapturePlayer? {
         let arguments = ProcessInfo.processInfo.arguments
@@ -37,7 +40,7 @@ final class SimCapturePlayer: StillSource {
     /// on, no question about sharing scans, and no document open, so the
     /// session's scans start one of their own.
     static func prepareIfAsked() {
-        guard ProcessInfo.processInfo.arguments.contains(argument) else { return }
+        guard isAsked else { return }
         let defaults = UserDefaults.standard
         defaults.set(false, forKey: TestSheets.Key.shareScans)
         defaults.set(ScanMode.auto.rawValue, forKey: "scanMode")
@@ -165,16 +168,19 @@ final class SimCapturePlayer: StillSource {
         lock.unlock()
     }
 
-    /// Draws the picture and the depth again if the scene or the camera's
-    /// place has changed (by more than half a millimetre).
+    /// Draws the picture again if the scene or the camera's place has changed
+    /// (by more than half a millimetre), and the depth every frame: its noise
+    /// differs from reading to reading, as a sensor's does, or the flattener
+    /// would take the readings for one and stack nothing.
     private func drawIfMoved(_ moment: SimMoment) {
         let key = Self.key(moment)
-        guard key != drawnKey || image == nil else { return }
         let pose = moment.view.pose
-        image = Self.makeYCbCr(width: SimCapture.videoWidth, height: SimCapture.videoHeight) { luma, lumaStride, chroma, chromaStride in
-            scene.renderYCbCr(moment, pose: pose, intrinsics: SimCapture.videoIntrinsics,
-                              width: SimCapture.videoWidth, height: SimCapture.videoHeight,
-                              luma: luma, lumaStride: lumaStride, chroma: chroma, chromaStride: chromaStride)
+        if key != drawnKey || image == nil {
+            image = Self.makeYCbCr(width: SimCapture.videoWidth, height: SimCapture.videoHeight) { luma, lumaStride, chroma, chromaStride in
+                scene.renderYCbCr(moment, pose: pose, intrinsics: SimCapture.videoIntrinsics,
+                                  width: SimCapture.videoWidth, height: SimCapture.videoHeight,
+                                  luma: luma, lumaStride: lumaStride, chroma: chroma, chromaStride: chromaStride)
+            }
         }
         drawnCount += 1
         let meters = scene.renderDepth(moment, pose: pose, intrinsics: SimCapture.depthIntrinsics,
@@ -334,6 +340,8 @@ final class SimCaptureFeed: ObservableObject {
     /// What the page finder last answered (corners in the sensor's picture),
     /// for the UI test's log.
     @Published var finder = ""
+    /// What the flattener last said of a page, for the same log.
+    @Published var flatten = ""
     private static var lastFinderNote: TimeInterval = 0
 
     /// From the page finder's queue; shown at most twice a second.
@@ -344,6 +352,12 @@ final class SimCaptureFeed: ObservableObject {
             lastFinderNote = now
             shared.finder = (rectangles ? "rectangles " : "document ") + found
         }
+    }
+
+    /// The flattener's last word on a page. Main queue.
+    static func noteFlatten(_ said: String) {
+        shared.flatten = said
+        NSLog("SimCapture: flatten: %@", said)
     }
 }
 
@@ -358,7 +372,7 @@ struct SimCameraView: View {
                 .resizable()
                 .accessibilityElement()
                 .accessibilityLabel("Simulated camera: \(feed.moment)")
-                .accessibilityValue(feed.finder)
+                .accessibilityValue(feed.finder + " | flatten: " + feed.flatten)
                 .accessibilityIdentifier("simCamera")
         } else {
             Text("Camera (simulator)")

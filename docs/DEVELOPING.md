@@ -136,6 +136,14 @@ the table, a hand, and `untilScans` to hold a moment until the app has
 finished that many scans) and list it in `SimScript.all`. `SimCaptureTests`
 plays each script through `ScanIdle` on Linux, with the outline taken from
 the truth; add a check there for what the script should do.
+`SimFlattenTests` writes a held scan to a capture folder as the recorder
+would (`SimCapture.recorded`) and flattens it as the app does: both drawn
+pages must come out Letter size, stacked from every reading, and marked fine.
+
+Flattening is slow here: the simulator runs the unoptimised Debug build of
+FlattenKit, which took 70 to 100 s a page at the app's 300 DPI on Linux
+(about 1.5 s optimised). In a simulated session the Flattener's limit is
+600 s, not the phone's 60 s; the UI test waits up to 700 s for both pages.
 
 What it cannot show. The depth is a clean plane with a millimetre of noise,
 far cleaner than LiDAR; the picture is drawn without blur, glare, shadow or

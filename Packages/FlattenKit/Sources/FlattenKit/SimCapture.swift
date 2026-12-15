@@ -68,6 +68,64 @@ public enum SimCapture {
     }
 }
 
+/// A scan held still at one moment, as the app's recorder would write it from
+/// the simulated frames: the depth readings with the video's intrinsics and
+/// ARKit's pose in the capture format, and one photo. For tests: the app
+/// flattens what its recorder wrote, and this is the same thing in memory.
+public struct SimRecordedCapture {
+    public var manifest: CaptureManifest
+    public var depth: [Int: [Float]]
+    public var confidence: [UInt8]
+    public var still: RGB8Image
+}
+
+extension SimCapture {
+    /// The capture format's camera-to-world, row-major, from ARKit's transform
+    /// (as the app's Geometry.cameraToWorldRowMajor makes it).
+    public static func formatPose(arkit: Mat4) -> [Double] {
+        (arkit * Mat4(r: Mat3(1, 0, 0, 0, -1, 0, 0, 0, -1), t: .zero)).rowMajor
+    }
+
+    /// `frames` depth readings 1/30 s apart from `start` seconds, the photo
+    /// taken at the middle one. The reported pose carries the hand's tremor;
+    /// the picture and the depth are drawn from the steady pose, as the
+    /// player draws them.
+    public static func recorded(scene: SimScene, moment: SimMoment, frames: Int, start: Double) -> SimRecordedCapture {
+        let base = moment.view.pose
+        var records: [DepthFrameRecord] = []
+        var depth: [Int: [Float]] = [:]
+        for i in 0..<frames {
+            let t = start + Double(i) / 30
+            let pose = base * tremor(at: t)
+            records.append(DepthFrameRecord(index: i, timestamp: t, depthFile: String(format: "depth_%04d.bin", i),
+                                            confidenceFile: String(format: "confidence_%04d.bin", i),
+                                            depthWidth: depthWidth, depthHeight: depthHeight,
+                                            intrinsics: videoIntrinsics.rowMajor,
+                                            intrinsicsReferenceWidth: videoWidth, intrinsicsReferenceHeight: videoHeight,
+                                            cameraToWorld: formatPose(arkit: arkitTransform(pose)), trackingState: "normal"))
+            // Drawn anew each frame, as the player draws it: the noise differs.
+            depth[i] = scene.renderDepth(moment, pose: base, intrinsics: depthIntrinsics,
+                                         width: depthWidth, height: depthHeight, seed: UInt64(i + 1))
+        }
+        let meters = depth[0] ?? []
+        let tStill = start + Double(frames / 2) / 30
+        let stillPose = base * tremor(at: tStill)
+        let still = StillRecord(index: 0, timestamp: tStill, imageFile: "still_0000.jpg",
+                                imageWidth: stillWidth, imageHeight: stillHeight,
+                                intrinsics: stillIntrinsics.rowMajor,
+                                intrinsicsReferenceWidth: stillWidth, intrinsicsReferenceHeight: stillHeight,
+                                cameraToWorld: formatPose(arkit: arkitTransform(stillPose)))
+        var manifest = CaptureManifest(source: "arkit", label: "simulated", createdAt: "2026-01-01T00:00:00Z",
+                                       deviceModel: "simulator", systemVersion: "0",
+                                       depthFrames: records, stills: [still])
+        manifest.paper = "Letter"
+        let confidence = meters.map { $0 > 0 ? UInt8(2) : 0 }
+        let picture = scene.renderRGB(moment, pose: stillPose, intrinsics: stillIntrinsics,
+                                      width: stillWidth, height: stillHeight)
+        return SimRecordedCapture(manifest: manifest, depth: depth, confidence: confidence, still: picture)
+    }
+}
+
 // MARK: - Scripts
 
 /// Where the camera is: at `eye`, looking at `target` on the table, turned
@@ -387,6 +445,33 @@ public final class SimScene {
             }
         }
         return luma
+    }
+
+    /// The picture in RGB, from the same YCbCr the camera gives (BT.601 full
+    /// range, chroma shared by each 2 × 2 block), as a photo decodes.
+    public func renderRGB(_ moment: SimMoment, pose: Mat4, intrinsics k: Intrinsics,
+                          width: Int, height: Int) -> RGB8Image {
+        var luma = [UInt8](repeating: 0, count: width * height)
+        var chroma = [UInt8](repeating: 0, count: width * ((height + 1) / 2))
+        luma.withUnsafeMutableBufferPointer { l in
+            chroma.withUnsafeMutableBufferPointer { c in
+                renderYCbCr(moment, pose: pose, intrinsics: k, width: width, height: height,
+                            luma: l.baseAddress!, lumaStride: width, chroma: c.baseAddress!, chromaStride: width)
+            }
+        }
+        var rgb = [UInt8](repeating: 0, count: width * height * 3)
+        for v in 0..<height {
+            for u in 0..<width {
+                let y = Double(luma[v * width + u])
+                let at = (v / 2) * width + (u / 2) * 2
+                let cb = Double(chroma[at]) - 128, cr = Double(chroma[at + 1]) - 128
+                let o = (v * width + u) * 3
+                rgb[o] = UInt8(max(0, min(255, (y + 1.402 * cr).rounded())))
+                rgb[o + 1] = UInt8(max(0, min(255, (y - 0.344136 * cb - 0.714136 * cr).rounded())))
+                rgb[o + 2] = UInt8(max(0, min(255, (y + 1.772 * cb).rounded())))
+            }
+        }
+        return RGB8Image(width: width, height: height, pixels: rgb)!
     }
 
     /// The depth map (meters along the camera's axis), as LiDAR would give it

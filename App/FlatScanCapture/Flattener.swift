@@ -91,7 +91,14 @@ private final class FlattenRunState {
 }
 
 enum Flattener {
+    #if DEBUG && targetEnvironment(simulator)
+    /// A simulated session's pages are flattened by an unoptimised debug build
+    /// on a simulator, many times slower than a phone runs the release build:
+    /// they are given longer. Otherwise as on a phone.
+    static let timeoutSeconds: Double = SimCapturePlayer.isAsked ? 600 : 60
+    #else
     static let timeoutSeconds: Double = 60
+    #endif
     /// One run at a time, never on the main thread.
     private static let queue = DispatchQueue(label: "flatscan.flatten", qos: .userInitiated)
 

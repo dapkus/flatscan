@@ -69,8 +69,7 @@ final class SimCaptureUITests: XCTestCase {
             } else {
                 seen.append(reading)
                 // With what the page finder last saw, for reading a failure.
-                let finder = camera.exists ? (camera.value as? String ?? "") : ""
-                note(String(format: "%6.1f s  %@  |  %@  |  pages %d  |  finder %@", now, moment, said, pages, finder))
+                note(String(format: "%6.1f s  %@  |  %@  |  pages %d  |  finder %@", now, moment, said, pages, cameraValue(camera)))
             }
             if !shotMoments.contains(moment) {
                 shotMoments.insert(moment)
@@ -132,12 +131,20 @@ final class SimCaptureUITests: XCTestCase {
         XCTAssertEqual(seen.last?.pages, 2, "Not two pages at the end")
         note("A scan was seen running (End scan): \(everEnded)")
 
-        // Both pages flattened: neither is "being made" any more.
+        // Both pages flattened: neither is "being made" any more. A debug
+        // build on a simulator takes a minute or two a page.
         let strip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page '"))
-        let flattenEnd = Date().addingTimeInterval((seen.last?.pages ?? 0) == 2 ? 400 : 0)
+        let flattenEnd = Date().addingTimeInterval((seen.last?.pages ?? 0) == 2 ? 700 : 0)
         var making = true
+        var labels: [String] = []
+        var lastFlatten = ""
         while Date() < flattenEnd {
-            let labels = strip.allElementsBoundByIndex.filter(\.exists).map(\.label)
+            labels = strip.allElementsBoundByIndex.filter(\.exists).map(\.label)
+            let said = cameraValue(camera)
+            if said != lastFlatten {
+                lastFlatten = said
+                note(String(format: "%6.1f s  %@  |  %@", seconds(), labels.joined(separator: " / "), said))
+            }
             making = labels.count < 2 || labels.contains { $0.contains("being made") }
             if !making {
                 note(String(format: "%6.1f s  flattened: %@", seconds(), labels.joined(separator: " / ")))
@@ -145,7 +152,12 @@ final class SimCaptureUITests: XCTestCase {
             }
             pause(2)
         }
-        XCTAssertFalse(making, "The pages were not both made (two pages, none \"being made\") within 400 s")
+        XCTAssertFalse(making, "Pages not made in 700 s")
+        // Made well: the simulated page is clean, so neither is marked for a
+        // new scan (that would be a timeout or a refusal; the log says which).
+        for label in labels where label.contains("needs a new scan") {
+            XCTFail("\(label.prefix(40))")
+        }
         shot("flattened")
 
         // The document, from Documents, and its PDF.
@@ -167,12 +179,12 @@ final class SimCaptureUITests: XCTestCase {
         }
         row.tap()
         let documentBar = app.navigationBars["Document"]
-        XCTAssertTrue(documentBar.waitForExistence(timeout: 10), "The document did not open from Documents")
+        XCTAssertTrue(documentBar.waitForExistence(timeout: 10), "Document did not open")
         pause(1.5)
         shot("document")
         for number in [1, 2] {
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page \(number),'")).firstMatch.exists,
-                          "The document has no page \(number)")
+                          "No page \(number)")
         }
         for _ in 1...3 {
             if app.buttons["Save PDF…"].firstMatch.isHittable { break }
@@ -203,7 +215,7 @@ final class SimCaptureUITests: XCTestCase {
             }
             pause(1.5)
         } else {
-            XCTFail("Save PDF… is not on the document's screen")
+            XCTFail("No Save PDF…")
         }
         finish()
     }
@@ -217,6 +229,12 @@ final class SimCaptureUITests: XCTestCase {
     }
 
     private func seconds() -> Double { Date().timeIntervalSince(started) }
+
+    /// The simulated camera's value: what the page finder and the flattener
+    /// last said.
+    private func cameraValue(_ camera: XCUIElement) -> String {
+        camera.exists ? (camera.value as? String ?? "") : ""
+    }
 
     private func note(_ line: String) {
         log.append(line)

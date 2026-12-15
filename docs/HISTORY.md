@@ -1545,6 +1545,15 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   from the same buffers was right: document segmentation's answer there
   says nothing. In the simulator the page finder starts with plain
   rectangles, its fallback on a phone.
+- **Flattening the simulated pages.** The next run scanned both pages by
+  themselves but marked both "needs a new scan". Flattening them on Linux
+  as the app does (`SimFlattenTests`) made a good Letter page in 1.5 s
+  optimised, and 70 to 100 s in a Debug build: in the simulator's Debug app
+  each page ran past the Flattener's 60 s limit. Simulated sessions now get
+  600 s. Also, the player handed on one depth map for as long as the camera
+  held still, so the flattener took the readings for one and stacked
+  nothing ("the phone or the page moved"); it now draws the depth, with
+  fresh noise, every frame. The UI test logs what the flattener said.
 - **Limits.** Synthetic depth is far cleaner than LiDAR, the picture has no
   blur, glare or shadow, the page is flat, and photos are 1920 × 1440. It
   tests the flow and the rules, not flattening quality.
