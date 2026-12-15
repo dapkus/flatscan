@@ -345,6 +345,24 @@ struct ScanRecord: Codable {
     var pageShortPixels: Double? = nil
 }
 
+/// Extra, non-core block: how crumpled the sheet looked while scanning
+/// (FlattenKit's SheetCondition, measured on a few frames; see SheetWatch).
+/// Recorded only; nothing acts on it yet.
+struct SheetConditionRecord: Codable {
+    /// Share of the blank paper's shading-gradient energy that runs 15-75
+    /// degrees off the page's edges, and the mean such gradient (paper white
+    /// per pixel of a 320-wide picture); medians over the last frames.
+    var share: Double
+    var off: Double
+    /// RMS distance of the page's depth points from one plane, mm.
+    var rms1: Double?
+    /// "flat", "bent" or "crumpled".
+    var verdict: String
+    /// Frames measured in the scan, and how many of the last the medians are of.
+    var frames: Int
+    var medianOf: Int
+}
+
 /// Extra, non-core block recording how the capture was taken.
 struct CaptureSettingsRecord: Codable {
     var burstSeconds: Double?
@@ -407,6 +425,9 @@ struct CaptureManifest: Codable {
     /// top level, where the flattener looks for it, when the scan ended itself.
     var scan: ScanRecord? = nil
     var bestStillIndex: Int? = nil
+
+    /// ARKit captures: how crumpled the sheet looked (see SheetConditionRecord).
+    var sheetCondition: SheetConditionRecord? = nil
 
     /// The document this scan was a page of, if any. Ids only; the flattener
     /// does not read it.
@@ -597,6 +618,14 @@ final class CaptureWriter {
         queue.async {
             guard !self.finished else { return }
             self.manifest.scan = scan
+        }
+    }
+
+    /// Stores how crumpled the sheet looked. Call before `finish`.
+    func setSheetCondition(_ record: SheetConditionRecord) {
+        queue.async {
+            guard !self.finished else { return }
+            self.manifest.sheetCondition = record
         }
     }
 

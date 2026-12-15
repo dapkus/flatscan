@@ -82,6 +82,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     private let pageFinder = PageFinder()
     /// Measures the live picture's sharpness. Safe from any thread.
     private let focusWatch = FocusWatch()
+    /// Measures how crumpled the sheet looks on a few frames of each burst.
+    /// Safe from any thread; recorded only.
+    private let sheetWatch = SheetWatch()
     /// Photos are measured here, off the delegate queue.
     private let measureQueue = DispatchQueue(label: "com.flatscan.capture.stillmeasure", qos: .userInitiated)
     /// The camera ARKit runs, for the lens's state. Set once per run.
@@ -252,6 +255,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                               stillsMode: stillsMode, completion: completion)
             if let scan { burst.judge = ScanJudge(options: scan) }
             self.burst = burst
+            self.sheetWatch.reset()
 
             // If frames stop arriving, do not leave the UI waiting forever.
             self.queue.asyncAfter(deadline: .now() + duration + 4) {
@@ -277,6 +281,10 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         burst.finished = true
         burst.recording = false
         if self.burst === burst { self.burst = nil }
+        // What has been measured by now; a frame still being measured is left out.
+        if let sheet = sheetWatch.record() {
+            burst.writer.setSheetCondition(sheet)
+        }
         if let judge = burst.judge {
             // Every scan is kept, good or not, with what the checks saw.
             let record = judge.makeRecord(endedBy: burst.endedBy ?? "interrupted")
@@ -601,6 +609,15 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             trackingState: tracking.state)
         record.trackingStateReason = tracking.reason
         record.exposureDuration = camera.exposureDuration
+
+        if let previewBuffer, sheetWatch.wantsFrame(at: frame.timestamp) {
+            sheetWatch.submit(preview: previewBuffer, depth: depth.data, confidence: confidence,
+                              depthWidth: depth.width, depthHeight: depth.height,
+                              intrinsics: record.intrinsics,
+                              referenceWidth: record.intrinsicsReferenceWidth,
+                              referenceHeight: record.intrinsicsReferenceHeight,
+                              timestamp: frame.timestamp)
+        }
 
         var preview: (() -> Data?)?
         if let previewBuffer {
