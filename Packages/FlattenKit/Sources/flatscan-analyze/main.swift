@@ -469,7 +469,9 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "margin": fo.mesh.growMargin = v / 1000
                 case "reach": fo.mesh.roundReach = v / 1000
                 case "rim": fo.mesh.rim = Int(v)
-                case "edgedeaf": fo.mesh.edgeDeaf = v / 1000
+                case "edgeband": fo.mesh.edgeBand = v / 1000
+                case "edgelow": fo.mesh.edgeLow = v
+                case "edgedrop": fo.mesh.edgeDrop = v / 1000
                 case "verbose": fo.mesh.verbose = v != 0
                 case "sidehuber": fo.mesh.sideHuber = v / 1000
                 case "crossfree": fo.mesh.cross.freeAngleDeg = v
