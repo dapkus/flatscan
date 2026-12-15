@@ -146,7 +146,7 @@ public func shadingRoughness(_ image: RGB8Image, mmPerPixel: Double,
                         let r = p[i], g = p[i + 1], bl = p[i + 2]
                         if (r == background.0 && g == background.1 && bl == background.2) || (r == 255 && g == 255 && bl == 255) { bg += 1 }
                         sr += Double(r); sg += Double(g); sb += Double(bl)
-                        lum[k] = 0.299 * Double(r) + 0.587 * Double(g) + 0.114 * Double(bl)
+                        lum[k] = luma(Double(r), Double(g), Double(bl))
                         k += 1; i += 3
                     }
                 }

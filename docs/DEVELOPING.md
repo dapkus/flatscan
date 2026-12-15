@@ -2,9 +2,11 @@
 
 ## Where things stand
 
-FlatScan is in Phase 0, a feasibility spike: capture real pages on a phone
-and see whether LiDAR can flatten them. The checklist under Phase 0 in
-[PLAN.md](PLAN.md) is the source of truth for progress. Tick it as work lands.
+FlatScan is still counted as Phase 0, a feasibility spike: the go or no-go on
+the method is not made, though the app now scans, flattens, reads and builds
+documents. [PLAN.md](PLAN.md) says what is on, what is off and what is open;
+[HISTORY.md](HISTORY.md) says what was tried. Keep PLAN.md current as work
+lands and move finished stories to HISTORY.md.
 
 ## Repo layout
 
@@ -12,9 +14,10 @@ and see whether LiDAR can flatten them. The checklist under Phase 0 in
 |------|----------|
 | `App/` | `FlatScanCapture`, the Phase 0 capture app. `project.yml` defines the Xcode project. |
 | `Packages/FlattenKit/` | Pure Swift package: the math, and a tool that analyses captures. See its [README](../Packages/FlattenKit/README.md). |
-| `docs/` | Spec, plan, and the [capture format](CAPTURE_FORMAT.md). |
+| `docs/` | Spec, plan, history, and the [capture format](CAPTURE_FORMAT.md). |
 | `infra/` | CloudFormation template for the bucket that test captures are uploaded to. |
-| `.github/` | CI workflow. |
+| `tools/` | The evaluation loop, scorers and judge (see [EVAL_LOOP.md](EVAL_LOOP.md)). Evaluation only. |
+| `.github/` | CI, TestFlight and Auto-merge workflows. |
 
 ## What you need
 
@@ -70,9 +73,12 @@ Work lands on `main` by pull request and goes out by itself:
 
 Build numbers skip: every look counts, built or not.
 
-One-time settings on GitHub: `main` is the default branch; Settings, General,
-"Allow auto-merge" is on; a rule on `main` requires a pull request and the
-checks `flattenkit-linux`, `flattenkit-macos` and `capture-app`.
+One-time settings on GitHub: Settings, General, "Allow auto-merge" is on; a
+rule on `main` requires a pull request and the checks `flattenkit-linux`,
+`flattenkit-macos` and `capture-app`. As of 2026-12-15 neither is set, and the
+default branch is still a session branch, so the Auto-merge workflow does
+nothing (it checks first). The train itself runs: a scheduled run checks out
+`main` whatever the default branch is, and builds up to 56 have been sent.
 
 ## Send a build to TestFlight
 
@@ -104,9 +110,15 @@ filter that decides when to trust the page's shape.
 
 ### Two modes: Scan and Manual
 
-A switch at the top of the controls, changeable at any time. Every scan is
+A switch above the shutter row, changeable at any time. The screen is the
+picture, the instruction, the switch, a "Start by itself" row and the shutter
+row (Documents, shutter, Done, a gear). The gear opens the Settings sheet:
+"This scan" (label, paper, notes; in Manual mode also light and the capture
+settings, including Sweep), after-capture settings, test sheets and storage.
+Manual mode shows a summary row of the next scan's settings that opens the
+same sheet. The result never pops over the camera. Every scan is
 kept, flattened and uploaded in both, good or bad; none is thrown away or
-retaken for you. The label, paper and notes fields stay in both.
+retaken for you. The label, paper and notes stay in both.
 
 **Scan** is the scan as a user gets it (`ScanJudge.swift`,
 `ARKitRecorder.swift`, `PageFinder.swift`). Tap the shutter once. The scan
@@ -311,7 +323,7 @@ photo's print and edges (`SheetMesh.swift`). On 61 real documents it
 straightened the print on 28 and harmed one; it costs under a second on a
 desktop.
 
-"Sharpen creases from all photos (experimental)" is off by default. With it on:
+"Sharpen creases from all photos (experimental, slower)" is off by default. With it on:
 
 - The app reads the capture's other photos and uses the print's shift between
   them to sharpen creases (`ParallaxRelief.swift`). It needs two or more other
@@ -569,7 +581,8 @@ Compare designs by a number, not by eye. Two yardsticks:
    `flatscan-analyze <capture-folder> --score-lines --out <dir>` reports how
    straight and how parallel the lines of text are in the same three pictures.
 
-What the columns mean, and their limits, are in
+For scoring many captures at once use the evaluation loop,
+[EVAL_LOOP.md](EVAL_LOOP.md). What the columns mean, and their limits, are in
 [Packages/FlattenKit/README.md](../Packages/FlattenKit/README.md#score-a-flattened-picture).
 
 ## CI
@@ -596,7 +609,8 @@ Fix a red build. Do not skip it.
 - Follow the conventions in the format doc: matrices are row-major, camera
   axes are +x right, +y down, +z forward.
 - Keep the Phase 0 capture code. It becomes the app's developer mode later.
-- Update the checklist in [PLAN.md](PLAN.md) when work lands.
+- Keep [PLAN.md](PLAN.md) current when work lands; move finished stories and
+  failed ideas to [HISTORY.md](HISTORY.md).
 - The printed target is for evaluation only. The scorers live in `FlattenEval`,
   which the app does not link. Flattening may use printed marks only in a
   generic way (edges, lines, text rows, texture, parallax), never the target
