@@ -990,12 +990,16 @@ struct ContentView: View {
             Group {
                 if scanFeedback {
                     VStack(alignment: .leading, spacing: 2) {
-                        Button("Documents (\(documents.documents.count))") { showingLibrary = true }
+                        Button { showingLibrary = true } label: {
+                            Text("Documents (\(documents.documents.count))").lineLimit(1).minimumScaleFactor(0.7)
+                        }
                         scanProgressMark
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 2) {
-                        Button("Captures (\(model.captures.count))") { showingCaptures = true }
+                        Button { showingCaptures = true } label: {
+                            Text("Captures (\(model.captures.count))").lineLimit(1).minimumScaleFactor(0.7)
+                        }
                         manualProgressMark
                     }
                 }
@@ -1063,8 +1067,15 @@ struct ContentView: View {
             HStack(spacing: 12) {
                 Spacer(minLength: 0)
                 if scanFeedback, let current = documents.current, !current.pages.isEmpty {
-                    Button("Done") { finishDocument() }
+                    Button { finishDocument() } label: {
+                        // One line always: it shrinks at large text sizes
+                        // rather than wrapping ("Don" / "e").
+                        Text("Done")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
                         .buttonStyle(.borderedProminent)
+                        .layoutPriority(1)
                         .accessibilityLabel("Done, \(DocumentView.pageCount(current.pages.count))")
                         .accessibilityHint("Shows the document, to name and save it")
                 }

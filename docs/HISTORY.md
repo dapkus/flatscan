@@ -739,6 +739,8 @@ four captures to 0.2 degrees.
   written as one grey channel; pixel size and resolution as in the page's picture. One
   page is decoded and written at a time. Not yet checked on a phone (EVAL_TASKS item 8).
 
+- **2026-12-15: Done button label.** On the scan screen the blue Done button wrapped as "Don" / "e" on a phone; its label (and the Documents / Captures links) now stay on one line and shrink to 70% before wrapping. Not yet checked on a phone (EVAL_TASKS item 13).
+
 ## Removed ideas
 
 - **2026-12-15: "Iron out wrinkles" (UVDoc).** The experimental switch, `Ironing.swift`,
