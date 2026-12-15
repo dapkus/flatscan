@@ -65,6 +65,13 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --no-seams        with --lean: do not even the light across fold seams (SeamLight.swift)
       --edge-measure    with --no-straighten-edges: still report how far the trimmed sides
                         wander from straight (the straightening's plan, nothing moved)
+      --edge-broad-move MM, --edge-broad-reach MM, --edge-broad-smooth MM
+                        the straightening's broad part: most it moves, how far in it reaches,
+                        how broad (EdgeStraightenOptions; off unless --edge-broad-move is given, 4 was tried)
+      --edge-broad-about-picture
+                        the broad part is the side's wander about the picture's side
+      --edge-no-print-check
+                        do not hold the straightening to the print along the sides
       --paper NAME      with --mesh: the paper is letter, a4 or legal; its sides are held
                         that shape apart
       --score-target    with --lean (implied): the capture is of the printed dot target
@@ -119,7 +126,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-broad-about-picture", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -391,7 +398,13 @@ if flags["--lean"] != nil || wantTarget || wantLines {
             // Measure the sides' wander only: the plan is made, nothing is moved.
             fo.straightenEdges = true
             fo.edgeStraighten.maxMove = 0
+            fo.edgeStraighten.broadMaxMove = 0
         }
+        if let v = double("--edge-broad-move") { fo.edgeStraighten.broadMaxMove = max(0, v) / 1000 }
+        if let v = double("--edge-broad-reach") { fo.edgeStraighten.broadFalloff = max(0, v) / 1000 }
+        if let v = double("--edge-broad-smooth") { fo.edgeStraighten.broadSmooth = max(0, v) / 1000 }
+        if flags["--edge-broad-about-picture"] != nil { fo.edgeStraighten.broadAboutLine = false }
+        if flags["--edge-no-print-check"] != nil { fo.edgeStraighten.printCheck = false }
         var extraStills: [ExtraStill] = []
         if flags["--parallax"] != nil { fo.parallax.enabled = true }
         // The other photos: for parallax relief, and with the crease layer on for the
