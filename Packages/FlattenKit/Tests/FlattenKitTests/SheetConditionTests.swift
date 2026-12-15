@@ -144,6 +144,12 @@ final class SheetConditionTests: XCTestCase {
                 return Double(t.tv_sec) * 1000 + Double(t.tv_nsec) / 1e6
             }
             var t = cpuMS()
+            if l.width == 640 {
+                var a = [Float](repeating: 1, count: 320 * 240), b = a
+                for _ in 0..<100 { a.withUnsafeMutableBufferPointer { ap in b.withUnsafeBufferPointer { bp in for i in 0..<ap.count { ap[i] = ap[i] * 0.5 + bp[i] } } } }
+                print("calibration: \((cpuMS() - t) / 100) ms per 320x240 pass", a[7])
+                t = cpuMS()
+            }
             for _ in 0..<10 { XCTAssertNotNil(SheetCondition.measure(luma: l, depth: d)) }
             print("SheetCondition \(l.width)x\(l.height): \(String(format: "%.1f", (cpuMS() - t) / 10)) ms CPU per frame")
             t = cpuMS()

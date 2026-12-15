@@ -567,16 +567,15 @@ private func resizeArea(_ a: [Float], _ W: Int, _ H: Int, _ w: Int, _ h: Int) ->
 /// Square erosion of half-width r; outside the picture counts as false.
 private func erodeSquare(_ m: [Bool], _ w: Int, _ h: Int, _ r: Int) -> [Bool] {
     var t = [Bool](repeating: false, count: w * h)
+    var runs = [Int](repeating: 0, count: max(w, h))
     for y in 0..<h {
         var run = 0
-        var runs = [Int](repeating: 0, count: w)
         for x in 0..<w { run = m[y * w + x] ? run + 1 : 0; runs[x] = run }
         for x in r..<max(r, w - r) { t[y * w + x] = runs[x + r] >= 2 * r + 1 }
     }
     var out = [Bool](repeating: false, count: w * h)
     for x in 0..<w {
         var run = 0
-        var runs = [Int](repeating: 0, count: h)
         for y in 0..<h { run = t[y * w + x] ? run + 1 : 0; runs[y] = run }
         for y in r..<max(r, h - r) { out[y * w + x] = runs[y + r] >= 2 * r + 1 }
     }
@@ -586,9 +585,9 @@ private func erodeSquare(_ m: [Bool], _ w: Int, _ h: Int, _ r: Int) -> [Bool] {
 /// Square dilation of half-width r; nothing outside the picture.
 private func dilateSquare(_ m: [Bool], _ w: Int, _ h: Int, _ r: Int) -> [Bool] {
     var t = [Bool](repeating: false, count: w * h)
+    var near = [Int](repeating: 0, count: max(w, h))
     for y in 0..<h {
         var last = -1_000_000
-        var near = [Int](repeating: 0, count: w)
         for x in 0..<w { if m[y * w + x] { last = x }; near[x] = last }
         var next = 1_000_000
         for x in stride(from: w - 1, through: 0, by: -1) {
@@ -599,7 +598,6 @@ private func dilateSquare(_ m: [Bool], _ w: Int, _ h: Int, _ r: Int) -> [Bool] {
     var out = [Bool](repeating: false, count: w * h)
     for x in 0..<w {
         var last = -1_000_000
-        var near = [Int](repeating: 0, count: h)
         for y in 0..<h { if t[y * w + x] { last = y }; near[y] = last }
         var next = 1_000_000
         for y in stride(from: h - 1, through: 0, by: -1) {
@@ -676,42 +674,58 @@ private func label4(_ m: [Bool], _ w: Int, _ h: Int) -> ([Int], Int) {
 
 /// Brightest value within half-width r (a square window), clipped at the edges.
 private func maxFilter(_ a: [Float], _ w: Int, _ h: Int, _ r: Int) -> [Float] {
+    // van Herk / Gil-Werman: maxima within blocks of k from the left (g) and
+    // from the right (e); a window of k then spans at most two blocks. Windows
+    // clipped at an edge may lie inside one block.
     let k = 2 * r + 1
-    func pass(_ src: [Float], n: Int, lines: Int, stride s: Int, step: Int) -> [Float] {
-        var out = src
-        var g = [Float](repeating: 0, count: n), hh = [Float](repeating: 0, count: n)
-        src.withUnsafeBufferPointer { sp in
-        out.withUnsafeMutableBufferPointer { op in
-        g.withUnsafeMutableBufferPointer { gp in
-        hh.withUnsafeMutableBufferPointer { hp in
-            for line in 0..<lines {
-                let base = line * s
-                var c = 0
-                for i in 0..<n {
-                    let v = sp[base + i * step]
-                    gp[i] = c == 0 ? v : max(gp[i - 1], v)
-                    c += 1; if c == k { c = 0 }
-                }
-                for i in stride(from: n - 1, through: 0, by: -1) {
-                    let v = sp[base + i * step]
-                    hp[i] = (i % k == k - 1 || i == n - 1) ? v : max(hp[i + 1], v)
-                }
-                for i in 0..<n {
-                    let lo = max(0, i - r), hi = min(n - 1, i + r)
-                    // A window of k spans two blocks (or is one); a clipped one may
-                    // lie inside a single block.
-                    let v: Float
-                    if lo == 0 { v = gp[hi] }
-                    else if lo / k == hi / k { v = hi == n - 1 || hi % k == k - 1 ? hp[lo] : gp[hi] }
-                    else { v = max(hp[lo], gp[hi]) }
-                    op[base + i * step] = v
-                }
-            }
-        } } } }
-        return out
+    @inline(__always) func pick(_ i: Int, _ n: Int) -> (lo: Int, hi: Int, which: Int) {
+        let lo = max(0, i - r), hi = min(n - 1, i + r)
+        if lo == 0 { return (lo, hi, 0) }                      // g[hi]
+        if lo / k == hi / k { return (lo, hi, 1) }             // e[lo]: hi ends a block or the line
+        return (lo, hi, 2)                                     // max(e[lo], g[hi])
     }
-    let rows = pass(a, n: w, lines: h, stride: w, step: 1)
-    return pass(rows, n: h, lines: w, stride: 1, step: w)
+    var rows = a
+    var g = [Float](repeating: 0, count: w), e = [Float](repeating: 0, count: w)
+    a.withUnsafeBufferPointer { sp in
+    rows.withUnsafeMutableBufferPointer { op in
+    g.withUnsafeMutableBufferPointer { gp in
+    e.withUnsafeMutableBufferPointer { ep in
+        for y in 0..<h {
+            let b = y * w
+            for x in 0..<w { let v = sp[b + x]; gp[x] = x % k == 0 ? v : max(gp[x - 1], v) }
+            for x in stride(from: w - 1, through: 0, by: -1) {
+                let v = sp[b + x]; ep[x] = (x % k == k - 1 || x == w - 1) ? v : max(ep[x + 1], v)
+            }
+            for x in 0..<w {
+                let p = pick(x, w)
+                op[b + x] = p.which == 0 ? gp[p.hi] : p.which == 1 ? ep[p.lo] : max(ep[p.lo], gp[p.hi])
+            }
+        }
+    } } } }
+    // Down the columns, a whole row at a time.
+    var G = rows, E = rows, out = rows
+    rows.withUnsafeBufferPointer { sp in
+    G.withUnsafeMutableBufferPointer { gp in
+    E.withUnsafeMutableBufferPointer { ep in
+    out.withUnsafeMutableBufferPointer { op in
+        for y in 0..<h where y % k != 0 {
+            let b = y * w
+            for x in 0..<w { gp[b + x] = max(gp[b - w + x], sp[b + x]) }
+        }
+        for y in stride(from: h - 1, through: 0, by: -1) where !(y % k == k - 1 || y == h - 1) {
+            let b = y * w
+            for x in 0..<w { ep[b + x] = max(ep[b + w + x], sp[b + x]) }
+        }
+        for y in 0..<h {
+            let p = pick(y, h), b = y * w, lo = p.lo * w, hi = p.hi * w
+            switch p.which {
+            case 0: for x in 0..<w { op[b + x] = gp[hi + x] }
+            case 1: for x in 0..<w { op[b + x] = ep[lo + x] }
+            default: for x in 0..<w { op[b + x] = max(ep[lo + x], gp[hi + x]) }
+            }
+        }
+    } } } }
+    return out
 }
 
 private func reflect101(_ i: Int, _ n: Int) -> Int {
@@ -723,27 +737,49 @@ private func reflect101(_ i: Int, _ n: Int) -> Int {
 
 /// Mean over a window of half-width r, edges mirrored (OpenCV's default border).
 private func boxBlur(_ a: [Float], _ w: Int, _ h: Int, _ r: Int) -> [Float] {
-    func pass(_ src: [Float], n: Int, lines: Int, stride s: Int, step: Int) -> [Float] {
-        var out = src
-        let inv = 1 / Float(2 * r + 1)
-        src.withUnsafeBufferPointer { sp in
-        out.withUnsafeMutableBufferPointer { op in
-            for line in 0..<lines {
-                let base = line * s
-                var sum: Float = 0
-                for k in -r...r { sum += sp[base + reflect101(k, n) * step] }
-                for i in 0..<n {
-                    op[base + i * step] = sum * inv
-                    let add = i + r + 1, drop = i - r
-                    let a = add < n ? add : reflect101(add, n), d = drop >= 0 ? drop : reflect101(drop, n)
-                    sum += sp[base + a * step] - sp[base + d * step]
+    // Both passes run down the columns, a whole row at a time (so that they
+    // vectorise); the picture is turned in between.
+    let down = boxDown(a, w, h, r)
+    return transpose(boxDown(transpose(down, w, h), h, w, r), h, w)
+}
+
+private func transpose(_ a: [Float], _ w: Int, _ h: Int) -> [Float] {
+    var out = [Float](repeating: 0, count: w * h)
+    a.withUnsafeBufferPointer { sp in
+    out.withUnsafeMutableBufferPointer { op in
+        let tile = 32
+        for y0 in stride(from: 0, to: h, by: tile) {
+            for x0 in stride(from: 0, to: w, by: tile) {
+                for y in y0..<min(h, y0 + tile) {
+                    for x in x0..<min(w, x0 + tile) { op[x * h + y] = sp[y * w + x] }
                 }
             }
-        } }
-        return out
-    }
-    let rows = pass(a, n: w, lines: h, stride: w, step: 1)
-    return pass(rows, n: h, lines: w, stride: 1, step: w)
+        }
+    } }
+    return out
+}
+
+/// Mean over rows y-r...y+r, edges mirrored.
+private func boxDown(_ a: [Float], _ w: Int, _ h: Int, _ r: Int) -> [Float] {
+    let inv = 1 / Float(2 * r + 1)
+    var out = [Float](repeating: 0, count: w * h)
+    var acc = [Float](repeating: 0, count: w)
+    a.withUnsafeBufferPointer { sp in
+    out.withUnsafeMutableBufferPointer { op in
+    acc.withUnsafeMutableBufferPointer { cp in
+        for k in -r...r {
+            let b = reflect101(k, h) * w
+            for x in 0..<w { cp[x] += sp[b + x] }
+        }
+        for y in 0..<h {
+            let b = y * w
+            for x in 0..<w { op[b + x] = cp[x] * inv }
+            let add = y + r + 1, drop = y - r
+            let ab = (add < h ? add : reflect101(add, h)) * w, db = (drop >= 0 ? drop : reflect101(drop, h)) * w
+            for x in 0..<w { cp[x] += sp[ab + x] - sp[db + x] }
+        }
+    } } }
+    return out
 }
 
 /// A Gaussian blur of the given sigma as three box blurs.
@@ -764,6 +800,8 @@ private func boxGaussian(_ a: [Float], _ w: Int, _ h: Int, sigma: Double) -> [Fl
 private func smallGaussian(_ a: [Float], _ w: Int, _ h: Int, sigma: Double) -> [Float] {
     let passes = max(1, Int((1.5 * sigma * sigma).rounded()))
     var out = a
-    for _ in 0..<passes { out = boxBlur(out, w, h, 1) }
-    return out
+    for _ in 0..<passes { out = boxDown(out, w, h, 1) }
+    out = transpose(out, w, h)
+    for _ in 0..<passes { out = boxDown(out, h, w, 1) }
+    return transpose(out, h, w)
 }
