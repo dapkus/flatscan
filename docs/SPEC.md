@@ -19,7 +19,7 @@ you would peel a label off a bottle and press it flat. Paper bends but does not
 stretch, so the unrolled shape is the true page.
 
 This document says what the product is meant to be. Notes in italics say
-what is built, as of 2026-12-14. The [plan](PLAN.md) says where things stand; the [history](HISTORY.md) has the measurements.
+what is built, as of 2026-12-15. The [plan](PLAN.md) says where things stand; the [history](HISTORY.md) has the measurements.
 
 ## Goals
 
@@ -85,7 +85,7 @@ when it has a sharp photo of the whole page; starting by itself is an
 option, off by default. Step 4 is not built as written: there is no quick
 pass, and the verdict comes with the finished page, as a mark on its
 thumbnail. In step 7 there is one destination, the system's Files picker,
-and three formats: PDF, JPEGs, text.
+and four formats: PDF, JPEGs, PNGs, text (plain or Markdown).
 
 ### Two passes
 
@@ -156,11 +156,11 @@ readings nearest the photo that agree are kept.
 *Built so far, of v1:* burst capture and stacking; flattening of flat,
 folded and curved pages; multipage documents with a page strip; rescan,
 delete, reorder; a scan that ends itself, and a shutter; shadow and lighting
-cleanup (shading, panel by panel); PDF and JPEG export; saving through the
+cleanup (shading, panel by panel); PDF, JPEG and PNG export; saving through the
 Files picker; sharing the PDF; the document library, with several documents
 selected at once to share or delete; page looks (Original, Clean colour,
 Greyscale, Black & white) per document and per page, used by export.
-*Not built:* manual edge adjustment; PNG.
+*Not built:* manual edge adjustment.
 
 ### v2 — harder paper, better files
 
@@ -270,7 +270,8 @@ mode turns it into a test the next version must pass.
 not yet met on all paper: on 2026-12-14 a tri-folded test sheet came out
 1.47 mm RMS from true and short at each crease, and crumpled sheets from
 0.85 to 3.12 mm RMS. Page size has read several percent off. Capture takes
-0.8 to 4 s, not 0.5. Flattening time on a phone is not recorded here.
+0.8 to 4 s, not 0.5. Flattening takes about 1.3 s a page on a Mac; time on
+a phone is not recorded here.
 
 ## Storage
 
