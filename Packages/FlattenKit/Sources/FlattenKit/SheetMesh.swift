@@ -173,8 +173,9 @@ public struct SheetMeshOptions {
     /// The least height that counts, meters: at the first look, and at the later ones.
     public var reliefMinHeight = 0.002
     public var reliefMoreHeight = 0.001
-    /// No point of print is believed to stand further off than this, meters.
-    public var reliefMost = 0.025
+    /// No point of print is believed to stand further off than this, meters: depth does
+    /// not miss more, and a larger figure is the print itself being odd.
+    public var reliefMost = 0.010
     /// A point of print speaks for the net this far along its line and across it, meters.
     public var reliefAlong = 0.003
     public var reliefAcross = 0.012
@@ -207,8 +208,11 @@ public struct SheetMeshOptions {
     public var sideReliefAgree = 0.6
     /// A later look at the sides counts only if it finds less than this share of the one before.
     public var sideReliefSettle = 0.6
+    /// The sides' height is taken this share of what they say, and no more than `sideReliefMost`, meters.
+    public var sideReliefGain = 1.0
+    public var sideReliefMost = 0.005
     /// All that print and sides together may raise the net at one place, meters.
-    public var reliefSum = 0.03
+    public var reliefSum = 0.012
     /// Folds across the quick pass's creases (CrossFold.swift): the net starts from the
     /// quick pass's surface hinged at them, and bends freely along them.
     public var cross = CrossFoldOptions()
@@ -1119,7 +1123,7 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
         let k = alongS ? i : j, m = alongS ? j : i
         let f = max(0, min(1, (c0 + Double(m) * h - p.across) / (q.across - p.across)))
         let v = e1[k] + f * (e2[k] - e1[k])
-        lift[j * nx + i] = max(-o.reliefMost, min(o.reliefMost, v))
+        lift[j * nx + i] = max(-o.sideReliefMost, min(o.sideReliefMost, o.sideReliefGain * v))
         if v != 0 { raised += 1 }
     } }
     let at = a0 + Double(topAt) * h, mid = (p.across + q.across) / 2
@@ -1775,11 +1779,11 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
            let cross = findCrossFold(model: model, points: points, weights: weights, bounds: box,
                                      skip: fallOff.isEmpty ? nil : { p in fallOff.contains { $0.covers(p, model: model) } },
                                      options: o.cross) {
-            for j in 0..<mesh.ny { for i in 0..<mesh.nx {
+            if o.cross.startHinged { for j in 0..<mesh.ny { for i in 0..<mesh.nx {
                 let sp = mesh.s0 + Double(i) * mesh.spacing, tp = mesh.t0 + Double(j) * mesh.spacing
                 mesh.nodes[j * mesh.nx + i] = cross.surfacePoint(model: model, s: sp * c - tp * sn, t: sp * sn + tp * c)
-            } }
-            for q in data.indices {
+            } } }
+            for q in data.indices where o.cross.startHinged {
                 let f = model.unfold(data[q].p)
                 let t = cross.flatT(s: f.s, t: f.t)
                 data[q].sp = f.s * c + t * sn; data[q].tp = -f.s * sn + t * c

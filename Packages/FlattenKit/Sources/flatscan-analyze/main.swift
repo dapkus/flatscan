@@ -403,6 +403,12 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "rim": fo.mesh.rim = Int(v)
                 case "verbose": fo.mesh.verbose = v != 0
                 case "sidehuber": fo.mesh.sideHuber = v / 1000
+                case "crossfree": fo.mesh.cross.freeAngleDeg = v
+                case "crossgain": fo.mesh.cross.minGain = v / 1000
+                case "crossangle": fo.mesh.cross.minAngleDeg = v
+                case "crossstart": fo.mesh.cross.startHinged = v != 0
+                case "sidegain": fo.mesh.sideReliefGain = v
+                case "sidemost": fo.mesh.sideReliefMost = v / 1000
                 case "lines": fo.mesh.lines = v != 0
                 case "sides": fo.mesh.sides = v != 0
                 case "line": fo.mesh.lineSigma = v / 1000

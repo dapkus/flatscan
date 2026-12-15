@@ -25,20 +25,25 @@ public struct CrossFoldOptions {
     /// Bin of the height profile along the creases, meters.
     public var bin = 0.003
     /// No cross fold nearer than this to the sheet's end or to another, meters.
-    public var minPanel = 0.03
+    public var minPanel = 0.05
     /// A strip is no wider than this, meters.
     public var maxStrip = 0.11
     /// A cross fold is taken when the depth points come this much nearer the surface
     /// for it (root of the mean squared height it explains), meters, …
-    public var minGain = 0.00035
+    public var minGain = 0.0006
     /// … and it turns the paper by at least this much, degrees (the strips' mean), …
     public var minAngleDeg = 3.0
     /// … and it explains at least this share of what was left before it.
     public var minShare = 0.12
+    /// A fold runs from side to side: every strip must turn at it by at least this
+    /// share of `minAngleDeg` (either way). A lifted corner turns one strip only.
+    public var everyStrip = 0.6
     /// Heights further than this off the model say nothing (table, a hand), meters.
     public var reach = 0.03
     /// The net bends freely along a cross fold of at least this angle, degrees.
     public var freeAngleDeg = 4.0
+    /// Start the net from the hinged surface (false: only leave it free to bend there).
+    public var startHinged = false
     public init() {}
 }
 
@@ -294,8 +299,11 @@ public func findCrossFold(model: FoldModel, points: [Vec3], weights: [Double]?, 
         result.base[p] = th[0]; result.slope[p] = th[1]
         result.turn[p] = order.map { th[2 + $0] }
     }
-    // Keep only folds that turn the paper enough; fit again without the others.
-    let keep = result.knots.indices.filter { abs(result.angleDeg($0)) >= o.minAngleDeg }
+    // Keep only folds that turn the paper enough, in every strip; fit again without the others.
+    func turns(_ r: CrossFold, _ k: Int) -> Bool {
+        abs(r.angleDeg(k)) >= o.minAngleDeg && used.allSatisfy { abs(r.foldAngle(strip: $0, knot: k)) >= o.everyStrip * o.minAngleDeg }
+    }
+    let keep = result.knots.indices.filter { turns(result, $0) }
     if keep.count < result.knots.count {
         guard !keep.isEmpty else { return nil }
         let kept = keep.map { result.knots[$0] - centre }
@@ -309,7 +317,7 @@ public func findCrossFold(model: FoldModel, points: [Vec3], weights: [Double]?, 
             result.base[p] = f.theta[from][0]; result.slope[p] = f.theta[from][1]
             result.turn[p] = Array(f.theta[from][2...])
         }
-        guard result.knots.indices.allSatisfy({ abs(result.angleDeg($0)) >= o.minAngleDeg }) else { return nil }
+        guard result.knots.indices.allSatisfy({ turns(result, $0) }) else { return nil }
     }
     return result
 }
