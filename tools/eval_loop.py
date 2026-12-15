@@ -35,7 +35,7 @@ DEFAULT_OUT = (os.path.expanduser("~/Library/Caches/flatscan-evalloop") if sys.p
 MAC = sys.platform == "darwin"
 APP_READER_SOURCES = ["App/FlatScanCapture/TextReader.swift", "App/FlatScanCapture/PageTurnGeometry.swift",
                       "App/FlatScanCapture/LineRecovery.swift", "tools/app_reader/main.swift"]
-SCORER = 6                       # bump when the scoring changes, so old cached scores are not reused
+SCORER = 7                       # bump when the scoring changes, so old cached scores are not reused
 SWIFT_IMAGE = "swift:6.0-noble"
 APP_FLAGS = ["--lean", "--mesh", "--dpi", "300", "--max-pixels", "10000000"]
 BARS = "bars 143.1/190.8"        # the test prints came out at 0.954 size; their scale bars measure this
@@ -59,9 +59,9 @@ GROUPS = [g for g, _, _ in V2_WINDOWS] + list(MAIL)
 QUICK = "141413 142125 142630 143058 143550 144735 144808 083115 083612 084054".split()
 
 # name, unit, lower is better, floor below which a change is "no change"
-GEOMETRY = [("sim", 0.03), ("hom", 0.03), ("local30", 0.03), ("p95", 0.06)]
-COLUMNS = ["sim", "hom", "local30", "p95", "found", "cer", "key", "vcer", "vcer0", "vkey", "bend", "sec"]
-LOWER_BETTER = {"sim", "hom", "local30", "p95", "cer", "vcer", "vcer0", "bend", "sec"}
+GEOMETRY = [("sim", 0.03), ("hom", 0.03), ("local30", 0.03), ("p95", 0.06), ("step", 0.3)]
+COLUMNS = ["sim", "hom", "local30", "p95", "found", "step", "cer", "key", "vcer", "vcer0", "vkey", "bend", "sec"]
+LOWER_BETTER = {"sim", "hom", "local30", "p95", "step", "cer", "vcer", "vcer0", "bend", "sec"}
 READING = ("cer", "key", "vcer", "vcer0", "vkey")      # numbers with a spread over five readings
 
 
@@ -370,6 +370,10 @@ def score_geometry(row, picture, dpi, sheet, captures, rundir):
         row.pop("p95")
     if sheet == "A":
         row["found"] = g.get("found")
+        fs = g.get("fold_steps") or {}
+        if "fold_step_max" in fs:
+            row["step"] = fs["fold_step_max"]
+            row["folds"] = fs.get("folds")
         if (g.get("found") or 0) < 0.9 * A_CORNERS:
             row["flags"].append("corners<90%")
     else:
@@ -582,7 +586,7 @@ def mean_delta(name, st):
 
 def table(results, base, show_cases=True):
     lines = []
-    W = {"sim": 7, "hom": 7, "local30": 8, "p95": 7, "found": 6, "cer": 12, "key": 5, "vcer": 12, "vcer0": 12,
+    W = {"sim": 7, "hom": 7, "local30": 8, "p95": 7, "found": 6, "step": 6, "cer": 12, "key": 5, "vcer": 12, "vcer0": 12,
          "vkey": 5, "bend": 7, "sec": 6}
     shown = [c for c in COLUMNS if any(r.get(c) is not None for r in results.values())
              or any(r.get(c) is not None for r in (base or {}).values())]
@@ -662,7 +666,8 @@ def table(results, base, show_cases=True):
 
 
 LEGEND = """sim/hom/local30/p95: mm that printed points sit from where they belong (whole page; after allowing
-a tilt; within 30 mm; worst 5 %). found: corners read on sheet A, of 432. cer: % of characters misread
+a tilt; within 30 mm; worst 5 %). found: corners read on sheet A, of 432. step: sheet A's largest jump
+across a fold, mm (eval_v2 fold_steps; each fold's place, and how much of it opens or slides, in the json). cer: % of characters misread
 by Tesseract, ± spread of five readings. key: % of numbers read exactly. vcer, vkey (Mac): the same by the
 app's own reader; vcer0: that reader with the skipped-line read-back off. bend: mm RMS that text lines bend.
 sec: analyser's own time. page: the outline found, and the paper size it was snapped to."""
