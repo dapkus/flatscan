@@ -63,6 +63,12 @@ public struct SheetMeshOptions {
         get { liftedEnds && sideReliefWhole }
         set { liftedEnds = newValue; sideReliefWhole = newValue }
     }
+    /// Fold length from the paper's sides (`--fold-length`): `endsAndFolds` with the
+    /// sides read finely (`sideFine`).
+    public var foldLength: Bool {
+        get { endsAndFolds && sideFine }
+        set { endsAndFolds = newValue; sideFine = newValue }
+    }
     /// Lifted ends (`--ends-and-folds`), off. At an edge of the paper that stands off
     /// what lies past it, the depth sensor mixes paper with that over a band whose width
     /// goes with how far the paper stands off: about 20 mm where the table is 8 to 15 mm
@@ -266,6 +272,28 @@ public struct SheetMeshOptions {
     /// at an end having to earn `sideSlantCost` of agreement.
     public var sideSlantMost = 0.12
     public var sideSlantCost = 0.01
+    /// Fold length from the paper's sides (SideProfile.swift; `--fold-length`), off.
+    /// Each station of the traced sides is found again in the photo itself, to a
+    /// fraction of a pixel, within `sideFineReach` of where colour put it (a station
+    /// more than `sideFineOdd` from its neighbours is left out). The height the two
+    /// sides then name is read with little smoothing (`sideFineAlong` along the side,
+    /// no quiet band), against each side's least-squares straight line; the lean of
+    /// `sideSlantMost` and the carrying on past the last station apply as with
+    /// `sideReliefWhole`. The depth points under what is raised are moved with the net
+    /// (depth was wrong there by that much; it still says what it says about the
+    /// rest), not silenced.
+    public var sideFine = false
+    public var sideFineReach = 0.003
+    public var sideFineOdd = 0.0007
+    public var sideFineAlong = 0.003
+    /// The sides are read against the net as it lies inside, carried straight on to
+    /// them (`ruledNet`): from `sideFineInset` inside each side outward, as the straight
+    /// line through the next `sideFineFit` further in. Where the sides are believed, the
+    /// net's own strips there are brought onto that too (`stripLift`).
+    public var sideFineInset = 0.024
+    public var sideFineFit = 0.04
+    public var sideFineStrips = true
+    public var sideFineMoveData = true
     /// All that print and sides together may raise the net at one place, meters: depth
     /// does not miss more than this, and a larger figure is the print itself being odd.
     public var reliefSum = 0.012
@@ -651,6 +679,8 @@ struct MeshGuide {
     /// A line of print traced whole at the second look, where the first found pieces or
     /// nothing: kept from one tracing to the next, for its sight lines do not change.
     var whole = false
+    /// A side found in the photo itself, to a fraction of a pixel (`refineSideTraces`).
+    var fine = false
 
     /// True when most of `other`'s points lie on this guide, as both are placed now.
     func carries(_ other: MeshGuide) -> Bool {
@@ -1167,17 +1197,31 @@ func liftPrintRelief(mesh: inout SheetMesh, home: inout [Vec3], data: inout [Mes
 /// the nodes their distances apart along the lines that run along s′ (`alongS`) or t′,
 /// quietens the depth points under what was raised, and returns where bending is free.
 func raiseNet(mesh: inout SheetMesh, home: inout [Vec3], data: inout [MeshDatum], lift: [Double], said den: [Double],
-              alongS: Bool, options o: SheetMeshOptions) -> [Double] {
+              alongS: Bool, moveData: Bool = false, eye: Vec3? = nil, options o: SheetMeshOptions) -> [Double] {
     let h = mesh.spacing, nx = mesh.nx, ny = mesh.ny
+    /// Which way a node goes for a height of one. Along the net's normal; or, with `eye`,
+    /// along the node's sight line less its part across the fibres: a height read off a
+    /// sight line belongs on that line, and on a steep panel the normal leaves it.
+    func way(_ nodes: [Vec3], _ i: Int, _ j: Int) -> Vec3 {
+        let k = j * nx + i
+        let su = nodes[j * nx + min(nx - 1, i + 1)] - nodes[j * nx + max(0, i - 1)]
+        let sv = nodes[min(ny - 1, j + 1) * nx + i] - nodes[max(0, j - 1) * nx + i]
+        let n = su.cross(sv).normalized
+        guard let eye = eye else { return n }
+        let fibre = alongS ? su : sv
+        let along = (fibre - n * fibre.dot(n)).normalized
+        let d = (nodes[k] - eye).normalized
+        let dn = d.dot(n)
+        guard abs(dn) > 0.2 else { return n }
+        return n + along * max(-1, min(1, d.dot(along) / dn))
+    }
     // Raise each node along the net's normal, then set the nodes back their own
     // distances apart along the lines: a ridge is more paper, not stretched paper.
     func raise(_ nodes: [Vec3]) -> [Vec3] {
         var out = nodes
         for j in 0..<ny { for i in 0..<nx where lift[j * nx + i] != 0 {
             let k = j * nx + i
-            let su = nodes[j * nx + min(nx - 1, i + 1)] - nodes[j * nx + max(0, i - 1)]
-            let sv = nodes[min(ny - 1, j + 1) * nx + i] - nodes[max(0, j - 1) * nx + i]
-            out[k] = nodes[k] + su.cross(sv).normalized * lift[k]
+            out[k] = nodes[k] + way(nodes, i, j) * lift[k]
         } }
         let fibres = alongS ? ny : nx, len = alongS ? nx : ny
         for f in 0..<fibres {
@@ -1201,11 +1245,24 @@ func raiseNet(mesh: inout SheetMesh, home: inout [Vec3], data: inout [MeshDatum]
         }
         return out
     }
+    if moveData {
+        // Depth was wrong there by this much: its points go with the net, and keep their say.
+        let nodes = mesh.nodes
+        for q in data.indices {
+            let fx = max(0, min(Double(nx - 1), (data[q].sp - mesh.s0) / h)), fy = max(0, min(Double(ny - 1), (data[q].tp - mesh.t0) / h))
+            let i = min(nx - 2, Int(fx)), j = min(ny - 2, Int(fy))
+            let a = fx - Double(i), b = fy - Double(j), k = j * nx + i
+            let by = (1 - a) * (1 - b) * lift[k] + a * (1 - b) * lift[k + 1] + (1 - a) * b * lift[k + nx] + a * b * lift[k + nx + 1]
+            guard by != 0 else { continue }
+            data[q].p = data[q].p + way(nodes, a < 0.5 ? i : i + 1, b < 0.5 ? j : j + 1) * by
+        }
+    } else {
     // Depth that missed the paper by this much there has no more to say there.
     for q in data.indices {
         let i = max(0, min(nx - 1, Int(((data[q].sp - mesh.s0) / h).rounded()))), j = max(0, min(ny - 1, Int(((data[q].tp - mesh.t0) / h).rounded())))
         let share = min(1, abs(lift[j * nx + i]) / o.reliefDeaf)
         data[q].w *= 1 - share * (1 - o.reliefDepthShare)
+    }
     }
     mesh.nodes = raise(mesh.nodes)
     home = raise(home)
@@ -1221,6 +1278,19 @@ func raiseNet(mesh: inout SheetMesh, home: inout [Vec3], data: inout [MeshDatum]
     return free
 }
 
+/// The lean of the lines a fold's height runs along between two opposite sides: the low
+/// side's station u (in nodes) is the high side's u + lag(u), the lag changing evenly
+/// from `a` at station `first` to `b` at `last`. The sides lie at `low` and `high` across.
+struct SideLean: Equatable {
+    var a: Double, b: Double
+    var first: Int, last: Int
+    var low: Double, high: Double
+    func lag(_ u: Double) -> Double {
+        let c = max(Double(first), min(Double(last), u))
+        return a + (b - a) * (c - Double(first)) / Double(max(1, last - first))
+    }
+}
+
 /// Paper that stands off the net, as the bend of the paper's own sides shows it: the
 /// height at each node (not yet applied), for the sides that run along s′ (`alongS`) or t′.
 ///
@@ -1232,7 +1302,7 @@ func raiseNet(mesh: inout SheetMesh, home: inout [Vec3], data: inout [MeshDatum]
 /// together (a fold runs from side to side; a nick, a curl at one edge or a badly seen
 /// edge does not), and between them the height runs evenly from the one to the other.
 func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: Double,
-                options o: SheetMeshOptions) -> (lift: [Double], relief: PrintRelief)? {
+                options o: SheetMeshOptions) -> (lift: [Double], relief: PrintRelief, fine: Bool, lean: SideLean?)? {
     let sides = guides.filter { $0.kind == .side && $0.alongS == alongS && $0.rays.count >= 20 }
     guard let lowSide = sides.first(where: { $0.outward < 0 }), let highSide = sides.first(where: { $0.outward > 0 }) else { return nil }
     let h = mesh.spacing, nx = mesh.nx, ny = mesh.ny
@@ -1297,7 +1367,11 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
         let across = c.sorted()[c.count / 2]
         return ((0..<n).map { num[$0] / (den[$0] + o.reliefPrior) }, den.map { $0 >= o.reliefPrior ? 1 : 0 }, across, points)
     }
-    guard let p = profile(lowSide), let q = profile(highSide), q.across - p.across >= 0.05 else { return nil }
+    let fine = o.sideFine && lowSide.fine && highSide.fine
+    let whole = o.sideReliefWhole || fine
+    guard let p = fine ? fineSideProfile(mesh: mesh, guide: lowSide, alongS: alongS, stations: n, from: a0, options: o) : profile(lowSide),
+          let q = fine ? fineSideProfile(mesh: mesh, guide: highSide, alongS: alongS, stations: n, from: a0, options: o) : profile(highSide),
+          q.across - p.across >= 0.05 else { return nil }
     if o.verbose {
         func line(_ e: [Double], _ said: [Double]) -> String { (0..<n).map { said[$0] > 0 ? String(format: "%+.1f", e[$0] * 1000) : "." }.joined(separator: " ") }
         print("sides (\(alongS ? "along s" : "along t")): low  " + line(p.e, p.said))
@@ -1329,7 +1403,7 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
         return s11 > 0 && s22 > 0 ? s12 / (s11 * s22).squareRoot() : nil
     }
     var agree = together(0, 0) ?? 0
-    if o.sideReliefWhole, o.sideSlantMost > 0 {
+    if whole, o.sideSlantMost > 0 {
         let most = Int((o.sideSlantMost * (q.across - p.across) / h).rounded(.down))
         var best = agree
         if most >= 1 { for a in -most...most { for b in -most...most where a != 0 || b != 0 {
@@ -1347,7 +1421,8 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
     var e1 = [Double](repeating: 0, count: n), e2 = e1
     var top = 0.0, topAt = 0
     let leaning = leanA != 0 || leanB != 0
-    func quiet(_ v: Double) -> Double { v > 0 ? max(0, v - o.sideReliefQuiet) : min(0, v + o.sideReliefQuiet) }
+    let quietBy = fine ? 0 : o.sideReliefQuiet
+    func quiet(_ v: Double) -> Double { v > 0 ? max(0, v - quietBy) : min(0, v + quietBy) }
     if leaning {
         // Each side says what it says wherever it speaks; the two meet along the leaning lines.
         var one: [Int] = [], two: [Int] = []
@@ -1372,7 +1447,7 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
             if abs(mean) > abs(top) { top = mean; topAt = k }
         }
         guard top != 0 else { return nil }
-        if o.sideReliefWhole {
+        if whole {
             // Past the last station the side says what it said there, to the net's end.
             for k in 0..<first { e1[k] = e1[first]; e2[k] = e2[first] }
             for k in (last + 1)..<max(last + 1, n) { e1[k] = e1[last]; e2[k] = e2[last] }
@@ -1400,7 +1475,8 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
     } }
     let at = a0 + Double(topAt) * h, mid = (p.across + q.across) / 2
     return (lift, PrintRelief(height: top, sp: alongS ? at : mid, tp: alongS ? mid : at, nodes: raised,
-                              points: p.points + q.points, alongS: alongS))
+                              points: p.points + q.points, alongS: alongS), fine,
+            leaning ? SideLean(a: leanA, b: leanB, first: first, last: last, low: p.across, high: q.across) : nil)
 }
 
 // MARK: - Paper as the photo shows it
@@ -1631,6 +1707,8 @@ struct SideTrace {
     var along: [Double] = [], found: [Double] = []
     var stations = 0, open = 0
     var lo = 0.0, hi = 0.0
+    /// Found again in the photo itself, to a fraction of a pixel (`refineSideTraces`).
+    var fine = false
     /// Seen at enough places to be believed.
     var seen: Bool { stations > 0 && found.count >= max(8, stations / 2) && open * 5 <= stations * 2 }
 }
@@ -1954,6 +2032,7 @@ func sideGuides(mesh: SheetMesh, traces: [SideTrace], eye: Vec3) -> [MeshGuide] 
         dev.sort()
         guard dev[dev.count / 2] <= 0.004 else { continue }
         var g = MeshGuide(kind: .side, alongS: !tr.side.alongT, outward: tr.side.outward, rays: [], sp: [], tp: [])
+        g.fine = tr.fine
         for i in tr.along.indices where abs(tr.found[i] - mid) <= 0.012 {
             let sp = tr.side.alongT ? tr.found[i] : tr.along[i], tp = tr.side.alongT ? tr.along[i] : tr.found[i]
             let d = mesh.pointTurned(sp, tp) - eye
@@ -2258,10 +2337,38 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             second.slackAtStart = 1
             var seenPage = page
             var traces: [SideTrace] = []
+            var ruled: [Bool: SheetMesh] = [:]
+            var coarse: [SideTrace] = []
             if canGrow {
                 var quiet: [String] = []
                 seenPage = refitPageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: w2c, options: o, log: &quiet).page
                 if o.sides { traces = tracePageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: w2c) }
+                if o.sideFine, o.sides {
+                    // Each pair of opposite sides is found again, finely, on the net as it
+                    // lies inside carried straight on to them.
+                    var fine: [SideTrace] = []
+                    coarse = traces
+                    for along in [true, false] {
+                        func traced(on read: SheetMesh) -> [SideTrace] {
+                            let pair = tracePageSides(mesh: read, page: page, look: look, intrinsics: k, worldToCamera: w2c).filter { $0.side.alongT != along }
+                            return refineSideTraces(pair, mesh: read, still: still, intrinsics: k, worldToCamera: w2c, options: o)
+                        }
+                        var read = ruledNet(mesh, bounds: page.bounds, alongS: along, lean: nil, options: o)
+                        var pair = traced(on: read)
+                        // A fold that leans: the net is carried on to the sides along the
+                        // fold's own lines, and the sides are found on that.
+                        var quiet = o
+                        quiet.verbose = false
+                        if let lean = sideRelief(mesh: read, guides: sideGuides(mesh: read, traces: pair, eye: eye), alongS: along,
+                                                 minHeight: sideRidge == nil ? o.sideReliefMinHeight : o.sideReliefMoreHeight, options: quiet)?.lean {
+                            read = ruledNet(mesh, bounds: page.bounds, alongS: along, lean: lean, options: o)
+                            pair = traced(on: read)
+                        }
+                        ruled[along] = read
+                        fine += pair
+                    }
+                    traces = fine
+                }
             }
             // Whole lines found before stand; the new tracing adds what they do not have.
             let kept = guides.filter { $0.kind == .print && $0.whole }
@@ -2270,7 +2377,8 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 guides = guides.filter { g in g.kind != .print || !kept.contains { $0.carries(g) || g.carries($0) } } + kept
             }
             let lines = guides.filter { $0.kind == .print }.count
-            let sides = sideGuides(mesh: mesh, traces: traces, eye: eye)
+            let sides = ruled.isEmpty ? sideGuides(mesh: mesh, traces: traces, eye: eye)
+                : [true, false].flatMap { along in sideGuides(mesh: ruled[along] ?? mesh, traces: traces.filter { $0.side.alongT != along }, eye: eye) }
             guides += sides
             if pass == 0 {
                 var paper = o.paper
@@ -2399,11 +2507,20 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                     passes = max(passes, min(o.reliefPasses, pass + 2))
                 }
             }
-            var sideLifts: [(lift: [Double], relief: PrintRelief)] = []
+            var sideLifts: [(lift: [Double], relief: PrintRelief, fine: Bool, lean: SideLean?)] = []
             if o.sideRelief, !sides.isEmpty, !cusped {
                 for along in [true, false] where !(along && (creaseLifted || (creaseSpoke && !o.crease.thenSides))) {
-                    if let found = sideRelief(mesh: mesh, guides: guides, alongS: along,
+                    if var found = sideRelief(mesh: ruled[along] ?? mesh, guides: guides, alongS: along,
                                               minHeight: sideRidge == nil ? o.sideReliefMinHeight : o.sideReliefMoreHeight, options: o) {
+                        if found.fine, o.sideFineStrips, let read = ruled[along] {
+                            let strips = stripLift(mesh: mesh, ruled: read, bounds: page.bounds, alongS: along)
+                            for q in found.lift.indices { found.lift[q] += strips[q] }
+                        }
+                        sideLifts.append(found)
+                    } else if ruled[along] != nil, o.sideReliefWhole,
+                              let found = sideRelief(mesh: mesh, guides: sideGuides(mesh: mesh, traces: coarse.filter { $0.side.alongT != along }, eye: eye),
+                                                     alongS: along, minHeight: sideRidge == nil ? o.sideReliefMinHeight : o.sideReliefMoreHeight, options: o) {
+                        // The fine reading was not believed: the coarse one is asked.
                         sideLifts.append(found)
                     }
                 }
@@ -2447,7 +2564,8 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 }
                 let rd = found.relief
                 let free = raiseNet(mesh: &mesh, home: &home, data: &data, lift: found.lift,
-                                    said: found.lift.map { $0 != 0 ? 1 : 0 }, alongS: rd.alongS, options: o)
+                                    said: found.lift.map { $0 != 0 ? 1 : 0 }, alongS: rd.alongS,
+                                    moveData: o.sideFine && o.sideFineMoveData && found.fine, eye: found.fine ? eye : nil, options: o)
                 log.append(String(format: "mesh: two opposite sides of the paper bend as over paper that stands %.1f mm %@ the net %.0f mm along them, which depth does not show (%d places on the sides say so): %d nodes of the net are moved to it",
                                   abs(rd.height) * 1000, rd.height > 0 ? "above" : "below",
                                   ((rd.alongS ? rd.sp - b.sMin : rd.tp - b.tMin)) * 1000, rd.points, rd.nodes))

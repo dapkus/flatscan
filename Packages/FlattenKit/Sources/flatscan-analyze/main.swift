@@ -36,6 +36,9 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --ends-and-folds  with --mesh: lifted ends and folds together (off by default): depth beside an edge
                         that stands off the table is a floor only, the paper's sides are read against
                         the whole side, and a fold may cross the sheet at a lean
+      --fold-length     with --mesh: --ends-and-folds, and the paper's two opposite sides are found in the
+                        photo to a fraction of a pixel and read for the height of folds the depth
+                        rounds off or misses (off by default; see SideProfile.swift)
       --crease-witnesses  with --mesh: place each crease by witnesses (kinks in the paper's sides and in
                         print, the shading step, the crease's own line, depth) and fit it as a crease
                         with bent flanks (see CreaseWitness.swift); --no-crease-witnesses turns it off.
@@ -130,7 +133,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--ends-and-folds", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-broad-about-picture", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--ends-and-folds", "--fold-length", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-broad-about-picture", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -350,6 +353,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--no-fall-off"] != nil { fo.analysis.fold.edgeFallOff = false }
         if flags["--no-side-relief"] != nil { fo.mesh.sideRelief = false }
         if flags["--ends-and-folds"] != nil { fo.mesh.endsAndFolds = true }
+        if flags["--fold-length"] != nil { fo.mesh.foldLength = true }
         if flags["--crease-witnesses"] != nil { fo.mesh.crease.enabled = true }
         if flags["--no-crease-witnesses"] != nil { fo.mesh.crease.enabled = false }
         if let list = flags["--crease-opt"] {
@@ -495,6 +499,14 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "endlow": fo.mesh.endLow = v
                 case "endreach": fo.mesh.endReach = v / 1000
                 case "sidewhole": fo.mesh.sideReliefWhole = v != 0
+                case "sidefine": fo.mesh.sideFine = v != 0
+                case "sidefinereach": fo.mesh.sideFineReach = v / 1000
+                case "sidefineodd": fo.mesh.sideFineOdd = v / 1000
+                case "sidefinealong": fo.mesh.sideFineAlong = v / 1000
+                case "sidefinemove": fo.mesh.sideFineMoveData = v != 0
+                case "sidefineinset": fo.mesh.sideFineInset = v / 1000
+                case "sidefinefit": fo.mesh.sideFineFit = v / 1000
+                case "sidefinestrips": fo.mesh.sideFineStrips = v != 0
                 case "sidemin": fo.mesh.sideReliefMinHeight = v / 1000; fo.mesh.sideReliefMoreHeight = v / 2000
                 case "sideslant": fo.mesh.sideSlantMost = v
                 case "sideslantcost": fo.mesh.sideSlantCost = v

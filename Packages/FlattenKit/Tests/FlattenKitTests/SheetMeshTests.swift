@@ -621,4 +621,125 @@ final class SheetMeshTests: XCTestCase {
         XCTAssertTrue(o.margins); XCTAssertTrue(o.flatGate); XCTAssertTrue(o.paperByShape)
         XCTAssertLessThan(o.shapeReach, o.sizeReach)
     }
+
+    // MARK: Fold length from the paper's sides, read finely
+
+    func testFoldLengthIsOffAndTurnsOnEndsFoldsAndFineSides() {
+        let o = SheetMeshOptions()
+        XCTAssertFalse(o.foldLength); XCTAssertFalse(o.sideFine)
+        var on = SheetMeshOptions()
+        on.foldLength = true
+        XCTAssertTrue(on.liftedEnds); XCTAssertTrue(on.sideReliefWhole); XCTAssertTrue(on.sideFine)
+    }
+
+    /// A side the colour put to the millimetre is found again in the photo to a tenth.
+    func testASideIsFoundAgainInThePhotoToAFractionOfAPixel() throws {
+        let flat = SurfaceSheet(length: 0.2794, width: 0.2159) { s, t in Vec3(s - 0.14, t - 0.108, 0) }
+        let (mesh, _, _) = underRead(flat, share: 1, h: 0.006)
+        // A camera 320 mm above the sheet, looking straight down: 4.7 pixels to the millimetre.
+        let k = Intrinsics(fx: 1500, fy: 1500, cx: 700, cy: 550)
+        let w2c = try XCTUnwrap(Mat4(rowMajor: [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0.32, 0, 0, 0, 1]))
+        // The paper's low side wanders 0.4 mm either way; dark table beyond it.
+        func edge(_ s: Double) -> Double { 0.0004 * sin(s * 40) }
+        var still = RGB8Image(width: 1400, height: 1100)
+        for y in 0..<1100 { for x in 0..<1400 {
+            let wx = (Double(x) - k.cx) / k.fx * 0.32, wy = -(Double(y) - k.cy) / k.fy * 0.32
+            let inside = (wy + 0.108 - edge(wx + 0.14)) * k.fy / 0.32
+            let v = UInt8(40 + 190 * max(0, min(1, 0.5 + inside)))
+            still.setPixel(x, y, (v, v, v))
+        } }
+        var trace = SideTrace(side: PageSide(alongT: false, outward: -1, at: 0, slope: 0, centre: 0.14))
+        var s = 0.02
+        while s < 0.26 { trace.along.append(s); trace.found.append(0); s += 0.002 }
+        trace.stations = trace.along.count
+        let fine = refineSideTraces([trace], mesh: mesh, still: still, intrinsics: k, worldToCamera: w2c, options: SheetMeshOptions())
+        XCTAssertTrue(fine[0].fine)
+        XCTAssertGreaterThan(fine[0].found.count, trace.found.count * 9 / 10)
+        var worst = 0.0
+        for i in fine[0].along.indices { worst = max(worst, abs(fine[0].found[i] - edge(fine[0].along[i]))) }
+        print(String(format: "a side found again in the photo: off by %.2f mm at most (colour: 0.40 mm)", worst * 1000))
+        XCTAssertLessThan(worst, 0.0001)
+        // A photo with no edge in it leaves the side as it was.
+        let blank = RGB8Image(width: 1400, height: 1100, fill: (200, 200, 200))
+        let same = refineSideTraces([trace], mesh: mesh, still: blank, intrinsics: k, worldToCamera: w2c, options: SheetMeshOptions())
+        XCTAssertFalse(same[0].fine)
+        XCTAssertEqual(same[0].found, trace.found)
+    }
+
+    /// A narrow valley is read to its depth from sides found finely; the coarse reading rounds it off.
+    func testFineSidesReadANarrowValleyToItsDepth() throws {
+        let made = gutter(depth: 0.005, narrow: true)
+        let mesh = made.mesh, truth = made.truth
+        func worst(_ guides: [MeshGuide], _ o: SheetMeshOptions) throws -> Double {
+            let found = try XCTUnwrap(sideRelief(mesh: mesh, guides: guides, alongS: true, minHeight: o.sideReliefMinHeight, options: o))
+            var worst = 0.0
+            for i in 4..<(mesh.nx - 4) {
+                let s = mesh.s0 + Double(i) * mesh.spacing
+                worst = max(worst, abs(found.lift[(mesh.ny / 2) * mesh.nx + i] - truth.point(s, 0).z))
+            }
+            return worst
+        }
+        var o = SheetMeshOptions()
+        o.sideReliefWhole = true
+        let coarse = try worst(made.guides, o)
+        var guides = made.guides
+        for q in guides.indices { guides[q].fine = true }
+        // Sides not found finely are read as before, whatever the option says.
+        o.sideFine = true
+        XCTAssertEqual(try worst(made.guides, o), coarse, accuracy: 1e-12)
+        let fine = try worst(guides, o)
+        print(String(format: "sides over a valley 5 mm deep and 30 mm to either side: its height is off by %.1f mm read coarsely, %.1f mm read finely",
+                     coarse * 1000, fine * 1000))
+        XCTAssertLessThan(fine, coarse - 0.0005)
+        XCTAssertLessThan(fine, 0.001)
+    }
+
+    /// A net whose rim the depth left low is carried straight on to its sides from
+    /// further in, and the difference is the rim's lift.
+    func testTheNetIsCarriedStraightOnToItsSides() {
+        let flat = SurfaceSheet(length: 0.2794, width: 0.2159) { s, t in Vec3(s - 0.14, t - 0.108, 0) }
+        let (start, _, _) = underRead(flat, share: 1, h: 0.006)
+        var mesh = start
+        // The rim, 12 mm in from the low side, lies up to 3 mm low about the middle of its length.
+        for j in 0...2 { for i in 0..<mesh.nx {
+            let d = (Double(i) * mesh.spacing - 0.14) / 0.05
+            mesh.nodes[j * mesh.nx + i].z = -0.003 * exp(-0.5 * d * d)
+        } }
+        let bounds = FlatBounds(sMin: 0, sMax: flat.length, tMin: 0, tMax: flat.width)
+        let o = SheetMeshOptions()
+        let ruled = ruledNet(mesh, bounds: bounds, alongS: true, lean: nil, options: o)
+        for k in ruled.nodes.indices { XCTAssertEqual(ruled.nodes[k].z, 0, accuracy: 1e-9) }
+        // Further in than the strips it is the net itself.
+        let j = mesh.ny / 2
+        for i in 0..<mesh.nx { XCTAssertEqual(ruled.nodes[j * mesh.nx + i], mesh.nodes[j * mesh.nx + i]) }
+        let lift = stripLift(mesh: mesh, ruled: ruled, bounds: bounds, alongS: true)
+        let mid = Int((0.14 / mesh.spacing).rounded())
+        // (Less than the 3 mm it lies low: what is even along the rim is not a lift.)
+        XCTAssertGreaterThan(lift[mid], 0.001)
+        XCTAssertEqual(lift[j * mesh.nx + mid], 0, accuracy: 1e-9)
+        // A net that is straight to its sides already is left alone.
+        XCTAssertEqual(ruledNet(start, bounds: bounds, alongS: false, lean: nil, options: o).nodes.map { $0.z }.map { abs($0) }.max() ?? 1, 0, accuracy: 1e-9)
+    }
+
+    /// Depth points under paper the sides raised go with it when asked, and keep their say.
+    func testRaisedPaperTakesItsDepthPointsAlong() {
+        let flat = SurfaceSheet(length: 0.2794, width: 0.2159) { s, t in Vec3(s - 0.14, t - 0.108, 0) }
+        var (mesh, data, eye) = underRead(flat, share: 1, h: 0.006)
+        var home = mesh.nodes
+        let before = data
+        var lift = [Double](repeating: 0, count: mesh.nodes.count)
+        for j in 0..<mesh.ny { for i in 0..<mesh.nx {
+            let d = (Double(i) * mesh.spacing - 0.14) / 0.02
+            lift[j * mesh.nx + i] = -0.004 * exp(-0.5 * d * d)
+        } }
+        _ = raiseNet(mesh: &mesh, home: &home, data: &data, lift: lift, said: lift.map { abs($0) > 1e-5 ? 1 : 0 },
+                     alongS: true, moveData: true, eye: eye, options: SheetMeshOptions())
+        var lowest = 0.0
+        for q in data.indices {
+            XCTAssertEqual(data[q].w, before[q].w)
+            lowest = min(lowest, data[q].p.z)
+        }
+        XCTAssertEqual(lowest, -0.004, accuracy: 0.0005)
+        XCTAssertEqual(mesh.nodes.map { $0.z }.min() ?? 0, -0.004, accuracy: 0.0005)
+    }
 }
