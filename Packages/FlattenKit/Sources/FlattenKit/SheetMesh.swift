@@ -44,6 +44,9 @@ public struct SheetMeshOptions {
     public var rim = 3
     /// Look for paper beyond the outline at all.
     public var grow = true
+    /// Depth readings nearer the outline than this, inside it or beyond, are left out
+    /// (meters; 0: all are used). An experiment: see HISTORY.md, 2026-12-15, page length.
+    public var edgeDeaf = 0.0
     /// One depth point's error along the normal, meters. Larger than the scatter of the
     /// stacked points, because their errors are not independent: the sensor's error is
     /// smooth over a centimetre or so, and a net that trusted each point would follow it.
@@ -1820,6 +1823,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
         // Depth that fell away from a lifted edge says nothing of the paper.
         if fallOff.contains(where: { $0.covers(points[i], model: model) }) { continue }
         let f = model.unfold(points[i])
+        if o.edgeDeaf > 0, insideDistance(Vec2(f.s, f.t), quad: page.corners) < o.edgeDeaf { continue }
         let w = weights.map { min(2, $0[i] / wMed) } ?? 1
         data.append(MeshDatum(p: points[i], w: w, sp: f.s * c + f.t * sn, tp: -f.s * sn + f.t * c, grown: false))
     }
@@ -1830,6 +1834,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                                             worldToCamera: w2c, shrink: shrink, options: o, log: &log)
         for p in more where !fallOff.contains(where: { $0.covers(p, model: model) }) {
             let f = model.unfold(p)
+            if o.edgeDeaf > 0 { continue }
             data.append(MeshDatum(p: p, w: 0.5, sp: f.s * c + f.t * sn, tp: -f.s * sn + f.t * c, grown: true))
         }
         // The net reaches as far as paper was found, and a little further.
