@@ -38,6 +38,7 @@ APP_READER_SOURCES = ["App/FlatScanCapture/TextReader.swift", "App/FlatScanCaptu
 SCORER = 7                       # bump when the scoring changes, so old cached scores are not reused
 SWIFT_IMAGE = "swift:6.0-noble"
 APP_FLAGS = ["--lean", "--mesh", "--dpi", "300", "--max-pixels", "10000000"]
+PHOTO_FLAGS = {"--parallax"}     # analyser flags that need every photo of a capture, not only the best
 BARS = "bars 143.1/190.8"        # the test prints came out at 0.954 size; their scale bars measure this
 LETTER = (279.4, 215.9)
 A_CORNERS = 432
@@ -137,8 +138,10 @@ def pick(cases, which, only):
 
 # ---------------------------------------------------------------- captures, prepared once
 
-def prepare(captures, case, cache):
-    """Unpack a capture for the Linux analyser: the best still as PPM, depth as it is."""
+def prepare(captures, case, cache, every_photo=False):
+    """Unpack a capture for the Linux analyser: the best still as PPM, depth as it is.
+    With `every_photo`, all the capture's photos (kept in a cache of their own): a variant
+    that compares photos, such as --parallax, is otherwise the plain run under another name."""
     dst = os.path.join(cache, case)
     if os.path.exists(os.path.join(dst, ".ready")):
         return dst
@@ -154,14 +157,18 @@ def prepare(captures, case, cache):
         best = man.get("bestStillIndex", stills[0]["index"] if stills else 0)
         still = next((s for s in stills if s["index"] == best), stills[0])
         for base, name in by_name.items():
-            if base.startswith(("depth_", "conf_")) or base == still["imageFile"]:
+            if base.startswith(("depth_", "conf_")) or base == still["imageFile"] \
+                    or (every_photo and any(base == s["imageFile"] for s in stills)):
                 with z.open(name) as src, open(os.path.join(tmp, base), "wb") as out:
                     shutil.copyfileobj(src, out)
-    jpg = os.path.join(tmp, still["imageFile"])
-    ppm = os.path.splitext(still["imageFile"])[0] + ".ppm"
-    Image.open(jpg).convert("RGB").save(os.path.join(tmp, ppm))
-    os.remove(jpg)
-    still["imageFile"] = ppm
+    for s in (stills if every_photo else [still]):
+        jpg = os.path.join(tmp, s["imageFile"])
+        if not os.path.exists(jpg):
+            continue
+        ppm = os.path.splitext(s["imageFile"])[0] + ".ppm"
+        Image.open(jpg).convert("RGB").save(os.path.join(tmp, ppm))
+        os.remove(jpg)
+        s["imageFile"] = ppm
     man["evalStillIndex"] = still["index"]
     json.dump(man, open(os.path.join(tmp, "capture.json"), "w"))
     open(os.path.join(tmp, ".ready"), "w").close()
@@ -727,7 +734,10 @@ def main():
 
     t1 = time.time()
     with cf.ThreadPoolExecutor(a.jobs) as ex:
-        folders = dict(zip(cases, ex.map(lambda c: prepare(captures, c, os.path.join(out, "cache")), cases)))
+        # A variant that uses the capture's other photos gets them all; every other run
+        # keeps the one-photo cache, so its results stay what they were.
+        every = any(v in PHOTO_FLAGS for v in variant)
+        folders = dict(zip(cases, ex.map(lambda c: prepare(captures, c, os.path.join(out, "cache-photos" if every else "cache"), every), cases)))
     prep_s = time.time() - t1
     jobs = [dict(case=c, info=cases[c], folder=folders[c], binary=binary,
                  rundir=os.path.join(out, "runs", run, c), variant=variant, captures=captures,
