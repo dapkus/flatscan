@@ -3,7 +3,7 @@
 Read [SPEC.md](SPEC.md) first. What was tried and dropped, with numbers, is
 in [HISTORY.md](HISTORY.md). This file says what is true now.
 
-Where this stands (2026-12-15, version 0.2): still Phase 0 by the checklist,
+Where this stands (2026-12-15, version 0.4): still Phase 0 by the checklist,
 with much of Phases 1 and 2 built around it. The go or no-go on the method is
 not made. The app flattens on the phone, reads the print, and builds
 multi-page documents. Folded mail is close. Crumpled paper is not solved.
@@ -178,7 +178,7 @@ Phone storage is guarded and uploaded scans trimmed.
 
 **Release.** `main` goes to TestFlight by a half-hourly train
 (`.github/workflows/testflight.yml`); builds up to 75 have been sent. The
-version is 0.2, shown at the foot of Settings with the build number, and is
+version is 0.4, shown at the foot of Settings with the build number, and is
 bumped by the rule in DEVELOPING.md. The repository's default branch is still
 a session branch, "Allow auto-merge" is off and `main` has no protection rule,
 so the Auto-merge workflow does nothing until those are set (it checks
@@ -241,18 +241,30 @@ request.
   fixing both works (62).
 - Version 0.2, shown in Settings, with a rule for bumping it (63).
 - New eval groups from real use: booklet, on-object and small (61, 64). Dev
-  now holds 71 cases, held-out 39.
+  now holds 71 cases, held-out 39. A "book" group (cookbook spreads) is
+  being added.
+- Scan start: no "good" while the phone is too near; "Start by itself" waits
+  until the phone stops coming closer (66, version 0.3).
+- Page finding banded: 1.31 s to 1.12 s a page on the Mac, the same bytes
+  (67).
+- Depth scale studied: the 2.5 to 3% oversize goes by the sheet, not the
+  phone; `--depth-scale` is a test flag only (68).
+- Dead crease code and cross folds deleted (65).
+- The app no longer asks what the page is; labels are read from the photos
+  on the Mac (71, version 0.4).
 
 ## Running now
 
-- **Scan start** (PR 66): no "good" while the phone is too near; "Start by
-  itself" waits until the phone stops coming closer. Sets version 0.3.
+- **Page edges on real scans** (branch `claude/page-edges-real`): the seven
+  failures listed below.
 - **Ends and folds together**, as one option, off by default (branch
   `claude/ends-and-folds`). This is also the work of giving fold height one
   owner.
-- **Depth scale** (branch `claude/depth-scale`).
-- **Page finding, speed round 3** (branch `claude/flatten-speed-3`).
-- **Cleanup**: dead crease code and cross folds out (PR 65).
+- **Scan replay** (branch `claude/scan-replay`): the scan-judging logic moves
+  into FlattenKit so recorded scan logs can be replayed as tests.
+- **Screens in the simulator** (PR 70): CI screenshots of every screen.
+- **One paper tone** (branch `claude/one-paper-tone`): one estimate of paper
+  brightness where several now stand.
 
 ## Next, in order
 
