@@ -344,6 +344,9 @@ struct ScanRecord: Codable {
     var pagePixelsPerMM: Double? = nil
     var pageLongPixels: Double? = nil
     var pageShortPixels: Double? = nil
+    /// What the rules were fed, frame by frame, before and during the scan, so
+    /// it can be replayed (FlattenKit's ScanTrace; docs/CAPTURE_FORMAT.md).
+    var trace: ScanTrace? = nil
 }
 
 /// Extra, non-core block: how crumpled the sheet looked while scanning

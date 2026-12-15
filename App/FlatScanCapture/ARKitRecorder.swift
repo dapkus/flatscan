@@ -72,12 +72,8 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     private var idleFrameCount = 0
     private var lastScanPublish: TimeInterval = 0
     private var lastScanSnapshot: ScanSnapshot?
-    private var autoStartEnabled = false
-    /// False from the end of a scan until the page has been out of view for a
-    /// second, so that one page is not scanned over and over.
-    private var autoArmed = true
-    private var idleSteadySince: TimeInterval?
-    private var pageLostSince: TimeInterval?
+    /// Before a scan: the live reading and "Start by itself" (FlattenKit's rules).
+    private var idle = ScanIdle(tuning: ScanTuning.rules)
     private var focusPageLostSince: TimeInterval?
     /// Width of the last photo, pixels; 0 until one has arrived.
     private var photoWidth = 0
@@ -93,17 +89,8 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     private let measureQueue = DispatchQueue(label: "com.flatscan.capture.stillmeasure", qos: .userInitiated)
     /// The camera ARKit runs, for the lens's state. Set once per run.
     private var cameraDevice: AVCaptureDevice?
-    /// Before a scan: since when "Move closer" has stood for the page's size
-    /// in pixels.
-    private var coarseSince: TimeInterval?
     /// "Move back a little" stood on the last reading.
     private var nearLatched = false
-    /// Before a scan: the page's distance over the last moment, so "Start by
-    /// itself" waits while the phone is still coming closer.
-    private var approachWatch = ApproachWatch(windowSeconds: ScanTuning.settleWindowSeconds,
-                                              maxFallMeters: ScanTuning.settleFallMeters)
-    /// Before a scan: keeps "Move closer" and "Move back a little" from flipping.
-    private var idleCueHold = ScanTuning.cueHold()
 
     private final class Burst {
         let id: Int
@@ -210,18 +197,14 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     /// Any thread.
     func setAutoStart(_ value: Bool) {
         queue.async {
-            self.autoStartEnabled = value
-            self.autoArmed = true
-            self.idleSteadySince = nil
-            self.pageLostSince = nil
+            self.idle.setAutoStart(value)
         }
     }
 
     /// Any thread. The receiver of `onAutoStart` could not start a scan.
     func rearmAutoStart() {
         queue.async {
-            self.autoArmed = true
-            self.idleSteadySince = nil
+            self.idle.rearm()
         }
     }
 
@@ -288,6 +271,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                               stillsMode: stillsMode, completion: completion)
             if let scan {
                 burst.judge = ScanJudge(options: scan)
+                burst.judge?.setIdleTrace(self.idle)
                 burst.sweepAsked = scan.sweep
                 burst.sweepTurned = scan.sweepTurned
             }
@@ -353,9 +337,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             let onScanEnded = self.onScanEnded
             DispatchQueue.main.async { onScanEnded?(endedBy, endsItself, missing) }
             // The same page is not scanned again by itself.
-            autoArmed = false
-            idleSteadySince = nil
-            pageLostSince = nil
+            idle.scanEnded()
             // Let the live reading show again at once.
             lastScanPublish = 0
         }
@@ -652,30 +634,19 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             idleFrameCount += 1
             if self.burst == nil, idleFrameCount % 6 == 0 {
                 let page = pageFinder.current(at: frame.timestamp)
-                var reading = makeReading(frame: frame, depthData: depthData,
+                let reading = makeReading(frame: frame, depthData: depthData,
                                           trackingNormal: tracking.state == "normal", outline: page.reading)
-                // "Move closer" for the page's size in pixels stands only so long.
-                // While it stands it clears a little above the limit (the
-                // time, being over zero, tells the judge it stands).
-                if let since = coarseSince, frame.timestamp >= since {
-                    reading.resolutionCueSeconds = max(0.001, frame.timestamp - since)
-                }
-                if ScanJudge.tooCoarse(reading) {
-                    if coarseSince == nil || frame.timestamp < (coarseSince ?? 0) {
-                        coarseSince = frame.timestamp
-                        reading.resolutionCueSeconds = 0
-                    }
-                } else {
-                    coarseSince = nil
-                    reading.resolutionCueSeconds = 0
-                }
-                var snapshot = ScanJudge.idleSnapshot(reading, autoStart: autoStartEnabled)
-                snapshot.cue = idleCueHold.update(snapshot.cue, time: frame.timestamp)
+                // The cue, and whether to start by itself (ScanIdle: "Move closer"
+                // for the page's pixels stands only so long, the two distance cues
+                // do not flip at once, and no start while the phone approaches).
+                let outcome = idle.update(reading, pageSeen: page.reading?.found == true)
+                var snapshot = ScanSnapshot(outcome.screen)
                 snapshot.outline = page.outline
                 publishScan(snapshot, at: frame.timestamp)
-                approachWatch.add(time: frame.timestamp, meters: reading.depth?.medianMeters)
-                considerAutoStart(snapshot, pageSeen: page.reading?.found == true,
-                                  approaching: approachWatch.approaching, at: frame.timestamp)
+                if outcome.start {
+                    let onAutoStart = self.onAutoStart
+                    DispatchQueue.main.async { onAutoStart?() }
+                }
             }
             return
         }
@@ -708,9 +679,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
 
         if let judge = burst.judge {
             burst.videoWidth = Int(frame.camera.imageResolution.width.rounded())
-            coarseSince = nil
-            approachWatch.reset()
-            idleCueHold.reset()
+            idle.scanFrame()
             let page = pageFinder.current(at: frame.timestamp)
             let reading = makeReading(frame: frame, depthData: depthData,
                                       trackingNormal: tracking.state == "normal", outline: page.reading)
@@ -916,45 +885,6 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             return first.doubleValue
         }
         return (exif["ISOSpeedRatings"] as? NSNumber)?.doubleValue
-    }
-
-    /// Delegate queue, before a scan. Starts one by itself when that is on and
-    /// Vision has seen the page, whole and still, for long enough, and the phone
-    /// is no longer coming closer (`approaching`: see ApproachWatch).
-    private func considerAutoStart(_ snapshot: ScanSnapshot, pageSeen: Bool, approaching: Bool,
-                                   at time: TimeInterval) {
-        guard autoStartEnabled else {
-            idleSteadySince = nil
-            return
-        }
-        if !pageSeen {
-            idleSteadySince = nil
-            // Gone for a second: the next page may start by itself.
-            if let lost = pageLostSince, time >= lost {
-                if time - lost >= 1.0 { autoArmed = true }
-            } else {
-                pageLostSince = time
-            }
-            return
-        }
-        pageLostSince = nil
-        let ready: Set<ScanCheck> = [.page, .steady, .depth]
-        guard autoArmed, snapshot.met.isSuperset(of: ready) else {
-            idleSteadySince = nil
-            return
-        }
-        guard let since = idleSteadySince, time >= since else {
-            idleSteadySince = time
-            return
-        }
-        // Still coming closer: not yet. The hold is not restarted, so the scan
-        // starts as soon as the distance settles (within settleWindowSeconds).
-        if time - since >= ScanTuning.autoStartSeconds, !approaching {
-            autoArmed = false
-            idleSteadySince = nil
-            let onAutoStart = self.onAutoStart
-            DispatchQueue.main.async { onAutoStart?() }
-        }
     }
 
     /// Delegate queue. Sends a snapshot to the screen if it changed, at most
