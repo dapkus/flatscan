@@ -20,9 +20,10 @@ import Foundation
 //     corner), is left as it is;
 //   · a page the photo does not hold whole is left as it is: where the photo ends at
 //     the outline, the outline is not the paper's edge;
-//   · where table is left just inside the trimmed edge (a notch at a fold, a torn or
-//     curled bit the trim did not cut away), that stretch of the side is not moved:
-//     moving it would spread the table along the page's side.
+//   · where anything but bare paper shows just inside the trimmed edge (table the trim
+//     left at a notch or a torn or curled bit, a shadow, print running to the edge),
+//     that stretch of the side is not moved: moving it would spread the table or
+//     shadow along the side, or move the print.
 //
 // Nothing is cut and nothing is made up: the picture is resampled once, in the same
 // pass that squares it, reading each pixel from a little further in or out.
@@ -47,8 +48,9 @@ public struct EdgeStraightenOptions {
     /// The page is left alone when, along any side, more than this share of what lies
     /// just outside the trimmed edge is beyond the photo.
     public var offPhotoShare = 0.2
-    /// A station is not moved when table shows this close inside its trimmed edge
-    /// (meters; the most the edge moves, and a little more), at two samples or more.
+    /// A station is not moved when anything but bare paper shows this close inside its
+    /// trimmed edge (meters; the most the edge moves, and a little more), at two
+    /// samples or more.
     public var tableLook = 0.003
     public init() {}
 }
@@ -70,7 +72,8 @@ public struct EdgeStraightenReport: Codable, Equatable {
     /// after the step.
     public var outlineMM = 0.0
     public var outlineLeftMM = 0.0
-    /// Stations left where they were because table shows just inside the edge.
+    /// Stations left where they were because something other than bare paper shows
+    /// just inside the edge.
     public var heldStations = 0
     public var why = ""
 }
@@ -216,29 +219,43 @@ func outlineRunsOffPhoto(_ image: RGB8Image, trim: PageTrim, background: (UInt8,
     return false
 }
 
-/// For each side of `trim`, the stations at which the table's own colour (the side's
-/// `table`, or a darker shade of it) shows just inside the trimmed edge, within `look`
-/// pixels. Read on the working picture before its light is evened.
-func tableInsideEdge(_ image: RGB8Image, trim: PageTrim, look: Double, pixelsPerMeter ppm: Double,
-                     tolerance: Double = 30) -> [[Bool]] {
+/// For each side of `trim`, the stations at which something other than bare paper shows
+/// just inside the trimmed edge, within `look` pixels: table the trim left (a notch at a
+/// fold, a torn or curled bit), a shadow, or print running to the edge. A sample is not
+/// paper when it is much darker than the side's paper, or much more coloured. Read on
+/// the working picture before its light is evened.
+func notPaperInsideEdge(_ image: RGB8Image, trim: PageTrim, look: Double, pixelsPerMeter ppm: Double) -> [[Bool]] {
     let step = max(0.5, 0.00025 * ppm)
     return trim.sides.map { s in
         let n = s.offsets.count
-        guard s.table.count == 3, n > 0 else { return [Bool](repeating: false, count: n) }
-        let t = (s.table[0], s.table[1], s.table[2])
-        let tl = max(1, t.0 + t.1 + t.2)
+        guard n >= 8 else { return [Bool](repeating: false, count: n) }
+        func at(_ j: Int, _ v: Double) -> (Double, Double, Double)? {
+            let u = Double(j) * s.spacing
+            let x = Int((s.a.x + s.d.x * u + s.n.x * v).rounded()), y = Int((s.a.y + s.d.y * u + s.n.y * v).rounded())
+            guard x >= 0, y >= 0, x < image.width, y < image.height else { return nil }
+            let c = image.pixel(x, y)
+            return (Double(c.0), Double(c.1), Double(c.2))
+        }
+        // The side's paper: the brighter part of what lies 4 to 6 mm inside the edge.
+        var lums: [Double] = [], tints: [Double] = []
+        for j in 0..<n {
+            for v in [0.004, 0.005, 0.006] {
+                if let c = at(j, s.offsets[j] - v * ppm) {
+                    lums.append(c.0 + c.1 + c.2); tints.append(max(c.0, c.1, c.2) - min(c.0, c.1, c.2))
+                }
+            }
+        }
+        guard lums.count >= 8 else { return [Bool](repeating: false, count: n) }
+        lums.sort(); tints.sort()
+        let paperL = lums[lums.count * 3 / 4], paperTint = tints[tints.count / 2]
         var out = [Bool](repeating: false, count: n)
         for j in 0..<n {
             var hits = 0
             var v = s.offsets[j] - step
             while v >= s.offsets[j] - look {
-                let u = Double(j) * s.spacing
-                let x = Int((s.a.x + s.d.x * u + s.n.x * v).rounded()), y = Int((s.a.y + s.d.y * u + s.n.y * v).rounded())
-                if x >= 0, y >= 0, x < image.width, y < image.height {
-                    let c = image.pixel(x, y)
-                    let r = Double(c.0), g = Double(c.1), b = Double(c.2)
-                    let k = min(1, max(0.35, (r + g + b) / tl))
-                    if max(abs(r - t.0 * k), abs(g - t.1 * k), abs(b - t.2 * k)) <= tolerance { hits += 1 }
+                if let c = at(j, v) {
+                    let l = c.0 + c.1 + c.2, tint = max(c.0, c.1, c.2) - min(c.0, c.1, c.2)
+                    if l < 0.8 * paperL || tint > paperTint + 30 { hits += 1 }
                 }
                 v -= step
             }
@@ -292,7 +309,8 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         // The trimmed edge as it would lie in the finished picture. The ends are left
         // out: there the next side's edge is read.
         var wander: [(along: Double, depth: Double)] = []
-        // Stations with table just inside the edge, and two either side, stay put.
+        // Stations with something other than paper just inside the edge, and two either
+        // side, stay put.
         var hold = [Bool](repeating: false, count: n)
         if i < tableInside.count, tableInside[i].count == n {
             for j in 0..<n where tableInside[i][j] { for q in max(0, j - 2)...min(n - 1, j + 2) { hold[q] = true } }

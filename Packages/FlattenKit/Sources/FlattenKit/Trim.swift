@@ -1298,10 +1298,11 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
     // and the fill's colour afterwards.
     var rim: [Int] = []
     if let t = trim, whiteOutside { rim = cleanRim(&image, trim: t, pixelsPerMeter: work.pixelsPerMeter, options: trimOptions) }
-    // Table the rim's cleaning left just inside the edge, before the light is evened.
+    // What other than paper the rim's cleaning left just inside the edge, before the
+    // light is evened.
     if let so = straighten, let t = trim {
-        tableInside = tableInsideEdge(image, trim: t, look: so.tableLook * work.pixelsPerMeter,
-                                      pixelsPerMeter: work.pixelsPerMeter)
+        tableInside = notPaperInsideEdge(image, trim: t, look: so.tableLook * work.pixelsPerMeter,
+                                         pixelsPerMeter: work.pixelsPerMeter)
     }
     if let so = shading {
         let folds = creaseS.map { (px($0, 0), px($0, 0.1)) }

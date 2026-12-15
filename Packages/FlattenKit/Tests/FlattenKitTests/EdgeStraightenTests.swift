@@ -120,7 +120,9 @@ final class EdgeStraightenTests: XCTestCase {
         for y in m..<(h - m) {
             for x in m..<(w - m) {
                 let inNotch = notch.contains(x) && y < m + Int((0.002 * ppm).rounded())
-                im.setPixel(x, y, inNotch ? wood : paper)
+                // Print a millimetre inside the bottom edge, under the notch.
+                let mark = notch.contains(x) && abs(y - (h - m - Int((0.001 * ppm).rounded()))) <= 2
+                im.setPixel(x, y, inNotch ? wood : (mark ? (20, 20, 20) : paper))
             }
         }
         let quad = [Vec2(Double(m), Double(m)), Vec2(Double(w - m), Double(m)),
@@ -128,12 +130,18 @@ final class EdgeStraightenTests: XCTestCase {
         // The outline's straight sides, as when the trim sees no clear edge.
         var o = TrimOptions(); o.minValidShare = 2
         var trim = try XCTUnwrap(findPageTrim(im, page: quad, pixelsPerMeter: ppm, options: o))
-        let inside = tableInsideEdge(im, trim: trim, look: 0.003 * ppm, pixelsPerMeter: ppm)
+        let inside = notPaperInsideEdge(im, trim: trim, look: 0.003 * ppm, pixelsPerMeter: ppm)
         let top = trim.sides[0]
         for (j, held) in inside[0].enumerated() {
             let x = top.a.x + top.d.x * Double(j) * top.spacing
             if x > Double(notch.lowerBound + 3), x < Double(notch.upperBound - 3) { XCTAssertTrue(held, "station at x \(x)") }
             if x < Double(notch.lowerBound - 10) || x > Double(notch.upperBound + 10) { XCTAssertFalse(held, "station at x \(x)") }
+        }
+        // Print running to the edge holds its stretch too.
+        let bottom = trim.sides[2]
+        for (j, held) in inside[2].enumerated() {
+            let x = bottom.a.x + bottom.d.x * Double(j) * bottom.spacing
+            if x > Double(notch.lowerBound + 3), x < Double(notch.upperBound - 3) { XCTAssertTrue(held, "bottom at x \(x)") }
         }
         // Nothing on a side with no table inside, away from its ends (there the next
         // side's edge is read).
