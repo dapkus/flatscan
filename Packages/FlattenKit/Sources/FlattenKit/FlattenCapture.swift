@@ -1062,10 +1062,10 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     // the paper's edge is looked for; it is cropped afterwards (Trim.swift).
     let workMargin = flatPage != nil ? max(margin, options.trim.workMargin) : margin
     // Paper bows out past its straight outline only where the sheet is curled or folded.
-    // On a sheet found lying flat, something darker past the outline is not the page in
+    // On a sheet found lying flat (one panel, bulging under 5 mm), something darker past the outline is not the page in
     // shadow (see `overhangEndsAtADarkerStep`); on a bent one it may be.
     var trimOptions = options.trim
-    if model.panelCount > 1 || model.isCurved { trimOptions.overhangEndsAtADarkerStep = false }
+    if model.panelCount > 1 || (model.isCurved && abs(model.bulge) >= 0.005) { trimOptions.overhangEndsAtADarkerStep = false }
     var turn = flatPage?.rotation ?? 0
     if flatPage == nil {
         // No page outline: the fitted region's own axes follow its creases, which may lie

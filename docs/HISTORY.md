@@ -1428,8 +1428,8 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
     two, do not make it two things.
   - *Steps in one patch.* Steps that all lie within 15% of the outline each
     way divide nothing.
-- **Trim** (`overhangEndsAtADarkerStep`): on a sheet found flat (one panel, not
-  curved), a station where the picture is under 0.8 as bright just past the
+- **Trim** (`overhangEndsAtADarkerStep`): on a sheet found flat (one panel,
+  bulging under 5 mm), a station where the picture is under 0.8 as bright just past the
   trimmed edge as just inside it, and darker by 33 levels, is the page's end;
   no overhang is followed from it. Only flat sheets: on a folded one the
   paper past the outline can lie in a fold's shadow at half the brightness
@@ -1440,3 +1440,28 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   for every outline: a gap between sheets on a board became a page, and a
   good page's confidence fell from 1 to 0.53 (144939) because small outlines
   crowded the 3000 kept; small ones now have their own 1500.
+- **Results** (dev set, 82 cases, Linux, against the same build with every
+  new rule switched off, which gives the same numbers as main):
+
+  | case | before | after |
+  | --- | --- | --- |
+  | 094807 card on glossy table | page 150 × 186, picture 207 × 231 mm | picture 151 × 187 mm |
+  | 094826 booklet front | 128 × 186, 13.1% misread | 149 × 186, 7.0% |
+  | 100304 booklet outside | 128 × 183, 20.1% | 295 × 187, 14.9% |
+  | 100942 note on envelope | envelope, 257 × 112 | note, 136 × 78 (67 wide plus a strip of envelope) |
+  | 100824 folded note | no page | 66 × 85: one face and part of the other |
+  | 095100 sign over a cone | no page | no page |
+  | 100957 coaster | no page | no page |
+  | 114157 book | no page | 475 × 234 |
+  | 114430 book, hand on the edge | no page | 421 × 237 |
+  | 120419 book | left page only, 222 × 237 | 464 × 237 |
+  | 122121 book | no page | no page (edges score 0.4 to 0.6; not studied) |
+
+  The four booklet scans that worked (100213, 100250, 100333, 100429) and all
+  60 older dev cases are unchanged in every number. Of the other book
+  scans, 114130 grew from 464 × 236 to 468 × 238 mm (the band rule takes a
+  jacket flap's edge), and its misread share went from 3.1 to 4.4%. 114157
+  reads worse by Tesseract as a spread (30.9%) than as the unflattened
+  picture of everything (6.5%), though its lines are straight (bend 0.55 to
+  0.13 mm): two pages and slivers of the flaps are read as one.
+- **Version 0.6**: scans come out differently.
