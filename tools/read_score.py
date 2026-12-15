@@ -86,17 +86,41 @@ def tesseract(image):
     return words
 
 
-def upright(image):
-    """The quarter turn that reads best, judged on a small copy."""
+TURNS = (0, 90, 180, 270)
+CLEARLY_BETTER = 2.0     # a rotation other than the preferred one must score this many times higher to be taken
+
+
+def turn_scores(image):
+    """Reading weight at each quarter turn, judged on a small copy: the sum of confidences of words
+    read at 60 or more. The same picture always gives the same four numbers. Pages Tesseract
+    cannot read well (handwriting) give weak, close numbers, and a tiny change of the picture
+    can reorder them."""
     small = image.copy()
     small.thumbnail((1400, 1400))
-    best = (-1.0, 0)
-    for turn in (0, 90, 180, 270):
+    out = {}
+    for turn in TURNS:
         ws = tesseract(small.rotate(turn, expand=True) if turn else small)
-        score = sum(c for t, c, _ in ws if c >= 60 and len(t) >= 2)
-        if score > best[0] * 1.1:      # a later turn must win clearly
-            best = (score, turn)
+        out[turn] = sum(c for t, c, _ in ws if c >= 60 and len(t) >= 2)
+    return out
+
+
+def pick_turn(scores, prefer=None):
+    """Which turn to read at. Without `prefer`: the first turn in 0, 90, 180, 270 order, where a later
+    one must win by 10 % over the best so far (as before). With `prefer` (the turn a baseline was read
+    at): that turn, unless another scores CLEARLY_BETTER times higher; then the highest scorer."""
+    if prefer is not None and prefer in scores:
+        top = max(TURNS, key=lambda t: (scores[t], -t))
+        return top if scores[top] > CLEARLY_BETTER * scores[prefer] else prefer
+    best = (-1.0, 0)
+    for turn in TURNS:
+        if scores[turn] > best[0] * 1.1:      # a later turn must win clearly
+            best = (scores[turn], turn)
     return best[1]
+
+
+def upright(image, prefer=None, scores=None):
+    """The quarter turn that reads best, judged on a small copy."""
+    return pick_turn(scores or turn_scores(image), prefer)
 
 
 def score(words, truth):
