@@ -75,6 +75,47 @@ final class TrimTests: XCTestCase {
         XCTAssertGreaterThan(straight.lost, 0)
     }
 
+    /// An edge that wanders outwards in bare bumps (a millimetre, 10 mm long, every
+    /// 30 mm) is trimmed straight; a bump that carries print is kept.
+    func testABareBumpyEdgeIsTrimmedStraightAndPrintOnABumpStays() throws {
+        let m = mm(10)
+        let w = mm(150) + 2 * m, h = mm(90) + 2 * m
+        let box = (m, m, w - m, h - m)
+        var im = scene(width: w, height: h, box: box, kinkX: w, kink: 0)
+        let bump = mm(1)
+        var inked: [Int] = []
+        for k in 0..<4 {
+            let x0 = box.0 + mm(15) + k * mm(30)
+            for y in (box.1 - bump)..<box.1 { for x in x0..<(x0 + mm(10)) { im.setPixel(x, y, paper) } }
+            if k == 2 {
+                // A dark mark on this bump, half a millimetre out from the straight edge.
+                for y in (box.1 - mm(0.6))..<(box.1 - mm(0.2)) { for x in (x0 + mm(3))..<(x0 + mm(7)) { im.setPixel(x, y, (30, 30, 30)) } }
+                inked = [x0 + mm(4), x0 + mm(6)]
+            }
+        }
+        let quad = [Vec2(Double(box.0), Double(box.1)), Vec2(Double(box.2), Double(box.1)),
+                    Vec2(Double(box.2), Double(box.3)), Vec2(Double(box.0), Double(box.3))]
+        func topSpread(_ o: TrimOptions) throws -> (spread: Double, markKept: Bool) {
+            let trim = try XCTUnwrap(findPageTrim(im, page: quad, pixelsPerMeter: ppm, options: o))
+            let top = trim.sides[0]
+            // Stations away from the corners and from the inked bump.
+            var vals: [Double] = []
+            for j in 0..<top.offsets.count {
+                let x = top.a.x + top.d.x * Double(j) * top.spacing
+                guard x > Double(box.0 + mm(8)), x < Double(box.2 - mm(8)) else { continue }
+                if x > Double(inked[0] - mm(6)), x < Double(inked[1] + mm(6)) { continue }
+                vals.append(top.offsets[j])
+            }
+            let kept = inked.allSatisfy { !trim.isOutside(Double($0), Double(box.1) - Double(mm(0.4))) }
+            return ((vals.max()! - vals.min()!) / ppm * 1000, kept)
+        }
+        var off = TrimOptions(); off.straighten = false
+        let wavy = try topSpread(off), straight = try topSpread(TrimOptions())
+        XCTAssertGreaterThan(wavy.spread, 0.7, "the test edge does not wander")
+        XCTAssertLessThan(straight.spread, 0.3)
+        XCTAssertTrue(straight.markKept, "the mark on the bump was cut")
+    }
+
     func testPrintThatRunsToTheEdgeIsKept() throws {
         // Room for the outline (set outside the paper below) and the reach beyond it.
         let m = mm(13)

@@ -78,6 +78,10 @@ public struct TrimOptions {
     /// A pixel is part table when it lies this share of the way, at least, from the
     /// paper's colour to the table's (or to a darker shade of the table's).
     public var rimShare = 0.25
+    /// What lies outside the paper is painted the paper's own white (the evened white,
+    /// or the paper's colour when the light is not evened), so that the picture is one
+    /// clean sheet to its corners; off, it is painted white.
+    public var paperFill = true
     /// A sheet's edge is straight between its folds; the flattened picture may set the
     /// panels' edges a little apart at a fold, but each is straight. So the edge found is
     /// fitted with straight pieces (at most `straightPieces`, each `straightPiece` long at
@@ -326,7 +330,7 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
                 }
                 if o.straighten {
                     offs = straightEdge(offs, profiles: profiles, v: v, innerSpan: innerSpan, spacing: spacing,
-                                        reach: out, ppm: ppm, options: o)
+                                        reach: out, inner: inn, table: sideTable, ppm: ppm, options: o)
                 }
                 let bridged = offs
                 let inset = o.inset * ppm
@@ -496,20 +500,27 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
 /// least `straightPiece` long and starting on a whole number of 5 mm steps, a line fitted
 /// to each run so as to make the sum of its distances to the edge least (a distance over
 /// 1.5 mm counts as 1.5 mm, so a tab or a torn corner does not pull the line). A further
-/// piece is taken only if it brings that sum down by more than 5 mm·cm.
+/// piece is taken only if it brings that sum down by more than 3 mm·cm (a bump or two
+/// does not; a step of a millimetre along the side does).
 ///
 /// Then each piece is moved in until nine in ten of its stations lie on or outside it
 /// (by `straightInset` at most), and station by station paper past the piece is cut
 /// back to it when it is bare and stands out `straightCut` or less. Otherwise (print,
 /// a notch, a tab) the edge found stands.
 func straightEdge(_ offs: [Double], profiles: [[(Double, Double, Double)]?], v: (Int) -> Double, innerSpan: Int,
-                  spacing: Double, reach: Double, ppm: Double, options o: TrimOptions) -> [Double] {
+                  spacing: Double, reach: Double, inner: Double, table: (Double, Double, Double)?, ppm: Double,
+                  options o: TrimOptions) -> [Double] {
     let n = offs.count
     // Paper that runs on to the end of the reach outwards (a curled corner) is not part of
     // a straight side: it is neither fitted nor cut here (see `followOverhang`).
     let beyond = offs.map { $0 >= reach - 0.0005 * ppm }
-    let runOn = beyond.filter { $0 }.count
-    guard runOn * 20 < n else { return offs }
+    // Nor is one where the edge is past the reach either way at more than a few stations.
+    let lost = offs.filter { $0 >= reach - 0.0005 * ppm || $0 <= -inner + 0.0005 * ppm }.count
+    guard lost * 20 < n else { return offs }
+    // Nor one whose edge spans more than 5 mm in and out (a corner curled up, a lifted
+    // edge): that is not a straight side with a kink.
+    let spread = offs.sorted()
+    guard spread[n * 97 / 100] - spread[n * 3 / 100] <= 0.005 * ppm else { return offs }
     let minRun = max(4, Int((o.straightPiece * ppm / spacing).rounded()))
     guard n >= 2 * 4, o.straightPieces >= 1 else { return offs }
     let cap = 0.0015 * ppm
@@ -563,7 +574,7 @@ func straightEdge(_ offs: [Double], profiles: [[(Double, Double, Double)]?], v: 
             }
         }
     }
-    let penalty = 0.0005 * ppm * (0.010 * ppm / spacing)
+    let penalty = 0.0015 * ppm * (0.020 * ppm / spacing)
     var m = 0
     for q in 1..<M where best[q][K - 1] + Double(q) * penalty < best[m][K - 1] + Double(m) * penalty { m = q }
     guard best[m][K - 1].isFinite else { return offs }
@@ -591,12 +602,23 @@ func straightEdge(_ offs: [Double], profiles: [[(Double, Double, Double)]?], v: 
     /// darker than the paper further in.
     func inked(_ j: Int) -> Bool {
         guard j >= 0, j < n, let p = profiles[j] else { return false }
-        var ref = 0.0
-        for k in (p.count - innerSpan)..<p.count { ref += p[k].0 + p[k].1 + p[k].2 }
-        ref /= Double(innerSpan)
+        var pc = (0.0, 0.0, 0.0)
+        for k in (p.count - innerSpan)..<p.count { pc.0 += p[k].0; pc.1 += p[k].1; pc.2 += p[k].2 }
+        pc = (pc.0 / Double(innerSpan), pc.1 / Double(innerSpan), pc.2 / Double(innerSpan))
+        let ref = pc.0 + pc.1 + pc.2
         let outer = offs[j] - 0.0005 * ppm
         for k in 0..<p.count where v(k) <= outer && v(k) >= line[j] - 0.0005 * ppm {
-            if p[k].0 + p[k].1 + p[k].2 < 0.75 * ref { return true }
+            let c = p[k]
+            guard c.0 + c.1 + c.2 < 0.75 * ref else { continue }
+            // A mix of paper and table (a sample astride the paper's edge) is not print.
+            if let t = table {
+                let ax = (t.0 - pc.0, t.1 - pc.1, t.2 - pc.2)
+                let aa = max(1, ax.0 * ax.0 + ax.1 * ax.1 + ax.2 * ax.2)
+                let f = max(0, min(1, ((c.0 - pc.0) * ax.0 + (c.1 - pc.1) * ax.1 + (c.2 - pc.2) * ax.2) / aa))
+                let e = (pc.0 + f * ax.0, pc.1 + f * ax.1, pc.2 + f * ax.2)
+                if max(abs(c.0 - e.0), abs(c.1 - e.1), abs(c.2 - e.2)) <= o.tableTolerance { continue }
+            }
+            return true
         }
         return false
     }
@@ -1261,10 +1283,10 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
     // is one clean sheet to its corners: the evened white, or the paper's as it is.
     var fill: (UInt8, UInt8, UInt8) = (255, 255, 255)
     if whiteOutside {
-        if done.shading != nil, let so = shading {
+        if trimOptions.paperFill, done.shading != nil, let so = shading {
             let v = UInt8(max(0, min(255, so.paperWhite.rounded())))
             fill = (v, v, v)
-        } else if let c = paperColour(image, trim: t) {
+        } else if trimOptions.paperFill, let c = paperColour(image, trim: t) {
             fill = c
         }
         for i in rim { image.pixels[i] = fill.0; image.pixels[i + 1] = fill.1; image.pixels[i + 2] = fill.2 }
