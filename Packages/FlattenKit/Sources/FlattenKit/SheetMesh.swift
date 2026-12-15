@@ -424,21 +424,59 @@ struct SparseRows {
     var rows: Int { rhs.count }
 
     /// Conjugate gradients on the normal equations, with the diagonal as preconditioner.
+    ///
+    /// The products with J and Jᵀ run in bands on the machine's cores. Jᵀ·(J·p) is
+    /// gathered one unknown at a time, from its own entries taken in row order: each
+    /// unknown's sum is made of the same terms added in the same order as when the rows
+    /// were scattered one after another, so the answer is the same bit for bit however
+    /// many cores there are. The sums over all unknowns stay in one pass, in order.
     func solve(unknowns n: Int, damping: Double, steps: Int, tolerance: Double = 1e-6) -> [Double] {
         let m = rows
         var x = [Double](repeating: 0, count: n)
         guard m > 0, n > 0 else { return x }
-        var diag = [Double](repeating: damping, count: n)
-        var g = [Double](repeating: 0, count: n)          // −Jᵀr − (JᵀJ + λ)x: the residual of the normal equations
+        // Jᵀ: each unknown's entries, row by row.
+        let entries = col.count
+        var tStart = [Int32](repeating: 0, count: n + 1)
+        var tRow = [Int32](repeating: 0, count: entries)
+        var tVal = [Double](repeating: 0, count: entries)
+        col.withUnsafeBufferPointer { cc in
+            for e in 0..<entries { tStart[Int(cc[e]) + 1] += 1 }
+        }
+        for c in 0..<n { tStart[c + 1] += tStart[c] }
         rowStart.withUnsafeBufferPointer { rs in
             col.withUnsafeBufferPointer { cc in
                 val.withUnsafeBufferPointer { vv in
+                    var next = Array(tStart[0..<n])
                     for i in 0..<m {
-                        let r = rhs[i]
                         for e in Int(rs[i])..<Int(rs[i + 1]) {
-                            let c = Int(cc[e]), v = vv[e]
-                            diag[c] += v * v
-                            g[c] -= v * r
+                            let c = Int(cc[e]), t = Int(next[c])
+                            tRow[t] = Int32(i); tVal[t] = vv[e]
+                            next[c] += 1
+                        }
+                    }
+                }
+            }
+        }
+        var diag = [Double](repeating: damping, count: n)
+        var g = [Double](repeating: 0, count: n)          // −Jᵀr − (JᵀJ + λ)x: the residual of the normal equations
+        tStart.withUnsafeBufferPointer { ts in
+            tRow.withUnsafeBufferPointer { tr in
+                tVal.withUnsafeBufferPointer { tv in
+                    rhs.withUnsafeBufferPointer { rr in
+                        diag.withUnsafeMutableBufferPointer { dd in
+                            g.withUnsafeMutableBufferPointer { gg in
+                                concurrentBands(n, minBand: 256) { cols in
+                                    for c in cols {
+                                        var d = dd[c], s = gg[c]
+                                        for t in Int(ts[c])..<Int(ts[c + 1]) {
+                                            let v = tv[t], r = rr[Int(tr[t])]
+                                            d += v * v
+                                            s -= v * r
+                                        }
+                                        dd[c] = d; gg[c] = s
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -459,19 +497,32 @@ struct SparseRows {
                     val.withUnsafeBufferPointer { vv in
                         p.withUnsafeBufferPointer { pp in
                             jp.withUnsafeMutableBufferPointer { out in
-                                for i in 0..<m {
-                                    var acc = 0.0
-                                    for e in Int(rs[i])..<Int(rs[i + 1]) { acc += vv[e] * pp[Int(cc[e])] }
-                                    out[i] = acc
+                                concurrentBands(m, minBand: 512) { rows in
+                                    for i in rows {
+                                        var acc = 0.0
+                                        for e in Int(rs[i])..<Int(rs[i + 1]) { acc += vv[e] * pp[Int(cc[e])] }
+                                        out[i] = acc
+                                    }
                                 }
                             }
-                            ap.withUnsafeMutableBufferPointer { out in
-                                for c in 0..<n { out[c] = damping * pp[c] }
-                                jp.withUnsafeBufferPointer { jj in
-                                    for i in 0..<m {
-                                        let a = jj[i]
-                                        if a == 0 { continue }
-                                        for e in Int(rs[i])..<Int(rs[i + 1]) { out[Int(cc[e])] += vv[e] * a }
+                            tStart.withUnsafeBufferPointer { ts in
+                                tRow.withUnsafeBufferPointer { tr in
+                                    tVal.withUnsafeBufferPointer { tv in
+                                        jp.withUnsafeBufferPointer { jj in
+                                            ap.withUnsafeMutableBufferPointer { out in
+                                                concurrentBands(n, minBand: 256) { cols in
+                                                    for c in cols {
+                                                        var acc = damping * pp[c]
+                                                        for t in Int(ts[c])..<Int(ts[c + 1]) {
+                                                            let a = jj[Int(tr[t])]
+                                                            if a == 0 { continue }
+                                                            acc += tv[t] * a
+                                                        }
+                                                        out[c] = acc
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
