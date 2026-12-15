@@ -1069,8 +1069,8 @@ func invert3(_ h: [Double]) -> [Double]? {
 
 extension RGB8Image {
     /// A new picture, `width` by `height`, each of whose pixels is read from this one at
-    /// the place `toSource` sends it to (between the four nearest pixels).
-    /// that falls outside this picture (or `fill`). With `shift`, each pixel is first moved
+    /// the place `toSource` sends it to (between the four nearest pixels). White (or
+    /// `fill`) where that falls outside this picture. With `shift`, each pixel is first moved
     /// by it (EdgeStraighten.swift): the sides' wander is taken out in the same resample.
     func warped(width nw: Int, height nh: Int, toSource h: [Double], shift: EdgeShiftField? = nil,
                 fill: (UInt8, UInt8, UInt8) = (255, 255, 255)) -> RGB8Image {
