@@ -5,7 +5,8 @@ import SwiftUI
 import UIKit
 
 /// A small picture of one page, with a spinner until it is flattened and a
-/// warning mark when it deserves a second look.
+/// quiet mark when it deserves a second look: an amber dot, or a red one for
+/// a clear fault. Opening the page says why.
 struct PageThumb: View {
     let documentID: String
     let page: DocumentPage
@@ -29,11 +30,13 @@ struct PageThumb: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if page.state != .waiting, page.needsLook {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .padding(2)
+            let level = page.flag.level
+            if level != .none {
+                Circle()
+                    .fill(level == .poor ? Color.red : Color.orange)
+                    .frame(width: 8, height: 8)
+                    .overlay(Circle().stroke(Color.white, lineWidth: 1))
+                    .padding(3)
             }
         }
         .overlay(alignment: .bottomLeading) {
@@ -173,6 +176,7 @@ struct PageSheet: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
+            .safeAreaInset(edge: .top) { markNote(pages[index]) }
             .safeAreaInset(edge: .bottom) { bar(pages, index: index) }
             .onAppear { lastIndex = index }
             .onChange(of: pageID) { _, id in
@@ -211,6 +215,41 @@ struct PageSheet: View {
         }
     }
 
+    /// Why the page is marked, in plain words, with the way to scan it again.
+    /// Nothing for a page without a mark.
+    @ViewBuilder
+    private func markNote(_ page: DocumentPage) -> some View {
+        let flag = page.flag
+        if flag.level != .none {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(flag.level == .poor ? Color.red : Color.orange)
+                    .frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
+                Text(flag.reason)
+                    .font(.footnote)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Scan again") {
+                    rescan(PageTarget(documentID: target.documentID, pageID: page.id))
+                }
+                .font(.footnote)
+                .buttonStyle(.bordered)
+                .accessibilityHint("The next scan replaces this page")
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 6)
+            .background(.bar)
+        }
+    }
+
+    /// The next scan replaces this page: close, and back to the camera.
+    private func rescan(_ shown: PageTarget) {
+        documents.open(target.documentID)
+        documents.rescanTarget = shown
+        dismiss()
+        onRescan()
+    }
+
     private func bar(_ pages: [DocumentPage], index: Int) -> some View {
         let page = pages[index]
         let number = index + 1
@@ -220,12 +259,7 @@ struct PageSheet: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             HStack {
-                Button("Rescan") {
-                    documents.open(target.documentID)
-                    documents.rescanTarget = shown
-                    dismiss()
-                    onRescan()
-                }
+                Button("Rescan") { rescan(shown) }
                 .accessibilityHint("The next scan replaces this page")
                 Spacer()
                 Button {

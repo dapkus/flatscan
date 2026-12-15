@@ -30,6 +30,10 @@ struct FlattenReport {
     /// "good", "check" or "retake", and why in a few words.
     var verdict: String = ""
     var verdictReason: String = ""
+    /// The quiet mark for the page's thumbnail: "fine", "look" or "poor", and
+    /// why in one plain sentence (empty when fine).
+    var mark: String = "fine"
+    var markReason: String = ""
     var details: [String]
     var warnings: [String]
     var notes: [String]
@@ -103,6 +107,18 @@ enum Flattener {
               let summary = try? JSONDecoder().decode(FlattenKit.FlattenSummary.self, from: data) else { return nil }
         return summary.verdict.grade.rawValue
     }
+
+    /// The page mark ("fine", "look" or "poor") and its reason, worked out from
+    /// a capture's saved numbers, or nil if there are none. Reads one small file.
+    static func savedMark(in captureFolder: URL) -> (mark: String, reason: String)? {
+        guard let data = try? Data(contentsOf: captureFolder.appendingPathComponent(FlattenFiles.summary)),
+              let summary = try? JSONDecoder().decode(FlattenKit.FlattenSummary.self, from: data) else { return nil }
+        let judged = summary.pageMark
+        return (judged.mark.rawValue, judged.reason)
+    }
+
+    /// What a page is told when its flattening failed.
+    static let failedReason = FlattenKit.pageMarkFailedReason
 
     /// Flattens the first photo of a capture and saves `flattened.jpg`,
     /// `plain.jpg` and `flatten.json` into the capture folder. `progress` and
@@ -386,9 +402,12 @@ enum Flattener {
                               summary.widthMM, summary.heightMM, summary.dpi,
                               summary.widthPixels, summary.heightPixels))
         let verdict = summary.verdict
+        let judged = summary.pageMark
         return FlattenReport(headline: summary.plainWords,
                              verdict: verdict.grade.rawValue,
                              verdictReason: verdict.reason,
+                             mark: judged.mark.rawValue,
+                             markReason: judged.reason,
                              details: details,
                              // How it was shot first: those are the ones a new scan mends.
                              warnings: summary.captureConcerns.map(\.sentence) + summary.warnings,

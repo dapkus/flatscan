@@ -666,7 +666,10 @@ public enum TextLayout {
         var single = false
     }
 
-    /// One line run on into the next. A word broken with a hyphen is closed up.
+    /// One line run on into the next. A word broken with a hyphen at the line's
+    /// end is closed up with its hyphen kept ("well-" and "known" give
+    /// "well-known"): the hyphen may be the word's own, and nothing read is ever
+    /// dropped.
     private static func joined(_ a: String, _ b: String) -> String {
         if a.count > 1, a.hasSuffix("-"), let before = a.dropLast().last, before.isLetter,
            let next = b.first, next.isLowercase {

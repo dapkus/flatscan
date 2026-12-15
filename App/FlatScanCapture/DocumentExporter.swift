@@ -116,13 +116,15 @@ enum DocumentExporter {
             }
             if result.urls.isEmpty { result.note = "The pictures could not be made." }
         case .text, .markdown:
-            // Both keep the page's shape: paragraphs, lists, and tables as
-            // columns or as Markdown tables.
+            // Plain text is the page's lines as read, as it always was. The
+            // page's shape (paragraphs, lists, tables) is opt-in: only the
+            // Markdown file carries it, until it is checked against the
+            // app's own reader on real pages.
             let asMarkdown = kind == .markdown
             var parts: [String] = []
             for entry in ready {
                 let reading = TextReader.load(captureFolder: entry.folder)
-                let text = ((asMarkdown ? reading?.markdown : reading?.structuredText) ?? "")
+                let text = ((asMarkdown ? reading?.markdown : reading?.plainText) ?? "")
                     .trimmingCharacters(in: .newlines)
                 if document.pages.count > 1 {
                     parts.append((asMarkdown ? "<!-- Page \(entry.number) -->\n\n" : "--- Page \(entry.number) ---\n\n") + text)
