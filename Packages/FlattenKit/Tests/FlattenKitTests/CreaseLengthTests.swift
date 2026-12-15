@@ -51,6 +51,9 @@ final class CreaseLengthTests: XCTestCase {
         if asItWas {
             o.analysis.fold.flankWavelength = 0
             o.mesh.creaseStrings = false
+        } else {
+            o.analysis.fold.flankWavelength = 0.015
+            o.mesh.creaseStrings = true
         }
         if free { o.mesh.flatGate = false }
         return o
