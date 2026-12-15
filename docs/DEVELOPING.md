@@ -686,7 +686,8 @@ variant, side by side, in random order, labelled A/B/C/D. The judge reads
 only `OUT/panels/` and `OUT/tasks.jsonl`; `OUT/private/key.json` is for the
 tally alone. A second judge's file gives Cohen's kappa.
 
-To draft truth text for a new page, see `tools/judge/truth_from_llm.md`.
+To draft truth text for a new page, see `tools/judge/truth_from_llm.md`; by
+hand or by judge, write one line of the file per line of print.
 Drafts start with `# LLM draft, unreviewed`; a person must check them.
 
 Keep real mail out of the repo: write `OUT` to a scratch folder.
