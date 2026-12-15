@@ -140,6 +140,10 @@ two files it needs, built for Mac Catalyst as `tools/app_reader`. That adds thre
 - `vcer`, `vkey`: misread % and numbers read, as `cer` and `key` but by the app's reader.
 - `vcer0`: the same reader with the skipped-line read-back turned off, to show what the read-back buys.
 
+A Mac run also keeps every photo of a capture as the phone's JPEG, decoded by ImageIO as on
+the phone, in `cache-jpeg`. Linux keeps only the best photo, as PPM. That is why `--parallax`
+does its work only on a Mac, and why Mac and Linux scores differ.
+
 Tesseract's `cer` and `key` are filled only where `tesseract` is installed. Sheet D pages are
 scored by `tools/sheets/score_d.py`: smallest type read, faintest ink read, receipt, grey wedge and
 ramp. Their figures stay apart from sheet B and mail and show at the end of each D row.
