@@ -71,6 +71,10 @@ struct FlattenResultView: View {
     @State private var loadCount = 0
     /// The flattened page in its look, with the key it was made for.
     @State private var lookImage: (key: String, image: UIImage)?
+    /// The flattened picture's size and time when last loaded: a look is made
+    /// again only when the picture itself changed (turned, made again), not
+    /// on every reload (any page's flattening reloads every open page).
+    @State private var flattenedStamp = ""
     @State private var makingPDF = false
     @State private var pdfFailed = false
 
@@ -378,7 +382,16 @@ struct FlattenResultView: View {
     }
 
     /// Which look of which loaded picture is wanted.
-    private var lookKey: String { "\(look.rawValue) \(loadCount)" }
+    private var lookKey: String { "\(look.rawValue) \(flattenedStamp)" }
+
+    /// The flattened picture's size and modification time, or "" if there is none.
+    private static func stamp(of captureFolder: URL) -> String {
+        let path = captureFolder.appendingPathComponent(FlattenFiles.flattened).path
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let size = attributes[.size] as? NSNumber,
+              let date = attributes[.modificationDate] as? Date else { return "" }
+        return "\(size.int64Value)-\(date.timeIntervalSince1970)"
+    }
 
     /// The look is wanted and not shown yet.
     private var makingLook: Bool {
@@ -400,6 +413,7 @@ struct FlattenResultView: View {
         Flattener.loadDisplay(captureFolder: captureFolder) { loaded in
             display = loaded
             loading = false
+            flattenedStamp = Self.stamp(of: captureFolder)
             loadCount += 1
         }
     }
