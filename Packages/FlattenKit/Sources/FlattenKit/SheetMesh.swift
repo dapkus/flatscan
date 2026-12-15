@@ -1823,21 +1823,6 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     }
     let stacked = data.count
     var margin = 0.012
-    if let path = ProcessInfo.processInfo.environment["FLATSCAN_DUMP"] {   // TEMP-DUMP
-        var txt = "corners " + page.corners.map { "\($0.x) \($0.y)" }.joined(separator: " ") + "\n"
-        txt += "rotation \(page.rotation)\n"
-        txt += "arc " + model.arc.map { "\($0)" }.joined(separator: " ") + "\n"
-        txt += "creases " + creaseS.map { "\($0)" }.joined(separator: " ") + "\n"
-        txt += "turns " + creaseTurn.map { "\($0)" }.joined(separator: " ") + "\n"
-        let eyeD = w2c.inverseRigid.t
-        let fe = model.unfold(eyeD)
-        txt += "eye \(fe.s) \(fe.t) \(fe.height)\n"
-        var ss = -0.01
-        while ss <= model.arc.last! + 0.01 { let q = model.surfacePoint(s: ss, t: 0); let o2 = model.surfacePoint(s: 0, t: 0); txt += "prof \(ss) \((q - o2).dot(model.profileAxis)) \((q - o2).dot(model.normalAxis))\n"; ss += 0.002 }
-        var ii = 0
-        while ii < points.count { let f = model.unfold(points[ii]); let o2 = model.surfacePoint(s: 0, t: 0); txt += "p \(f.s) \(f.t) \(f.height) \((points[ii] - o2).dot(model.profileAxis)) \((points[ii] - o2).dot(model.normalAxis)) \(weights?[ii] ?? 1)\n"; ii += max(1, points.count / 60000) }
-        try? txt.write(toFile: path, atomically: true, encoding: .utf8)
-    }
     if canGrow, let r = reading {
         let more = paperPointsBeyondOutline(model: model, page: page, reading: r, look: look, intrinsics: k,
                                             worldToCamera: w2c, shrink: shrink, options: o, log: &log)
@@ -2063,7 +2048,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             var creaseLifted = false
             if o.crease.enabled, o.crease.layer {
                 if cuspLook == 0 {
-                    let found = findCusps(mesh: mesh, page: netPage, guides: guides, options: o.crease)
+                    let found = findCusps(mesh: mesh, bounds: netPage.bounds, guides: guides, options: o.crease)
                     log += found.log
                     if !found.creases.isEmpty {
                         mesh.creases = found.creases
@@ -2074,7 +2059,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                     }
                     cuspLook = 1
                 } else if cuspLook == 1, !mesh.creases.isEmpty {
-                    let said = refineCusps(mesh: &mesh, page: netPage, guides: guides, options: o.crease)
+                    let said = refineCusps(mesh: &mesh, bounds: netPage.bounds, guides: guides, options: o.crease)
                     log += said
                     if !said.isEmpty { mesh.measureCreases(); page = paperPage(netPage, mesh: mesh) }
                     cuspLook = 2

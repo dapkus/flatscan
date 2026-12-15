@@ -310,8 +310,7 @@ struct CuspFamily {
 /// The traced points of the straight things that run one way, in the net's turned flat
 /// coordinates (for the things along t′, with the two coordinates changed over, so that
 /// "s" is always along the thing and across the creases it may cross).
-func cuspFamily(mesh: SheetMesh, page: FlatPage, guides: [MeshGuide], acrossS: Bool, options o: CreaseWitnessOptions) -> CuspFamily {
-    let b = page.bounds
+func cuspFamily(mesh: SheetMesh, bounds b: FlatBounds, guides: [MeshGuide], acrossS: Bool, options o: CreaseWitnessOptions) -> CuspFamily {
     var fam = CuspFamily(acrossS: acrossS, samples: [], along: [], lo: acrossS ? b.sMin : b.tMin, hi: acrossS ? b.sMax : b.tMax,
                          tLo: acrossS ? b.tMin : b.sMin, tHi: acrossS ? b.tMax : b.sMax, sides: [])
     let d = mesh.spacing / 2
@@ -341,7 +340,7 @@ struct CuspSearch {
 
 /// Is this fit of the kinks a cusp to be believed? The flat page's guard: a page with no
 /// crease has straight sides, and whatever is read into their wobble fails one of these.
-func cuspBelieved(_ f: KinkFit, family fam: CuspFamily, least: Double, gain: Double, options o: CreaseWitnessOptions) -> Bool {
+func cuspBelieved(_ f: KinkFit, family fam: CuspFamily, least: Double, gain: Double, print: Bool = true, options o: CreaseWitnessOptions) -> Bool {
     let a = f.heightAt(t: fam.tLo), b = f.heightAt(t: fam.tHi)
     guard f.gain >= gain, a * b > 0, max(abs(a), abs(b)) >= least else { return false }
     guard f.heightSigma > 0, abs(f.height) >= o.cuspZ * f.heightSigma else { return false }
@@ -351,7 +350,7 @@ func cuspBelieved(_ f: KinkFit, family fam: CuspFamily, least: Double, gain: Dou
     for q in sides where !(q.height * f.height > 0 && abs(q.height) >= o.cuspEachSide * abs(f.height)) { return false }
     // And something printed between them: the sides alone curl and lift at a page's edge
     // with no crease there at all.
-    guard f.each.contains(where: { !fam.sides.contains($0.guide) && $0.height * f.height > 0 && abs($0.height) >= o.cuspEachSide * abs(f.height) }) else { return false }
+    guard !print || f.each.contains(where: { !fam.sides.contains($0.guide) && $0.height * f.height > 0 && abs($0.height) >= o.cuspEachSide * abs(f.height) }) else { return false }
     return true
 }
 
@@ -359,18 +358,13 @@ func cuspBelieved(_ f: KinkFit, family fam: CuspFamily, least: Double, gain: Dou
 /// the paper's two sides (and any print that runs the same way) are kinked as paper
 /// standing off the net would kink them, on a line from side to side. `mesh` is the net
 /// with no creases laid on it yet, and `guides` as traced on it.
-func findCusps(mesh: SheetMesh, page: FlatPage, guides: [MeshGuide], options o: CreaseWitnessOptions) -> CuspSearch {
+func findCusps(mesh: SheetMesh, bounds: FlatBounds, guides: [MeshGuide], options o: CreaseWitnessOptions) -> CuspSearch {
     var out = CuspSearch()
     for acrossS in [true, false] {
-        let fam = cuspFamily(mesh: mesh, page: page, guides: guides, acrossS: acrossS, options: o)
+        let fam = cuspFamily(mesh: mesh, bounds: bounds, guides: guides, acrossS: acrossS, options: o)
         guard fam.sides.count >= 2, fam.hi - fam.lo >= 0.08 else { continue }
-        if let path = ProcessInfo.processInfo.environment["FLATSCAN_KDUMP"] {   // TEMP-DUMP
-            var txt = "bounds \(fam.lo) \(fam.hi) \(fam.tLo) \(fam.tHi)\n"
-            for (i, q) in fam.samples.enumerated() { txt += "k \(q.guide) \(fam.sides.contains(q.guide) ? 1 : 0) \(q.s) \(q.t) \(q.off) \(q.lever) \(fam.along[i])\n" }
-            try? txt.write(toFile: path + (acrossS ? ".S" : ".T"), atomically: true, encoding: .utf8)
-        }
         var opt = o
-        opt.tiltMost = min(o.tiltMost, 0.075); opt.tiltStep = 0.025; opt.tiltFine = true; opt.unevenFlanks = true; opt.decayFlanks = true
+        opt.tiltMost = o.tiltMost; opt.tiltStep = 0.025; opt.tiltFine = true; opt.unevenFlanks = true; opt.decayFlanks = true
         opt.evenHeight = max(o.evenHeight, 1.0)
         // Each place in turn, alone, in a window about it.
         var found: [KinkFit] = []
@@ -381,9 +375,6 @@ func findCusps(mesh: SheetMesh, page: FlatPage, guides: [MeshGuide], options o: 
             defer { c += o.cuspEvery }
             let w = min(o.window, c - fam.lo - 0.004, fam.hi - c - 0.004)
             guard w >= 0.025, let f = fitKinks(samples: fam.samples, near: [c], lo: c - w, hi: c + w, options: look)[0] else { continue }
-            if ProcessInfo.processInfo.environment["FLATSCAN_KDUMP"] != nil {   // TEMP-DUMP
-                print(String(format: "  cusp? near %.0f: at %.1f tilt %.3f reach %.0f p %d h %.1f..%.1f gain %.2f z %.1f each %@", (c - fam.lo) * 1000, (f.at - fam.lo) * 1000, f.tilt, f.reach * 1000, f.power, f.heightAt(t: fam.tLo) * 1000, f.heightAt(t: fam.tHi) * 1000, f.gain, abs(f.height) / max(1e-9, f.heightSigma), f.each.map { String(format: "%d:%.1f", $0.guide, $0.height * 1000) }.joined(separator: " ")))
-            }
             guard cuspBelieved(f, family: fam, least: o.cuspMinHeight, gain: o.kinkGain, options: o) else { continue }
             found.append(f)
         }
@@ -407,12 +398,9 @@ func findCusps(mesh: SheetMesh, page: FlatPage, guides: [MeshGuide], options o: 
             let lo = max(fam.lo, near[0] - 2.2 * o.window), hi = min(fam.hi, near[near.count - 1] + 2.2 * o.window)
             let all = fitKinks(samples: samples, near: near, lo: lo, hi: hi, options: fine)
             var good: [KinkFit] = []
-            if ProcessInfo.processInfo.environment["FLATSCAN_KDUMP"] != nil {   // TEMP-DUMP
-                for f in all { if let f = f { print(String(format: "  joint %d: at %.1f tilt %.3f reach %.0f p %d h %.1f..%.1f gain %.2f z %.1f each %@", round, (f.at - fam.lo) * 1000, f.tilt, f.reach * 1000, f.power, f.heightAt(t: fam.tLo) * 1000, f.heightAt(t: fam.tHi) * 1000, f.gain, abs(f.height) / max(1e-9, f.heightSigma), f.each.map { String(format: "%d:%.1f", $0.guide, $0.height * 1000) }.joined(separator: " "))) } else { print("  joint nil") } }
-            }
             for (n, f) in all.enumerated() {
                 // The same way up as when it was looked at alone, and not on the last slant tried.
-                if let f = f, cuspBelieved(f, family: fam, least: o.cuspMinHeight, gain: o.kinkGain, options: o),
+                if let f = f, cuspBelieved(f, family: fam, least: o.cuspMinHeight, gain: o.kinkGain, print: false, options: o),
                    f.height * ways[n] > 0, abs(f.tilt) < opt.tiltMost - 1e-9 { good.append(f) } else { dropped.insert(n) }
             }
             ways = ways.enumerated().filter { !dropped.contains($0.offset) }.map { $0.element }
@@ -463,7 +451,7 @@ func findCusps(mesh: SheetMesh, page: FlatPage, guides: [MeshGuide], options o: 
 
 /// A second look, with the cusps laid on: what height the straight things still show at
 /// each (they were traced again, on the paper as it now lies), added to it.
-func refineCusps(mesh: inout SheetMesh, page: FlatPage, guides: [MeshGuide], options o: CreaseWitnessOptions) -> [String] {
+func refineCusps(mesh: inout SheetMesh, bounds: FlatBounds, guides: [MeshGuide], options o: CreaseWitnessOptions) -> [String] {
     var log: [String] = []
     var plain = mesh
     plain.creases = []
@@ -477,7 +465,7 @@ func refineCusps(mesh: inout SheetMesh, page: FlatPage, guides: [MeshGuide], opt
             // Across its line the place stays the paper's: that is what is read.
             if under[gi].alongS == acrossS { if acrossS { under[gi].sp[i] = q.sp } else { under[gi].tp[i] = q.tp } }
         } }
-        let fam = cuspFamily(mesh: plain, page: page, guides: under, acrossS: acrossS, options: o)
+        let fam = cuspFamily(mesh: plain, bounds: bounds, guides: under, acrossS: acrossS, options: o)
         guard fam.sides.count >= 2 else { continue }
         let mid = 0.5 * (fam.tLo + fam.tHi)
         var opt = o
