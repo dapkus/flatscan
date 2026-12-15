@@ -29,6 +29,10 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         of its size stands in, which is enough for timing.
       --no-edges        with --lean: do not look for the page's edges in the photo; use
                         everything near the page's depth, as before edge finding
+      --without A,B     with --lean: switch off rules of the page search by name, to measure what each
+                        does (tools/ablate.py; the names are PageEdgeOptions.rules)
+      --one-grow-rule   with --lean: one rule in place of the six that take a larger outline around the
+                        first choice (a measurement, see docs/STOCKTAKE.md)
       --no-shading      with --lean: leave the light on the flattened picture as the photo has it
       --no-smooth       with --lean: flat panels only; do not try a smooth curve for the profile
       --no-fall-off     with --lean: fit depth that falls away at a lifted edge as it stands
@@ -130,7 +134,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--ends-and-folds", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-broad-about-picture", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--one-grow-rule", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--ends-and-folds", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-broad-about-picture", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -345,6 +349,15 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if let m = double("--max-pixels"), m > 0 { fo.maxOutputPixels = Int(m) }
         fo.analysis = options
         if flags["--no-edges"] != nil { fo.findEdges = false }
+        if let list = flags["--without"] {
+            for name in list.split(separator: ",").map(String.init) {
+                guard PageEdgeOptions.rules.contains(name) else {
+                    fail("--without: no rule '\(name)'. Rules: " + PageEdgeOptions.rules.joined(separator: ", "))
+                }
+                fo.edges.without.insert(name)
+            }
+        }
+        if flags["--one-grow-rule"] != nil { fo.edges.oneGrowRule = true }
         if flags["--no-shading"] != nil { fo.evenShading = false }
         if flags["--no-smooth"] != nil { fo.analysis.fold.smoothProfile = false }
         if flags["--no-fall-off"] != nil { fo.analysis.fold.edgeFallOff = false }

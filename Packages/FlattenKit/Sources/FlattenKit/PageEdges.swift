@@ -66,6 +66,23 @@ public struct PageEdgeOptions {
     /// looked for up to 16 mm off, when the outline is not a rectangle; what is found is
     /// kept only if it makes the outline more nearly one.
     public var wideSideSearch = true
+    /// Rules and score terms of the outline search switched off, by name, to measure what
+    /// each one does (`tools/ablate.py`, docs/STOCKTAKE.md). Empty, the default: all on.
+    /// The names are `PageEdgeOptions.rules`.
+    public var without: Set<String> = []
+    /// For the same measurement: the five rules that take a larger outline around the
+    /// first choice (`cut-short`, `band`, `print-block`, `whole-sheet`, `runs-past`,
+    /// `leaning`) give way to the one test they share: the larger outline holds the
+    /// choice, scores near it, has no step in height inside it, and what lies between
+    /// the two is the sheet's paper and not the table. Off.
+    public var oneGrowRule = false
+    /// What `without` may name. Rules of the search, then terms of the score (`t-`), then
+    /// the checks made once the sheet is fitted (`check-`).
+    public static let rules = ["cliff", "cliff-patch", "cut-short", "band", "print-block", "whole-sheet", "runs-past",
+                               "leaning", "prior", "kinked",
+                               "t-step-down", "t-paper-outside", "t-runs-on", "t-unproven", "t-rim", "t-depth",
+                               "t-paper-size", "t-area", "t-angle",
+                               "check-rectangle", "check-one-sheet", "check-runs-past"]
     public init() {}
 }
 
@@ -483,6 +500,10 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     var result = PageSearch()
     // Read once: looking up the environment is slow.
     let verbose = ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil
+    let without = options.without
+    let prior = without.contains("prior") ? nil : prior
+    /// A rule or score term is on unless `options.without` names it.
+    func on(_ rule: String) -> Bool { without.isEmpty || !without.contains(rule) }
     let w = rect.width, h = rect.height, n = w * h
     let scale = rect.pixelsPerMeter / 1000        // pixels per millimetre
     let centre = rect.pixel(Vec2(0, 0))
@@ -1046,7 +1067,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             var paperBeyond = [Bool](repeating: false, count: 4)
             var paperOut = [Double](repeating: 0, count: 4)
             for s in 0..<4 {
-                if stepDown[s] {
+                if stepDown[s], on("t-step-down") {
                     // Depth steps down across this side: an edge, even where the photo
                     // cannot show it (white paper over white paper).
                     cov[s] = max(cov[s], 0.75)
@@ -1056,7 +1077,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 // picture) nothing is known about it: that part is not held against the side.
                 let paper = samplesBySide[s] > 0 ? Double(paperBySide[s]) / Double(samplesBySide[s]) : 1
                 paperOut[s] = paper
-                cov[s] *= 1 - 0.6 * paper
+                if on("t-paper-outside") { cov[s] *= 1 - 0.6 * paper }
                 paperBeyond[s] = paper >= 0.7
             }
             let edge = 0.5 * (cov[0] + cov[1] + cov[2] + cov[3]) / 4 + 0.5 * cov.min()!
@@ -1099,15 +1120,15 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 }
             }
             var total = 0.55 * edge + 0.15 * cIn + 0.20 * cOut
-            total -= 0.01 * Double(runsOn)
-            total -= 0.12 * Double(unproven)
+            if on("t-runs-on") { total -= 0.01 * Double(runsOn) }
+            if on("t-unproven") { total -= 0.12 * Double(unproven) }
             // The rim of a page is mostly one colour, its paper's. An outline whose rim is
             // many colours is likely pieced together from the sides of several things.
-            total -= 0.4 * max(0, 0.5 - cIn)
-            total += 0.025 * Double(confirmed) - 0.06 * Double(against)
-            total += paper ? 0.02 : 0
-            total += 0.06 * min(1, area.squareRoot() / 0.25)
-            total -= 0.025 * max(0, worstAngle - 1.5)
+            if on("t-rim") { total -= 0.4 * max(0, 0.5 - cIn) }
+            if on("t-depth") { total += 0.025 * Double(confirmed) - 0.06 * Double(against) }
+            if on("t-paper-size") { total += paper ? 0.02 : 0 }
+            if on("t-area") { total += 0.06 * min(1, area.squareRoot() / 0.25) }
+            if on("t-angle") { total -= 0.025 * max(0, worstAngle - 1.5) }
             return Scored(quad: q, score: total, corners: ring, area: area, depthOK: confirmed,
                           numbers: [edge, cIn, cOut, Double(confirmed), Double(against), worstAngle, sideA * 1000, sideB * 1000,
                                     paper ? 1 : 0] + cov + [Double(runsOn)], runsOn: runsOnAt,
@@ -1143,7 +1164,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // one when the patch is mostly the paper's own shade: a corner lifted off the desk).
         func cliffCells(_ q: Scored) -> Int { cliffCells(corners: q.corners, paper: q.paperColour) }
         func cliffCells(corners: [Vec2], paper: (Float, Float, Float)? = nil) -> Int {
-            guard let hm = heights else { return 0 }
+            guard on("cliff"), let hm = heights else { return 0 }
             let inset = 6 * scale
             var sides: [(Double, Double, Double)] = []
             var mx = 0.0, my = 0.0
@@ -1174,7 +1195,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     if abs(hm.smooth[j * hm.nx + i + 1] - h) > 0.006 || abs(hm.smooth[(j + 1) * hm.nx + i] - h) > 0.006 { count += 1 }
                 }
             }
-            guard count >= 10, cells.count >= 40 else { return count }
+            guard count >= 10, cells.count >= 40, on("cliff-patch") else { return count }
             let middle = cells.map { $0.h }.sorted()[cells.count / 2]
             let off = cells.filter { abs($0.h - middle) > 0.006 }
             guard Double(off.count) < 0.2 * Double(cells.count) else { return count }
@@ -1227,7 +1248,8 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // grid line, a crease) can score a shade higher than the whole page. Where the
         // larger one shares the other three sides, is nearly as good overall, and its own
         // fourth side is the better edge, the larger one is the page.
-        for _ in 0..<3 {
+        let oneRule = options.oneGrowRule
+        for _ in 0..<(oneRule ? 0 : 3) {
             var better: Scored?
             var carriedOn: Scored?
             for s in scored {
@@ -1240,12 +1262,12 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 // The two sides that meet the one in question, and their ends there.
                 let n0 = (side < 2 ? 2 : 0) * 2 + side % 2, n1 = n0 + 2
                 if s.score >= pick.score - 0.03 {
-                    guard cliffCells(s) < 10 else { continue }
+                    guard on("cut-short"), cliffCells(s) < 10 else { continue }
                     // …and its rim is as much one colour as the shorter one's (two sheets side
                     // by side are not).
                     guard s.numbers[9 + side] >= pick.numbers[9 + side], s.numbers[1] >= pick.numbers[1] - 0.05 else { continue }
                     if s.area > (better?.area ?? 0) { better = s }
-                } else if carriedOn == nil, pick.runsOn[n0], pick.runsOn[n1], !s.runsOn[n0], !s.runsOn[n1],
+                } else if on("band"), carriedOn == nil, pick.runsOn[n0], pick.runsOn[n1], !s.runsOn[n0], !s.runsOn[n1],
                           s.numbers[9 + side] >= 0.6, s.numbers[1] >= pick.numbers[1] - 0.25,
                           cliffCells(s) < 10 {
                     // A band of print along one side of a page (a coloured margin, a header)
@@ -1371,7 +1393,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // by its margin: a larger outline holds the block, what lies between the two is
         // all one plain colour, the same as the larger one's own rim, with no table in it,
         // and beyond the larger one there is something else. Then the larger one is the page.
-        do {
+        if on("print-block"), !oneRule {
             var page: Scored?
             for s in scored {
                 guard s.score >= pick.score - 0.12 else { break }
@@ -1389,7 +1411,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 pick = s
             }
         }
-        for _ in 0..<3 {
+        for _ in 0..<(on("whole-sheet") && !oneRule ? 3 : 0) {
             var whole: Scored?
             for s in scored {
                 guard s.score >= pick.score - 0.14 else { break }
@@ -1425,7 +1447,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // step in height, while beyond the larger one's side there is something other than
         // paper, the larger one is the page. Paper of another shade beside the page (a second
         // sheet, a panel in shadow) does not count: that is the fold rule's business above.
-        for _ in 0..<2 {
+        for _ in 0..<(on("runs-past") && !oneRule ? 2 : 0) {
             var wider: Scored?
             for s in scored {
                 guard s.score >= pick.score - 0.12 else { break }
@@ -1460,7 +1482,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // to be chosen (cut at a line of print). An outline that leans a little more is
         // taken when it holds the choice, scores better even with its lean counted against
         // it, has no step in height inside it, and adds no table.
-        do {
+        if on("leaning"), !oneRule {
             var whole: Scored?
             for s in scored where !upright(s) {
                 guard s.score > pick.score, s.score > (whole?.score ?? -1), s.area > pick.area * 1.05 else { continue }
@@ -1474,6 +1496,29 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 result.log.append(String(format: "  a larger outline, a little off square (%.1f°), holds the first choice and scores better; taking it (score %.3f, not %.3f)", s.numbers[5], s.score, pick.score))
                 pick = s
             }
+        }
+        // MARK: one rule in place of the five above (`oneGrowRule`, a measurement)
+        //
+        // What the five share, and nothing else: a larger outline that holds the choice and
+        // scores near it is the page when it is one thing (no step in height inside it), its
+        // rim is as much one colour, and what lies between the two is the sheet's own paper
+        // with no table in it. The largest such outline is taken, and asked again from there.
+        for _ in 0..<(oneRule ? 4 : 0) {
+            var larger: Scored?
+            for s in scored {
+                guard s.score >= pick.score - 0.14 else { break }
+                guard s.area > pick.area * 1.05, s.area > (larger?.area ?? 0) else { continue }
+                guard pick.corners.allSatisfy({ depthInside($0, s.corners) >= -8 * scale }) else { continue }
+                guard s.numbers[1] >= pick.numbers[1] - 0.25 else { continue }
+                guard let strip = between(pick.corners, s.corners, paper: pick.paperColour, table: pick.tableColour ?? s.tableColour),
+                      strip.table <= 0.12, strip.paper >= 0.6 else { continue }
+                guard cliffCells(s) < 10 else { continue }
+                larger = s
+            }
+            guard let s = larger else { break }
+            result.log.append(String(format: "  a larger outline holds the first choice with only the sheet's paper between them; taking it (score %.3f, not %.3f)", s.score, pick.score))
+            partScore = max(partScore, pick.score)
+            pick = s
         }
         // The first search's outline, kept as it is when this search would stop short of it
         // with nothing but the sheet's own paper between the two.
@@ -1615,7 +1660,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     result.log.append("straight sides:")
     var page = attempt(reach: waveReach, maxAngle: 4)
     var lines = debugLines
-    if (page?.confidence ?? 0) < options.minConfidence && kinkReach > waveReach {
+    if (page?.confidence ?? 0) < options.minConfidence && kinkReach > waveReach && on("kinked") {
         result.log.append("sides that may kink (a folded page):")
         if let kinked = attempt(reach: kinkReach, maxAngle: 9), kinked.confidence > (page?.confidence ?? 0) {
             page = kinked
