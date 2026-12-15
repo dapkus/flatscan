@@ -18,8 +18,10 @@ import Foundation
 // of the model's, and is left free to bend along the cross folds.
 
 public struct CrossFoldOptions {
-    /// Look for folds across the model's creases at all.
-    public var enabled = true
+    /// Look for folds across the model's creases at all. Off until real scans show a gain:
+    /// on the one page folded lengthwise it moved print 0.01 mm, and on a crumpled page the
+    /// "folds" it found there let the net go 0.8 mm astray.
+    public var enabled = false
     /// Most cross folds considered.
     public var maxFolds = 3
     /// Bin of the height profile along the creases, meters.

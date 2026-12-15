@@ -2,6 +2,9 @@ import XCTest
 @testable import FlattenKit
 
 final class CrossFoldTests: XCTestCase {
+    /// Off by default; the tests turn it on.
+    private var on: CrossFoldOptions { var o = CrossFoldOptions(); o.enabled = true; return o }
+
     /// A sheet folded once across (a valley of `across`° at x = 0.14) and once lengthwise
     /// (a tent of `along`° at y = 0.108), 0.28 by 0.216: heights add, which is right to
     /// first order for shallow folds. `flip`: the lengthwise fold turns the other way on
@@ -40,7 +43,7 @@ final class CrossFoldTests: XCTestCase {
         let m = try model(cloud)
         XCTAssertEqual(m.creaseCount, 1, "the model holds the stronger fold only")
         let b = bounds(m, cloud)
-        let cross = try XCTUnwrap(findCrossFold(model: m, points: cloud, weights: nil, bounds: b))
+        let cross = try XCTUnwrap(findCrossFold(model: m, points: cloud, weights: nil, bounds: b, options: on))
         XCTAssertEqual(cross.knots.count, 1)
         // At the middle of the sheet's width, whichever way the model's t runs.
         XCTAssertEqual(cross.knots[0] - b.tMin, 0.108, accuracy: 0.004)
@@ -63,7 +66,7 @@ final class CrossFoldTests: XCTestCase {
         let cloud = sheet(across: 24, along: 12, flip: true)
         let m = try model(cloud)
         let b = bounds(m, cloud)
-        let cross = try XCTUnwrap(findCrossFold(model: m, points: cloud, weights: nil, bounds: b))
+        let cross = try XCTUnwrap(findCrossFold(model: m, points: cloud, weights: nil, bounds: b, options: on))
         XCTAssertEqual(cross.knots.count, 1)
         let first = cross.foldAngle(strip: 0, knot: 0), last = cross.foldAngle(strip: cross.base.count - 1, knot: 0)
         XCTAssertEqual(abs(first), 12, accuracy: 2)
@@ -73,11 +76,11 @@ final class CrossFoldTests: XCTestCase {
     func testASheetFoldedOneWayHasNone() throws {
         let cloud = sheet(across: 24, along: 0)
         let m = try model(cloud)
-        XCTAssertNil(findCrossFold(model: m, points: cloud, weights: nil, bounds: bounds(m, cloud)))
+        XCTAssertNil(findCrossFold(model: m, points: cloud, weights: nil, bounds: bounds(m, cloud), options: on))
         // Nor has a sheet that only tilts along its creases, or one that curls gently.
         var curled: [Vec3] = []
         for p in cloud { curled.append(Vec3(p.x, p.y, p.z + 0.004 * p.y + 0.08 * (p.y - 0.108) * (p.y - 0.108))) }
         let mc = try model(curled)
-        XCTAssertNil(findCrossFold(model: mc, points: curled, weights: nil, bounds: bounds(mc, curled)))
+        XCTAssertNil(findCrossFold(model: mc, points: curled, weights: nil, bounds: bounds(mc, curled), options: on))
     }
 }

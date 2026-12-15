@@ -31,7 +31,7 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --no-smooth       with --lean: flat panels only; do not try a smooth curve for the profile
       --no-fall-off     with --lean: fit depth that falls away at a lifted edge as it stands
       --no-side-relief  with --mesh: do not raise the net where the paper's sides bend
-      --no-cross        with --mesh: do not look for folds across the fold model's creases
+      --cross           with --mesh: look for folds across the fold model's creases too (off by default)
       --smooth-gain X   with --lean: use the curve when its fit error is under X times the panels' (default 1: the score decides)
       --flank MM        with --lean: beside a crease the smooth curve keeps sharp, the paper may roll
                         up to the crease in waves this short (default 15; 0: one smoothing everywhere)
@@ -114,7 +114,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--no-cross", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--sheet-condition", "--each-frame", "--half", "--crease-shadows", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--sheet-condition", "--each-frame", "--half", "--crease-shadows", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -347,7 +347,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--no-smooth"] != nil { fo.analysis.fold.smoothProfile = false }
         if flags["--no-fall-off"] != nil { fo.analysis.fold.edgeFallOff = false }
         if flags["--no-side-relief"] != nil { fo.mesh.sideRelief = false }
-        if flags["--no-cross"] != nil { fo.mesh.cross.enabled = false }
+        if flags["--cross"] != nil { fo.mesh.cross.enabled = true }
         if let g = double("--smooth-gain") { fo.analysis.fold.smoothGain = g }
         if let f = double("--flank") { fo.analysis.fold.flankWavelength = max(0, f) / 1000 }
         if flags["--no-square"] != nil { fo.squarePage = false }
