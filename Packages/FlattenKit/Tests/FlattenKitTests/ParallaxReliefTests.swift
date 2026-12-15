@@ -136,6 +136,32 @@ final class ParallaxReliefTests: XCTestCase {
         XCTAssertEqual(same.edgeLog, plain.edgeLog)
     }
 
+    /// No strip of the page is drawn much longer than depth draws it: the heights about a
+    /// steep step are scaled down until it is within `maxStripStretch`, and the rest stays.
+    func testTheReliefDrawsNoStripMuchLongerThanDepth() throws {
+        let cap = makeSyntheticCapture(gutter(sweep: 0.015))
+        let free = try flatten(cap, parallax: true)
+        let wide = try XCTUnwrap(free.summary.parallax?.stripStretchPercent)
+        var options = FlattenOptions()
+        options.dpi = 40
+        options.findEdges = false
+        options.parallax.enabled = true
+        options.parallax.maxStripStretch = wide / 100 / 3
+        let maps = blurred(cap.depthMaps, width: cap.config.depthWidth, height: cap.config.depthHeight)
+        let others = zip(cap.manifest.stills.dropFirst(), cap.extraStills).map { ExtraStill(record: $0, image: $1) }
+        let held = try flattenCapture(manifest: cap.manifest, still: try XCTUnwrap(cap.still), stillIndex: 0, options: options,
+                                      extraStills: others, depth: { maps[$0.index] })
+        let rep = try XCTUnwrap(held.summary.parallax)
+        print("strip: \(wide)% free, \(rep.stripStretchPercent ?? -1)% held")
+        XCTAssertLessThanOrEqual(try XCTUnwrap(rep.stripStretchPercent), wide / 3 * 1.05 + 0.1)
+        XCTAssertTrue(held.edgeLog.contains { $0.contains("would be drawn") })
+        // Held, the valley is still taken deeper than depth has it.
+        let field = try XCTUnwrap(held.relief)
+        let ts = Array(stride(from: 0.25, through: 0.75, by: 0.05)), w = cap.sheet.spec.width
+        let valley = ts.map { field.delta(at: cap.sheet.point(s: 0.1397, t: $0 * w)) }.reduce(0, +) / Double(ts.count)
+        XCTAssertLessThan(valley, -0.001)
+    }
+
     /// Two photos are not enough, however far apart; nor is one without a tracked place.
     func testPhotosCanMeasureNeedsTwoPlacedOthersFarEnough() throws {
         func still(_ i: Int, _ x: Double?) -> StillRecord {
