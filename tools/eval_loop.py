@@ -70,6 +70,7 @@ GEOMETRY = [("sim", 0.03), ("hom", 0.03), ("local30", 0.03), ("p95", 0.06), ("st
 COLUMNS = ["sim", "hom", "local30", "p95", "found", "step", "cer", "key", "vcer", "vcer0", "vkey", "bend", "sec"]
 LOWER_BETTER = {"sim", "hom", "local30", "p95", "step", "cer", "vcer", "vcer0", "bend", "sec"}
 READING = ("cer", "key", "vcer", "vcer0", "vkey")      # numbers with a spread over five readings
+TESSERACT = ("cer", "key")                             # the ones that depend on the rotation Tesseract read at
 
 
 def sh(cmd, **kw):
@@ -278,6 +279,50 @@ def build_app_reader(repo, out):
 
 # ---------------------------------------------------------------- one case: run, then score
 
+def turn_hint(base, case, info):
+    """The rotation the baseline read this case at (Tesseract reading cases only), so a candidate is read
+    the same way up unless another rotation is clearly better. None without a baseline."""
+    if base is None or info["sheet"] in "AC":
+        return None
+    t = (base.get("cases", {}).get(case) or {}).get("turn")
+    return t if t in (0, 90, 180, 270) else None
+
+
+SELFCHECK_CASES = "121717,083115,083612"      # handwriting (the unsteady one), mail, a curled page
+SELFCHECK_KEYS = ("turn", "words", "good", "conf", "cer", "cer_noise", "key", "key_noise")
+
+
+def selfcheck(jobs, workers):
+    """Two runs of this commit, each flattened and read from scratch, must give the same rotation and the
+    same Tesseract reading numbers. The second run is read as a candidate against the first as baseline."""
+    if not shutil.which("tesseract"):
+        sys.exit("selfcheck needs tesseract")
+    pairs = []
+    for j in jobs:
+        a = dict(j, fresh=True, rundir=j["rundir"] + "-selfcheck-a", turn_hint=None)
+        pairs.append(a)
+    with cf.ProcessPoolExecutor(workers) as ex:
+        first = list(ex.map(run_case, pairs, chunksize=1))
+        seconds = [dict(j, fresh=True, rundir=j["rundir"] + "-selfcheck-b", turn_hint=turn_hint({"cases": {r["case"]: r}}, r["case"], j["info"]))
+                   for j, r in zip(jobs, first)]
+        second = list(ex.map(run_case, seconds, chunksize=1))
+    bad = 0
+    for x, y in zip(first, second):
+        diff = {k: (x.get(k), y.get(k)) for k in SELFCHECK_KEYS if x.get(k) != y.get(k)}
+        if y.get("turn_changed_from") is not None:
+            diff["turn_changed_from"] = (None, y["turn_changed_from"])
+        if x.get("error") or y.get("error"):
+            diff["error"] = (x.get("error"), y.get("error"))
+        bad += bool(diff)
+        print(f"{x['case'][-6:]}: turn {x.get('turn')}/{y.get('turn')}, cer {x.get('cer')}/{y.get('cer')}, key {x.get('key')}/{y.get('key')}  "
+              + ("DIFFERENT " + str(diff) if diff else "identical"))
+    for j in jobs:
+        for t in ("a", "b"):
+            shutil.rmtree(j["rundir"] + "-selfcheck-" + t, ignore_errors=True)
+    print("selfcheck " + ("FAILED" if bad else "passed") + f": {len(jobs) - bad} of {len(jobs)} cases identical")
+    return 1 if bad else 0
+
+
 def run_case(job):
     """Runs in a worker. Returns the case's row; never raises."""
     try:
@@ -286,15 +331,15 @@ def run_case(job):
         return {"case": job["case"], **job["info"], "flags": ["tool-error"], "error": f"{type(e).__name__}: {e}"}
 
 
-def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stamp, reader=None):
+def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stamp, reader=None, turn_hint=None):
     os.makedirs(rundir, exist_ok=True)
     saved = os.path.join(rundir, "result.json")
     if not fresh and os.path.exists(saved):
         row = json.load(open(saved))
-        if row.get("stamp") == stamp:
+        if row.get("stamp") == stamp and row.get("turn_hint") == turn_hint:
             row["cached"] = True
             return row
-    row = {"case": case, **info, "flags": [], "stamp": stamp}
+    row = {"case": case, **info, "flags": [], "stamp": stamp, "turn_hint": turn_hint}
     still = json.load(open(os.path.join(folder, "capture.json"))).get("evalStillIndex", 0)
     for f in ("flatten.json", "flattened.ppm", "plain.ppm", "flattened.png", "plain.png"):
         if os.path.exists(os.path.join(rundir, f)):
@@ -349,7 +394,7 @@ def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stam
         elif info["sheet"] == "mail":
             truth = os.path.join(captures, "experiments", "ocr", "truth", case + ".txt")
         if shutil.which("tesseract"):
-            score_reading(row, picture, truth)
+            score_reading(row, picture, truth, turn_hint)
         if reader and info["sheet"] == "D":
             score_sheet_d(row, picture, reader)
         elif reader:
@@ -472,8 +517,10 @@ def score_sheet_d(row, picture, reader):
                 "placed_by": r.get("placed_by_lines")}
 
 
-def score_reading(row, picture, truth_path):
-    """Sheets B, D and real mail: how well Tesseract reads the page, five readings."""
+def score_reading(row, picture, truth_path, turn_hint=None):
+    """Sheets B, D and real mail: how well Tesseract reads the page, five readings.
+    `turn_hint` is the rotation the baseline was read at: it is kept unless another rotation
+    reads clearly better (read_score.CLEARLY_BETTER times as well); then row["turn_changed_from"] says so."""
     sys.path.insert(0, HERE)
     import read_score as rs
     from PIL import Image
@@ -481,7 +528,11 @@ def score_reading(row, picture, truth_path):
     if truth_path and os.path.exists(truth_path):
         truth = [rs.ns(l) for l in open(truth_path, encoding="utf-8") if rs.ns(l) and not l.startswith("#")]
     image = Image.open(picture).convert("RGB")
-    turn = rs.upright(image)
+    scores = rs.turn_scores(image)
+    turn = rs.upright(image, prefer=turn_hint, scores=scores)
+    if turn_hint is not None and turn != turn_hint:
+        row["turn_changed_from"] = turn_hint
+    row["turn_scores"] = {str(t): round(v) for t, v in scores.items()}
     if turn:
         image = image.rotate(turn, expand=True)
     n, reads = 5, []
@@ -575,7 +626,8 @@ def group_stats(rows, base=None):
     """Mean of each number over the cases that have it; with a baseline, over the cases both have."""
     out = {"cases": len(rows), "flagged": sum(1 for r in rows if hard_flags(r))}
     for name in COLUMNS:
-        have = [r for r in rows if r.get(name) is not None and (base is None or (base.get(r["case"]) or {}).get(name) is not None)]
+        have = [r for r in rows if r.get(name) is not None and (base is None or (base.get(r["case"]) or {}).get(name) is not None)
+                and not (base is not None and name in TESSERACT and r.get("turn_changed_from") is not None)]
         if not have:
             continue
         out[name] = sum(r[name] for r in have) / len(have)
@@ -640,7 +692,8 @@ def table(results, base, show_cases=True):
                 lines.append(f"{r['case'][-6:]:<8}{r['sheet']:<5}{cells}  {extra}")
             b = (base or {}).get(r["case"])
             if b:
-                ds = [delta(c, r, b) for c in shown]
+                moved = r.get("turn_changed_from") is not None      # read at another rotation: not a reading change
+                ds = [("", None) if moved and c in TESSERACT else delta(c, r, b) for c in shown]
                 verdicts = [v for (_, v), c in zip(ds, shown) if v is not None and c != "sec"]
                 v = -1 if -1 in verdicts else 1 if 1 in verdicts else 0
                 was, now = set(hard_flags(b)), set(hard_flags(r))
@@ -649,6 +702,9 @@ def table(results, base, show_cases=True):
                 elif was - now and v == 0:
                     v = 1
                 tally[v] += 1
+                if moved:
+                    lines.append(f"{'  turn':<13}read at {r['turn']}\u00b0, the baseline at {r['turn_changed_from']}\u00b0: another rotation reads "
+                                 f"clearly better ({r.get('turn_scores')}); cer and key not compared")
                 if show_cases and (any(x for _, x in ds if x) or was != now):
                     note = ""
                     if was != now:
@@ -711,6 +767,8 @@ def main():
     ap.add_argument("--fresh", action="store_true", help="do not reuse cached runs of this build")
     ap.add_argument("--rebuild", action="store_true")
     ap.add_argument("--summary", action="store_true", help="group means and headlines only")
+    ap.add_argument("--selfcheck", action="store_true",
+                    help="flatten and score three cases twice (fresh) and check the reading numbers and rotation are identical")
     ap.add_argument("--no-app-reader", action="store_true", help="on a Mac, skip the app's own reader")
     a = ap.parse_args()
 
@@ -727,6 +785,8 @@ def main():
         if not os.path.exists(p):
             sys.exit(f"no baseline {a.against} in {os.path.dirname(p)}")
         base = json.load(open(p))
+    if a.selfcheck and not a.cases:
+        a.cases = SELFCHECK_CASES
     cases = pick(manifest(captures), a.set, a.cases)
     if not cases:
         sys.exit("no cases")
@@ -749,7 +809,10 @@ def main():
     prep_s = time.time() - t1
     jobs = [dict(case=c, info=cases[c], folder=folders[c], binary=binary,
                  rundir=os.path.join(out, "runs", run, c), variant=variant, captures=captures,
-                 fresh=a.fresh, stamp=stamp, reader=reader) for c in cases]
+                 fresh=a.fresh, stamp=stamp, reader=reader,
+                 turn_hint=turn_hint(base, c, cases[c])) for c in cases]
+    if a.selfcheck:
+        sys.exit(selfcheck(jobs, a.jobs))
     jobs.sort(key=lambda j: j["info"]["sheet"] in "AC")         # reading cases first: they take longest
     t1 = time.time()
     results = {}
