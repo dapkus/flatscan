@@ -58,7 +58,7 @@ V2_WINDOWS = [("flat", "141400", "141700"), ("across", "142100", "142800"),
 # on-object: paper on a 3D object (a sign taped over a cone), seen in the wild.
 # booklet: a mover's booklet opened, centre fold (colour); 100429 and 100448 are opened right out.
 # small: small cards and notes; a banknote three ways and a round, rigid coaster (its outline need not be a rectangle).
-# book: an open bound cookbook, one spread per scan, pages curving down into the spine; text spreads, a chapter opener, photo plates.
+# book: open bound cookbooks (two books), one spread per scan, pages curving down into the spine; text spreads, a chapter opener, photo plates.
 MAIL = {
     "mail-flat": "083115 083127 083143 083404 154558 154622 094301 201103 201151 201227 201356 201413 154406 154514 094807 094826",
     "mail-curled": "083612 083624 083754 083800 083806",
@@ -68,23 +68,23 @@ MAIL = {
     "on-object": "095100",
     "booklet": "100213 100250 100304 100333 100429",
     "small": "100824 100942 100957",
-    "book": "114130 114157 114248 114405 114430 114521",
+    "book": "114130 114157 114248 114405 114430 114521 120328 120419",
 }
 # Real mail kept out of dev, for a final check only. Same form as MAIL.
 MAIL_HELDOUT = {
     "booklet": "100254 100338 100340 100448",
     "small": "100900 101123",
-    "book": "114147 114211 114353 114413 114511 114626",
+    "book": "114147 114211 114353 114413 114511 114626 120403 120506",
 }
 GROUPS = [w[0] for w in V2_WINDOWS] + list(MAIL)
 QUICK = "141413 142125 142630 143058 143550 144735 144808 083115 083612 084054".split()
 
 # name, unit, lower is better, floor below which a change is "no change"
 GEOMETRY = [("sim", 0.03), ("hom", 0.03), ("local30", 0.03), ("p95", 0.06), ("step", 0.3)]
-COLUMNS = ["sim", "hom", "local30", "p95", "found", "step", "cer", "key", "vcer", "vcer0", "vkey", "bend", "sec"]
-LOWER_BETTER = {"sim", "hom", "local30", "p95", "step", "cer", "vcer", "vcer0", "bend", "sec"}
-READING = ("cer", "key", "vcer", "vcer0", "vkey")      # numbers with a spread over five readings
-TESSERACT = ("cer", "key")                             # the ones that depend on the rotation Tesseract read at
+COLUMNS = ["sim", "hom", "local30", "p95", "found", "step", "cer", "ocer", "key", "vcer", "vocer", "vcer0", "vkey", "bend", "sec"]
+LOWER_BETTER = {"sim", "hom", "local30", "p95", "step", "cer", "ocer", "vcer", "vocer", "vcer0", "bend", "sec"}
+READING = ("cer", "ocer", "key", "vcer", "vocer", "vcer0", "vkey")      # numbers with a spread over five readings
+TESSERACT = ("cer", "ocer", "key")                             # the ones that depend on the rotation Tesseract read at
 
 
 def sh(cmd, **kw):
@@ -477,9 +477,9 @@ def score_app_reading(row, picture, truth_path, reader, rundir):
     import read_score as rs
     from PIL import Image
     Image.MAX_IMAGE_PIXELS = None
-    truth = None
+    truth = paras = None
     if truth_path and os.path.exists(truth_path):
-        truth = [rs.ns(l) for l in open(truth_path, encoding="utf-8") if rs.ns(l) and not l.startswith("#")]
+        truth, paras = rs.load_truth(truth_path)
     image = Image.open(picture).convert("RGB")
     tmp = os.path.join(rundir, "reading.png")
     turns, added, secs = None, [], []
@@ -502,14 +502,14 @@ def score_app_reading(row, picture, truth_path, reader, rundir):
             if turns is None:
                 turns = d["turns"]
             words = [(w, 100 * l["confidence"], k) for k, l in enumerate(d["lines"]) for w in l["text"].split()]
-            reads[tag].append(rs.score(words, truth))
+            reads[tag].append(rs.score(words, truth, paras))
             if tag == "":
                 added.append(d["recovered"]); secs.append(d["seconds"])
     os.remove(tmp)
     row["vturns"] = turns
     row["vadded"] = round(sum(added) / n, 1)
     row["vsec"] = round(sum(secs) / n, 2)
-    for tag, names in (("", {"cer": "vcer", "key": "vkey", "good": "vgood"}), ("0", {"cer": "vcer0"})):
+    for tag, names in (("", {"cer": "vcer", "ocer": "vocer", "key": "vkey", "good": "vgood"}), ("0", {"cer": "vcer0"})):
         rd = reads[tag]
         for k, name in names.items():
             if k not in rd[0]:
@@ -546,9 +546,9 @@ def score_reading(row, picture, truth_path, turn_hint=None):
     sys.path.insert(0, HERE)
     import read_score as rs
     from PIL import Image
-    truth = None
+    truth = paras = None
     if truth_path and os.path.exists(truth_path):
-        truth = [rs.ns(l) for l in open(truth_path, encoding="utf-8") if rs.ns(l) and not l.startswith("#")]
+        truth, paras = rs.load_truth(truth_path)
     image = Image.open(picture).convert("RGB")
     scores = rs.turn_scores(image)
     turn = rs.upright(image, prefer=turn_hint, scores=scores)
@@ -561,7 +561,7 @@ def score_reading(row, picture, truth_path, turn_hint=None):
     for i in range(n):
         f = 1.0 - 0.2 * i / (n - 1)
         im = image if f == 1.0 else image.resize((round(image.width * f), round(image.height * f)), Image.LANCZOS)
-        reads.append(rs.score(rs.tesseract(im), truth))
+        reads.append(rs.score(rs.tesseract(im), truth, paras))
     row["turn"] = turn
     for k in reads[0]:
         vals = [r.get(k, reads[0][k]) for r in reads]
@@ -684,7 +684,7 @@ def mean_delta(name, st):
 
 def table(results, base, show_cases=True):
     lines = []
-    W = {"sim": 7, "hom": 7, "local30": 8, "p95": 7, "found": 6, "step": 6, "cer": 12, "key": 5, "vcer": 12, "vcer0": 12,
+    W = {"sim": 7, "hom": 7, "local30": 8, "p95": 7, "found": 6, "step": 6, "cer": 12, "ocer": 12, "key": 5, "vcer": 12, "vocer": 12, "vcer0": 12,
          "vkey": 5, "bend": 7, "sec": 6}
     shown = [c for c in COLUMNS if any(r.get(c) is not None for r in results.values())
              or any(r.get(c) is not None for r in (base or {}).values())]
@@ -700,7 +700,7 @@ def table(results, base, show_cases=True):
             cells = ""
             for c in shown:
                 t = fmt(c, r.get(c))
-                if c in ("cer", "vcer", "vcer0") and r.get(c) is not None:
+                if c in ("cer", "ocer", "vcer", "vocer", "vcer0") and r.get(c) is not None:
                     t += f"±{r.get(c + '_noise', 0):.1f}"
                 cells += f"{t:>{W[c]}}"
             extra = page_text(r)
@@ -743,6 +743,8 @@ def table(results, base, show_cases=True):
         if "vcer" in st:
             parts.append(f"app reader errors {st['vcer']:.1f} % ({st.get('vcer0', float('nan')):.1f} % without read-back), "
                          f"numbers read {st.get('vkey', float('nan')):.0f} % ({st['vcer_n']} pages)")
+        if "vocer" in st:
+            parts.append(f"app reader order errors {st['vocer']:.1f} % ({st['vocer_n']} pages)")
         ds = [r["d"] for r in rows if r.get("d") and r["d"].get("misread") is not None]
         if ds:
             parts.append(f"sheet D misread {sum(d['misread'] for d in ds) / len(ds):.1f} %, wedge "
@@ -771,7 +773,8 @@ LEGEND = """sim/hom/local30/p95: mm that printed points sit from where they belo
 a tilt; within 30 mm; worst 5 %). found: corners read on sheet A, of 432. step: sheet A's largest jump
 across a fold, mm (eval_v2 fold_steps; each fold's place, and how much of it opens or slides, in the json). cer: % of characters misread
 by Tesseract, ± spread of five readings. key: % of numbers read exactly. vcer, vkey (Mac): the same by the
-app's own reader; vcer0: that reader with the skipped-line read-back off. bend: mm RMS that text lines bend.
+app's own reader; vcer0: that reader with the skipped-line read-back off. ocer, vocer: reading order, % of
+characters misread when each reference paragraph must come out whole (pages with paragraph-marked references). bend: mm RMS that text lines bend.
 sec: analyser's own time. page: the outline found, and the paper size it was snapped to."""
 
 

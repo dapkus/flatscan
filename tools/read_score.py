@@ -23,6 +23,12 @@ Measures (the Mac yardstick's definitions):
         line breaks and extra text are not charged.
   key   share of the reference's number-bearing words (amounts, dates, IDs)
         read exactly.
+  ocer  reading order: for each reference paragraph, the fewest edits to match
+        some stretch of the OCR text read as running text, summed, over the
+        paragraphs' characters. Only for a reference that marks its paragraphs
+        with blank lines. Lines of one paragraph must come out in order and
+        together, so two pages or a side panel read across as one line, or
+        columns interleaved, cost here; cer does not see that.
   good  words read with confidence >= 60 (a proxy; no reference needed).
 
 Evaluation only: nothing here is linked into the app or FlattenKit.
@@ -123,7 +129,43 @@ def upright(image, prefer=None, scores=None):
     return pick_turn(scores or turn_scores(image), prefer)
 
 
-def score(words, truth):
+def join_lines(lines):
+    """Lines of print as running text: a word broken at a line's end by a hyphen
+    is joined up (the same rule on both sides, so a true hyphen there costs nothing)."""
+    out = ""
+    for line in lines:
+        if len(out) > 1 and out.endswith("-") and out[-2].isalpha() and line[:1].islower():
+            out = out[:-1] + line
+        else:
+            out = f"{out} {line}" if out else line
+    return out
+
+
+def load_truth(path):
+    """(lines, paragraphs) from a reference transcript: one line of the file per line of
+    print, `#` lines skipped. Blank lines mark paragraphs; with none, paragraphs is None
+    and ocer is not given."""
+    lines, paras, cur, marked = [], [], [], False
+    for raw in open(path, encoding="utf-8"):
+        if raw.startswith("#"):
+            continue
+        line = ns(raw)
+        if not line:
+            if cur:
+                paras.append(cur)
+                cur = []
+            continue
+        if paras and not cur:
+            marked = True
+        lines.append(line)
+        cur.append(line)
+    if cur:
+        paras.append(cur)
+    return lines, ([join_lines(p) for p in paras] if marked else None)
+
+
+def score(words, truth, paras=None):
+    """`words` are (text, confidence, line key) in reading order."""
     r = {"words": len(words),
          "good": sum(1 for t, c, _ in words if c >= 60 and len(t) >= 2),
          "conf": round(float(np.mean([c for _, c, _ in words])), 1) if words else 0.0}
@@ -136,6 +178,13 @@ def score(words, truth):
         kb = Counter({w: k for w, k in tb.items() if re.search(r"\d", w)})
         if kb:
             r["key"] = 100 * sum(min(k, ob[w]) for w, k in kb.items()) / sum(kb.values())
+    if paras:
+        read = {}
+        for t, _, k in words:
+            read.setdefault(k, []).append(t)
+        text = join_lines([" ".join(v) for v in read.values()])
+        m = sum(len(p) for p in paras)
+        r["ocer"] = 100 * sum(semi_global(p, text) for p in paras) / max(1, m)
     return r
 
 
@@ -162,9 +211,9 @@ def main():
                 if hit:
                     case = hit[0]
                     break
-        truth = None
+        truth = paras = None
         if case and a.truth and os.path.exists(os.path.join(a.truth, case + ".txt")):
-            truth = [ns(l) for l in open(os.path.join(a.truth, case + ".txt")) if ns(l) and not l.startswith("#")]
+            truth, paras = load_truth(os.path.join(a.truth, case + ".txt"))
         image = Image.open(path).convert("RGB")
         if a.turn is not None:
             turn = a.turn
@@ -181,7 +230,7 @@ def main():
         for i in range(n):
             f = 1.0 - 0.2 * i / max(1, n - 1) if n > 1 else 1.0     # 1.0 down to 0.8
             im = image if f == 1.0 else image.resize((round(image.width * f), round(image.height * f)), Image.LANCZOS)
-            reads.append(score(tesseract(im), truth))
+            reads.append(score(tesseract(im), truth, paras))
         row = {"picture": path, "case": case, "turn": turn, "truth": truth is not None, "readings": n}
         for k in reads[0]:
             vals = [r.get(k, reads[0][k]) for r in reads]
@@ -194,6 +243,8 @@ def main():
             parts.insert(0, f"cer {row['cer']:.2f}%±{row['cer_noise']:.2f}")
         if "key" in row:
             parts.insert(1, f"key {row['key']:.0f}%")
+        if "ocer" in row:
+            parts.insert(1, f"ocer {row['ocer']:.2f}%±{row['ocer_noise']:.2f}")
         print(f"{path}: {'  '.join(parts)}  (turn {turn}{'' if truth else ', no reference'})", flush=True)
     if a.json:
         json.dump(rows, open(a.json, "w"), indent=1)
