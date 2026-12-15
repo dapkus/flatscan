@@ -52,12 +52,6 @@ public struct FlattenOptions {
     public var background: (UInt8, UInt8, UInt8) = (112, 112, 112)
     /// Also make the single-plane picture.
     public var makePlain = true
-    /// Place the creases by the light on the paper as well as by depth (see
-    /// CreaseLight.swift). Only when the page's edges were found. Off: on the real
-    /// captures tried it moved the unfolded picture by a few tenths of a millimetre
-    /// and made it no squarer, and it put some creases at the edge of print.
-    public var creasesFromLight = false
-    public var creaseLight = CreaseLightOptions()
     /// Look for the page's edges in the photo, fit the folds to the page only and crop
     /// the pictures to it. When no outline is found with confidence the whole depth
     /// region is used, as without this, and a warning says so. A rectangle given in
@@ -798,37 +792,6 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                      made.report.changeRmsMM ?? 0, made.report.changeMaxMM ?? 0)
             : "not used: \(made.report.reason ?? "")"))
         timings.parallax = ((now() - t) * 1000).rounded() / 1000
-    }
-    // The creases as the light on the paper shows them, and the folds fitted again there.
-    if options.creasesFromLight, let cp = coarsePage {
-        let t = now()
-        let first = fit.model.transformed(by: l2w)
-        var unused: [String] = []
-        let fp = refinePageInFlat(coarse: cp, eye: w2c.inverseRigid.t, model: first, still: image, intrinsics: k,
-                                  worldToCamera: w2c, log: &unused)
-        if let seen = creasesInPhoto(model: first, page: fp, still: image, intrinsics: k, worldToCamera: w2c,
-                                     dpi: options.creaseLight.dpi, shading: options.shading,
-                                     log: ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil
-                                         ? { edgeLog.append("DBG " + $0) } : nil) {
-            let w2l = l2w.inverseRigid
-            let local = seen.map { c -> PhotoCrease in
-                var c = c
-                c.a = w2l.transformPoint(c.a); c.b = w2l.transformPoint(c.b)
-                return c
-            }
-            let again = refitWithLight(first: fit, creases: local, points: cells.points, weights: cells.weights,
-                                       toward: toward, fold: opt.fold, options: options.creaseLight)
-            edgeLog += again.log
-            if let f = again.fit {
-                if let ch = unfoldingChange(from: first, to: f.model.transformed(by: l2w), page: fp.corners,
-                                            eye: w2c.inverseRigid.t) {
-                    edgeLog.append(String(format: "creases by the light: the unfolding changed by %.2f mm (most %.2f mm); outline before: corners off square by %.2f°, opposite sides differ by %.2f%%",
-                                          ch.rms * 1000, ch.max * 1000, fp.worstAngleDeg, fp.sideMismatch * 100))
-                }
-                fit = f
-            }
-        }
-        edgeLog.append(String(format: "creases by the light took %.2f s", now() - t))
     }
     if let st = fit.smooth {
         edgeLog.append(String(format: "profile: smooth curve %.2f mm against %.2f mm for %d flat panel%@ (score %.0f against %.0f; %.1f free parameters, waves down to %.0f mm, %d crease%@ kept sharp): %@",

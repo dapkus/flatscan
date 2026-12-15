@@ -70,8 +70,6 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         CreaseShadows.swift)
       --paper NAME      with --mesh: the paper is letter, a4 or legal; its sides are held
                         that shape apart
-      --light-creases   with --lean: place the creases by the light on the paper as well as by
-                        depth (an experiment: see CreaseLight.swift)
       --score-target    with --lean (implied): the capture is of the printed dot target
                         (docs/target). Scores the flattened picture, the single-plane one and
                         the photo with its four page corners pulled square (no depth), by how
@@ -124,7 +122,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--crease-shadows", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--even-light", "--crease-shadows", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -353,7 +351,6 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         fo.analysis = options
         if flags["--no-edges"] != nil { fo.findEdges = false }
         if flags["--no-shading"] != nil { fo.evenShading = false }
-        if flags["--light-creases"] != nil { fo.creasesFromLight = true }
         if flags["--no-smooth"] != nil { fo.analysis.fold.smoothProfile = false }
         if flags["--no-fall-off"] != nil { fo.analysis.fold.edgeFallOff = false }
         if flags["--no-side-relief"] != nil { fo.mesh.sideRelief = false }
