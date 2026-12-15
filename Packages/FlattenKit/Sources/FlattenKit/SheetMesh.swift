@@ -187,6 +187,35 @@ public struct SheetMeshOptions {
     /// Depth points where the net is raised by `reliefDeaf` or more count this much.
     public var reliefDeaf = 0.003
     public var reliefDepthShare = 0.05
+    /// The same from the paper's own sides: where two opposite sides both bend, in the
+    /// flat sheet, as paper standing off the net would bend them, the net between them
+    /// is raised by that height. Lines of print that cross a fold say this better and
+    /// are asked first; the sides speak where no print runs that way.
+    public var sideRelief = true
+    /// The least height that counts, meters: at the first look, and at the later ones.
+    public var sideReliefMinHeight = 0.003
+    public var sideReliefMoreHeight = 0.0015
+    /// A height under this is the noise of a traced side. Meters.
+    public var sideReliefQuiet = 0.001
+    /// A station of a side speaks this far along it, meters.
+    public var sideReliefAlong = 0.008
+    /// A side whose sight lines slant less than this across it says nothing.
+    public var sideReliefLever = 0.1
+    /// The share of a side, at each end, that its straight line is laid through.
+    public var sideReliefEnds = 0.12
+    /// The two sides' heights must go together at least this well (correlation, 0…1).
+    public var sideReliefAgree = 0.6
+    /// A later look at the sides counts only if it finds less than this share of the one before.
+    public var sideReliefSettle = 0.6
+    /// The sides' height is taken this share of what they say, and no more than `sideReliefMost`, meters.
+    public var sideReliefGain = 1.0
+    public var sideReliefMost = 0.025
+    /// All that print and sides together may raise the net at one place, meters: depth
+    /// does not miss more than this, and a larger figure is the print itself being odd.
+    public var reliefSum = 0.012
+    /// Folds across the quick pass's creases (CrossFold.swift): the net bends freely
+    /// along them (and, with `cross.startHinged`, starts from the quick pass's surface hinged there).
+    public var cross = CrossFoldOptions()
     /// A string of the net that crosses a crease the quick pass found is as long as the
     /// straight line between its ends on the folded paper, not as the paper between
     /// them. Otherwise a node spacing's worth of paper cuts each corner, and the page
@@ -258,6 +287,10 @@ public struct SheetMeshSummary: Codable, Equatable {
     public var loudShare: Double? = nil
     /// How far the net was raised where the print showed paper the depth missed, at most. mm.
     public var printReliefMM: Double? = nil
+    /// The same from the bend of the paper's own sides.
+    public var sideReliefMM: Double? = nil
+    /// Folds found across the quick pass's creases, degrees each.
+    public var crossFoldsDeg: [Double]? = nil
     public var pictureShiftMaxAtMM: [Double]? = nil
     public var pictureShiftMaxFromPhotoMM: Double? = nil
     /// Sides of the paper the photo gave, and the same two figures for their points.
@@ -525,15 +558,13 @@ struct MeshRelaxReport {
 /// on s: the creases of the quick pass, across which bending is free.
 /// `guides` are the photo's straight things, seen from `eye`; `sideGap` is the distance
 /// opposite sides should be apart (along s′, along t′) when the paper's size is known.
-func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double], creaseTurn: [Double] = [],
+func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double], creaseT: [Double] = [], creaseTurn: [Double] = [],
                     options o: SheetMeshOptions) -> MeshRelaxReport {
     var none: [MeshGuide] = []
-    return relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseTurn: creaseTurn, guides: &none, eye: .zero,
-                          sideGap: nil, options: o)
+    return relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseT: creaseT, creaseTurn: creaseTurn, guides: &none, eye: .zero, sideGap: nil, options: o)
 }
 
-/// `creaseTurn`: the fold at each crease, radians, for `SheetMeshOptions.creaseStrings`.
-func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double], creaseTurn: [Double] = [],
+func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double], creaseT: [Double] = [], creaseTurn: [Double] = [],
                     guides: inout [MeshGuide], eye: Vec3, sideGap: (s: Double, t: Double)?,
                     hold: (home: [Vec3], share: [Double])? = nil, bendFree: [Double]? = nil,
                     options o: SheetMeshOptions) -> MeshRelaxReport {
@@ -545,12 +576,13 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
 
     // How free each node is to bend: 1, or `creaseFreedom` within a node of a crease.
     var bendScale = [Double](repeating: 1, count: n)
-    if !creaseS.isEmpty {
+    if !creaseS.isEmpty || !creaseT.isEmpty {
         for j in 0..<ny {
             for i in 0..<nx {
                 let sp = mesh.s0 + Double(i) * h, tp = mesh.t0 + Double(j) * h
-                let s = sp * cr - tp * sr
+                let s = sp * cr - tp * sr, t = sp * sr + tp * cr
                 for c in creaseS where abs(s - c) <= 1.0 * h { bendScale[j * nx + i] = o.creaseFreedom }
+                for c in creaseT where abs(t - c) <= 1.0 * h { bendScale[j * nx + i] = o.creaseFreedom }
             }
         }
     }
@@ -879,6 +911,8 @@ struct PrintRelief {
     /// Nodes raised, and the points of print that spoke.
     var nodes: Int
     var points: Int
+    /// The lines that said so run along s′ (true) or t′.
+    var alongS = true
 }
 
 /// Raises the net (and `home`, the surface that nodes with no evidence are held to)
@@ -892,7 +926,7 @@ struct PrintRelief {
 /// own reading of a line, taken in one stride: the solver, a few millimetres a round
 /// against a thousand depth points, does not get there.
 func liftPrintRelief(mesh: inout SheetMesh, home: inout [Vec3], data: inout [MeshDatum], guides: [MeshGuide], eye: Vec3,
-                     minHeight: Double, options o: SheetMeshOptions) -> (relief: PrintRelief, free: [Double])? {
+                     minHeight: Double, raisedSum: inout [Double], options o: SheetMeshOptions) -> (relief: PrintRelief, free: [Double])? {
     let prints = guides.filter { $0.kind == .print && $0.rays.count >= 4 }
     let nS = prints.filter { $0.alongS }.reduce(0) { $0 + $1.rays.count }
     let alongS = 2 * nS >= prints.reduce(0) { $0 + $1.rays.count }
@@ -956,11 +990,28 @@ func liftPrintRelief(mesh: inout SheetMesh, home: inout [Vec3], data: inout [Mes
         let e = num[k] / (den[k] + o.reliefPrior)
         // Under the noise of a traced line nothing is raised.
         lift[k] = e > 0 ? max(0, e - o.reliefQuiet) : min(0, e + o.reliefQuiet)
+        // No more in all, over the passes, than paper is believed to stand off the net.
+        if raisedSum.count == lift.count {
+            let room = max(0, o.reliefSum - abs(raisedSum[k]))
+            lift[k] = max(-room, min(room, lift[k]))
+        }
         if abs(lift[k]) > abs(lift[top]) { top = k }
         if lift[k] != 0 { raised += 1 }
     }
     guard abs(lift[top]) >= minHeight else { return nil }
+    if raisedSum.count == lift.count { for k in lift.indices { raisedSum[k] += lift[k] } }
 
+    let topSp = mesh.s0 + Double(top % nx) * h, topTp = mesh.t0 + Double(top / nx) * h
+    let free = raiseNet(mesh: &mesh, home: &home, data: &data, lift: lift, said: den, alongS: alongS, options: o)
+    return (PrintRelief(height: lift[top], sp: topSp, tp: topTp, nodes: raised, points: says.count, alongS: alongS), free)
+}
+
+/// Moves each node of the net (and of `home`) by `lift` along the net's normal, keeps
+/// the nodes their distances apart along the lines that run along s′ (`alongS`) or t′,
+/// quietens the depth points under what was raised, and returns where bending is free.
+func raiseNet(mesh: inout SheetMesh, home: inout [Vec3], data: inout [MeshDatum], lift: [Double], said den: [Double],
+              alongS: Bool, options o: SheetMeshOptions) -> [Double] {
+    let h = mesh.spacing, nx = mesh.nx, ny = mesh.ny
     // Raise each node along the net's normal, then set the nodes back their own
     // distances apart along the lines: a ridge is more paper, not stretched paper.
     func raise(_ nodes: [Vec3]) -> [Vec3] {
@@ -999,7 +1050,6 @@ func liftPrintRelief(mesh: inout SheetMesh, home: inout [Vec3], data: inout [Mes
         let share = min(1, abs(lift[j * nx + i]) / o.reliefDeaf)
         data[q].w *= 1 - share * (1 - o.reliefDepthShare)
     }
-    let topSp = mesh.s0 + Double(top % nx) * h, topTp = mesh.t0 + Double(top / nx) * h
     mesh.nodes = raise(mesh.nodes)
     home = raise(home)
     // Bending is free where the raised net bends.
@@ -1011,7 +1061,103 @@ func liftPrintRelief(mesh: inout SheetMesh, home: inout [Vec3], data: inout [Mes
         if j > 0, j + 1 < ny { bend = max(bend, (mesh.nodes[k - nx] + mesh.nodes[k + nx] - mesh.nodes[k] * 2).length) }
         if bend > 3 * o.bendSigma, den[k] > 0 { free[k] = o.creaseFreedom }
     } }
-    return (PrintRelief(height: lift[top], sp: topSp, tp: topTp, nodes: raised, points: says.count), free)
+    return free
+}
+
+/// Paper that stands off the net, as the bend of the paper's own sides shows it: the
+/// height at each node (not yet applied), for the sides that run along s′ (`alongS`) or t′.
+///
+/// A sheet's side is straight on the flat sheet. Where the paper stands off the net, the
+/// sight line to its edge meets the net to one side of that straight line, by the height
+/// times the sight line's slant (see `liftPrintRelief`). Each side so names a height all
+/// along itself; its straight line is laid through its two ends, where the net is taken
+/// at its word. The two opposite sides are believed only when their heights rise and fall
+/// together (a fold runs from side to side; a nick, a curl at one edge or a badly seen
+/// edge does not), and between them the height runs evenly from the one to the other.
+func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: Double,
+                options o: SheetMeshOptions) -> (lift: [Double], relief: PrintRelief)? {
+    let sides = guides.filter { $0.kind == .side && $0.alongS == alongS && $0.rays.count >= 20 }
+    guard let lowSide = sides.first(where: { $0.outward < 0 }), let highSide = sides.first(where: { $0.outward > 0 }) else { return nil }
+    let h = mesh.spacing, nx = mesh.nx, ny = mesh.ny
+    let n = alongS ? nx : ny, a0 = alongS ? mesh.s0 : mesh.t0
+    func profile(_ g: MeshGuide) -> (e: [Double], said: [Double], across: Double, points: Int)? {
+        let a = alongS ? g.sp : g.tp, c = alongS ? g.tp : g.sp
+        guard let lo = a.min(), let hi = a.max(), hi - lo >= 0.1 else { return nil }
+        // Its straight line, through its two ends.
+        let reach = o.sideReliefEnds * (hi - lo)
+        var m = 0.0, sa = 0.0, sc = 0.0
+        var lows = 0, highs = 0
+        for i in a.indices where a[i] <= lo + reach || a[i] >= hi - reach {
+            m += 1; sa += a[i]; sc += c[i]
+            if a[i] <= lo + reach { lows += 1 } else { highs += 1 }
+        }
+        guard lows >= 3, highs >= 3 else { return nil }
+        let ma = sa / m, mc = sc / m
+        var saa = 0.0, sac = 0.0
+        for i in a.indices where a[i] <= lo + reach || a[i] >= hi - reach {
+            saa += (a[i] - ma) * (a[i] - ma); sac += (a[i] - ma) * (c[i] - mc)
+        }
+        guard saa > 0 else { return nil }
+        let slope = sac / saa
+        var num = [Double](repeating: 0, count: n), den = [Double](repeating: 0, count: n)
+        var points = 0
+        for i in a.indices {
+            let d = h / 2
+            let su = (mesh.pointTurned(g.sp[i] + d, g.tp[i]) - mesh.pointTurned(g.sp[i] - d, g.tp[i])) / (2 * d)
+            let sv = (mesh.pointTurned(g.sp[i], g.tp[i] + d) - mesh.pointTurned(g.sp[i], g.tp[i] - d)) / (2 * d)
+            let nrm = su.cross(sv).normalized, cross = alongS ? sv : su
+            let dn = g.rays[i].dot(nrm)
+            guard abs(dn) > 0.2 else { continue }
+            let lever = g.rays[i].dot(cross) / (cross.dot(cross) * dn)
+            let r = c[i] - mc - slope * (a[i] - ma)
+            guard abs(lever) >= o.sideReliefLever, abs(r) <= o.reliefMost * abs(lever) else { continue }
+            points += 1
+            let k0 = max(0, Int(((a[i] - 2.5 * o.sideReliefAlong - a0) / h).rounded(.up)))
+            let k1 = min(n - 1, Int(((a[i] + 2.5 * o.sideReliefAlong - a0) / h).rounded(.down)))
+            guard k0 <= k1 else { continue }
+            for k in k0...k1 {
+                let da = (a0 + Double(k) * h - a[i]) / o.sideReliefAlong
+                let w = exp(-0.5 * da * da)
+                num[k] -= w * r * lever; den[k] += w * lever * lever
+            }
+        }
+        guard points >= 20 else { return nil }
+        let across = c.sorted()[c.count / 2]
+        return ((0..<n).map { num[$0] / (den[$0] + o.reliefPrior) }, den.map { $0 >= o.reliefPrior ? 1 : 0 }, across, points)
+    }
+    guard let p = profile(lowSide), let q = profile(highSide), q.across - p.across >= 0.05 else { return nil }
+    // Do the two sides tell of the same shape? Where both speak, their heights must rise
+    // and fall together, and each by enough to count.
+    let both = (0..<n).filter { p.said[$0] > 0 && q.said[$0] > 0 }
+    guard both.count >= 10 else { return nil }
+    let m1 = both.reduce(0) { $0 + p.e[$1] } / Double(both.count), m2 = both.reduce(0) { $0 + q.e[$1] } / Double(both.count)
+    var s11 = 0.0, s22 = 0.0, s12 = 0.0
+    for k in both { s11 += (p.e[k] - m1) * (p.e[k] - m1); s22 += (q.e[k] - m2) * (q.e[k] - m2); s12 += (p.e[k] - m1) * (q.e[k] - m2) }
+    guard s11 > 0, s22 > 0, s12 / (s11 * s22).squareRoot() >= o.sideReliefAgree else { return nil }
+    func range(_ e: [Double]) -> Double { (both.map { e[$0] }.max() ?? 0) - (both.map { e[$0] }.min() ?? 0) }
+    guard min(range(p.e), range(q.e)) >= minHeight else { return nil }
+    var e1 = [Double](repeating: 0, count: n), e2 = e1
+    var top = 0.0, topAt = 0
+    for k in both {
+        func quiet(_ v: Double) -> Double { v > 0 ? max(0, v - o.sideReliefQuiet) : min(0, v + o.sideReliefQuiet) }
+        e1[k] = quiet(p.e[k]); e2[k] = quiet(q.e[k])
+        let mean = (e1[k] + e2[k]) / 2
+        if abs(mean) > abs(top) { top = mean; topAt = k }
+    }
+    guard top != 0 else { return nil }
+    var lift = [Double](repeating: 0, count: nx * ny)
+    var raised = 0
+    let c0 = alongS ? mesh.t0 : mesh.s0
+    for j in 0..<ny { for i in 0..<nx {
+        let k = alongS ? i : j, m = alongS ? j : i
+        let f = max(0, min(1, (c0 + Double(m) * h - p.across) / (q.across - p.across)))
+        let v = e1[k] + f * (e2[k] - e1[k])
+        lift[j * nx + i] = max(-o.sideReliefMost, min(o.sideReliefMost, o.sideReliefGain * v))
+        if v != 0 { raised += 1 }
+    } }
+    let at = a0 + Double(topAt) * h, mid = (p.across + q.across) / 2
+    return (lift, PrintRelief(height: top, sp: alongS ? at : mid, tp: alongS ? mid : at, nodes: raised,
+                              points: p.points + q.points, alongS: alongS))
 }
 
 // MARK: - Paper as the photo shows it
@@ -1531,6 +1677,9 @@ struct SheetMeshFit {
     var page: FlatPage
     var summary: SheetMeshSummary
     var log: [String]
+    /// Folds found across the quick pass's creases that the net was left free to bend
+    /// along: each one's place on the flat sheet (t, meters).
+    var crossCreases: [Double] = []
 }
 
 /// The fine pass. `model`, `points` and `reading` are in world coordinates; `points` are
@@ -1538,7 +1687,7 @@ struct SheetMeshFit {
 /// placed consistently with them (for what lies beyond the outline).
 func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Double]?, reading: DepthReading?,
                   still: RGB8Image, intrinsics k: Intrinsics, worldToCamera w2c: Mat4, shrink: Double,
-                  options o: SheetMeshOptions) -> SheetMeshFit? {
+                  fallOff: [EdgeFallOff] = [], options o: SheetMeshOptions) -> SheetMeshFit? {
     let t0 = ProcessInfo.processInfo.systemUptime
     var log: [String] = []
     guard points.count >= 200 else { return nil }
@@ -1570,6 +1719,9 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
         // Is what lies just outside the outline a different colour? If it mostly is
         // not, colour cannot tell this paper from this table.
         var outside = 0, alike = 0
+        var sideOutside = [0, 0, 0, 0], sideAlike = [0, 0, 0, 0]
+        var area = 0.0
+        for i in 0..<4 { let a = page.corners[i], q = page.corners[(i + 1) % 4]; area += a.x * q.y - q.x * a.y }
         var tp = b.tMin - 0.012
         while tp <= b.tMax + 0.012 {
             var sp = b.sMin - 0.012
@@ -1578,16 +1730,33 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 let d = insideDistance(Vec2(s, t), quad: page.corners)
                 if d <= -0.006, d >= -0.012,
                    let uv = k.project(w2c.transformPoint(model.surfacePoint(s: s, t: t))), let col = look.colour(uv.x, uv.y) {
-                    outside += 1
-                    if look.isPaper(col) { alike += 1 }
+                    // The side it lies beyond.
+                    var side = 0, least = Double.infinity
+                    for i in 0..<4 {
+                        let a = page.corners[i], q = page.corners[(i + 1) % 4]
+                        let dx = q.x - a.x, dy = q.y - a.y
+                        let v = (area >= 0 ? 1.0 : -1.0) * (dx * (t - a.y) - dy * (s - a.x)) / max(1e-12, (dx * dx + dy * dy).squareRoot())
+                        if v < least { least = v; side = i }
+                    }
+                    outside += 1; sideOutside[side] += 1
+                    if look.isPaper(col) { alike += 1; sideAlike[side] += 1 }
                 }
                 sp += 0.003
             }
             tp += 0.003
         }
         if outside < 40 || alike * 2 > outside {
-            canGrow = false
-            log.append("mesh: what lies round the outline is the paper's colour at \(alike) of \(outside) places: colour cannot find the paper's edge here, so the outline stands")
+            // Paper's colour beyond one side only, and plainly something else beyond the
+            // others: colour does tell this paper from this table, and the outline has
+            // stopped short of the paper's edge on that side.
+            let table = (0..<4).filter { sideOutside[$0] >= 10 && sideAlike[$0] * 4 <= sideOutside[$0] }.count
+            let paper = (0..<4).filter { sideOutside[$0] >= 10 && sideAlike[$0] * 5 >= sideOutside[$0] * 3 }.count
+            if outside >= 40, table >= 2, paper <= 2, table + paper == 4 {
+                log.append("mesh: what lies beyond \(paper) side\(paper == 1 ? "" : "s") of the outline is the paper's colour (\(alike) of \(outside) places in all), and beyond the others it is not: the outline stops short of the paper there")
+            } else {
+                canGrow = false
+                log.append("mesh: what lies round the outline is the paper's colour at \(alike) of \(outside) places: colour cannot find the paper's edge here, so the outline stands")
+            }
         }
     }
 
@@ -1600,17 +1769,19 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     let stride = max(1, points.count / 40_000)
     var i = 0
     while i < points.count {
+        defer { i += stride }
+        // Depth that fell away from a lifted edge says nothing of the paper.
+        if fallOff.contains(where: { $0.covers(points[i], model: model) }) { continue }
         let f = model.unfold(points[i])
         let w = weights.map { min(2, $0[i] / wMed) } ?? 1
         data.append(MeshDatum(p: points[i], w: w, sp: f.s * c + f.t * sn, tp: -f.s * sn + f.t * c, grown: false))
-        i += stride
     }
     let stacked = data.count
     var margin = 0.012
     if canGrow, let r = reading {
         let more = paperPointsBeyondOutline(model: model, page: page, reading: r, look: look, intrinsics: k,
                                             worldToCamera: w2c, shrink: shrink, options: o, log: &log)
-        for p in more {
+        for p in more where !fallOff.contains(where: { $0.covers(p, model: model) }) {
             let f = model.unfold(p)
             data.append(MeshDatum(p: p, w: 0.5, sp: f.s * c + f.t * sn, tp: -f.s * sn + f.t * c, grown: true))
         }
@@ -1623,6 +1794,41 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     }
 
     var mesh = SheetMesh(model: model, bounds: b, rotation: page.rotation, spacing: o.spacing, margin: margin)
+    // Folds across the quick pass's creases: the net starts hinged at them.
+    var creaseT: [Double] = []
+    var crossFolds: [Double]?
+    if o.cross.enabled {
+        var box = FlatBounds(sMin: .infinity, sMax: -.infinity, tMin: .infinity, tMax: -.infinity)
+        for q in page.corners {
+            box.sMin = min(box.sMin, q.x); box.sMax = max(box.sMax, q.x)
+            box.tMin = min(box.tMin, q.y); box.tMax = max(box.tMax, q.y)
+        }
+        // Clear of the paper's edge, where depth mixes paper and table.
+        let inset = 0.006
+        box = FlatBounds(sMin: box.sMin + inset, sMax: box.sMax - inset, tMin: box.tMin + inset, tMax: box.tMax - inset)
+        if box.sMin < box.sMax, box.tMin < box.tMax,
+           let cross = findCrossFold(model: model, points: points, weights: weights, bounds: box,
+                                     skip: fallOff.isEmpty ? nil : { p in fallOff.contains { $0.covers(p, model: model) } },
+                                     options: o.cross) {
+            if o.cross.startHinged { for j in 0..<mesh.ny { for i in 0..<mesh.nx {
+                let sp = mesh.s0 + Double(i) * mesh.spacing, tp = mesh.t0 + Double(j) * mesh.spacing
+                mesh.nodes[j * mesh.nx + i] = cross.surfacePoint(model: model, s: sp * c - tp * sn, t: sp * sn + tp * c)
+            } } }
+            for q in data.indices where o.cross.startHinged {
+                let f = model.unfold(data[q].p)
+                let t = cross.flatT(s: f.s, t: f.t)
+                data[q].sp = f.s * c + t * sn; data[q].tp = -f.s * sn + t * c
+            }
+            let angles = cross.knots.indices.map { cross.angleDeg($0) }
+            crossFolds = angles.map { ($0 * 10).rounded() / 10 }
+            for q in cross.knots.indices where abs(angles[q]) >= o.cross.freeAngleDeg { creaseT.append(cross.flatT(knot: q)) }
+            log.append("mesh: the depth stands off the quick pass's surface as paper folded across its creases too: "
+                       + cross.knots.indices.map { q in String(format: "%.0f° at %.0f mm (", angles[q], (cross.knots[q] - box.tMin + inset) * 1000) + cross.base.indices.map { String(format: "%.0f°", cross.foldAngle(strip: $0, knot: q)) }.joined(separator: " ") + ")" }.joined(separator: ", ")
+                       + String(format: " (in %d strip%@; this explains %.2f mm of the depth's distance from that surface and leaves %.2f mm): %@",
+                                cross.base.count, cross.base.count == 1 ? "" : "s", cross.gain * 1000, cross.left * 1000,
+                                o.cross.startHinged ? "the net starts from the surface hinged there" : "the net may bend freely there"))
+        }
+    }
     let start0 = data
     let before = mesh.nodes
     /// How far the net stands toward the camera from the depth points beyond the outline, mean.
@@ -1708,7 +1914,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     if o.lines || (o.sides && canGrow) { first.iterations = min(o.iterations, o.depthRounds) }
     first.solverSteps = max(o.solverSteps, o.depthSolverSteps)
     if o.singleReading { first.dataSigma *= o.singleReadingSigma; first.dataHuber *= o.singleReadingSigma }
-    var report = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseTurn: creaseTurn, options: first)
+    var report = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseT: creaseT, creaseTurn: creaseTurn, options: first)
     let depthSeconds = ProcessInfo.processInfo.systemUptime - t0
     var traceSeconds = 0.0, solveSeconds = 0.0
     var shapeName: String?
@@ -1722,6 +1928,9 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     var photoSeconds = 0.0
     var home = before
     var ridge: Double?
+    var sideRidge: Double?
+    var sideLast: [Bool: Double] = [:]
+    var raisedSum = [Double](repeating: 0, count: mesh.nx * mesh.ny)
     var bendFree: [Double]?
     if o.lines || (o.sides && canGrow) {
         let tPhoto = ProcessInfo.processInfo.systemUptime
@@ -1787,24 +1996,71 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                     }
                 }
             }
+            // Paper the depth missed, where the paper's sides show it: read now, on the net
+            // the guides were traced on, and raised after the print has had its say.
+            var sideLifts: [(lift: [Double], relief: PrintRelief)] = []
+            if o.sideRelief, !sides.isEmpty {
+                for along in [true, false] {
+                    if let found = sideRelief(mesh: mesh, guides: guides, alongS: along,
+                                              minHeight: sideRidge == nil ? o.sideReliefMinHeight : o.sideReliefMoreHeight, options: o) {
+                        sideLifts.append(found)
+                    }
+                }
+            }
+            var printAlongS: Bool?
             // Paper the depth missed, where the print shows it.
             if o.printRelief, lines > 0,
                let found = liftPrintRelief(mesh: &mesh, home: &home, data: &data, guides: guides, eye: eye,
-                                           minHeight: ridge == nil ? o.reliefMinHeight : o.reliefMoreHeight, options: o) {
+                                           minHeight: ridge == nil ? o.reliefMinHeight : o.reliefMoreHeight,
+                                           raisedSum: &raisedSum, options: o) {
                 let rd = found.relief
+                printAlongS = rd.alongS
                 log.append(String(format: "mesh: the lines of print bend as over paper that stands %.1f mm %@ the net at (%.0f, %.0f) mm, which depth does not show (%d points of print say so): %d nodes of the net are moved to it",
                                   abs(rd.height) * 1000, rd.height > 0 ? "above" : "below", (rd.sp - b.sMin) * 1000, (rd.tp - b.tMin) * 1000, rd.points, rd.nodes))
                 ridge = (ridge ?? 0) + rd.height
                 if let f = bendFree { bendFree = zip(f, found.free).map { max($0, $1) } } else { bendFree = found.free }
                 passes = max(passes, min(o.reliefPasses, pass + 2))
             }
-            var r = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseTurn: creaseTurn, guides: &guides, eye: eye, sideGap: paperGap,
+            for var found in sideLifts where found.relief.alongS != printAlongS {
+                // A second look that says as much as the first is not paper being found:
+                // the sides are not this net's to explain (a curl the outline stops short
+                // of), and what was taken from them is given back: the net is fitted again
+                // without them.
+                if let was = sideLast[found.relief.alongS], abs(found.relief.height) > o.sideReliefSettle * abs(was) {
+                    var plain = o
+                    plain.sideRelief = false
+                    guard var fit = fitSheetMesh(model: model, page: page, points: points, weights: weights, reading: reading,
+                                                 still: still, intrinsics: k, worldToCamera: w2c, shrink: shrink,
+                                                 fallOff: fallOff, options: plain) else { return nil }
+                    fit.log.insert(String(format: "mesh: the paper's sides still bend as over %.1f mm after the net was moved %.1f mm for them: they are not read as paper the depth missed, and the net is fitted without them",
+                                          abs(found.relief.height) * 1000, abs(was) * 1000), at: 0)
+                    fit.summary.seconds = ((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded() / 1000
+                    return fit
+                }
+                sideLast[found.relief.alongS] = found.relief.height
+                // No more in all than paper is believed to stand off the net.
+                for q in found.lift.indices {
+                    let room = max(0, o.reliefSum - abs(raisedSum[q]))
+                    found.lift[q] = max(-room, min(room, found.lift[q]))
+                    raisedSum[q] += found.lift[q]
+                }
+                let rd = found.relief
+                let free = raiseNet(mesh: &mesh, home: &home, data: &data, lift: found.lift,
+                                    said: found.lift.map { $0 != 0 ? 1 : 0 }, alongS: rd.alongS, options: o)
+                log.append(String(format: "mesh: two opposite sides of the paper bend as over paper that stands %.1f mm %@ the net %.0f mm along them, which depth does not show (%d places on the sides say so): %d nodes of the net are moved to it",
+                                  abs(rd.height) * 1000, rd.height > 0 ? "above" : "below",
+                                  ((rd.alongS ? rd.sp - b.sMin : rd.tp - b.tMin)) * 1000, rd.points, rd.nodes))
+                sideRidge = (sideRidge ?? 0) + rd.height
+                if let f = bendFree { bendFree = zip(f, free).map { max($0, $1) } } else { bendFree = free }
+                passes = max(passes, min(o.reliefPasses, pass + 2))
+            }
+            var r = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseT: creaseT, creaseTurn: creaseTurn, guides: &guides, eye: eye, sideGap: paperGap,
                                    hold: hold.isEmpty ? nil : (home, hold), bendFree: bendFree, options: second)
             var again = 0
             while r.worstStretch > o.settleStretch, again < o.settleTimes {
                 again += 1
                 second.iterations = o.settleRounds
-                let more = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseTurn: creaseTurn, guides: &guides, eye: eye, sideGap: paperGap,
+                let more = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseT: creaseT, creaseTurn: creaseTurn, guides: &guides, eye: eye, sideGap: paperGap,
                                           hold: hold.isEmpty ? nil : (home, hold), bendFree: bendFree, options: second)
                 r.rounds += more.rounds
                 r.endRms = more.endRms; r.grownEndRms = more.grownEndRms; r.worstStretch = more.worstStretch
@@ -1909,6 +2165,8 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     summary.gatedShare = gated.map { r2($0) }
     summary.loudShare = loudShare.map { r2($0) }
     summary.printReliefMM = ridge.map { r2($0 * 1000) }
+    summary.sideReliefMM = sideRidge.map { r2($0 * 1000) }
+    summary.crossFoldsDeg = crossFolds
     if let g = gated, let l = loudShare {
         log.append(String(format: "mesh: depth disagrees with the quick pass over %.0f%% of the page; %.0f%% of the net, with neither that nor print near, is held to the quick pass's surface", l * 100, g * 100))
     }
@@ -1944,7 +2202,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     } else if o.lines || o.sides {
         summary.printLines = 0; summary.printPoints = 0
     }
-    return SheetMeshFit(mesh: mesh, page: newPage, summary: summary, log: log)
+    return SheetMeshFit(mesh: mesh, page: newPage, summary: summary, log: log, crossCreases: creaseT)
 }
 
 // MARK: - Painting the photo onto the flat sheet
