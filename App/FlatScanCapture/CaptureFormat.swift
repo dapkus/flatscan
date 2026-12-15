@@ -25,6 +25,17 @@ enum CaptureFormat {
     static let depthEncoding = "uint16_0.05mm"
     /// Stored units per meter in that encoding.
     static let depthUnitsPerMeter: Float32 = 20000
+
+    /// The word capture.json uses for a thermal state.
+    static func thermalStateName(_ state: ProcessInfo.ThermalState) -> String {
+        switch state {
+        case .nominal: return "nominal"
+        case .fair: return "fair"
+        case .serious: return "serious"
+        case .critical: return "critical"
+        @unknown default: return "unknown"
+        }
+    }
     static let manifestFileName = "capture.json"
 
     /// LiDAR is unreliable when the page is nearer than this.
@@ -494,6 +505,12 @@ struct CaptureManifest: Codable {
     /// the flattener does not read them.
     var appBuild: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
     var sharpenCreases: Bool? = UserDefaults.standard.bool(forKey: "finePass")
+
+    /// The phone's thermal state when the capture began: "nominal", "fair",
+    /// "serious" or "critical". Recorded only, to tell later whether the depth
+    /// sensor's scale error moves with a warm phone; the flattener does not
+    /// read it.
+    var thermalState: String? = CaptureFormat.thermalStateName(ProcessInfo.processInfo.thermalState)
 
     /// ARKit captures. `bestStillIndex` repeats `scan.bestStillIndex` at the
     /// top level, where the flattener looks for it, when the scan ended itself.
