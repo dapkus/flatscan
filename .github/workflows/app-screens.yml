@@ -99,7 +99,16 @@ jobs:
                   # "default-01-scan_0_<UUID>.png" -> "default-01-scan.png"
                   stem, ext = os.path.splitext(name)
                   stem = re.sub(r"_\d+_[0-9A-Fa-f-]{36}$", "", stem)
-                  shutil.copy(src, os.path.join(out, stem + (ext or ".png")))
+                  # upload-artifact refuses " : < > | * ? \\ / and line breaks,
+                  # as in XCTest's own "Debug description for `"Cancel" Button`".
+                  clean = lambda text: re.sub(r'[":<>|*?\\/\r\n`]', "_", text)
+                  stem, ext = clean(stem).strip() or "attachment", clean(ext or ".png")
+                  target = os.path.join(out, stem + ext)
+                  n = 2
+                  while os.path.exists(target):
+                      target = os.path.join(out, f"{stem}-{n}{ext}")
+                      n += 1
+                  shutil.copy(src, target)
                   count += 1
           print(f"{count} screenshots")
           PY

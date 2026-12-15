@@ -143,13 +143,23 @@ final class ScreensUITests: XCTestCase {
         let savePDF = app.buttons["Save PDF…"].firstMatch
         if savePDF.exists, savePDF.isHittable {
             savePDF.tap()
-            pause(4)
+            // The PDF is made first ("Making the PDF…"), then the system's
+            // save picker opens. It runs in another process and is slow to
+            // come up in the simulator; its way out is "Cancel" or, in newer
+            // systems, a close button.
+            let closers = ["Cancel", "Close"].map { app.buttons.matching(labelled($0)).firstMatch }
+            let end = Date().addingTimeInterval(20)
+            var closer: XCUIElement?
+            while Date() < end, closer == nil {
+                closer = closers.first { $0.exists && $0.isHittable }
+                if closer == nil { pause(0.5) }
+            }
+            pause(1)
             shot("save-pdf")
-            let cancel = app.buttons["Cancel"].firstMatch
-            if cancel.waitForExistence(timeout: 3) {
-                cancel.tap()
+            if let closer {
+                closer.tap()
             } else {
-                XCTFail("Save PDF… did not open the save picker (\(sizeName) text)")
+                XCTFail("Save PDF… did not open the save picker (\(sizeName) text). On screen: \(onScreen())")
             }
             pause(1)
         } else {
@@ -188,6 +198,13 @@ final class ScreensUITests: XCTestCase {
 
     private func labelled(_ label: String) -> NSPredicate {
         NSPredicate(format: "label == %@", label)
+    }
+
+    /// The labels of the buttons and texts on screen, for a failure message.
+    private func onScreen() -> String {
+        let elements = app.buttons.allElementsBoundByIndex + app.staticTexts.allElementsBoundByIndex
+        let labels = elements.filter { $0.exists && $0.isHittable && !$0.label.isEmpty }.map(\.label)
+        return labels.prefix(40).joined(separator: " | ")
     }
 
     private func shot(_ name: String) {
