@@ -11,10 +11,6 @@ import Foundation
 //   · At a kink the penalty is lifted, so a crease stays sharp, and the paper is free
 //     to roll on either side of it as folded paper does (a ridge with curved flanks),
 //     since nothing asks the stretches beside a kink to be straight.
-//   · Beside a kink the curve is fitted once more with a lighter penalty, so that
-//     paper which steepens toward its crease is followed up to it and not cut short
-//     (`solveFlanks`). The lighter penalty is only for that shape, a cusp; it is not
-//     for rounding the crease off.
 //   · λ is one of a few values, named by the shortest wave the curve may follow, and
 //     the choice among them, and between this and flat panels, is made by the same
 //     score as the panel count: fit against the number of free parameters, counted
@@ -45,9 +41,6 @@ struct SmoothProfileOptions {
     /// Search for the rulings' direction: this far either side of the start, in steps.
     var directionReachDeg = 4.0
     var directionStepDeg = 0.5
-    /// See `FoldFitOptions`.
-    var flankWavelength = 0.015
-    var flankReach = 0.03
 }
 
 struct SmoothProfileFit {
@@ -67,12 +60,6 @@ struct SmoothProfileFit {
     /// The weights after trimming (0 for a point dropped).
     var weights: [Double]
     var trimmed: Int
-    /// The heights at `knots` fitted again with the curve freer to roll up to each kink
-    /// (`FoldFitOptions.flankWavelength`): the shape to unroll. Nil when that was not
-    /// asked for or there is no kink. The figures above (error, freedom) and
-    /// `value(at:)` stay those of the first fit, which is the one the choice between
-    /// curve and panels was made on.
-    var flankValues: [Double]? = nil
 
     func value(at x: Double) -> Double {
         var lo = 0, hi = knots.count - 2
@@ -207,85 +194,6 @@ private struct ProfileBins {
             }
         }
         return Solution(values: Array(theta[0..<m]), c: theta[m], sse: sse, objective: sse + bend, dof: dof)
-    }
-}
-
-extension ProfileBins {
-    /// The profile at `knots` once more (as `solve`, with the tilt held at `tilt`), the
-    /// paper freer to roll up to each kink than the page as a whole is to curve: between
-    /// `clear` and `reach` from a kink the bending penalty is `lambdaNear`, not `lambda`.
-    ///
-    /// The freedom is for one shape only: paper that steepens toward its crease, so
-    /// that the curve bends one way and the crease the other (a cusp). A vertex that
-    /// uses it to bend the same way as its kink goes back to `lambda`, and the fit is
-    /// made again. Bending with the kink is what a crease looks like when the sensor
-    /// has rounded it off, or when the kink sits a millimetre from the true crease; a
-    /// curve free to follow that takes the fold away from the crease and spreads it
-    /// along the paper, which loses more length, not less. The vertices within `clear`
-    /// of a kink are held for the same reason.
-    ///
-    /// Worked on the 1 mm bins, each taken at its middle.
-    func solveFlanks(knots: [Int], kinks: Set<Int>, lambda: Double, lambdaNear: Double, clear: Double,
-                     reach: Double, tilt: Double) -> [Double]? {
-        let m = knots.count
-        guard m >= 3, count >= 2, knots[0] == 0, knots[m - 1] == count, !kinks.isEmpty, lambdaNear < lambda else { return nil }
-        // The points' part of the normal equations: each bin lies between two vertices.
-        var data = [Double](repeating: 0, count: m * m)
-        var b = [Double](repeating: 0, count: m)
-        var seg = 0
-        for i in 0..<count {
-            let u = Double(i) + 0.5
-            while seg < m - 2 && u >= Double(knots[seg + 1]) { seg += 1 }
-            let w = p0[i + 1] - p0[i]
-            guard w > 0 else { continue }
-            let t = (u - Double(knots[seg])) / Double(knots[seg + 1] - knots[seg])
-            let target = (ph[i + 1] - ph[i]) - tilt * (py[i + 1] - py[i])
-            data[seg * m + seg] += w * (1 - t) * (1 - t)
-            data[seg * m + seg + 1] += w * (1 - t) * t
-            data[(seg + 1) * m + seg] += w * (1 - t) * t
-            data[(seg + 1) * m + seg + 1] += w * t * t
-            b[seg] += (1 - t) * target
-            b[seg + 1] += t * target
-        }
-        // The kink each freer vertex belongs to (an index into `knots`); −1: not freer.
-        var kinkOf = [Int](repeating: -1, count: m)
-        for j in 1..<(m - 1) where !kinks.contains(j) {
-            var nearest = -1, best = Double.infinity
-            for q in kinks {
-                let d = abs(Double(knots[j] - knots[q])) * bw
-                if d < best { best = d; nearest = q }
-            }
-            if best > clear, best <= reach { kinkOf[j] = nearest }
-        }
-        func solve() -> [Double]? {
-            var a = data
-            for j in 1..<(m - 1) {
-                let h0 = bw * Double(knots[j] - knots[j - 1]), h1 = bw * Double(knots[j + 1] - knots[j])
-                let k = (kinks.contains(j) ? 1e-6 : 1.0) * (kinkOf[j] >= 0 ? lambdaNear : lambda) / (0.5 * (h0 + h1))
-                let d = [1 / h0, -1 / h0 - 1 / h1, 1 / h1]
-                for r in 0..<3 { for q in 0..<3 { a[(j - 1 + r) * m + j - 1 + q] += k * d[r] * d[q] } }
-            }
-            let eps = 1e-12 * max(1e-30, wTotal)
-            for i in 0..<m { a[i * m + i] += eps }
-            guard let chol = cholesky(a, n: m) else { return nil }
-            let theta = choleskySolve(chol, b, n: m)
-            return theta.allSatisfy { $0.isFinite } ? theta : nil
-        }
-        /// Change of slope at vertex `j` (the sign is all that is used).
-        func turn(_ v: [Double], _ j: Int) -> Double {
-            (v[j + 1] - v[j]) / Double(knots[j + 1] - knots[j]) - (v[j] - v[j - 1]) / Double(knots[j] - knots[j - 1])
-        }
-        guard var values = solve() else { return nil }
-        for _ in 0..<6 {
-            var held = 0
-            for j in 1..<(m - 1) where kinkOf[j] >= 0 {
-                if turn(values, j) * turn(values, kinkOf[j]) > 0 { kinkOf[j] = -1; held += 1 }
-            }
-            guard held > 0 else { break }
-            guard let again = solve() else { return nil }
-            values = again
-        }
-        return values
     }
 }
 
@@ -590,16 +498,6 @@ func fitSmoothProfile(xs: [Double], ys: [Double], hs: [Double], ws: [Double], ph
             for _ in 0..<3 where dropGentle() {}
             fit.trimmed = trimmed
             fit.weights = weights
-        }
-    }
-    // 6. The shape beside each kink, fitted again with the paper freer to roll up to it.
-    if options.flankWavelength > 0, options.flankWavelength < chosen.wavelength, !fit.kinks.isEmpty {
-        let lay = layout(bins, kinkBins: chosen.kinkBins)
-        if let v = bins.solveFlanks(knots: lay.knots, kinks: lay.kinks, lambda: lambda(bins, wavelength: chosen.wavelength),
-                                    lambdaNear: lambda(bins, wavelength: options.flankWavelength),
-                                    clear: 2.1 * options.knotSpacing, reach: options.flankReach, tilt: fit.c),
-           v.count == fit.knots.count {
-            fit.flankValues = v
         }
     }
     return fit

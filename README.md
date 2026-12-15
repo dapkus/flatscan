@@ -205,8 +205,6 @@ App usage is in [App/README.md](App/README.md).
   to print them, and the rule that the app must not know them.
 - [tools/sheets/README.md](tools/sheets/README.md): the sheet scorers and
   their first run.
-- [tools/edge_straighten/README.md](tools/edge_straighten/README.md): the
-  prototype behind the straight-sides step.
 - [App/README.md](App/README.md): the app's screens and modes.
 - [Packages/FlattenKit/README.md](Packages/FlattenKit/README.md): the math
   package and the `flatscan-analyze` tool.
