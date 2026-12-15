@@ -33,7 +33,7 @@ what is built, as of 2026-12-14. The [plan](PLAN.md) says where things stand; th
 ## Non-goals (for now)
 
 - Android, iPad-first layouts, Mac.
-- Phones without LiDAR.
+- Phones without LiDAR (the app says a LiDAR iPhone or iPad is needed).
 - App Store release and polish, until flattening is proven. Personal use
   first.
 - Bound books (two-page spreads, gutter shadows). Possible later.

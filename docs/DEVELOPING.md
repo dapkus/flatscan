@@ -101,7 +101,7 @@ Capture these pages:
 - curled
 - wrinkled
 
-For each, use both modes (ARKit and AVFoundation). Try a few distances around
+For each, try a few distances around
 30 to 40 cm. Vary the lighting. Put the page label in the label field, and pick the
 paper's size under Paper when you know it. The default, "auto", leaves the
 size to the flattener and records no answer. The app remembers the last
@@ -592,15 +592,7 @@ A session remembers nothing. Anything not written in the repo is lost.
 
 Check these on the first run. Record the answers in the repo.
 
-1. Does depth arrive at the largest photo size in AVFoundation mode? Take an
-   AVFoundation capture and look for `depth_0000.bin`.
-2. Do AVFoundation photos stay in sensor (landscape) orientation, matching the
-   depth map? Compare `imageWidth` and `imageHeight` in `capture.json` with
-   `depthWidth` and `depthHeight`: both should be wider than tall.
-3. Is AVFoundation LiDAR depth z-depth, not ray length? Capture a flat page
-   held square to the phone. Depth should be even across it; ray length would
-   grow toward the edges.
-4. Does ARKit deliver scene depth with the high-resolution video format? The
+1. Does ARKit deliver scene depth with the high-resolution video format? The
    app retries with the default format if it does not. Read `settings.videoFormat`
    and `warnings` in `capture.json` to see which one ran.
 

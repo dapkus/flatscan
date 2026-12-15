@@ -13,6 +13,8 @@ import Foundation
 
 enum CaptureSource: String, Codable {
     case arkit
+    /// Written by an older build that recorded without ARKit. Never written
+    /// now; kept so such captures still open and decode.
     case avfoundation
 }
 
@@ -441,7 +443,6 @@ struct LightRecord: Codable {
 struct CaptureSettingsRecord: Codable {
     var burstSeconds: Double?
     var smoothedDepth: Bool?
-    var photoCount: Int?
     var previewWidth: Int?
     var videoFormat: String?
     /// ARKit: which high-resolution stills were kept: "first",

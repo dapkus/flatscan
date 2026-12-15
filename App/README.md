@@ -49,7 +49,7 @@ deleted at once. The gear opens Settings: label, paper, notes, test sheets
 and storage. "Start by itself when the page is still" is off unless switched
 on.
 
-**Manual mode.** Choose a mode, a label and, if you like, a note. Hold the
+**Manual mode.** Choose a label and, if you like, a note. Hold the
 phone over the page so the cross sits on the paper, check the distance, and
 press the shutter.
 
@@ -59,7 +59,9 @@ best. Red means too close, under 10 in (25 cm), where LiDAR is unreliable;
 the shutter then gets a heavy red ring and a warning sign, but still works.
 Orange means too far, over 20 in (50 cm).
 
-- **ARKit** records every frame of a burst: depth, confidence, pose, a
+The app records with ARKit and LiDAR depth, and needs a LiDAR iPhone or
+iPad. On a device without LiDAR it shows a plain message saying so. ARKit
+records every frame of a burst: depth, confidence, pose, a
   640-pixel-wide preview, and high-resolution photos (4032 x 3024, JPEG
   quality 0.9). With "End the scan when it is good" on, it behaves as Scan
   mode does, with a time limit of 2, 4 or 6 s. With it off, the burst is
@@ -70,10 +72,8 @@ Orange means too far, over 20 in (50 cm).
   a scan is 20 to 75 MB while raw. Depth is raw unless you turn on *Smoothed
   depth*. *Sweep* asks for a slide of the phone after the photo, which records
   more photos for testing; flattening does not use them.
-- **AVFoundation** takes 1, 3 or 5 photos from the LiDAR depth camera, each
-  with its own unfiltered depth map and lens calibration. There is no pose.
-
-Only one of the two camera sessions runs at a time.
+Older captures made with the removed AVFoundation recorder (one to five
+photos, no pose) can still be opened and flattened.
 
 ## Flattening on the phone
 
@@ -119,7 +119,7 @@ and opens the result. Once a capture has a result the button opens it.
 
 Each capture gets an optional top-level `stats` block in `capture.json`:
 `medianCenterDepthMeters` (median of the centre-pixel depth over the depth
-frames) and, in ARKit mode, `cameraPathMeters` (the distance the reported
+frames) and `cameraPathMeters` (the distance the reported
 camera position travelled between consecutive depth frames) and
 `burstDurationSeconds` (first depth frame to last).
 
