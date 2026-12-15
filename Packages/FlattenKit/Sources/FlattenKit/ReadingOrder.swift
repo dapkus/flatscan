@@ -46,11 +46,10 @@ public enum ReadingOrder {
     /// middles are this close, in heights of the smaller (a figure's box has
     /// no descender, so its middle sits a little higher)...
     private static let pairReach = 0.6
-    /// ...and their heights differ by no more than this factor (digits and
-    /// capitals stand shorter than words with descenders).
-    private static let pairHeights = 1.6
-    /// Two sides whose rows pair up this often are a table, unless they are
-    /// both text.
+    /// ...or their heights overlap by this much of the smaller.
+    private static let pairOverlap = 0.4
+    /// Two sides whose rows pair up this often are a table, unless one is
+    /// prose beside prose, a list or scattered labels.
     private static let tableShare = 0.5
     /// Running text beside other print is its own column when fewer than
     /// this share of its lines have a partner across the gutter.
@@ -78,15 +77,10 @@ public enum ReadingOrder {
         }
         var out: [[Int]] = []
         if !placed.isEmpty {
-            // A page a little askew: rows are taken level with its slant.
-            let slope = guessSlope(placed.map { lines[$0] })
-            var level = lines
-            if slope != 0 {
-                for index in placed {
-                    level[index].y -= slope * (lines[index].x + lines[index].width / 2)
-                }
-            }
-            let page = Page(lines: level)
+            // Boxes are taken as given: a flattened page is level, and
+            // TextLayout levels a slanted one before it asks. (Guessing a
+            // slant here took a table's uneven baselines for one.)
+            let page = Page(lines: lines)
             out = page.arrange(placed, depth: 0).filter { !$0.isEmpty }
         }
         if !unplaced.isEmpty { out.append(unplaced) }
@@ -254,29 +248,57 @@ public enum ReadingOrder {
             let shared = min(aBottom, bBottom) - max(aTop, bTop)
             guard shared >= sharedHeight * min(aBottom - aTop, bBottom - bTop) else { return false }
 
-            // How often a line of the shorter side has a partner on its row.
+            // How often a line of one side has a partner on its row: their
+            // heights overlap by much of the smaller, or their middles are
+            // close. Measured in line heights, so it holds at any scale; a
+            // figure's box, short and without descenders, still pairs.
             let (few, many) = a.count <= b.count ? (a, b) : (b, a)
             func pairedShare(_ these: [Int], _ others: [Int]) -> Double {
                 let paired = these.filter { i in
                     others.contains { j in
                         let small = min(lines[i].height, lines[j].height)
-                        let large = max(lines[i].height, lines[j].height)
-                        return abs(middle(i) - middle(j)) <= pairReach * small && large <= pairHeights * small
+                        let overlap = min(bottom(i), bottom(j)) - max(lines[i].y, lines[j].y)
+                        return overlap >= pairOverlap * small || abs(middle(i) - middle(j)) <= pairReach * small
                     }
                 }.count
                 return Double(paired) / Double(these.count)
             }
+            // Rows that do not line up: two blocks side by side.
             if pairedShare(few, many) < tableShare { return true }
+            // Rows line up. A column of figures beside labels that nearly all
+            // have a figure on their row is a table, whatever the labels are.
+            // (Beside a chart's ticks, most lines of text have none.)
+            if figures(a), pairedShare(b, a) >= loneText { return false }
+            if figures(b), pairedShare(a, b) >= loneText { return false }
+            // Two columns of prose that happen to share baselines: both
+            // sides running text in lines of some length.
             let textA = running(a), textB = running(b)
-            if textA && textB { return true }
+            if textA && textB && prose(a) && prose(b) { return true }
             if textA && list(b) { return true }
             if textB && list(a) { return true }
-            // Running text beside scattered words and figures (a chart's
-            // labels and ticks): most lines of the text have nothing on
-            // their row. A table's rows nearly all do, on both sides.
+            // Running text beside scattered words (a chart's labels): most
+            // lines of the text have nothing on their row. A table's rows
+            // nearly all do, on both sides.
             if textA && pairedShare(a, b) < loneText { return true }
             if textB && pairedShare(b, a) < loneText { return true }
+            // In doubt, a table: rows read across.
             return false
+        }
+
+        /// Most lines are figures: digits and marks, no letters.
+        func figures(_ part: [Int]) -> Bool {
+            let numbers = part.filter { i in
+                let text = lines[i].text
+                return text.contains { $0.isNumber } && text.filter { $0.isLetter }.count <= 1
+            }.count
+            return 2 * numbers >= part.count
+        }
+
+        /// Prose: half the lines or more run 25 characters or longer. A label
+        /// column's cells are mostly shorter.
+        func prose(_ part: [Int]) -> Bool {
+            let long = part.filter { lines[$0].text.count >= 25 }.count
+            return 2 * long >= part.count
         }
 
         /// Running text: most lines hold several words and are mostly letters.
@@ -303,39 +325,6 @@ public enum ReadingOrder {
                   let height = ReadingOrder.median(part.map { lines[$0].height }) else { return false }
             return step <= 2.0 * height
         }
-    }
-
-    /// How far rows fall per page width across, when the page lies a little
-    /// askew: the slant that brings the most lines level with a neighbour
-    /// beside them. Zero unless a slant is clearly better than none. (The
-    /// same rule as TextLayout's, in this unit.)
-    static func guessSlope(_ lines: [Line]) -> Double {
-        guard lines.count >= 6, let body = median(lines.map { $0.height }) else { return 0 }
-        func score(_ slope: Double) -> Int {
-            let placed = lines.map { (y: $0.y + $0.height / 2 - slope * ($0.x + $0.width / 2), left: $0.x, right: $0.x + $0.width) }
-                .sorted { $0.y < $1.y }
-            var level = 0
-            for index in 1..<placed.count {
-                let a = placed[index - 1], b = placed[index]
-                if b.y - a.y < 0.2 * body, a.right <= b.left || b.right <= a.left { level += 1 }
-            }
-            return level
-        }
-        let flat = score(0)
-        var best = flat
-        var at: [Double] = [0]
-        for step in -20...20 {
-            let slope = Double(step) * 0.0025
-            let got = score(slope)
-            if got > best {
-                best = got
-                at = [slope]
-            } else if got == best {
-                at.append(slope)
-            }
-        }
-        guard best >= flat + 3, Double(best) >= 1.25 * Double(flat) else { return 0 }
-        return at.reduce(0, +) / Double(at.count)
     }
 
     private static func median(_ values: [Double]) -> Double? {

@@ -198,4 +198,54 @@ final class ReadingOrderTests: XCTestCase {
         XCTAssertEqual(order.last, lines.count - 1)
         XCTAssertEqual(ReadingOrder.order([]), [])
     }
+
+    /// An unruled table, a label column and three columns of figures, as a
+    /// reader gives it at several scales: figures' boxes shorter than the
+    /// labels' (no descenders) and their baselines a little off. It is read
+    /// row by row at every scale.
+    func testUnruledTableStaysInRowsAtEveryScale() {
+        let rows = [("Item", "Qty", "Unit", "Total"),
+                    ("Blueberry, Northland, 2 gal", "6", "18.50", "111.00"),
+                    ("Raspberry canes, bundle of 10", "2", "24.00", "48.00"),
+                    ("Compost, screened, cubic yard", "3", "42.75", "128.25"),
+                    ("Drip line kit, 50 ft", "1", "36.90", "36.90"),
+                    ("Delivery, two trips", "1", "30.00", "30.00"),
+                    ("Total due", "", "", "354.15")]
+        for scale in [0.6, 0.8, 1.0, 1.25, 1.6] {
+            for jitter in [0.0, 0.2, -0.25] {
+                let height = 0.012 * scale
+                var lines: [Line] = []
+                for (index, row) in rows.enumerated() {
+                    let y = 0.3 + 1.6 * height * Double(index)
+                    lines.append(Line(text: row.0, x: 0.1, y: y, width: 0.0075 * scale * Double(row.0.count), height: height))
+                    // Figures: three quarters as tall, set a little off the
+                    // label's middle.
+                    let small = 0.75 * height
+                    let figureY = y + (height - small) / 2 + jitter * height * (index % 2 == 0 ? 1 : -1)
+                    for (cell, right) in [(row.1, 0.55), (row.2, 0.7), (row.3, 0.86)] where !cell.isEmpty {
+                        let width = 0.0075 * scale * Double(cell.count)
+                        lines.append(Line(text: cell, x: right - width, y: figureY, width: width, height: small))
+                    }
+                }
+                let order = ReadingOrder.order(lines)
+                let texts = order.map { lines[$0].text }
+                // Each label comes straight before its own figures.
+                for row in rows.dropFirst() {
+                    guard let at = texts.firstIndex(of: row.0) else { return XCTFail("lost \(row.0)") }
+                    let next = row.1.isEmpty ? row.3 : row.1
+                    XCTAssertEqual(texts[at + 1], next, "scale \(scale), jitter \(jitter): \(texts)")
+                }
+            }
+        }
+    }
+
+    /// Two columns of prose that happen to share baselines line for line,
+    /// the same number of lines each: still two columns. The tie-breaker is
+    /// the lines' length: both sides run 25 characters and more a line.
+    func testProseColumnsOnSharedBaselinesStayColumns() {
+        let left = Self.column("L", x: 0.06, width: 0.4, top: 0.1, count: 12, last: false)
+        let right = Self.column("R", x: 0.54, width: 0.4, top: 0.1, count: 12, last: false)
+        let lines = left + right
+        XCTAssertEqual(runs(lines, ReadingOrder.order(lines)), ["L", "R"])
+    }
 }
