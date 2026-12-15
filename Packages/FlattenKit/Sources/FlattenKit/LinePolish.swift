@@ -97,27 +97,42 @@ func inkMap(_ image: RGB8Image, mmPerPixel: Double, darkShare: Double, acrossSha
     let cell = max(1, Int(ppm / 2))
     let gw = (w + cell - 1) / cell, gh = (h + cell - 1) / cell
     var local = [Double](repeating: 0, count: gw * gh)
-    for gy in 0..<gh { for gx in 0..<gw {
-        let x = min(w - 1, gx * cell + cell / 2), y = min(h - 1, gy * cell + cell / 2)
-        var v = light.mean(x: x, y: y, radius: window)
-        if acrossShade {
-            for (dx, dy) in [(-window, 0), (window, 0), (0, -window), (0, window)] where x + dx >= 0 && x + dx < w && y + dy >= 0 && y + dy < h {
-                v = min(v, light.mean(x: x + dx, y: y + dy, radius: window))
+    // Each cell, and then each pixel, alone: the rows run in bands at once (Flatten.swift).
+    local.withUnsafeMutableBufferPointer { local in
+        concurrentBands(gh, minBand: 1) { cellRows in
+            for gy in cellRows { for gx in 0..<gw {
+                let x = min(w - 1, gx * cell + cell / 2), y = min(h - 1, gy * cell + cell / 2)
+                var v = light.mean(x: x, y: y, radius: window)
+                if acrossShade {
+                    for (dx, dy) in [(-window, 0), (window, 0), (0, -window), (0, window)] where x + dx >= 0 && x + dx < w && y + dy >= 0 && y + dy < h {
+                        v = min(v, light.mean(x: x + dx, y: y + dy, radius: window))
+                    }
+                }
+                local[gy * gw + gx] = v
+            } }
+        }
+    }
+    var ink = [Bool](repeating: false, count: w * h)
+    ink.withUnsafeMutableBufferPointer { ink in
+        light.lum.withUnsafeBufferPointer { lum in
+            concurrentBands(h) { rows in
+                for y in rows { for x in 0..<w where lum[y * w + x] < darkShare * local[(y / cell) * gw + x / cell] {
+                    ink[y * w + x] = true
+                } }
             }
         }
-        local[gy * gw + gx] = v
-    } }
-    var ink = [Bool](repeating: false, count: w * h)
-    for y in 0..<h { for x in 0..<w where light.lum[y * w + x] < darkShare * local[(y / cell) * gw + x / cell] {
-        ink[y * w + x] = true
-    } }
+    }
     return ink
 }
 
 /// Lines of print of one direction in a picture.
 func tracePrint(_ image: RGB8Image, mmPerPixel: Double, alongX: Bool, options: LineScoreOptions) -> [TextLine] {
-    let ink = inkMap(image, mmPerPixel: mmPerPixel, darkShare: options.darkShare)
-    let w = image.width, h = image.height
+    tracePrint(ink: inkMap(image, mmPerPixel: mmPerPixel, darkShare: options.darkShare), w: image.width, h: image.height,
+               mmPerPixel: mmPerPixel, alongX: alongX, options: options)
+}
+
+/// As above, from the picture's ink (`inkMap`), `w` by `h`.
+func tracePrint(ink: [Bool], w: Int, h: Int, mmPerPixel: Double, alongX: Bool, options: LineScoreOptions) -> [TextLine] {
     if alongX { return traceLines(ink: ink, w: w, h: h, mmPerPixel: mmPerPixel, options: options) }
     var turned = [Bool](repeating: false, count: w * h)
     for y in 0..<h { for x in 0..<w where ink[y * w + x] { turned[x * h + y] = true } }
@@ -283,19 +298,23 @@ func shifted(_ image: RGB8Image, by field: ShiftField, mmPerPixel: Double) -> RG
     var out = image
     let w = image.width, h = image.height, ppm = 1 / mmPerPixel
     out.pixels.withUnsafeMutableBufferPointer { o in
-        for y in 0..<h {
-            for x in 0..<w {
-                let xm = (Double(x) + 0.5) * mmPerPixel, ym = (Double(y) + 0.5) * mmPerPixel
-                let u = field.alongX ? field.at(along: xm, across: ym) : field.at(along: ym, across: xm)
-                guard abs(u) > 0.01 else { continue }
-                let sx = field.alongX ? Double(x) : Double(x) + u * ppm
-                let sy = field.alongX ? Double(y) + u * ppm : Double(y)
-                let cx = Swift.min(Double(w - 1), Swift.max(0, sx)), cy = Swift.min(Double(h - 1), Swift.max(0, sy))
-                guard let c = image.sample(x: cx, y: cy) else { continue }
-                let i = (y * w + x) * 3
-                o[i] = UInt8(Swift.min(255, Swift.max(0, c.0.rounded())))
-                o[i + 1] = UInt8(Swift.min(255, Swift.max(0, c.1.rounded())))
-                o[i + 2] = UInt8(Swift.min(255, Swift.max(0, c.2.rounded())))
+        // Each row reads only `image` and writes only its own pixels: the rows run in
+        // bands at once, the same bit for bit.
+        concurrentBands(h) { rows in
+            for y in rows {
+                for x in 0..<w {
+                    let xm = (Double(x) + 0.5) * mmPerPixel, ym = (Double(y) + 0.5) * mmPerPixel
+                    let u = field.alongX ? field.at(along: xm, across: ym) : field.at(along: ym, across: xm)
+                    guard abs(u) > 0.01 else { continue }
+                    let sx = field.alongX ? Double(x) : Double(x) + u * ppm
+                    let sy = field.alongX ? Double(y) + u * ppm : Double(y)
+                    let cx = Swift.min(Double(w - 1), Swift.max(0, sx)), cy = Swift.min(Double(h - 1), Swift.max(0, sy))
+                    guard let c = image.sample(x: cx, y: cy) else { continue }
+                    let i = (y * w + x) * 3
+                    o[i] = UInt8(Swift.min(255, Swift.max(0, c.0.rounded())))
+                    o[i + 1] = UInt8(Swift.min(255, Swift.max(0, c.1.rounded())))
+                    o[i + 2] = UInt8(Swift.min(255, Swift.max(0, c.2.rounded())))
+                }
             }
         }
     }
@@ -325,10 +344,17 @@ public func polishLines(_ image: inout RGB8Image, mmPerPixel: Double, creases: [
     func length(_ l: [TextLine]) -> Double { l.reduce(0) { $0 + $1.along.last! - $1.along.first! + lineOptions.stripMM } }
     let widthMM = Double(image.width) * mmPerPixel, heightMM = Double(image.height) * mmPerPixel
 
-    var traced: [Bool: [TextLine]] = [
-        true: tracePrint(image, mmPerPixel: mmPerPixel, alongX: true, options: lineOptions),
-        false: tracePrint(image, mmPerPixel: mmPerPixel, alongX: false, options: lineOptions),
-    ]
+    // The ink is found once for both directions, and the two are traced at once: each
+    // reads the ink and nothing else.
+    let ink = inkMap(image, mmPerPixel: mmPerPixel, darkShare: lineOptions.darkShare)
+    let w = image.width, h = image.height
+    var both: [[TextLine]] = [[], []]
+    both.withUnsafeMutableBufferPointer { out in
+        DispatchQueue.concurrentPerform(iterations: 2) { k in
+            out[k] = tracePrint(ink: ink, w: w, h: h, mmPerPixel: mmPerPixel, alongX: k == 0, options: lineOptions)
+        }
+    }
+    var traced: [Bool: [TextLine]] = [true: both[0], false: both[1]]
     // The direction with more print first.
     let order = length(traced[true]!) >= length(traced[false]!) ? [true, false] : [false, true]
     for alongX in order { for round in 0..<Swift.max(1, options.rounds) {

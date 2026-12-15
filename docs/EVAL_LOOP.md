@@ -10,8 +10,10 @@ tools/eval_loop.py --captures ~/flatscan-captures
 ## What it does
 
 1. **Unpacks** each capture once (best photo and the depth readings) into a cache. A variant
-   that compares a capture's photos (`--parallax`, `--crease-witnesses`) gets every photo, from
-   a cache of its own (`cache-photos`); on a Mac every photo is always kept. Check the run's
+   that compares a capture's photos (`--parallax`, `--crease-witnesses`, `--photo-relief`) gets
+   every photo, from a cache of its own (`cache-photos`), and so does a build whose default may
+   use them (the analyser answers `--uses-other-photos` with `yes`; a build that predates the
+   question is taken as no); on a Mac every photo is always kept. Check the run's
    `log.txt` for its `parallax:` line before trusting a number from such a variant.
 2. **Builds** the analyser from this checkout, in Docker (`swift:6.0-noble`). The binary is kept
    under a name made from the contents of `Packages/FlattenKit`, so an unchanged kit is not
@@ -115,6 +117,17 @@ What counts as a change:
 
 Reading scores come from Tesseract, not the Apple engine the app uses. Compare them only with
 other Tesseract scores.
+
+Which way up Tesseract reads a page is judged on a small copy, and for pages it reads poorly
+(handwriting) the four turns score close together, so a tiny change in the flattened picture could
+flip a case from one turn to another and swing `cer` by tens of points. With `--against`, a case is
+therefore read at the baseline's turn (kept in its `turn`), unless another turn scores more than
+twice as well on that page. When that happens the row gets a `turn` line, `cer` and `key` are not
+compared for it (and it is left out of the group's reading delta), and it is not counted as a loss.
+A run without a baseline picks as before. A cached run is reused only for the same baseline turn.
+Check it with `tools/eval_loop.py --captures DIR --selfcheck`: three cases are flattened and read twice
+from scratch and must give the same turn and reading numbers (needs Docker and tesseract). The Mac
+reader (`vcer`, `vkey`) picks its own turn and is unchanged.
 
 ## Where things go
 

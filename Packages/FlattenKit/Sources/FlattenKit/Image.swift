@@ -17,8 +17,11 @@ public struct RGB8Image: Equatable {
         self.width = width; self.height = height
         pixels = [UInt8](repeating: 0, count: width * height * 3)
         if fill != (0, 0, 0) {
-            for i in 0..<(width * height) {
-                pixels[i * 3] = fill.0; pixels[i * 3 + 1] = fill.1; pixels[i * 3 + 2] = fill.2
+            let n = width * height
+            pixels.withUnsafeMutableBufferPointer { p in
+                for i in 0..<n {
+                    p[i * 3] = fill.0; p[i * 3 + 1] = fill.1; p[i * 3 + 2] = fill.2
+                }
             }
         }
     }

@@ -117,19 +117,91 @@ public func flattenImage(model: FoldModel, layout: FlattenLayout, still: RGB8Ima
     var straight = layout
     straight.rotation = 0
     let cr = cos(layout.rotation), sr = sin(layout.rotation)
+    let width = layout.width
     out.pixels.withUnsafeMutableBufferPointer { dst in
-        for y in 0..<layout.height {
-            for x in 0..<layout.width {
-                var f = straight.flat(x: Double(x), y: Double(y))
-                if layout.rotation != 0 { f = (f.s * cr - f.t * sr, f.s * sr + f.t * cr) }
-                let cam = worldToCamera.transformPoint(model.surfacePoint(s: f.s, t: f.t))
-                guard let uv = intrinsics.project(cam), let c = still.sample(x: uv.x, y: uv.y) else { continue }
-                let i = (y * layout.width + x) * 3
-                dst[i] = UInt8(max(0, min(255, c.0.rounded())))
-                dst[i + 1] = UInt8(max(0, min(255, c.1.rounded())))
-                dst[i + 2] = UInt8(max(0, min(255, c.2.rounded())))
+        // Each row is worked out alone and written to its own pixels: the rows run in
+        // bands at once, and the picture is the same, bit for bit, as made row by row.
+        concurrentBands(layout.height) { rows in
+            for y in rows {
+                for x in 0..<width {
+                    var f = straight.flat(x: Double(x), y: Double(y))
+                    if layout.rotation != 0 { f = (f.s * cr - f.t * sr, f.s * sr + f.t * cr) }
+                    let cam = worldToCamera.transformPoint(model.surfacePoint(s: f.s, t: f.t))
+                    guard let uv = intrinsics.project(cam), let c = still.sample(x: uv.x, y: uv.y) else { continue }
+                    let i = (y * width + x) * 3
+                    dst[i] = UInt8(max(0, min(255, c.0.rounded())))
+                    dst[i + 1] = UInt8(max(0, min(255, c.1.rounded())))
+                    dst[i + 2] = UInt8(max(0, min(255, c.2.rounded())))
+                }
             }
         }
     }
     return out
+}
+
+/// The picture `flattenImage(mesh:…)` (SheetMesh.swift) gives, which forwards here, with
+/// the work spread over the machine's cores: the photo's place at the corners of the
+/// small squares, and then the pixels, a band of rows at a time. A test holds it equal,
+/// bit for bit, to the old row-by-row code.
+func flattenImageInBands(mesh: SheetMesh, layout: FlattenLayout, still: RGB8Image,
+                         intrinsics: Intrinsics, worldToCamera: Mat4,
+                         background: (UInt8, UInt8, UInt8) = (255, 255, 255)) -> RGB8Image {
+    var out = RGB8Image(width: layout.width, height: layout.height, fill: background)
+    let step = 4
+    let width = layout.width, height = layout.height
+    let gx = (width + step - 1) / step + 1, gy = (height + step - 1) / step + 1
+    var us = [Double](repeating: .nan, count: gx * gy), vs = us
+    us.withUnsafeMutableBufferPointer { us in
+        vs.withUnsafeMutableBufferPointer { vs in
+            concurrentBands(gy, minBand: 2) { rows in
+                for j in rows {
+                    for i in 0..<gx {
+                        let f = layout.flat(x: Double(i * step), y: Double(j * step))
+                        let cam = worldToCamera.transformPoint(mesh.point(s: f.s, t: f.t))
+                        if let uv = intrinsics.project(cam) { us[j * gx + i] = uv.x; vs[j * gx + i] = uv.y }
+                    }
+                }
+            }
+        }
+    }
+    us.withUnsafeBufferPointer { us in
+        vs.withUnsafeBufferPointer { vs in
+            out.pixels.withUnsafeMutableBufferPointer { dst in
+                concurrentBands(height) { rows in
+                    for y in rows {
+                        let j = y / step
+                        let b = Double(y - j * step) / Double(step)
+                        for x in 0..<width {
+                            let i = x / step
+                            let a = Double(x - i * step) / Double(step)
+                            let k = j * gx + i
+                            let u = (us[k] * (1 - a) + us[k + 1] * a) * (1 - b) + (us[k + gx] * (1 - a) + us[k + gx + 1] * a) * b
+                            let v = (vs[k] * (1 - a) + vs[k + 1] * a) * (1 - b) + (vs[k + gx] * (1 - a) + vs[k + gx + 1] * a) * b
+                            guard u.isFinite, v.isFinite, let c = still.sample(x: u, y: v) else { continue }
+                            let o = (y * width + x) * 3
+                            dst[o] = UInt8(max(0, min(255, c.0.rounded())))
+                            dst[o + 1] = UInt8(max(0, min(255, c.1.rounded())))
+                            dst[o + 2] = UInt8(max(0, min(255, c.2.rounded())))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return out
+}
+
+/// Runs `body` over `0..<count` cut into consecutive bands, the bands at once on the
+/// machine's cores. Every caller keeps to one rule: a band writes only its own part of
+/// the output and reads nothing any band writes, so what comes out does not depend on
+/// the order the bands run in. It is the same, bit for bit, as one pass from first to
+/// last, and the same however many cores there are.
+func concurrentBands(_ count: Int, minBand: Int = 8, _ body: (Range<Int>) -> Void) {
+    guard count > 0 else { return }
+    let cores = max(1, ProcessInfo.processInfo.activeProcessorCount)
+    let bands = max(1, min(count / max(1, minBand), cores * 4))
+    if bands == 1 || cores == 1 { body(0..<count); return }
+    DispatchQueue.concurrentPerform(iterations: bands) { b in
+        body((b * count / bands)..<((b + 1) * count / bands))
+    }
 }

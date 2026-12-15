@@ -971,19 +971,43 @@ func paintOutside(_ image: inout RGB8Image, trim: PageTrim,
     let w = image.width, h = image.height
     var rowMin = [Int](repeating: w, count: h), rowMax = [Int](repeating: -1, count: h)
     var colMin = [Int](repeating: h, count: w), colMax = [Int](repeating: -1, count: w)
+    // The rows run in bands at once. Each band paints its own rows and keeps its own
+    // first and last row of paper in each column; the least and the most of those over
+    // the bands are what one pass row by row finds.
+    let cores = max(1, ProcessInfo.processInfo.activeProcessorCount)
+    let bands = max(1, min(h / 16, cores * 4))
+    var bandColMin = [Int](repeating: h, count: bands * w), bandColMax = [Int](repeating: -1, count: bands * w)
     image.pixels.withUnsafeMutableBufferPointer { px in
-        for y in 0..<h {
-            for x in 0..<w {
-                if trim.isOutside(Double(x), Double(y)) {
-                    let i = (y * w + x) * 3
-                    px[i] = fill.0; px[i + 1] = fill.1; px[i + 2] = fill.2
-                } else {
-                    if x < rowMin[y] { rowMin[y] = x }
-                    if x > rowMax[y] { rowMax[y] = x }
-                    if y < colMin[x] { colMin[x] = y }
-                    if y > colMax[x] { colMax[x] = y }
+        rowMin.withUnsafeMutableBufferPointer { rowMin in
+            rowMax.withUnsafeMutableBufferPointer { rowMax in
+                bandColMin.withUnsafeMutableBufferPointer { colMin in
+                    bandColMax.withUnsafeMutableBufferPointer { colMax in
+                        concurrentBands(bands, minBand: 1) { which in
+                            for b in which {
+                                for y in (b * h / bands)..<((b + 1) * h / bands) {
+                                    for x in 0..<w {
+                                        if trim.isOutside(Double(x), Double(y)) {
+                                            let i = (y * w + x) * 3
+                                            px[i] = fill.0; px[i + 1] = fill.1; px[i + 2] = fill.2
+                                        } else {
+                                            if x < rowMin[y] { rowMin[y] = x }
+                                            if x > rowMax[y] { rowMax[y] = x }
+                                            if y < colMin[b * w + x] { colMin[b * w + x] = y }
+                                            if y > colMax[b * w + x] { colMax[b * w + x] = y }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
+        }
+    }
+    for b in 0..<bands {
+        for x in 0..<w {
+            colMin[x] = min(colMin[x], bandColMin[b * w + x])
+            colMax[x] = max(colMax[x], bandColMax[b * w + x])
         }
     }
     func level(_ values: [Int], _ share: Double) -> Int? {
@@ -1126,27 +1150,31 @@ extension RGB8Image {
         let w = width, hh = height
         pixels.withUnsafeBufferPointer { src in
             out.pixels.withUnsafeMutableBufferPointer { dst in
-                for y in 0..<nh {
-                    for x in 0..<nw {
-                        var qx = Double(x), qy = Double(y)
-                        if let f = shift { let q = f.source(qx, qy); qx = q.x; qy = q.y }
-                        let p = applyHomography(h, qx, qy)
-                        let o = (y * nw + x) * 3
-                        guard p.x > -1, p.y > -1, p.x < Double(w), p.y < Double(hh) else {
-                            dst[o] = fill.0; dst[o + 1] = fill.1; dst[o + 2] = fill.2
-                            continue
-                        }
-                        let fx = p.x.rounded(.down), fy = p.y.rounded(.down)
-                        let ax = p.x - fx, ay = p.y - fy
-                        let x0 = Int(fx), y0 = Int(fy)
-                        for c in 0..<3 {
-                            func at(_ xi: Int, _ yi: Int) -> Double {
-                                guard xi >= 0, yi >= 0, xi < w, yi < hh else { return blank[c] }
-                                return Double(src[(yi * w + xi) * 3 + c])
+                // Each row is worked out alone and written to its own pixels: the rows run
+                // in bands at once, and the picture is the same, bit for bit.
+                concurrentBands(nh) { rows in
+                    for y in rows {
+                        for x in 0..<nw {
+                            var qx = Double(x), qy = Double(y)
+                            if let f = shift { let q = f.source(qx, qy); qx = q.x; qy = q.y }
+                            let p = applyHomography(h, qx, qy)
+                            let o = (y * nw + x) * 3
+                            guard p.x > -1, p.y > -1, p.x < Double(w), p.y < Double(hh) else {
+                                dst[o] = fill.0; dst[o + 1] = fill.1; dst[o + 2] = fill.2
+                                continue
                             }
-                            let v = (at(x0, y0) * (1 - ax) + at(x0 + 1, y0) * ax) * (1 - ay)
-                                + (at(x0, y0 + 1) * (1 - ax) + at(x0 + 1, y0 + 1) * ax) * ay
-                            dst[o + c] = UInt8(max(0, min(255, v.rounded())))
+                            let fx = p.x.rounded(.down), fy = p.y.rounded(.down)
+                            let ax = p.x - fx, ay = p.y - fy
+                            let x0 = Int(fx), y0 = Int(fy)
+                            for c in 0..<3 {
+                                func at(_ xi: Int, _ yi: Int) -> Double {
+                                    guard xi >= 0, yi >= 0, xi < w, yi < hh else { return blank[c] }
+                                    return Double(src[(yi * w + xi) * 3 + c])
+                                }
+                                let v = (at(x0, y0) * (1 - ax) + at(x0 + 1, y0) * ax) * (1 - ay)
+                                    + (at(x0, y0 + 1) * (1 - ax) + at(x0 + 1, y0 + 1) * ax) * ay
+                                dst[o + c] = UInt8(max(0, min(255, v.rounded())))
+                            }
                         }
                     }
                 }

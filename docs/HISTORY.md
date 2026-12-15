@@ -739,6 +739,8 @@ four captures to 0.2 degrees.
   written as one grey channel; pixel size and resolution as in the page's picture. One
   page is decoded and written at a time. Not yet checked on a phone (EVAL_TASKS item 8).
 
+- **2026-12-15: Done button label.** On the scan screen the blue Done button wrapped as "Don" / "e" on a phone; its label (and the Documents / Captures links) now stay on one line and shrink to 70% before wrapping. Not yet checked on a phone (EVAL_TASKS item 13).
+
 ## Removed ideas
 
 - **2026-12-15: "Iron out wrinkles" (UVDoc).** The experimental switch, `Ironing.swift`,
@@ -844,3 +846,121 @@ with the net.
   224.1, 232919 293.0 by 222.5, 143532, 143550, 142125, six letters). The
   height at lifted ends is still wrong in the net; the outline finder is not
   at fault and was not touched. Held-out not run.
+
+## 2026-12-15: measured cusps only, and the photos when they can measure (tried as default, kept off)
+
+The crease layer's gains came from cusps whose height the photos measured; its
+losses all came from cusps whose height the kinks alone gave (the fixed tent):
+232919 grew 13 mm, 143444 from scale 0.974 to 1.030, zigzag mail bent and read
+worse. So:
+
+- **Measured cusps only** (`CreaseWitnessOptions.kinkCusps`, off). The kinks
+  still place a crease; the photos must then measure it on the net as it lies
+  before it is laid (`measuredKinkCusps`). A crease the photos cannot measure
+  is not laid. With no photos that name heights, the layer lays nothing.
+- **Two witnesses for a cusp** (`photoOnlyCusps`, off). A cusp found in the
+  photos' heights alone was the one cusp laid in the qualifying set: on zigzag
+  letter 084054 an 80 mm wide bulge read as a 4.5 mm cusp, its text lines bent
+  0.09 to 0.17 mm although the print judge let it stand.
+- **The photos run when they can measure** (`FlattenOptions.reliefWhenPhotosMeasure`,
+  CLI `--photo-relief`, off): two or more other photos with a tracked place, the farthest 12 mm or
+  more from the photo flattened, by tracking (`photosCanMeasure`, before any
+  photo is decoded), and still so once the photos are placed by their print
+  (else nothing of them is used: 143532 is 13 mm by tracking, 10.9 mm placed,
+  and the relief there cost sim 1.83 to 2.41). Then parallax relief runs and,
+  with the net, the crease layer with measured cusps. Otherwise neither runs
+  and the picture is byte for byte today's. On the dev set 14 captures
+  qualify by tracking: the guided sweeps, three zigzag and receipt letters, a
+  handwritten page, and a few sheets where the phone moved.
+- **Paper does not stretch.** Relief from the photos may lengthen the surface
+  by 0.5% at most (`ParallaxOptions.measuredLengthGain`; its heights are scaled
+  down to that): the full relief drew crumpled sweeps 1.4% long (232750 scale
+  0.976 to 1.014, 233435 1.003 to 1.015), and on 144808 lost numbers read
+  (26.5 to 22.2%). And the sheet refitted on the relief, unrolled, may grow by
+  what the relief adds plus 0.5%, and may not shrink by more than 0.25%
+  (relief never makes paper shorter), or the relief is refused. That caught
+  155315, where the refit dropped a crease, narrowed the unrolled sheet 0.5%
+  and the outline went from 286 by 221 to 280 by 225 mm (sim 1.57 to 1.64).
+  A first version measured the sheet along the fit's own axes, which turn
+  between fits, and refused every sweep; it is measured along the unrolled
+  points' own main axes.
+
+Dev set (60 cases, Linux, Tesseract), candidate default against main at
+9f56dfe with this branch's off switches: 6 cases better, 2 worse, 52 unchanged.
+50 pictures are byte for byte the same: the 46 captures that do not qualify,
+and four that qualify by tracking but where nothing of the photos is used
+(141413 and 233220: a photo could not be placed; 143532: placed too near;
+155315: refused by the stretch check). 10 pictures change.
+
+| group | main | photos when they measure |
+|---|---|---|
+| flat (4), across (7), lengthwise (2), thirds (6), crumpled (6), folded (1) | | unchanged, but lengthwise bend 0.13 to 0.11 (142957 0.150 to 0.098) and crumpled 144808 cer 28.7 to 26.2, key 25.9 to 28.6 |
+| crumpled-sweep (4) | sim 1.53, hom 1.18, p95 3.06 | sim 1.34, hom 1.04, p95 2.54 (232750 2.02 to 1.63, 233435 1.40 to 1.01) |
+| thirds-sweep (4) | cer 1.06, key 79 | cer 4.71, key 70 (233141 1.55 to 15.8; 233408 0.38 to 0.67) |
+| mail-zigzag (3) | cer 8.04, key 61 | cer 9.23, key 55 (084054 7.1 to 11.0, 084110 2.0 to 1.7) |
+| receipts (2) | cer 28.3 | 23.7 |
+| handwriting (2) | cer 68.6 | 60.6 |
+| mail-flat (14), mail-curled (5) | | unchanged |
+
+Rescored with the eval loop's fixed reading rotation (PR 56): 084054 cer 7.1
+to 6.7, key 67 to 56 (its lines straighter, bend 0.096 to 0.080, the pictures
+alike to the eye; Tesseract's numbers on this page swing with main's paper
+snap); 233141 cer 1.6 to 13.3, key 71 to 38. 233141 is not Tesseract's
+fault: at full size, the relief draws one text line at the fold about a third
+taller than its neighbours, and the strip about it is smeared. The cusps there
+were refused by the print judge (0.14 against 0.09 mm), so it is the relief
+itself. The lines stay straight, so neither the print judge nor the length
+checks see it. **Not made the default**: a page reads worse. Page lengths (long side, mm) where anything changed: 084054
+289.4 to 288.6, 084110 285.7 to 285.0, 121717 274.7 (width 213.8 to 216.9),
+142957 288.3 to 287.7, 144808 282.2 to 282.0, 232750 288.7 to 288.2 (still
+snapped to Letter), 233141 281.7 to 281.1, 233408 284.1 to 286.2, 233435
+283.6 to 283.9.
+
+Time (Linux analyser, shared box, two runs each, decoding of the other photos
+not counted): qualifying pages +2.1 to +5.8 s (084110 7.2 to 10.4, 144808 9.7
+to 12.2, 232750 8.4 to 10.5, 233141 7.6 to 13.3, 233435 6.1 to 8.4; photo
+matching 1.4 to 2.3 s, the rest the net and the crease layer); other pages
+unchanged (within 0.2 s). The app decodes three or four more 12 MP photos on
+qualifying pages only.
+
+**Strip guard** (later the same day, on main at f483a82). `ParallaxOptions.maxStripStretch`
+(off; `measuredStripStretch`, 10%, with `--photo-relief`; strips `stripWidth`,
+5 mm, wide): where the relief would draw a strip of the page more than that
+share longer than depth's own surface draws it, the heights about it are
+scaled down (each node to the least its strips allow, spread and smoothed so
+the scaling makes no step of its own). On 233141 the relief steps a few
+millimetres at the fold: a 5 mm strip 27% longer. Held to 10% the line is
+drawn as depth alone draws it, and the page reads as before (cer 1.55 to 1.99,
+key 71 to 75). It is a narrow fix: 12% over 5 mm, and 8 to 12% over 10 mm
+strips, all leave the line tall (cer 11 to 12). The worst 5 mm strip on the
+qualifying pages is 3 to 27%, and the crumpled sweeps that gain sit within
+it: 232750 25%, 233435 13%.
+
+Dev set again, `--photo-relief` with the strip guard against main (f483a82),
+Linux, Tesseract: 2 cases better, 4 worse, 54 unchanged, 50 pictures byte for
+byte the same. The default build scores 60 of 60 unchanged against main.
+
+| group | main | photos when they measure, strip guard |
+|---|---|---|
+| flat, across, thirds, crumpled, folded, mail-flat, mail-curled, handwriting | | unchanged by group (lengthwise 142957 bend 0.150 to 0.092; 144808 cer 28.7 to 26.9; 121717 cer 76 to 60, read at another turn) |
+| crumpled-sweep (4) | sim 1.53, hom 1.18, p95 3.06 | sim 1.44, hom 1.04, p95 2.66 (232750 2.02 to 1.56; 233435 1.40 to 1.49, p95 2.77 to 2.51) |
+| thirds-sweep (4) | cer 1.06, key 79 | cer 1.41, key 76 (233141 1.55 to 1.99; 233408 0.38 to 1.30, key 91 to 74) |
+| mail-zigzag (3) | | unchanged by group (084054 cer 7.1 to 7.6, key 67 to 61; 084110 2.0 to 1.8) |
+| receipts (2) | | unchanged by group (084030 cer 33 to 31, key 53 to 42) |
+
+Page lengths where anything changed (long by short, mm): 084030 164.1 by 106.9
+to 107.0; 084054 289.4 to 285.5; 084110 285.7 to 285.0; 121717 274.7 (213.8 to
+216.9 wide); 142957 288.3 to 288.0; 144808 282.2 to 282.1; 232750 288.7 to
+288.1 (still snapped to Letter); 233141 281.7 to 281.2; 233408 284.1 to 285.2;
+233435 283.6 to 283.9. 233408's picture is alike to the eye; its numbers are
+Linux Tesseract's.
+
+Still not the default: thirds-sweep reads worse by Tesseract (233408), and
+233435 loses the placement gain the relief gave it before the guard (sim 1.01
+then, 1.49 now, against 1.40 without the photos), so a sheet's placement is
+worse. What blocks: a guard that tells a false step from a crumpled sheet's
+real ridges (a 5 mm strip limit is too tight for the one and only just tight
+enough for the other), then the app's reader on 084054, 084030 and the sweeps.
+Not done: the held-out set, time on a phone. The thirds and across sheets that gained from cusps (143444,
+142125, 143806) take their photos 1 to 10 mm apart and do not qualify; their
+folds stay as they were.

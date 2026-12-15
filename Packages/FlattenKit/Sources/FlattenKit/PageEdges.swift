@@ -158,23 +158,26 @@ func boxDownsample(_ image: RGB8Image, factor f: Int) -> RGB8Image {
     let half = UInt32(f * f / 2), div = UInt32(f * f)
     image.pixels.withUnsafeBufferPointer { src in
         out.pixels.withUnsafeMutableBufferPointer { dst in
-            var acc = [UInt32](repeating: 0, count: w * 3)
-            acc.withUnsafeMutableBufferPointer { a in
-                for y in 0..<h {
-                    for i in 0..<(w * 3) { a[i] = 0 }
-                    for dy in 0..<f {
-                        var p = ((y * f + dy) * srcW) * 3
-                        for x in 0..<w {
-                            var r: UInt32 = 0, g: UInt32 = 0, b: UInt32 = 0
-                            for _ in 0..<f {
-                                r += UInt32(src[p]); g += UInt32(src[p + 1]); b += UInt32(src[p + 2])
-                                p += 3
+            // Each output row is summed alone: the rows run in bands at once.
+            concurrentBands(h, minBand: 4) { rows in
+                var acc = [UInt32](repeating: 0, count: w * 3)
+                acc.withUnsafeMutableBufferPointer { a in
+                    for y in rows {
+                        for i in 0..<(w * 3) { a[i] = 0 }
+                        for dy in 0..<f {
+                            var p = ((y * f + dy) * srcW) * 3
+                            for x in 0..<w {
+                                var r: UInt32 = 0, g: UInt32 = 0, b: UInt32 = 0
+                                for _ in 0..<f {
+                                    r += UInt32(src[p]); g += UInt32(src[p + 1]); b += UInt32(src[p + 2])
+                                    p += 3
+                                }
+                                a[x * 3] += r; a[x * 3 + 1] += g; a[x * 3 + 2] += b
                             }
-                            a[x * 3] += r; a[x * 3 + 1] += g; a[x * 3 + 2] += b
                         }
+                        let o = y * w * 3
+                        for i in 0..<(w * 3) { dst[o + i] = UInt8((a[i] + half) / div) }
                     }
-                    let o = y * w * 3
-                    for i in 0..<(w * 3) { dst[o + i] = UInt8((a[i] + half) / div) }
                 }
             }
         }
