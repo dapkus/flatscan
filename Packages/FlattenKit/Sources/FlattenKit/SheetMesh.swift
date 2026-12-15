@@ -2377,9 +2377,14 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     if !mesh.creases.isEmpty, o.crease.printJudges, let with = summary.printEndRmsMM {
         var plain = o
         plain.crease.enabled = false
+        // One owner of a fold's relief: where the photos' sheet of corrections has
+        // already moved the depth points, the fold is held once. A cusp takes it over
+        // only if the print is then straighter, not merely no worse.
+        let owned = relief?.moves ?? false
+        let slack = owned ? 0 : o.crease.printSlack, slackMM = owned ? 0 : o.crease.printSlackMM
         if let other = fitSheetMesh(model: model, page: netPage, points: points, weights: weights, reading: reading, still: still, intrinsics: k,
                                     worldToCamera: w2c, shrink: shrink, fallOff: fallOff, relief: relief, options: plain),
-           let without = other.summary.printEndRmsMM, with > without * (1 + o.crease.printSlack) + o.crease.printSlackMM {
+           let without = other.summary.printEndRmsMM, with > without * (1 + slack) + slackMM {
             var fit = other
             fit.log = log.filter { $0.hasPrefix("creases:") } + [String(format: "creases: with the cusps laid the lines of print are %.2f mm off straight, without them %.2f mm: the print does not bear the cusps out, and they are not laid", with, without)] + other.log
             fit.summary.seconds = ((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded() / 1000

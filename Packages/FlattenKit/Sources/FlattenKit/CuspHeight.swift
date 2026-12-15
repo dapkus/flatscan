@@ -310,6 +310,10 @@ extension SheetMesh {
 }
 
 extension ReliefField {
+    /// Whether the sheet of corrections moves any depth point at all (it is kept level
+    /// when the photos are there for the height of creases only).
+    var moves: Bool { grid.v.contains { $0 != 0 } }
+
     /// A depth point the sheet of corrections had moved, with what it added taken back
     /// out within the cusps' reach on `mesh` (the point's place on the net is `sp`, `tp`):
     /// there the fold's relief is the cusp's alone. Returns the point and how far it moved back.
