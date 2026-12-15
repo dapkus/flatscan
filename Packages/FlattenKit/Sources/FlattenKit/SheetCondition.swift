@@ -18,8 +18,8 @@ import Foundation
 //
 // Crumpled when SHARE >= 0.47 and OFF >= 0.0029; else bent when RMS1 >= 3.5 mm; else
 // flat. The numbers were tuned offline on recorded captures of real mail and match
-// that reference to the pixel where they can (same morphology, same resampling); the
-// broad blur of the local paper white is three box filters rather than a Gaussian.
+// that reference where they can (same morphology, same resampling); its Gaussian
+// blurs are repeated box filters here, which keeps a frame to a few milliseconds.
 //
 // Generic shading and depth arithmetic only: nothing here knows what is printed.
 // Pure Swift, no platform frameworks, so it runs in Linux tests.
@@ -287,9 +287,8 @@ public enum SheetCondition {
         let ppS = f == 1 ? pp : resizeArea(pp, W, H, w, h)
         var m2 = [Bool](repeating: false, count: w * h)
         for y in 0..<h { for x in 0..<w { m2[y * w + x] = m[(y * f) * W + x * f] } }
-        let kernel = gaussianKernel(sigma: shadingSigma)
-        let num = convolveSeparable(lpS, w, h, kernel)
-        let den = convolveSeparable(ppS, w, h, kernel)
+        let num = smallGaussian(lpS, w, h, sigma: shadingSigma)
+        let den = smallGaussian(ppS, w, h, sigma: shadingSigma)
         var S = [Float](repeating: 0, count: w * h)
         var dense = [Bool](repeating: false, count: w * h)
         for i in 0..<(w * h) {
@@ -429,9 +428,32 @@ private func argmax(_ a: [Int]) -> Int {
 
 /// numpy-style median (mean of the middle two for an even count).
 private func medianOf(_ v: inout [Float]) -> Float {
-    v.sort()
     let n = v.count
-    return n % 2 == 1 ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2
+    precondition(n > 0)
+    return v.withUnsafeMutableBufferPointer { b -> Float in
+        let hi = select(b, n / 2)
+        if n % 2 == 1 { return hi }
+        // The largest value below the middle one, after selection.
+        var lo = -Float.infinity
+        for i in 0..<(n / 2) where b[i] > lo { lo = b[i] }
+        return (lo + hi) / 2
+    }
+}
+
+/// Quickselect: puts the k-th smallest at index k, none larger before it.
+private func select(_ b: UnsafeMutableBufferPointer<Float>, _ k: Int) -> Float {
+    var lo = 0, hi = b.count - 1
+    while lo < hi {
+        let pivot = b[(lo + hi) / 2]
+        var i = lo, j = hi
+        while i <= j {
+            while b[i] < pivot { i += 1 }
+            while b[j] > pivot { j -= 1 }
+            if i <= j { b.swapAt(i, j); i += 1; j -= 1 }
+        }
+        if k <= j { hi = j } else if k >= i { lo = i } else { break }
+    }
+    return b[k]
 }
 
 /// numpy's default (linear) quantile of sorted values.
@@ -654,33 +676,38 @@ private func label4(_ m: [Bool], _ w: Int, _ h: Int) -> ([Int], Int) {
 
 /// Brightest value within half-width r (a square window), clipped at the edges.
 private func maxFilter(_ a: [Float], _ w: Int, _ h: Int, _ r: Int) -> [Float] {
+    let k = 2 * r + 1
     func pass(_ src: [Float], n: Int, lines: Int, stride s: Int, step: Int) -> [Float] {
         var out = src
-        let k = 2 * r + 1
         var g = [Float](repeating: 0, count: n), hh = [Float](repeating: 0, count: n)
-        for line in 0..<lines {
-            let base = line * s
-            for i in 0..<n {
-                let v = src[base + i * step]
-                g[i] = i % k == 0 ? v : max(g[i - 1], v)
-            }
-            for i in stride(from: n - 1, through: 0, by: -1) {
-                let v = src[base + i * step]
-                hh[i] = (i % k == k - 1 || i == n - 1) ? v : max(hh[i + 1], v)
-            }
-            for i in 0..<n {
-                let lo = max(0, i - r), hi = min(n - 1, i + r)
-                // A window of k spans two blocks (or is one); a clipped one may
-                // lie inside a single block.
-                if lo == 0 {
-                    out[base + i * step] = g[hi]
-                } else if lo / k == hi / k {
-                    out[base + i * step] = hi == n - 1 || hi % k == k - 1 ? hh[lo] : g[hi]
-                } else {
-                    out[base + i * step] = max(hh[lo], g[hi])
+        src.withUnsafeBufferPointer { sp in
+        out.withUnsafeMutableBufferPointer { op in
+        g.withUnsafeMutableBufferPointer { gp in
+        hh.withUnsafeMutableBufferPointer { hp in
+            for line in 0..<lines {
+                let base = line * s
+                var c = 0
+                for i in 0..<n {
+                    let v = sp[base + i * step]
+                    gp[i] = c == 0 ? v : max(gp[i - 1], v)
+                    c += 1; if c == k { c = 0 }
+                }
+                for i in stride(from: n - 1, through: 0, by: -1) {
+                    let v = sp[base + i * step]
+                    hp[i] = (i % k == k - 1 || i == n - 1) ? v : max(hp[i + 1], v)
+                }
+                for i in 0..<n {
+                    let lo = max(0, i - r), hi = min(n - 1, i + r)
+                    // A window of k spans two blocks (or is one); a clipped one may
+                    // lie inside a single block.
+                    let v: Float
+                    if lo == 0 { v = gp[hi] }
+                    else if lo / k == hi / k { v = hi == n - 1 || hi % k == k - 1 ? hp[lo] : gp[hi] }
+                    else { v = max(hp[lo], gp[hi]) }
+                    op[base + i * step] = v
                 }
             }
-        }
+        } } } }
         return out
     }
     let rows = pass(a, n: w, lines: h, stride: w, step: 1)
@@ -699,17 +726,20 @@ private func boxBlur(_ a: [Float], _ w: Int, _ h: Int, _ r: Int) -> [Float] {
     func pass(_ src: [Float], n: Int, lines: Int, stride s: Int, step: Int) -> [Float] {
         var out = src
         let inv = 1 / Float(2 * r + 1)
-        for line in 0..<lines {
-            let base = line * s
-            var sum: Float = 0
-            for k in -r...r { sum += src[base + reflect101(k, n) * step] }
-            for i in 0..<n {
-                out[base + i * step] = sum * inv
-                let add = i + r + 1, drop = i - r
-                let a = add < n ? add : reflect101(add, n), d = drop >= 0 ? drop : reflect101(drop, n)
-                sum += src[base + a * step] - src[base + d * step]
+        src.withUnsafeBufferPointer { sp in
+        out.withUnsafeMutableBufferPointer { op in
+            for line in 0..<lines {
+                let base = line * s
+                var sum: Float = 0
+                for k in -r...r { sum += sp[base + reflect101(k, n) * step] }
+                for i in 0..<n {
+                    op[base + i * step] = sum * inv
+                    let add = i + r + 1, drop = i - r
+                    let a = add < n ? add : reflect101(add, n), d = drop >= 0 ? drop : reflect101(drop, n)
+                    sum += sp[base + a * step] - sp[base + d * step]
+                }
             }
-        }
+        } }
         return out
     }
     let rows = pass(a, n: w, lines: h, stride: w, step: 1)
@@ -729,43 +759,11 @@ private func boxGaussian(_ a: [Float], _ w: Int, _ h: Int, sigma: Double) -> [Fl
     return out
 }
 
-/// OpenCV's Gaussian kernel for float pictures (size round(8 sigma + 1), odd).
-private func gaussianKernel(sigma: Double) -> [Float] {
-    let size = Int((sigma * 8 + 1).rounded()) | 1
-    let c = Double(size - 1) / 2
-    let twoVar = 2 * sigma * sigma
-    var k: [Double] = (0..<size).map { (i: Int) -> Double in
-        let x = Double(i) - c
-        return exp(-(x * x) / twoVar)
-    }
-    let s = k.reduce(0, +)
-    k = k.map { $0 / s }
-    return k.map { Float($0) }
-}
-
-private func convolveSeparable(_ a: [Float], _ w: Int, _ h: Int, _ k: [Float]) -> [Float] {
-    let r = k.count / 2
-    var rows = [Float](repeating: 0, count: w * h)
-    for y in 0..<h {
-        let base = y * w
-        for x in 0..<w {
-            var s: Float = 0
-            if x >= r && x + r < w {
-                for j in 0..<k.count { s += a[base + x - r + j] * k[j] }
-            } else {
-                for j in 0..<k.count { s += a[base + reflect101(x - r + j, w)] * k[j] }
-            }
-            rows[base + x] = s
-        }
-    }
-    var out = [Float](repeating: 0, count: w * h)
-    for y in 0..<h {
-        for j in 0..<k.count {
-            let sy = reflect101(y - r + j, h)
-            let kj = k[j]
-            let src = sy * w, dst = y * w
-            for x in 0..<w { out[dst + x] += rows[src + x] * kj }
-        }
-    }
+/// A small Gaussian blur as repeated 3-wide box blurs (each adds 2/3 to the
+/// variance: six make sigma 2), edges mirrored.
+private func smallGaussian(_ a: [Float], _ w: Int, _ h: Int, sigma: Double) -> [Float] {
+    let passes = max(1, Int((1.5 * sigma * sigma).rounded()))
+    var out = a
+    for _ in 0..<passes { out = boxBlur(out, w, h, 1) }
     return out
 }

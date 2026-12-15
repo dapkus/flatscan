@@ -10,6 +10,13 @@ import FlattenKit
 //   --preview-dir <d>   where previews this platform cannot decode were converted
 //                       to PPM: <d>/<capture folder name>/<preview name>.ppm
 
+/// CPU time of this thread (the machine may be busy with other work).
+private func threadCPUSeconds() -> Double {
+    var t = timespec()
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t)
+    return Double(t.tv_sec) + Double(t.tv_nsec) / 1e9
+}
+
 /// Grey as OpenCV makes it from 8-bit RGB.
 private func grey(_ image: RGB8Image) -> SheetLuma {
     let n = image.width * image.height
@@ -66,9 +73,9 @@ func runSheetCondition(folders: [String], window: Double, perFrame: Bool, half: 
                                confidence: capture.confidenceMap(frame), intrinsics: frame.intrinsics,
                                referenceWidth: frame.intrinsicsReferenceWidth,
                                referenceHeight: frame.intrinsicsReferenceHeight)
-            let start = ProcessInfo.processInfo.systemUptime
+            let start = threadCPUSeconds()
             let r = SheetCondition.measure(luma: luma, depth: d)
-            let took = ProcessInfo.processInfo.systemUptime - start
+            let took = threadCPUSeconds() - start
             seconds += took
             if perFrame {
                 let s = r.map { String(format: "%.4f\t%.5f\t%.3f\t%@", $0.share, $0.off, $0.rms1MM ?? -1, $0.verdict.rawValue) } ?? "\t\t\tnone"

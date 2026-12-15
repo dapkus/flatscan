@@ -102,7 +102,9 @@ final class SheetConditionTests: XCTestCase {
     func testPageFromQuadWithoutDepth() throws {
         let (crumpled, quad) = picture(turnDeg: 10, shade: .facets, seed: 5)
         let page = SheetPageMask(quad: quad, width: W, height: H)
-        XCTAssertEqual(page.axisRadians.truncatingRemainder(dividingBy: .pi / 2) * 180 / .pi, 10, accuracy: 1.5)
+        var axis = page.axisRadians.truncatingRemainder(dividingBy: .pi / 2)
+        if axis < 0 { axis += .pi / 2 }
+        XCTAssertEqual(axis * 180 / .pi, 10, accuracy: 1.5)
         let r = try XCTUnwrap(SheetCondition.measure(luma: crumpled, depth: nil, page: page))
         XCTAssertNil(r.rms1MM)
         XCTAssertEqual(r.verdict, .crumpled)
@@ -135,9 +137,22 @@ final class SheetConditionTests: XCTestCase {
         let d = depth(turnDeg: 8, relief: .flat)
         for l in [luma, SheetLuma(width: 320, height: 240, values: small)] {
             _ = SheetCondition.measure(luma: l, depth: d)
-            let start = Date()
-            for _ in 0..<5 { XCTAssertNotNil(SheetCondition.measure(luma: l, depth: d)) }
-            print("SheetCondition \(l.width)x\(l.height): \(String(format: "%.1f", -start.timeIntervalSinceNow * 200)) ms per frame")
+            // Thread CPU time: the test machine may be busy with other work.
+            func cpuMS() -> Double {
+                var t = timespec()
+                clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t)
+                return Double(t.tv_sec) * 1000 + Double(t.tv_nsec) / 1e6
+            }
+            var t = cpuMS()
+            for _ in 0..<10 { XCTAssertNotNil(SheetCondition.measure(luma: l, depth: d)) }
+            print("SheetCondition \(l.width)x\(l.height): \(String(format: "%.1f", (cpuMS() - t) / 10)) ms CPU per frame")
+            t = cpuMS()
+            let page = try XCTUnwrap(SheetCondition.findPage(depth: d, luma: l))
+            let tPage = cpuMS() - t; t = cpuMS()
+            _ = SheetCondition.shading(luma: l, page: page)
+            let tShade = cpuMS() - t; t = cpuMS()
+            _ = SheetCondition.planeRMSMM(depth: d, page: page)
+            print(String(format: "  page %.1f shading %.1f plane %.1f ms", tPage, tShade, cpuMS() - t))
         }
     }
 
