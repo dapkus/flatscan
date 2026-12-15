@@ -105,8 +105,10 @@ public struct FlattenOptions {
     /// runs, and with the net the crease layer lays cusps whose height the photos
     /// measured (never one the kinks alone gave). Otherwise neither runs, and the picture
     /// is the same as with both off. The other photos must be handed in as `extraStills`;
-    /// `wantsOtherPhotos` says, before any is decoded, whether they will be used.
-    public var reliefWhenPhotosMeasure = false
+    /// `wantsOtherPhotos` says, before any is decoded, whether they will be used. On: on the
+    /// dev set it changed only the 14 captures whose photos qualify, and no group's
+    /// geometry got worse (crumpled sweeps placed 1.53 to 1.34 mm); see docs/HISTORY.md.
+    public var reliefWhenPhotosMeasure = true
     /// Also return the picture the edges were looked for in, with the line candidates
     /// and the outline drawn on it (`FlattenResult.edgeDebug`).
     public var wantEdgeDebug = false

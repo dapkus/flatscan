@@ -53,9 +53,9 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         sharp crease) from how the print shifts between them. Needs the
                         phone to have moved 6 mm or more. (--parallax-opt floor=MM, default 1.5: drop corrections smaller; length=PCT: most the relief may lengthen the surface (default 0, no limit); detail=MM, default
                         40: keep only relief finer than this; --parallax-dump FILE)
-      --photo-relief    with --lean: when the capture's other photos can measure the paper's height (two or
-                        more, the farthest 12 mm or more away), run --parallax and, with --mesh, the crease
-                        layer with measured cusps only; otherwise neither (--no-photo-relief turns it off).
+      --photo-relief    with --lean, on by default: when the capture's other photos can measure the paper's
+                        height (two or more, the farthest 12 mm or more away), run --parallax and, with --mesh,
+                        the crease layer with measured cusps only; otherwise neither (--no-photo-relief turns it off).
                         --crease-opt kink=1 also lays cusps whose height the kinks alone gave (experiments).
       --wrinkles        with --lean or --score-image: say whether fine wrinkles look to be
                         left in the flattened picture, from its shading and its print (a report only)

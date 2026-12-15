@@ -128,7 +128,10 @@ printed rule is not taken for a side.
    between them (side relief); print and sides together may raise it at most 12
    mm. The app always flattens through the net (the library default leaves it
    off and the app turns it on).
-3. *Parallax* (`ParallaxRelief.swift`), off. See below.
+3. *Parallax* (`ParallaxRelief.swift`): on only when the capture's other photos
+   can measure (two or more, the farthest 12 mm or more away: guided sweeps and
+   scans taken while moving), held so that it lengthens the paper by 0.5% at most;
+   with it the crease layer lays cusps whose height the photos measured. See below.
 
 **Unrolling.** Each node of the net knows its place on the flat sheet, so
 laying it flat is a lookup: for each pixel of the flat page find where it sat
@@ -181,15 +184,21 @@ shading with seam evening (a page with no crease in the model needs a step of
 but bare paper within 3 mm inside the edge, at more than 3% of its stations, is
 left as it is); line polish; the wrinkle report; scan-until-good with sharp
 photo measuring; the verdict and page mark; Vision reading with merge, small
-print and read-back.
+print and read-back. When, and only when, a capture's other photos can measure
+(`FlattenOptions.reliefWhenPhotosMeasure`): parallax relief, held to 0.5% more
+paper and refused if the unrolled sheet changes more than that, and the crease
+layer with measured cusps only (a crease placed by kinks and measured by the
+photos). Other captures are flattened byte for byte as before. Pending the
+app's reader, held-out and phone time (HISTORY.md, 2026-12-15, "measured cusps
+only").
 
 Behind a switch, and off:
 
 | Feature | Switch | Why it is off |
 |---|---|---|
-| Parallax relief from the capture's other photos | App: "Sharpen creases from all photos (experimental, slower)"; CLI `--parallax` | No clear difference on ordinary mail; the other photos are taken at steady moments, so there is little baseline. Needs at least two other placed photos and 6 mm of motion |
+| Parallax relief from the capture's other photos, always | App: "Sharpen creases from all photos (experimental, slower)"; CLI `--parallax` | No clear difference on ordinary mail; the other photos are taken at steady moments, so there is little baseline. Needs at least two other placed photos and 6 mm of motion. By default it runs only where the photos qualify (above) |
 | Readings beside a lifted edge raise the net only | CLI `--mesh-opt edgeband=20,edgelow=0.3` | The outline no longer lies past the paper, but placement is no better and a little worse on crumpled and folded sheets |
-| Crease witnesses and the cusp layer | CLI `--crease-witnesses` | Thirds and folded placement improve; reading gets worse on some pages |
+| Crease witnesses and the cusp layer where the photos cannot measure | CLI `--crease-witnesses` | Thirds and folded placement improve; reading gets worse on some pages. Cusps are now laid only where measured by photos: heights from kinks alone (`--crease-opt kink=1`) and cusps the photos alone show (`photoonly=1`) are for experiments |
 | Cross folds | CLI `--cross` | No gain on real scans; a crumpled page went astray |
 | Crease length (`--flank 15`, `--mesh-opt creasestrings=1`) | CLI | On real folded sheets it left the shortfall, grew a page already too large, and handwriting read worse. The `--flank` help text in `main.swift` still says its default is 15; the code default is 0 |
 | Straight-piece trim | CLI `--trim-straight` | Hardly straightens the outline; moved pages the wrong way |
@@ -226,8 +235,11 @@ measured.
    depth blurs (dot target: half fold 2.15 to 0.95 mm RMS with parallax and
    the net). It needs photos taken while the phone moves. The guided sweep now
    records them (build 50: 17 scans, groups `thirds-sweep` and
-   `crumpled-sweep` in the eval loop). Next: score those scans with
-   `--parallax`; the test of true scale has been waiting for them.
+   `crumpled-sweep` in the eval loop). It now runs by default where the photos
+   qualify: crumpled sweeps placed 1.53 to 1.34 mm. Tesseract reads two sweep
+   and zigzag pages worse with pictures alike to the eye; the app's reader must
+   settle it. Sheets folded in thirds and across rarely qualify (photos 1 to 10
+   mm apart), so their folds keep the step.
 4. **Page size.** Not yet trustworthy to the spec's 2%. Three causes, measured
    (HISTORY.md, 2026-12-15, "why folded sheets come out too long"): depth's
    scale, 2.5 to 3.1% large on flat sheets and not the same from scan to scan,
