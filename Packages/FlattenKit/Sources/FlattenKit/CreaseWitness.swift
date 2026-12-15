@@ -73,6 +73,35 @@ public struct CreaseWitnessOptions {
     /// After a crease was fitted, the paper's sides are still asked for what is left
     /// (the older, shapeless reading of them).
     public var thenSides = false
+    /// The creases are kept as cusps laid over the net (CreaseLayer.swift): found from the
+    /// kinks of the straight things anywhere on the sheet, not only where depth has a
+    /// crease, and each a free line. False: the earlier way, in which the net is raised.
+    public var layer = true
+    /// A crease's slant from square to the paper's sides is looked for up to this
+    /// (ds/dt), in steps of `tiltStep`, then finer.
+    public var tiltMost = 0.12
+    public var tiltStep = 0.03
+    public var tiltFine = false
+    /// How firmly the height is held even along a crease: a crease in a sheet folded
+    /// flat and opened keeps much the same set from end to end. 0: free; 1: the
+    /// difference between the ends costs as much as the height itself.
+    public var evenHeight = 0.05
+    /// A cusp is believed only when it stands this many times its own uncertainty, and
+    /// each of the paper's two sides alone shows it, the same way up, at least this
+    /// share of the height.
+    public var cuspZ = 6.0
+    public var cuspEachSide = 0.3
+    /// The least height of a cusp that is laid over the net, meters.
+    public var cuspMinHeight = 0.0015
+    /// How far apart places are tried when the sheet is searched for cusps, meters.
+    public var cuspEvery = 0.03
+    /// The two flanks of a crease may reach different distances (the paper one side of
+    /// a fold often lies flatter than the other).
+    public var unevenFlanks = false
+    /// Also try flanks that die away from the crease by the same share for each step
+    /// (shape 0), as paper sprung at a set crease lies: most of its slope, and of the
+    /// paper it holds beyond the net's, is then within a centimetre of the crease.
+    public var decayFlanks = false
     public init() {}
 }
 
@@ -115,11 +144,18 @@ public struct CreaseWitnessReport: Codable, Equatable {
 /// The crease's shape: 1 at the crease, falling to 0 at `reach` either side, steepest
 /// at the crease. `power` 1 is a tent with straight flanks; 2 flanks bent evenly, as a
 /// strip sprung by a turn at its end; 3 flanks bent most near the crease.
+let creaseDecay = 4.0
+let creaseDecayEnd = exp(-4.0)
+
 @inline(__always)
 func creaseShape(_ d: Double, reach: Double, power: Int) -> Double {
     let u = 1 - abs(d) / reach
     guard u > 0 else { return 0 }
     switch power {
+    case 0:
+        // Dying away as a sprung strip does under its own weight: by the same share for
+        // each step from the crease (to a fiftieth at `reach`, where it is cut off).
+        return (exp(-creaseDecay * (1 - u)) - creaseDecayEnd) / (1 - creaseDecayEnd)
     case 1: return u
     case 2: return u * u
     default: return u * u * u
@@ -147,6 +183,8 @@ struct KinkFit {
     var at: Double
     var tilt: Double
     var reach: Double
+    /// The reach on the side of larger s, when it is not the same.
+    var reachHi: Double? = nil
     var power: Int
     /// Height at the crease: `height + slope · (t − tMid) / tHalf`, meters.
     var height: Double
@@ -159,10 +197,15 @@ struct KinkFit {
     var sigma: Double
     var points: Int
     var guides: Int
+    /// One sigma of the height, meters.
+    var heightSigma = 0.0
+    /// The height each straight thing alone gives (its index among the guides), meters.
+    var each: [(guide: Int, height: Double)] = []
 
     func heightAt(t: Double) -> Double { height + slope * (t - tMid) / tHalf }
     func lift(s: Double, t: Double) -> Double {
-        heightAt(t: t) * creaseShape(s - at - tilt * (t - tMid), reach: reach, power: power)
+        let d = s - at - tilt * (t - tMid)
+        return heightAt(t: t) * creaseShape(d, reach: d > 0 ? reachHi ?? reach : reach, power: power)
     }
 }
 
@@ -173,7 +216,8 @@ struct KinkFit {
 /// crease's place and slant are those given and only its height and reach are solved.
 /// One result for each crease; nil where the things in reach say nothing.
 func fitKinks(samples all: [KinkSample], near: [Double], lo: Double, hi: Double,
-              fixed: [(at: Double, tilt: Double)?] = [], options o: CreaseWitnessOptions) -> [KinkFit?] {
+              fixed: [(at: Double, tilt: Double)?] = [], shape fixedShape: [(reach: Double, reachHi: Double?, power: Int)?] = [],
+              options o: CreaseWitnessOptions) -> [KinkFit?] {
     let J = near.count
     var none = [KinkFit?](repeating: nil, count: J)
     guard J >= 1, let first = near.min(), let last = near.max() else { return none }
@@ -219,13 +263,14 @@ func fitKinks(samples all: [KinkSample], near: [Double], lo: Double, hi: Double,
     for i in 0..<n { sse0 += w[i] * r[i] * r[i] }
     guard sse0 > 0 else { return none }
 
-    struct Shape { var at: Double; var tilt: Double; var reach: Double; var power: Int }
+    struct Shape { var at: Double; var tilt: Double; var reach: Double; var power: Int; var reachHi: Double? = nil }
     // Each crease's two columns (its height, and the change of height along it).
     var cols = [[Double]](repeating: [Double](repeating: 0, count: n), count: 2 * J)
     func build(_ j: Int, _ sh: Shape) -> Bool {
         var any = 0
         for i in 0..<n {
-            let k = -pts[i].lever * creaseShape(pts[i].s - sh.at - sh.tilt * (pts[i].t - tMid), reach: sh.reach, power: sh.power)
+            let d = pts[i].s - sh.at - sh.tilt * (pts[i].t - tMid)
+            let k = -pts[i].lever * creaseShape(d, reach: d > 0 ? sh.reachHi ?? sh.reach : sh.reach, power: sh.power)
             cols[2 * j][i] = k; cols[2 * j + 1][i] = k * tau[i]
             if k != 0 { any += 1 }
         }
@@ -257,7 +302,7 @@ func fitKinks(samples all: [KinkSample], near: [Double], lo: Double, hi: Double,
             for (q, cq) in use.enumerated() { a[p * m + q] = gram[cp * 2 * J + cq] }
             // The change of height along a crease is held gently to none; a whisker
             // keeps a crease with nothing in reach from making the system singular.
-            if cp % 2 == 1 { a[p * m + p] += 0.05 * gram[(cp - 1) * 2 * J + cp - 1] }
+            if cp % 2 == 1 { a[p * m + p] += o.evenHeight * gram[(cp - 1) * 2 * J + cp - 1] }
             a[p * m + p] += 1e-9 * sse0 + 1e-30
         }
         guard let th = solveLinearSystem(a, b, n: m) else { return nil }
@@ -287,7 +332,9 @@ func fitKinks(samples all: [KinkSample], near: [Double], lo: Double, hi: Double,
             for k in 0..<J where k != j { room = min(room, abs(near[k] - near[j]) * 0.9) }
             // The flanks must end well inside what is read, or they cannot be told from
             // the lines' own straight.
-            let reaches = o.reaches.filter { $0 <= room / 1.6 }
+            var reaches = o.reaches.filter { $0 <= room / (o.decayFlanks ? 1.25 : 1.6) }
+            let given = j < fixedShape.count ? fixedShape[j] : nil
+            if let g = given { reaches = [g.reach]; shapes[j].reachHi = g.reachHi }
             guard !reaches.isEmpty else { continue }
             func search(places: [Double], tilts: [Double], powers: [Int], record: Bool) {
                 var best = shapes[j]
@@ -296,7 +343,7 @@ func fitKinks(samples all: [KinkSample], near: [Double], lo: Double, hi: Double,
                 for at in places {
                     var here = Double.infinity
                     for tilt in tilts { for reach in reaches { for power in powers {
-                        let sh = Shape(at: at, tilt: tilt, reach: reach, power: power)
+                        let sh = Shape(at: at, tilt: tilt, reach: reach, power: power, reachHi: given?.reachHi)
                         guard build(j, sh) else { continue }
                         refresh(j)
                         guard let s = solve() else { continue }
@@ -309,13 +356,41 @@ func fitKinks(samples all: [KinkSample], near: [Double], lo: Double, hi: Double,
                 _ = build(j, best); refresh(j)
             }
             if let f = f {
-                search(places: [f.at], tilts: [f.tilt], powers: [1, 2, 3], record: false)
+                search(places: [f.at], tilts: [f.tilt], powers: given.map { [$0.power] } ?? [1, 2, 3], record: false)
             } else {
                 let steps = Int((o.band / 0.001).rounded(.down))
                 if sweep == 1 { perPlace[j] = [] }
-                search(places: (-steps...steps).map { near[j] + Double($0) * 0.001 }, tilts: [-0.12, -0.09, -0.06, -0.03, 0, 0.03, 0.06, 0.09, 0.12], powers: [1, 2], record: true)
+                let tiltSteps = max(0, Int((o.tiltMost / o.tiltStep).rounded()))
+                search(places: (-steps...steps).map { near[j] + Double($0) * 0.001 }, tilts: (-tiltSteps...tiltSteps).map { Double($0) * o.tiltStep }, powers: o.decayFlanks ? [0, 1, 2] : [1, 2], record: true)
                 let at = shapes[j].at, tilt = shapes[j].tilt
-                search(places: (-4...4).map { at + Double($0) * 0.00025 }, tilts: [tilt - 0.015, tilt, tilt + 0.015], powers: [1, 2, 3], record: false)
+                search(places: (-4...4).map { at + Double($0) * 0.00025 }, tilts: [max(-o.tiltMost, tilt - o.tiltStep / 2), tilt, min(o.tiltMost, tilt + o.tiltStep / 2)], powers: o.decayFlanks ? [0, 1, 2, 3] : [1, 2, 3], record: false)
+                if o.unevenFlanks {
+                    // Each flank its own reach, with the place tried again about where it was.
+                    var best = shapes[j]
+                    var bestSse = solve()?.sse ?? .infinity
+                    for step in -3...3 { for lo in reaches { for hi in reaches where hi != lo {
+                        let sh = Shape(at: shapes[j].at + Double(step) * 0.001, tilt: shapes[j].tilt, reach: lo, power: shapes[j].power, reachHi: hi)
+                        guard build(j, sh) else { continue }
+                        refresh(j)
+                        if let s = solve(), s.sse < bestSse { bestSse = s.sse; best = sh }
+                    } } }
+                    shapes[j] = best
+                    _ = build(j, best); refresh(j)
+                }
+                if o.tiltFine {
+                    let at = shapes[j].at, tilt = shapes[j].tilt, cur = shapes[j]
+                    var best = cur
+                    var bestSse = solve()?.sse ?? .infinity
+                    for da in -3...3 { for dt in -2...2 {
+                        var sh = cur
+                        sh.at = at + Double(da) * 0.00025; sh.tilt = max(-o.tiltMost, min(o.tiltMost, tilt + Double(dt) * o.tiltStep / 6))
+                        guard build(j, sh) else { continue }
+                        refresh(j)
+                        if let s = solve(), s.sse < bestSse { bestSse = s.sse; best = sh }
+                    } }
+                    shapes[j] = best
+                    _ = build(j, best); refresh(j)
+                }
             }
         }
     }
@@ -333,9 +408,25 @@ func fitKinks(samples all: [KinkSample], near: [Double], lo: Double, hi: Double,
         }
         var mine = 0
         for i in 0..<n where abs(pts[i].s - shapes[j].at) <= shapes[j].reach { mine += 1 }
-        none[j] = KinkFit(at: shapes[j].at, tilt: shapes[j].tilt, reach: shapes[j].reach, power: shapes[j].power,
+        var fit = KinkFit(at: shapes[j].at, tilt: shapes[j].tilt, reach: shapes[j].reach, power: shapes[j].power,
                           height: full.theta[2 * j], slope: full.theta[2 * j + 1], tMid: tMid, tHalf: tHalf,
                           gain: 1 - full.sse / less.sse, sigma: sigma, points: mine, guides: groups.count)
+        fit.reachHi = shapes[j].reachHi
+        // How sure the height is: the scatter left, through the column's own weight
+        // (the lines' points are not independent: a traced side wanders over a centimetre
+        // or so, so the count is taken a fifth of what it is).
+        let own = gram[2 * j * 2 * J + 2 * j]
+        if own > 0 { fit.heightSigma = (full.sse / max(1, dof / 5) / own).squareRoot() }
+        for g in groups {
+            var num = 0.0, den = 0.0
+            for i in g.lo..<g.hi {
+                var left = r[i]
+                for c in 0..<(2 * J) where c / 2 != j { left -= full.theta[c] * cols[c][i] }
+                num += w[i] * cols[2 * j][i] * left; den += w[i] * cols[2 * j][i] * cols[2 * j][i]
+            }
+            if den > 0 { fit.each.append((pts[g.lo].guide, num / den)) }
+        }
+        none[j] = fit
     }
     return none
 }

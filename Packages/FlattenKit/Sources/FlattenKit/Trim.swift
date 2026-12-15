@@ -1231,7 +1231,7 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
                        follow: Bool, trimOptions: TrimOptions, whiteOutside: Bool,
                        shading: ShadingOptions?, paper: (short: Double, long: Double)?, square: Bool = true,
                        straighten: EdgeStraightenOptions? = nil,
-                       background: (UInt8, UInt8, UInt8)? = nil) -> PageFinish {
+                       background: (UInt8, UInt8, UInt8)? = nil, snapMost: Double = 0.04) -> PageFinish {
     var done = PageFinish()
     if straighten != nil {
         var r = EdgeStraightenReport()
@@ -1326,7 +1326,7 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
             let wide = mw >= mh
             let pw = ((wide ? p.long : p.short) * ppm).rounded(), ph = ((wide ? p.short : p.long) * ppm).rounded()
             if pw > 0, ph > 0 {
-                let verdict = paperSnap(across: pw / mw, down: ph / mh, paper: p)
+                let verdict = paperSnap(across: pw / mw, down: ph / mh, paper: p, most: snapMost)
                 if verdict.snap {
                     tw = Int(pw); th = Int(ph)
                     scale = (pw / mw, ph / mh)
@@ -1409,7 +1409,7 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
         let wide = image.width >= image.height
         let tw = Int(((wide ? p.long : p.short) * ppm).rounded()), th = Int(((wide ? p.short : p.long) * ppm).rounded())
         let fx = Double(tw) / Double(image.width), fy = Double(th) / Double(image.height)
-        let verdict = tw > 0 && th > 0 ? paperSnap(across: fx, down: fy, paper: p) : (snap: false, why: nil)
+        let verdict = tw > 0 && th > 0 ? paperSnap(across: fx, down: fy, paper: p, most: snapMost) : (snap: false, why: nil)
         if !verdict.snap, let why = verdict.why { done.notes.append(why) }
         if verdict.snap {
             image = image.resampled(width: tw, height: th)
