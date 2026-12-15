@@ -134,27 +134,39 @@ public func shadingRoughness(_ image: RGB8Image, mmPerPixel: Double,
 
     var top = [Double](repeating: 0, count: w * h), low = top, chroma = top
     var onPage = [Bool](repeating: false, count: w * h)
-    var lum = [Double](repeating: 0, count: n)
+    // Each block is read alone and written to its own place: the rows of blocks run
+    // in bands at once, each band with its own scratch, the same bit for bit.
     image.pixels.withUnsafeBufferPointer { p in
-        for by in 0..<h {
-            for bx in 0..<w {
-                var k = 0, bg = 0
-                var sr = 0.0, sg = 0.0, sb = 0.0
-                for y in (by * b)..<(by * b + b) {
-                    var i = (y * image.width + bx * b) * 3
-                    for _ in 0..<b {
-                        let r = p[i], g = p[i + 1], bl = p[i + 2]
-                        if (r == background.0 && g == background.1 && bl == background.2) || (r == 255 && g == 255 && bl == 255) { bg += 1 }
-                        sr += Double(r); sg += Double(g); sb += Double(bl)
-                        lum[k] = luma(Double(r), Double(g), Double(bl))
-                        k += 1; i += 3
+        top.withUnsafeMutableBufferPointer { top in
+            low.withUnsafeMutableBufferPointer { low in
+                chroma.withUnsafeMutableBufferPointer { chroma in
+                    onPage.withUnsafeMutableBufferPointer { onPage in
+                        concurrentBands(h, minBand: 1) { rows in
+                            var lum = [Double](repeating: 0, count: n)
+                            for by in rows {
+                                for bx in 0..<w {
+                                    var k = 0, bg = 0
+                                    var sr = 0.0, sg = 0.0, sb = 0.0
+                                    for y in (by * b)..<(by * b + b) {
+                                        var i = (y * image.width + bx * b) * 3
+                                        for _ in 0..<b {
+                                            let r = p[i], g = p[i + 1], bl = p[i + 2]
+                                            if (r == background.0 && g == background.1 && bl == background.2) || (r == 255 && g == 255 && bl == 255) { bg += 1 }
+                                            sr += Double(r); sg += Double(g); sb += Double(bl)
+                                            lum[k] = luma(Double(r), Double(g), Double(bl))
+                                            k += 1; i += 3
+                                        }
+                                    }
+                                    lum.sort()
+                                    let c = by * w + bx
+                                    top[c] = lum[qTop]; low[c] = lum[qLow]
+                                    chroma[c] = (max(sr, sg, sb) - min(sr, sg, sb)) / Double(n)
+                                    onPage[c] = 2 * bg < n
+                                }
+                            }
+                        }
                     }
                 }
-                lum.sort()
-                let c = by * w + bx
-                top[c] = lum[qTop]; low[c] = lum[qLow]
-                chroma[c] = (max(sr, sg, sb) - min(sr, sg, sb)) / Double(n)
-                onPage[c] = 2 * bg < n
             }
         }
     }

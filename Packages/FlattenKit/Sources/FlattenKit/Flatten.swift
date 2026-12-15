@@ -139,9 +139,10 @@ public func flattenImage(model: FoldModel, layout: FlattenLayout, still: RGB8Ima
     return out
 }
 
-/// As `flattenImage(mesh:…)` (SheetMesh.swift), the same picture bit for bit, with the
-/// work spread over the machine's cores: the photo's place at the corners of the small
-/// squares, and then the pixels, a band of rows at a time. A test holds the two equal.
+/// The picture `flattenImage(mesh:…)` (SheetMesh.swift) gives, which forwards here, with
+/// the work spread over the machine's cores: the photo's place at the corners of the
+/// small squares, and then the pixels, a band of rows at a time. A test holds it equal,
+/// bit for bit, to the old row-by-row code.
 func flattenImageInBands(mesh: SheetMesh, layout: FlattenLayout, still: RGB8Image,
                          intrinsics: Intrinsics, worldToCamera: Mat4,
                          background: (UInt8, UInt8, UInt8) = (255, 255, 255)) -> RGB8Image {
