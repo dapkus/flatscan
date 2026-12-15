@@ -632,7 +632,8 @@ For scoring many captures at once use the evaluation loop,
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request. It has three
+`.github/workflows/ci.yml` runs on every pull request and on each push to main.
+A newer commit on a branch cancels the run for the older one. It has three
 jobs:
 
 - `flattenkit-linux` runs the tests in the `swift:6.0-noble` container.
