@@ -11,6 +11,8 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --out dir         where to write report.json, report.txt and the flattened page
                         (default: <capture-folder>/analysis)
       --max-frames n    use only the first n depth frames
+      --depth-scale X   multiply every depth reading by X (default 1: the sensor's word; a trial
+                        value for one phone is 0.974, see docs/HISTORY.md)
       --max-panels n    most panels the tier-2 fit may use (default 4)
       --dpi n           resolution of the flattened page (default 150)
       --max-pixels n    most pixels in the flattened page before the DPI is lowered (default 6000000)
@@ -31,7 +33,6 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --no-smooth       with --lean: flat panels only; do not try a smooth curve for the profile
       --no-fall-off     with --lean: fit depth that falls away at a lifted edge as it stands
       --no-side-relief  with --mesh: do not raise the net where the paper's sides bend
-      --cross           with --mesh: look for folds across the fold model's creases too (off by default)
       --crease-witnesses  with --mesh: place each crease by witnesses (kinks in the paper's sides and in
                         print, the shading step, the crease's own line, depth) and fit it as a crease
                         with bent flanks (see CreaseWitness.swift); --no-crease-witnesses turns it off.
@@ -126,7 +127,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-broad-about-picture", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-broad-about-picture", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -298,6 +299,7 @@ if let s = flags["--roi"] {
     options.roi = PixelRect(x: p[0], y: p[1], width: p[2], height: p[3])
 }
 if let v = int("--max-frames") { options.maxFrames = max(1, v) }
+if let v = double("--depth-scale"), v > 0 { options.depthScale = Float(v) }
 if let v = int("--max-panels") { options.fold.maxPanels = max(1, v) }
 if let v = double("--cell-mm") { options.cellSize = v / 1000 }
 if let v = int("--min-confidence") { options.region.minConfidence = UInt8(max(0, min(255, v))) }
@@ -344,7 +346,6 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--no-smooth"] != nil { fo.analysis.fold.smoothProfile = false }
         if flags["--no-fall-off"] != nil { fo.analysis.fold.edgeFallOff = false }
         if flags["--no-side-relief"] != nil { fo.mesh.sideRelief = false }
-        if flags["--cross"] != nil { fo.mesh.cross.enabled = true }
         if flags["--crease-witnesses"] != nil { fo.mesh.crease.enabled = true }
         if flags["--no-crease-witnesses"] != nil { fo.mesh.crease.enabled = false }
         if let list = flags["--crease-opt"] {
@@ -488,10 +489,6 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "edgedrop": fo.mesh.edgeDrop = v / 1000
                 case "verbose": fo.mesh.verbose = v != 0
                 case "sidehuber": fo.mesh.sideHuber = v / 1000
-                case "crossfree": fo.mesh.cross.freeAngleDeg = v
-                case "crossgain": fo.mesh.cross.minGain = v / 1000
-                case "crossangle": fo.mesh.cross.minAngleDeg = v
-                case "crossstart": fo.mesh.cross.startHinged = v != 0
                 case "sidegain": fo.mesh.sideReliefGain = v
                 case "sidemost": fo.mesh.sideReliefMost = v / 1000
                 case "lines": fo.mesh.lines = v != 0

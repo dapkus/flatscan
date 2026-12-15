@@ -4,7 +4,7 @@ One list, kept current. Do it whenever you like, on the latest build; nothing he
 
 Report in a sentence each. A screenshot or screen recording helps when something looks wrong.
 
-Last updated: 2026-12-15 (latest build at the time: 75, version 0.2). Version 0.2 has everything listed here, PNG export and the one-line Done button included. Settings names the version and build at its foot; name them in a report.
+Last updated: 2026-12-15 (latest build at the time: 75, version 0.2). Version 0.2 has everything listed here, PNG export and the one-line Done button included. Settings names the version and build at its foot; name them in a report. From version 0.4 the app no longer asks what the page looks like (no label or Light picker): just scan. The Mac session labels each uploaded scan from its photos.
 
 ## A. Scans we need (these feed the test set)
 
@@ -14,8 +14,8 @@ Use Manual mode, 28–30 cm, sharing on.
    - Crumpled sheets A and C, twice each. Sheet B once. One real crumpled receipt.
    - One folded sheet twice more: once as the arrow says, once with "Turn arrow" pressed (the arrow turns a quarter turn, along the fold), so we can measure the difference.
    - A few folded sheets flipped over (peaks down instead of up).
-2. **Light.** Sheet B folded, sheet C crumpled, and one colour item (below), each under: window light from one side; the room with recessed ceiling lights; one desk lamp; a dim room. Twelve scans. Then one more: sheet B folded directly under a single overhead light (no side light), the hardest case for finding a crease. Use the Light picker in Manual mode (it replaces typing the light in the note).
-3. **Colour.** Two or three things already printed in colour: a magazine page, a flyer, a coloured envelope or pastel form. Scan each flat and well lit, then folded or crumpled. The flat scan is the answer key.
+2. **Light.** Sheet B folded, sheet C crumpled, and one colour item (below), each under: window light from one side; the room with recessed ceiling lights; one desk lamp; a dim room. Twelve scans. Then one more: sheet B folded directly under a single overhead light (no side light), the hardest case for finding a crease. Just scan; if you like, type a note for what the photo can't show (gear → This scan → Note, e.g. "single overhead light").
+3. **Colour.** Two or three things already printed in colour: a magazine page, a flyer, a coloured envelope or pastel form. Scan each flat and well lit, then folded or crumpled. The flat scan is the answer key. Just scan; there is nothing to pick.
 
 ## B. Does it work? (answer yes or no, and what you saw)
 
@@ -32,7 +32,7 @@ Use Manual mode, 28–30 cm, sharing on.
 13. **Scan screen fits.** In Scan mode, is everything in view with nothing to scroll or cut off: the picker, "Start by itself", and Documents, the shutter and the gear just above the bottom edge? Open the gear: does the camera keep running above the sheet, and does nothing start by itself while it is open? Change the paper, close the sheet and scan: is the new paper on the page?
     - At the foot of Settings, is there a line like "Version 0.2 (74)"?
     - Does the blue Done button (after a page is scanned) show "Done" on one line, not split as "Don" / "e"?
-14. **Manual summary row.** In Manual mode, tap the row under the picker, change the light and the burst, close the sheet. Does the row show the new values, and do they stay for the next scan?
+14. **Manual summary row.** In Manual mode, tap the row under the picker, change the paper and the burst, close the sheet. Does the row show the new values (e.g. "Letter · 1 s"), and do they stay for the next scan? There should be no label or Light picker anywhere.
 15. **Text tab.** On a letter and on a receipt, open Text and switch from Lines to Layout and Markdown. Do they read sensibly (paragraphs whole, table columns lined up, nothing missing or run together)?
 16. **Nothing pops up while scanning.** In Scan mode with "Start by itself" on, scan three pages in a row without pausing. Does anything pop up or cover the camera between pages? While they process, is there a small "N processing" under Documents, and does the camera view and the record button stay put? Then scan one bad page (a corner off the photo): does a dot with "1 to check" appear by Documents (red for a clear fault, else amber), and does tapping it open that page with the reason and "Scan again"? Do the same once in Manual mode: does the result stay away until you open it from Captures, and does the same caption ("N processing", then a dot with "N to check" for a bad capture) show under Captures and open the list when tapped?
 17. **Page looks.** Open a document with a letter, a receipt (a faded one if you have it), a page with pencil or a light stamp, a page with a highlighted line, and a page with a photo or colour chart. Under Look, try Clean, Grey and B&W in turn. Is any faint mark (pencil, stamp, faded print, highlighter) weaker or gone compared with Original? Is the paper white with no grey patches or blotches? In B&W, is the text crisp and black, does the highlighted text still read, and does the photo stay a grey picture rather than black blobs? Then set one page alone to another look (the look button under the page): do its thumbnail, the PDF and the JPEGs follow it? Set Original again: is the page exactly as before? Nothing should pop up while you scan.
