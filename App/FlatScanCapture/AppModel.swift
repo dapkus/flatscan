@@ -235,8 +235,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var flatteningName: String?
     /// Goes up each time a flattening ends, so an open result screen reloads.
     @Published private(set) var flattenGeneration = 0
-    /// Set when a capture has just been flattened: the main screen shows its result.
-    @Published var presentedFlatten: FlattenTarget?
+    /// Manual-mode captures flattened this session that deserve a look: the
+    /// same mark a Scan page gets (DocumentPage.flag), by capture name.
+    @Published private(set) var manualMarks: [String: PageFlag] = [:]
 
     private static let flattenAfterCaptureKey = "flattenAfterCapture"
     /// Pages waiting for the flattener, the one in work included.
@@ -386,7 +387,7 @@ final class AppModel: ObservableObject {
 
     /// "Start by itself" saw a still page. Start, or let the recorder ask again.
     private func autoStartWanted() {
-        if autoStart, scanMode == .auto, mode == .arkit, canCapture, !sheetShowing, presentedFlatten == nil {
+        if autoStart, scanMode == .auto, mode == .arkit, canCapture, !sheetShowing {
             if !shutter(autoStarted: true) {
                 // Refused, and the person has been told why. Ask again later,
                 // not at once: the reason will not have gone in a moment.
@@ -616,7 +617,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Flattens (if that is on) and delivers a finished capture. `present`:
-    /// show its result when flattened. `generation` names the frozen screen
+    /// Scan mode adds it as a page (Retake does not). `generation` names the frozen screen
     /// this capture put up, so that a later scan's is not taken down.
     private func proceed(_ result: CaptureResult, present: Bool, generation: Int) {
         let canFlatten = result.depthFrameCount > 0 && result.stillCount > 0
@@ -643,10 +644,11 @@ final class AppModel: ObservableObject {
             // Flatten first, so that the zip holds the results too. The copy
             // and the upload follow whether or not flattening worked.
             let folder = result.folderURL
-            flatten(captureFolder: folder, copyAfter: true) { [weak self] succeeded in
+            flatten(captureFolder: folder, copyAfter: true) { [weak self] _ in
                 guard let self else { return }
+                // The result is never put up by itself: it is opened from the
+                // Captures list, never over the camera.
                 self.clearEnding(ifGeneration: generation)
-                if succeeded, present { self.presentedFlatten = FlattenTarget(folder: folder) }
             }
         } else {
             deliver(captureFolder: result.folderURL)
@@ -766,6 +768,17 @@ final class AppModel: ObservableObject {
             // If the capture is a page of a document, the page learns of it.
             self.documents.pageFlattened(capture: name, verdict: verdict, succeeded: succeeded,
                                          mark: mark, markReason: markReason)
+            // A capture that is no page of a document is a Manual-mode one:
+            // it gets the page rule's mark, shown by the Captures button.
+            if !self.documents.documents.contains(where: { $0.pages.contains { $0.capture == name } }) {
+                var page = DocumentPage(id: name, capture: name)
+                page.state = succeeded ? .done : .failed
+                page.verdict = verdict
+                page.mark = mark
+                page.markReason = markReason
+                let level = page.flag.level
+                if level == .none { self.manualMarks[name] = nil } else { self.manualMarks[name] = level }
+            }
             self.flattenGeneration += 1
             if copyAfter {
                 self.deliver(captureFolder: captureFolder)

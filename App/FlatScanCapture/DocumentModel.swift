@@ -85,6 +85,19 @@ struct ScanDocument: Codable, Identifiable, Equatable {
     var created: Date
     var pages: [DocumentPage] = []
 
+    /// Pages still being flattened.
+    var waitingPages: Int { pages.filter { $0.state == .waiting }.count }
+
+    /// Pages with a mark of either colour (a warning or a failure).
+    var markedPages: Int { pages.filter { $0.flag.level != .none }.count }
+
+    /// The first marked page, and the worst colour among them: red if any
+    /// page is red, else amber. Nil when no page is marked.
+    var firstMarked: (page: DocumentPage, level: PageFlag)? {
+        guard let first = pages.first(where: { $0.flag.level != .none }) else { return nil }
+        return (first, poorPages > 0 ? .poor : .look)
+    }
+
     /// Pages with a red mark.
     var poorPages: Int { pages.filter { $0.flag.level == .poor }.count }
 

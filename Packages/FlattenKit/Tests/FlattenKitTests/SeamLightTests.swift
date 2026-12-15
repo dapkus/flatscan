@@ -12,7 +12,7 @@ final class SeamLightTests: XCTestCase {
     /// paper is darker and warmer, fading over 25 mm; below it brighter and bluer.
     /// Lines of dark print cross the page every 6 mm. `flip`: the two flanks change
     /// places in the right half (a ridge lit from one end).
-    private func page(flip: Bool = false, ridge: Bool = true, band: Bool = false) -> RGB8Image {
+    private func page(flip: Bool = false, ridge: Bool = true, band: Bool = false, strength: Double = 1) -> RGB8Image {
         let w = mm(200), h = mm(150)
         var im = RGB8Image(width: w, height: h, fill: (0, 0, 0))
         let fold = Double(h) / 2
@@ -24,7 +24,7 @@ final class SeamLightTests: XCTestCase {
                 let d = (Double(y) - fold) / ppm * 1000   // mm from the fold
                 if ridge {
                     let above = (d < 0) != (flip && x > w / 2)
-                    let k = exp(-abs(d) / 12)
+                    let k = exp(-abs(d) / 12) * strength
                     if above { c = (c.0 * (1 - 0.15 * k), c.1 * (1 - 0.25 * k), c.2 * (1 - 0.40 * k)) }
                     else { c = (c.0 * (1 + 0.04 * k), c.1 * (1 + 0.08 * k), c.2 * (1 + 0.14 * k)) }
                 }
@@ -131,6 +131,27 @@ final class SeamLightTests: XCTestCase {
             XCTAssertEqual(a[ch], b[ch], accuracy: 6)
             XCTAssertEqual(a[ch], 240, accuracy: 10)
         }
+    }
+
+    /// A weak step of light on a page whose depth shows no fold at all (a curled letter:
+    /// the curl's shading and print set in columns make such lines) is not evened: it
+    /// would be drawn as a band across the print. A strong one still is (the test above).
+    func testAWeakSeamOnAPageWithNoFoldIsLeftAlone() throws {
+        let raw = page(strength: 0.2)
+        var probe = raw
+        let found = evenSeams(&probe, sides: sides(probe), pixelsPerMeter: ppm, options: ShadingOptions())
+        XCTAssertEqual(found.count, 1, "the weak step is not seen at all, so this tests nothing")
+        let step = try XCTUnwrap(found.first).step
+        XCTAssertLessThan(step, ShadingOptions().seamStepUnfolded)
+        let w = Double(raw.width - 1), h = Double(raw.height - 1)
+        let corners = [Vec2(0, 0), Vec2(w, 0), Vec2(w, h), Vec2(0, h)]
+        var im = raw
+        XCTAssertEqual(try XCTUnwrap(evenShading(&im, page: corners, creases: [], pixelsPerMeter: ppm)).seams, 0)
+        // With a crease in the model the other way, the same step is a fold across it.
+        var crossed = raw
+        let x = Double(raw.width / 2)
+        XCTAssertEqual(try XCTUnwrap(evenShading(&crossed, page: corners, creases: [(Vec2(x, 0), Vec2(x, h))],
+                                                 pixelsPerMeter: ppm)).seams, 1)
     }
 
     /// A fold the model has is the panels' business: no seam is looked for along it.

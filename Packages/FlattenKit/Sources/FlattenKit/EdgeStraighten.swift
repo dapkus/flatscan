@@ -19,7 +19,12 @@ import Foundation
 //   · a side whose edge the trim did not see, or past which paper was kept (a curled
 //     corner), is left as it is;
 //   · a page the photo does not hold whole is left as it is: where the photo ends at
-//     the outline, the outline is not the paper's edge.
+//     the outline, the outline is not the paper's edge;
+//   · where anything but bare paper shows just inside the trimmed edge (table the trim
+//     left at a notch or a torn or curled bit, a shadow, print running to the edge),
+//     the side is not moved: moving it would spread the table or shadow along the
+//     side, or move the print. A side held at a few stations only (a speck) is moved
+//     elsewhere; holding a stretch and moving the rest would bend the side there.
 //
 // Nothing is cut and nothing is made up: the picture is resampled once, in the same
 // pass that squares it, reading each pixel from a little further in or out.
@@ -44,6 +49,14 @@ public struct EdgeStraightenOptions {
     /// The page is left alone when, along any side, more than this share of what lies
     /// just outside the trimmed edge is beyond the photo.
     public var offPhotoShare = 0.2
+    /// A station is held when anything but bare paper shows this close inside its
+    /// trimmed edge, at two samples or more (meters; the most the edge moves, and a
+    /// little more).
+    public var tableLook = 0.003
+    /// ... nor are this many stations either side of such a one.
+    public var holdAround = 5
+    /// A side with more than this share of its stations held is not moved at all.
+    public var holdShare = 0.03
     public init() {}
 }
 
@@ -59,6 +72,14 @@ public struct EdgeStraightenReport: Codable, Equatable {
     /// The largest shift made, mm. After the step the layout places a point near the
     /// edge to within this, no closer.
     public var peakMoveMM = 0.0
+    /// The same over every side whose edge was seen clearly and has no paper kept past
+    /// it, moved or not, mm: how far the page's outline strays from straight, before and
+    /// after the step.
+    public var outlineMM = 0.0
+    public var outlineLeftMM = 0.0
+    /// Stations left where they were because something other than bare paper shows
+    /// just inside the edge.
+    public var heldStations = 0
     public var why = ""
 }
 
@@ -203,13 +224,59 @@ func outlineRunsOffPhoto(_ image: RGB8Image, trim: PageTrim, background: (UInt8,
     return false
 }
 
+/// For each side of `trim`, the stations at which something other than bare paper shows
+/// just inside the trimmed edge, within `look` pixels: table the trim left (a notch at a
+/// fold, a torn or curled bit), a shadow, or print running to the edge. A sample is not
+/// paper when it is much darker than the side's paper, or much more coloured. Read on
+/// the working picture before its light is evened.
+func notPaperInsideEdge(_ image: RGB8Image, trim: PageTrim, look: Double, pixelsPerMeter ppm: Double) -> [[Bool]] {
+    let step = max(0.5, 0.00025 * ppm)
+    return trim.sides.map { s in
+        let n = s.offsets.count
+        guard n >= 8 else { return [Bool](repeating: false, count: n) }
+        func at(_ j: Int, _ v: Double) -> (Double, Double, Double)? {
+            let u = Double(j) * s.spacing
+            let x = Int((s.a.x + s.d.x * u + s.n.x * v).rounded()), y = Int((s.a.y + s.d.y * u + s.n.y * v).rounded())
+            guard x >= 0, y >= 0, x < image.width, y < image.height else { return nil }
+            let c = image.pixel(x, y)
+            return (Double(c.0), Double(c.1), Double(c.2))
+        }
+        // The side's paper: the brighter part of what lies 4 to 6 mm inside the edge.
+        var lums: [Double] = [], tints: [Double] = []
+        for j in 0..<n {
+            for v in [0.004, 0.005, 0.006] {
+                if let c = at(j, s.offsets[j] - v * ppm) {
+                    lums.append(c.0 + c.1 + c.2); tints.append(max(c.0, c.1, c.2) - min(c.0, c.1, c.2))
+                }
+            }
+        }
+        guard lums.count >= 8 else { return [Bool](repeating: false, count: n) }
+        lums.sort(); tints.sort()
+        let paperL = lums[lums.count * 3 / 4], paperTint = tints[tints.count / 2]
+        var out = [Bool](repeating: false, count: n)
+        for j in 0..<n {
+            var hits = 0
+            var v = s.offsets[j] - step
+            while v >= s.offsets[j] - look {
+                if let c = at(j, v) {
+                    let l = c.0 + c.1 + c.2, tint = max(c.0, c.1, c.2) - min(c.0, c.1, c.2)
+                    if l < 0.8 * paperL || tint > paperTint + 30 { hits += 1 }
+                }
+                v -= step
+            }
+            out[j] = hits >= 2
+        }
+        return out
+    }
+}
+
 /// Works out the shifts that put each trimmed side on the picture's straight side.
 /// `toPicture` is the squaring map from the working picture to the finished one, and
 /// `corners` are the page's four corners in the finished picture, in the order of the
 /// trim's sides (side i runs from corner i to corner i + 1). The field is nil when no
 /// side is to be moved; the report says why.
 func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2], pixelsPerMeter ppm: Double,
-                           options o: EdgeStraightenOptions) -> (field: EdgeShiftField?, report: EdgeStraightenReport) {
+                           tableInside: [[Bool]] = [], options o: EdgeStraightenOptions) -> (field: EdgeShiftField?, report: EdgeStraightenReport) {
     var report = EdgeStraightenReport()
     guard trim.sides.count == 4, corners.count == 4, h.count == 9, ppm > 0 else {
         report.why = "the page has no four sides"
@@ -228,6 +295,7 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         return (nil, report)
     }
     var before = 0.0, after = 0.0, count = 0, peak = 0.0
+    var allBefore = 0.0, allAfter = 0.0, allCount = 0
     var unseen = 0, kept = 0
     for (i, s) in trim.sides.enumerated() {
         let n = s.offsets.count
@@ -246,8 +314,18 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         // The trimmed edge as it would lie in the finished picture. The ends are left
         // out: there the next side's edge is read.
         var wander: [(along: Double, depth: Double)] = []
+        // Stations with something other than paper just inside the edge, and a few
+        // either side, stay put.
+        var hold = [Bool](repeating: false, count: n)
+        if i < tableInside.count, tableInside[i].count == n {
+            for j in 0..<n where tableInside[i][j] {
+                for q in max(0, j - o.holdAround)...min(n - 1, j + o.holdAround) { hold[q] = true }
+            }
+        }
+        var held: [Int] = []
         let skip = n / 40
         for j in skip..<(n - skip) {
+            if hold[j] { held.append(wander.count) }
             let u = Double(j) * s.spacing, v = s.offsets[j]
             let p = applyHomography(h, s.a.x + s.d.x * u + s.n.x * v, s.a.y + s.d.y * u + s.n.y * v)
             switch which {
@@ -258,17 +336,30 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
             }
         }
         guard wander.count >= 8 else { unseen += 1; continue }
+        // What the page looks like now is measured on every station; the move leaves the
+        // held ones where they are.
+        let seen = wander
+        report.heldStations += held.count
+        // Moving part of a side and holding the rest bends it at each hold (on a
+        // receipt with rules printed to its edge the edge came out wavier): a side held
+        // at more than a few stations is left as it is.
+        if Double(held.count) > o.holdShare * Double(wander.count) { wander = wander.map { ($0.along, 0) } }
+        for q in held { wander[q].depth = 0 }
+        let sq = seen.reduce(0) { $0 + $1.depth * $1.depth }
         let rms = (wander.reduce(0) { $0 + $1.depth * $1.depth } / Double(wander.count)).squareRoot()
-        if rms < o.minWander * ppm { continue }
+        func still() { allBefore += sq; allAfter += sq; allCount += seen.count }
+        if rms < o.minWander * ppm { still(); continue }
         let table = makeEdgeShiftTable(wander: wander, length: across ? width : height, pixelsPerMeter: ppm, options: o)
-        guard table.cols > 0 else { continue }
-        for w in wander {
+        guard table.cols > 0 else { still(); continue }
+        for w in seen {
             let moved = table.shift(along: w.along, depth: 0)
             before += w.depth * w.depth
             after += (w.depth - moved) * (w.depth - moved)
             peak = max(peak, abs(moved))
             count += 1
         }
+        allBefore += sq; allCount += seen.count
+        for w in seen { let r = w.depth - table.shift(along: w.along, depth: 0); allAfter += r * r }
         switch which {
         case 0: field.topTable = table
         case 1: field.rightTable = table
@@ -276,6 +367,10 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         default: field.leftTable = table
         }
         report.sides += 1
+    }
+    if allCount > 0 {
+        report.outlineMM = (allBefore / Double(allCount)).squareRoot() * 1000 / ppm
+        report.outlineLeftMM = (allAfter / Double(allCount)).squareRoot() * 1000 / ppm
     }
     guard report.sides > 0, count > 0 else {
         if kept > 0 || unseen > 0 {
