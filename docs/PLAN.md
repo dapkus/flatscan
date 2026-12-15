@@ -754,3 +754,14 @@ rule on held-out captures and keep the better.
 Leads from published work, not yet tried: text-line straightness as a cue
 for flat creases; a mesh relaxed to keep distances, for curl and wrinkles;
 Prompt Depth Anything to sharpen the depth map offline.
+
+## Decisions, 2026-12-14 (the owner's)
+
+- **Processing runs after the scan, in the background.** Many seconds a page is fine. Flat and folded pages should still finish in a few seconds; a hard page may take 15–20.
+- **A poor result is flagged quietly.** A small mark on that page's thumbnail; tap it to see why and rescan. The app does not stop a batch to ask.
+- **The slow sweep is asked for only on a rescan.** The first scan of any page is always quick. If the result is poor and the user rescans, the app may then ask for a slow slide of the phone.
+- **Export waits.** Sharing shows "Finishing N pages…" and then proceeds with the finished versions; it does not export a rough version first.
+- **Retake is the safety net.** After its best effort the app says plainly when a page is still poor; the user keeps it or scans again. The untouched photo is always kept.
+- **There is a limit, and the app should say so.** Paper the camera cannot see cannot be flattened. Past that point the cue is to smooth the page by hand and scan again. A wider arc round the page is a possible later step, not a present goal.
+- **Flattening in the cloud** may be discussed later; nothing built now should stand in its way.
+- **Code is not reviewed by the owner.** Tests, the evaluation loop, and a second reader stand in; changes that could harm a page go in switched off until real scans prove them. Questions of trade-off and function still go to the owner.
