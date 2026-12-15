@@ -88,7 +88,9 @@ public struct FoldFitOptions {
     /// round the crease off (see `solveFlanks`). Which curve is chosen, and where its
     /// creases are, is decided as before; only its shape beside them is fitted again.
     /// 0: one smoothing everywhere, as it was.
-    public var flankWavelength = 0.015
+    /// Off until real scans show a gain: on real folded sheets it left the shortfall at
+    /// the folds, enlarged a page that was already too large, and handwriting read worse.
+    public var flankWavelength = 0.0
     public var flankReach = 0.03
     public init() {}
 }
