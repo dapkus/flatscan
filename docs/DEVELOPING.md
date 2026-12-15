@@ -264,6 +264,13 @@ before: one capture, its result sheet, and it joins no document.
   last, so a run of scans stays in order. The order shown is the order
   saved and exported.
 - **Documents** (left of the shutter) lists past documents.
+- **Looks.** The document screen has a Look picker: Original (the default),
+  Clean (paper to white, ink and colour kept), Grey, B&W (for text). It sets
+  every page. Under an open page, the look button sets that page alone; the
+  document's footer names pages with a look of their own, and choosing a
+  look for the document resets them. Thumbnails, the page view, the PDF and
+  the JPEGs show the look. Nothing about looks is asked while scanning; a new
+  page takes the document's look.
 
 How it is built:
 
@@ -274,6 +281,7 @@ How it is built:
 | `DocumentSession.swift` | What the screens observe; every change is saved at once |
 | `FlattenQueue.swift` | One flattening at a time |
 | `DocumentExporter.swift` | PDF, JPEGs, text into the temporary folder |
+| `PageLooks.swift` | Looks: names, the cached picture of a page in a look, thumbnails in a look |
 | `PageStripView.swift`, `DocumentView.swift`, `LibraryView.swift` | The screens |
 
 Things to know before changing it:
@@ -294,6 +302,17 @@ Things to know before changing it:
   time.
 - Pages still "waiting" at launch are flattened again (`DocumentSession.resume`).
   Nothing runs while the app is in the background.
+- A look is a view, never an edit. `flattened.jpg` and the photo are not
+  touched; the look's picture is made from `flattened.jpg` by FlattenKit's
+  `applyPageLook` (`PageLook.swift`) off the main thread and kept in
+  `Library/Caches/PageLooks/`, named after the flattened file's size and
+  time, so a turned or redone page makes it again. Original is the flattened
+  file itself, byte for byte. Text is read from `flattened.jpg` as before;
+  the PDF lays that text over the look's picture (a look moves nothing).
+  Black & white sets each pixel against the paper round it (a few noise
+  widths under it), keeps areas wider than a stroke that are neither paper
+  nor solid ink (photos, colour, highlighter) in grey, and drops lone specks
+  of one or two pixels.
 - The document's name is the date until the first page's text gives a
   confident first line; a name typed by hand is never replaced.
 

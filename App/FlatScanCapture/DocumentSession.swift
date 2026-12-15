@@ -109,6 +109,7 @@ final class DocumentSession: ObservableObject {
             if var document = document(target.documentID),
                let at = document.pages.firstIndex(where: { $0.id == target.pageID }) {
                 let old = document.pages[at].capture
+                LookStore.forget(capture: old)
                 document.pages[at].replaced.append(old)
                 document.pages[at].capture = capture
                 document.pages[at].state = .waiting
@@ -239,12 +240,32 @@ final class DocumentSession: ObservableObject {
         store(document)
     }
 
+    // MARK: Looks
+
+    /// Sets the look of every page of the document: pages with a look of
+    /// their own take this one too. The pictures themselves are not changed.
+    func setLook(_ look: ScanLook, documentID: String) {
+        guard var document = document(documentID) else { return }
+        document.look = look == .original ? nil : look.rawValue
+        for at in document.pages.indices { document.pages[at].look = nil }
+        store(document)
+    }
+
+    /// Sets one page's look. The same as the document's is no look of its own.
+    func setLook(_ look: ScanLook, for target: PageTarget) {
+        guard var document = document(target.documentID),
+              let at = document.pages.firstIndex(where: { $0.id == target.pageID }) else { return }
+        document.pages[at].look = look == ScanLook(stored: document.look) ? nil : look.rawValue
+        store(document)
+    }
+
     /// Takes a page out of its document. Its capture stays on disk.
     func deletePage(_ target: PageTarget) {
         guard var document = document(target.documentID),
               let at = document.pages.firstIndex(where: { $0.id == target.pageID }) else { return }
         let page = document.pages.remove(at: at)
         try? FileManager.default.removeItem(at: DocumentStore.thumbnailURL(documentID: document.id, capture: page.capture))
+        LookStore.forget(capture: page.capture)
         if rescanTarget == target { rescanTarget = nil }
         store(document)
         if at == 0 { nameFromFirstPage(document.id) }
@@ -299,6 +320,7 @@ final class DocumentSession: ObservableObject {
         if currentID == id { currentID = nil }
         if rescanTarget?.documentID == id { rescanTarget = nil }
         if insertPoint?.documentID == id { insertPoint = nil }
+        for page in document(id)?.pages ?? [] { LookStore.forget(capture: page.capture) }
         documents.removeAll { $0.id == id }
         DocumentStore.delete(id)
     }

@@ -158,8 +158,9 @@ folded and curved pages; multipage documents with a page strip; rescan,
 delete, reorder; a scan that ends itself, and a shutter; shadow and lighting
 cleanup (shading, panel by panel); PDF and JPEG export; saving through the
 Files picker; sharing the PDF; the document library, with several documents
-selected at once to share or delete. *Not built:* manual edge adjustment;
-the enhancement modes; PNG.
+selected at once to share or delete; page looks (Original, Clean colour,
+Greyscale, Black & white) per document and per page, used by export.
+*Not built:* manual edge adjustment; PNG.
 
 ### v2 — harder paper, better files
 

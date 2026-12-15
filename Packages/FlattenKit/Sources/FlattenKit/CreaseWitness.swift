@@ -93,6 +93,56 @@ public struct CreaseWitnessOptions {
     public var cuspEachSide = 0.3
     /// The least height of a cusp that is laid over the net, meters.
     public var cuspMinHeight = 0.0015
+    /// Where the capture's photos name heights (CuspHeight.swift), a cusp is measured
+    /// from them when each flank has at least this many patches of print in its reach;
+    /// it is kept when it stands this many times its uncertainty, and this high, meters.
+    public var cuspPatches = 6
+    /// With the layer on, compare the capture's photos for the cusps' heights even when
+    /// parallax relief itself is off.
+    public var heightsFromPhotos = true
+    /// Keep the paper, on average, at the net's own distance (see `measureCreases`).
+    public var keepMean = true
+    /// Cusps are kept only if the lines of print are then no less straight than on the
+    /// sheet fitted without them, by more than this share and this much, mm (see `fitSheetMesh`).
+    public var printJudges = true
+    public var printSlack = 0.25
+    public var printSlackMM = 0.03
+    /// No strip of the picture is drawn more than this share wider across a crease than
+    /// the net alone would draw it (see `measureCreases`): a cusp never opens a gap.
+    public var mostStretch = 0.5
+    /// The share taken of what the net's own bend under a cusp adds to its paper (see `measureCreases`).
+    public var netTurn = 1.0
+    /// A crease more than this from square to the paper's sides (ds/dt) is believed
+    /// only on agreeing evidence: print kinked with the sides, and the two sides, each
+    /// alone, within `skewSides` of each other in height. Otherwise it is fitted again
+    /// held to this slant.
+    public var squareTilt = 0.035
+    public var skewSides = 0.6
+    /// A cusp must explain this much more of the straight things' bend than an even
+    /// bow of each would: paper that curls bends them too, with no crease in it.
+    public var overBow = 0.10
+    /// The shape of a cusp the kinks alone gave (no photos to measure it): straight
+    /// flanks, reaching `reachPerHeight` times its height, between `reachLeast` and
+    /// `reachMost`; and no taller than `mostKinkHeight`. This is how real folds measured
+    /// between photos lie on the net (thirds, half folds and letters from envelopes, of
+    /// any printed sheet: the net cuts across a fold much as a tent's base does, 4 to 6
+    /// times as wide each side as the fold stands off it, and none stood more than
+    /// 10 mm): a prior about paper and the depth sensor, not about any page's content.
+    public var kinkShapePrior = true
+    public var reachPerHeight = 5.0
+    public var reachLeast = 0.012
+    public var reachMost = 0.04
+    public var mostKinkHeight = 0.010
+    /// A cusp that only the photos show (no straight thing is kinked at it) must stand
+    /// this many times its uncertainty and explain this share of the patches' scatter.
+    public var cuspPhotoZ = 10.0
+    public var cuspPhotoGain = 0.3
+    /// And have this many patches of print within each flank's reach.
+    public var cuspPhotoPatches = 30
+    /// Say in the log what was looked at and why it was not believed; for experiments.
+    public var explain = false
+    public var cuspParallaxZ = 4.0
+    public var cuspParallaxLeast = 0.0007
     /// How far apart places are tried when the sheet is searched for cusps, meters.
     public var cuspEvery = 0.03
     /// The two flanks of a crease may reach different distances (the paper one side of
@@ -201,6 +251,8 @@ struct KinkFit {
     var heightSigma = 0.0
     /// The height each straight thing alone gives (its index among the guides), meters.
     var each: [(guide: Int, height: Double)] = []
+    /// The share of the bend an even bow of each straight thing, with no crease, explains.
+    var bowGain = 0.0
 
     func heightAt(t: Double) -> Double { height + slope * (t - tMid) / tHalf }
     func lift(s: Double, t: Double) -> Double {
@@ -395,6 +447,17 @@ func fitKinks(samples all: [KinkSample], near: [Double], lo: Double, hi: Double,
         }
     }
     guard let full = solve() else { return none }
+    // What an even bow of each line would explain, for comparison.
+    var bowSse = sse0
+    do {
+        var q = u.map { $0 * $0 }
+        straighten(&q)
+        for g in groups {
+            var qr = 0.0, qq = 0.0
+            for i in g.lo..<g.hi { qr += w[i] * q[i] * r[i]; qq += w[i] * q[i] * q[i] }
+            if qq > 0 { bowSse -= qr * qr / qq }
+        }
+    }
     let dof = Double(max(1, n - 2 * groups.count - 4 * J))
     for j in 0..<J {
         guard let less = solve(without: j), less.sse > 0 else { continue }
@@ -412,6 +475,7 @@ func fitKinks(samples all: [KinkSample], near: [Double], lo: Double, hi: Double,
                           height: full.theta[2 * j], slope: full.theta[2 * j + 1], tMid: tMid, tHalf: tHalf,
                           gain: 1 - full.sse / less.sse, sigma: sigma, points: mine, guides: groups.count)
         fit.reachHi = shapes[j].reachHi
+        fit.bowGain = 1 - max(0, bowSse) / sse0
         // How sure the height is: the scatter left, through the column's own weight
         // (the lines' points are not independent: a traced side wanders over a centimetre
         // or so, so the count is taken a fifth of what it is).

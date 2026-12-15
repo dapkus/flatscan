@@ -47,6 +47,9 @@ enum TextForm: String, CaseIterable, Identifiable {
 
 struct FlattenResultView: View {
     let captureFolder: URL
+    /// The look the flattened page is shown in (a page of a document may have
+    /// one). The flattened picture itself is not changed.
+    var look: ScanLook = .original
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -66,6 +69,8 @@ struct FlattenResultView: View {
     @State private var formatted: (key: String, text: String)?
     /// Counts loads, so that text made from an older reading is not shown.
     @State private var loadCount = 0
+    /// The flattened page in its look, with the key it was made for.
+    @State private var lookImage: (key: String, image: UIImage)?
     @State private var makingPDF = false
     @State private var pdfFailed = false
 
@@ -92,6 +97,16 @@ struct FlattenResultView: View {
                     Color.black
                     if let image = shownImage {
                         ZoomableImageView(image: image)
+                        if makingLook {
+                            // The flattened page shows until its look is ready.
+                            ProgressView()
+                                .tint(.white)
+                                .padding(8)
+                                .background(Color.black.opacity(0.4), in: Circle())
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                                .padding(8)
+                                .accessibilityLabel("Making the \(look.title) look")
+                        }
                     } else if loading || redoing {
                         ProgressView().tint(.white)
                     } else {
@@ -135,10 +150,12 @@ struct FlattenResultView: View {
                 ActivityView(items: [shared.url])
             }
             .onAppear { reload() }
+            .task(id: lookKey) { loadLook() }
             // In a document's pager, pages off screen let go of their pictures;
             // they load again when swiped back.
             .onDisappear {
                 display = FlattenDisplay()
+                lookImage = nil
                 loading = true
             }
             .onChange(of: model.flattenGeneration) { _, _ in reload() }
@@ -249,7 +266,7 @@ struct FlattenResultView: View {
         guard !makingPDF else { return }
         makingPDF = true
         pdfFailed = false
-        SearchablePDF.makeShareFile(captureFolder: captureFolder, picture: FlattenFiles.flattened) { url in
+        SearchablePDF.makeShareFile(captureFolder: captureFolder, picture: FlattenFiles.flattened, look: look) { url in
             makingPDF = false
             if let url {
                 sharedPDF = SharedPDF(url: url)
@@ -312,7 +329,11 @@ struct FlattenResultView: View {
 
     private var caption: String {
         switch picture {
-        case .flattened: return "Flattened: the photo with the folds found in the depth data unrolled."
+        case .flattened:
+            if look != .original {
+                return "Flattened, in the \(look.title) look. The flattened picture itself is kept as it was."
+            }
+            return "Flattened: the photo with the folds found in the depth data unrolled."
         case .plain: return "Plain: the same photo corrected as one flat plane, as an ordinary scanner would."
         case .photo: return "Photo: as taken."
         case .text: return "Text: what the phone read on the flattened picture. The PDF shows the picture and can be searched."
@@ -331,7 +352,12 @@ struct FlattenResultView: View {
     private var shownImage: UIImage? {
         let base: UIImage?
         switch picture {
-        case .flattened: base = display.flattened
+        case .flattened:
+            if look != .original, let made = lookImage, made.key == lookKey {
+                base = made.image
+            } else {
+                base = display.flattened
+            }
         case .plain: base = display.plain
         case .photo: base = display.photo
         case .text: base = nil
@@ -349,6 +375,24 @@ struct FlattenResultView: View {
         let start = order.firstIndex(of: image.imageOrientation) ?? 0
         let next = order[(start + quarterTurns) % 4]
         return UIImage(cgImage: cgImage, scale: image.scale, orientation: next)
+    }
+
+    /// Which look of which loaded picture is wanted.
+    private var lookKey: String { "\(look.rawValue) \(loadCount)" }
+
+    /// The look is wanted and not shown yet.
+    private var makingLook: Bool {
+        picture == .flattened && look != .original && display.flattened != nil && lookImage?.key != lookKey
+    }
+
+    /// Makes (or reads back) the flattened page in its look, off the main thread.
+    private func loadLook() {
+        guard look != .original, loadCount > 0 else { return }
+        let key = lookKey
+        LookStore.loadImage(captureFolder: captureFolder, look: look) { image in
+            guard key == lookKey, let image else { return }
+            lookImage = (key, image)
+        }
     }
 
     private func reload() {

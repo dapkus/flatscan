@@ -223,6 +223,10 @@ reads of amounts, dates and IDs.
   The shading step we ship does the real work (1233 to 1488 words) but cost
   reading on one receipt (083208: 205 to 160 words); later shown to be one
   noisy reading (see the second round).
+- **Tried and removed (2026-12-15).** Crease shadows (`CreaseShadows.swift`, `--crease-shadows`,
+  Python prototype `tools/crease_shadows`). Judged on the full dev set: 2 cases better, 2
+  worse, 56 unchanged; crumpled numbers read fell 1.6 points; no group clearly better.
+  Code, tests, flag and prototype deleted.
 - **Dropped.** Crease-aware net (after You, Matsushita and Sinha's multiview
   folded documents). Works on clean synthetic folds (0.22 to 0.07 mm) and
   changes nothing on real captures: within 0.05 mm on the dot target, mixed on
@@ -465,7 +469,7 @@ Documents and tools:
   the net is raised there (rules beside a fold run straighter). A scan that
   cannot start or save says why; the app warns under 500 MB free and refuses
   under 150 MB; after upload it trims depth frames and spare photos.
-- **PR 17 crease shadows** (`CreaseShadows.swift`, off by default, since removed). Evens shadows
+- **PR 17 crease shadows** (`CreaseShadows.swift`, off by default; judged on dev and removed 2026-12-15). Evens shadows
   that fade in gradually on crumpled paper, keeping grey print, the step wedge
   and faint lines. On 14 finished pages (Python prototype, Tesseract): paper's
   5th percentile on crumpled pages rose from 183 to 216 up to 200 to 226,
@@ -473,7 +477,7 @@ Documents and tools:
   to 53%. Loss: two lines on the flat sheet D page read worse after it (13 to
   22 and 15 to 21 wrong characters over 21 readings); the cause was not found.
   Reasons it was off: that loss, and only finished pages were measured. Details
-  in `tools/crease_shadows/README.md`.
+  in `tools/crease_shadows/README.md` (deleted with it; see "Tried, judged by reading").
 - **PR 18 sheet condition** (`SheetCondition.swift`, recorded only). Tells a
   crumpled sheet from a flat or bent one, mostly from shading: print, folds
   and curl run along the page's edges, crumple creases run every way. Swift
