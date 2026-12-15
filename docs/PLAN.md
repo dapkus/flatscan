@@ -775,6 +775,55 @@ next thing to try is the paper's own size: on the synthetic sheet the net
 sees the page 2.4 mm short of Letter across the folds, and only holds its
 shape at the scale it has.
 
+## Straight sheet edges, and a seam on a curled letter (2026-12-15)
+
+Measured on the 52 dev captures with `tools/eval_loop.py` (Tesseract), against
+`main` at c10439c. "Outline" is the edge straightening's own measure: how far,
+RMS, the trimmed edge lies from the picture's straight side, over every side
+whose edge was seen clearly (`EdgeStraightenReport.outlineMM`).
+
+**Why the straight-piece trim cost reading.** The pieces cut bare bumps back,
+and the page's corners were then read from the cut edge. So the squaring map,
+the page's measured size and its snap to the paper size all moved: 28 of the 52
+pictures came out a different size (one across sheet by 3 % each way, which also
+cleared its scale flag and put its print 0.43 mm further off), placement on the
+across sheets rose 0.13 mm, and a zigzag letter read 1.1 points worse. Nothing
+printed was cut; the whole page was moved. Now the corners come from the edge
+as found (`TrimSide.asFound`) and the pieces only decide what is painted. With
+that, placement is the same on every sheet. One more fault followed: paper the
+pieces cut back was found again as overhang and the picture padded for it
+(8 pages); overhang is now followed from the edge as found. Fixed, the pieces
+hardly change the outline (it moves the edge in, away from the picture's side),
+so the option stays off.
+
+**Edge straightening, on.** Unguarded (as merged in PR 14), it took the outline
+from 0.5 to 2.9 mm down to 0.1 to 1.4 mm on 49 pages and changed no reading or
+placement beyond noise. But where the trim had left table or shadow just inside
+the edge (a notch at a fold, a curled bit) the shift spread it along the side:
+on one folded sheet a notch of table at a fold came out twice as tall. A hold
+that looked 12 mm in held nearly every side (print, shading); one that held
+stretches 3 mm in and moved the rest bent the side at each hold, and a receipt
+and a handwritten page read worse. As shipped, a side with anything but bare
+paper within 3 mm inside its edge, at more than 3 % of its stations, is left as
+it is; the other sides are moved. It moved sides on 34 of the 52 pages (outline
+for example 2.50 to 1.13 mm, 1.83 to 0.92, 1.18 to 0.53, 0.51 to 0.14); no
+group's placement or reading changed beyond noise. The folded sheets whose
+sides show shadow along the edge are mostly held, so their edges are as before.
+
+**The seam on a curled letter.** On a curled letter whose depth shows no fold,
+the seam search (SeamLight.swift) looks both ways, and found three lines across
+the page, parallel to its long side, with steps of 3.5 to 5.5 %: the curl's
+shading and print set in columns, not folds (the letter's real folds run the
+other way). Followed station by station they wandered 6 to 9 mm with the print.
+Evening them scaled bands up to 5 cm wide by up to 13 %, lightening faint grey
+print in some (up to 7 to 9 levels) and darkening it in others. The app's
+reader misread 0.24 % to 0.92 % on that page. Two more curled letters with no
+fold had the same kind of lines (3.9 to 6.3 %); folds on the test sheets step
+9 to 60 %. Now a page with no crease in the model needs a step of 8 %
+(`ShadingOptions.seamStepUnfolded`); pages with a crease are unchanged. With
+Tesseract the three curled letters read as without seams: one 9.9 to 8.1 %
+misread, two lost 4 and 10 points of numbers read (within their group's noise).
+
 ## Next step
 
 Still Phase 0. This list was written on 2026-12-13 and predates the three
