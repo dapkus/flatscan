@@ -192,6 +192,19 @@ The app also writes these. Readers may use them but must not need them.
   Pages can be inserted before or after others, moved and deleted later,
   so `page` may be stale; the document's own manifest (its ordered list of
   pages) says the order.
+- Top level (ARKit): `sheetCondition`, how crumpled the sheet looked while
+  scanning (FlattenKit's `SheetCondition`). Up to 10 frames, at least 0.1 s
+  apart, are measured on the 640-wide preview and the depth map; the values
+  are the medians of the last `medianOf` of them (`frames` were measured).
+  `share`: share of the blank paper's shading-gradient energy that runs 15-75
+  degrees off the page's edges (print removed first; 0.667 for shading with no
+  direction). `off`: the mean such gradient, in paper white per pixel of a
+  320-wide picture. `rms1`: RMS distance of the page's depth points from one
+  plane, mm. `verdict`: "crumpled" when `share` >= 0.47 and `off` >= 0.0029,
+  else "bent" when `rms1` >= 3.5, else "flat" (leaving "crumpled" needs
+  `share` < 0.44 or `off` < 0.0026). Recorded only: nothing acts on it.
+  Absent when no frame could be measured. `flatscan-analyze --sheet-condition
+  <folders>` computes the same from a capture's first half second.
 
 ## Size
 
