@@ -32,9 +32,11 @@ import Foundation
 // than the kernel, is taken for light and evened: the same is true of Shading.swift.
 //
 // Measured on fourteen flattened test pages with a Python copy of these steps
-// (tools/crease_shadows): crumpled paper's white, 183–254 before, came to 219–245;
-// print kept its depth against the paper; the grey steps kept their order. It is off by
-// default until it has been run in the app on real scans: see tools/crease_shadows/README.md.
+// (tools/crease_shadows): on the ten crumpled ones the dark end of the paper's white
+// (its 5th percentile) rose from 183–216 to 200–226 and the bright end came down from
+// 249–254 to 244–245; print kept its depth against the paper; the grey steps kept their
+// order. It is off by default until it has been run in the app on real scans: see
+// tools/crease_shadows/README.md.
 //
 // Nothing here knows what is printed on the page.
 
