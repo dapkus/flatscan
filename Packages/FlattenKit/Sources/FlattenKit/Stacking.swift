@@ -118,65 +118,58 @@ public func buildHeightField(frames: [[Vec3]], grid: GridSpec,
             fill[c] = k + 1
         }
     }
-    var count = [Int](repeating: 0, count: nc), sigma = [Double](repeating: 0, count: nc)
-    var h = [Double](repeating: .nan, count: nc), x = h, y = h
-    // Each cell alone: the cells run in bands at once (Flatten.swift).
-    count.withUnsafeMutableBufferPointer { outCount in
-    h.withUnsafeMutableBufferPointer { outH in
-    x.withUnsafeMutableBufferPointer { outX in
-    y.withUnsafeMutableBufferPointer { outY in
-    sigma.withUnsafeMutableBufferPointer { outSigma in
-        concurrentBands(nc, minBand: 256) { cells in
-            var scratch: [Float] = []
-            for c in cells {
-                let a = start[c], b = start[c + 1]
-                let m = b - a
-                if m == 0 { continue }
-                var lo = -Float.infinity, hi = Float.infinity
-                switch options.combine {
-                case .mean:
-                    break
-                case .median:
-                    scratch.removeAll(keepingCapacity: true)
-                    scratch.append(contentsOf: sh[a..<b])
-                    scratch.sort()
-                    let med = m % 2 == 1 ? scratch[m / 2] : 0.5 * (scratch[m / 2 - 1] + scratch[m / 2])
-                    // Average the middle half around the median: robust, less grainy than the
-                    // bare median.
-                    if m >= 4 { lo = scratch[m / 4]; hi = scratch[m - 1 - m / 4] } else { lo = med; hi = med }
-                case .sigmaClippedMean:
-                    if m >= 4 {
-                        for _ in 0..<2 {
-                            var s = 0.0, ss = 0.0
-                            var k = 0
-                            for i in a..<b where sh[i] >= lo && sh[i] <= hi {
-                                let v = Double(sh[i]); s += v; ss += v * v; k += 1
-                            }
-                            if k < 3 { break }
-                            let mean = s / Double(k)
-                            let sd = max(0, ss / Double(k) - mean * mean).squareRoot()
-                            lo = Float(mean - options.clipSigma * sd)
-                            hi = Float(mean + options.clipSigma * sd)
-                        }
+    var hf = HeightField(grid: grid, count: [Int](repeating: 0, count: nc),
+                         h: [Double](repeating: .nan, count: nc),
+                         x: [Double](repeating: .nan, count: nc),
+                         y: [Double](repeating: .nan, count: nc),
+                         sigma: [Double](repeating: 0, count: nc))
+    var scratch: [Float] = []
+    for c in 0..<nc {
+        let a = start[c], b = start[c + 1]
+        let m = b - a
+        if m == 0 { continue }
+        var lo = -Float.infinity, hi = Float.infinity
+        switch options.combine {
+        case .mean:
+            break
+        case .median:
+            scratch.removeAll(keepingCapacity: true)
+            scratch.append(contentsOf: sh[a..<b])
+            scratch.sort()
+            let med = m % 2 == 1 ? scratch[m / 2] : 0.5 * (scratch[m / 2 - 1] + scratch[m / 2])
+            // Average the middle half around the median: robust, less grainy than the
+            // bare median.
+            if m >= 4 { lo = scratch[m / 4]; hi = scratch[m - 1 - m / 4] } else { lo = med; hi = med }
+        case .sigmaClippedMean:
+            if m >= 4 {
+                for _ in 0..<2 {
+                    var s = 0.0, ss = 0.0
+                    var k = 0
+                    for i in a..<b where sh[i] >= lo && sh[i] <= hi {
+                        let v = Double(sh[i]); s += v; ss += v * v; k += 1
                     }
+                    if k < 3 { break }
+                    let mean = s / Double(k)
+                    let sd = max(0, ss / Double(k) - mean * mean).squareRoot()
+                    lo = Float(mean - options.clipSigma * sd)
+                    hi = Float(mean + options.clipSigma * sd)
                 }
-                var s = 0.0, ss = 0.0, mx = 0.0, my = 0.0
-                var k = 0
-                for i in a..<b where sh[i] >= lo && sh[i] <= hi {
-                    let v = Double(sh[i])
-                    s += v; ss += v * v; mx += Double(sx[i]); my += Double(sy[i]); k += 1
-                }
-                if k == 0 { continue }
-                let mean = s / Double(k)
-                outCount[c] = k
-                outH[c] = mean
-                outX[c] = mx / Double(k)
-                outY[c] = my / Double(k)
-                outSigma[c] = k >= 2 ? (max(0, ss / Double(k) - mean * mean) * Double(k) / Double(k - 1)).squareRoot() : 0
             }
         }
-    } } } } }
-    let hf = HeightField(grid: grid, count: count, h: h, x: x, y: y, sigma: sigma)
+        var s = 0.0, ss = 0.0, mx = 0.0, my = 0.0
+        var k = 0
+        for i in a..<b where sh[i] >= lo && sh[i] <= hi {
+            let v = Double(sh[i])
+            s += v; ss += v * v; mx += Double(sx[i]); my += Double(sy[i]); k += 1
+        }
+        if k == 0 { continue }
+        let mean = s / Double(k)
+        hf.count[c] = k
+        hf.h[c] = mean
+        hf.x[c] = mx / Double(k)
+        hf.y[c] = my / Double(k)
+        hf.sigma[c] = k >= 2 ? (max(0, ss / Double(k) - mean * mean) * Double(k) / Double(k - 1)).squareRoot() : 0
+    }
     return hf
 }
 
@@ -321,105 +314,93 @@ public func fineAlign(frames: [[Vec3]], grid: GridSpec, stack: StackOptions = St
     for _ in 0..<options.iterations {
         let surf = SmoothSurface(buildHeightField(frames: cur, grid: grid, options: stack),
                                  radius: options.smoothingRadius)
-        // Each frame's correction is worked out alone, against the same surface: the
-        // frames run in bands at once (Flatten.swift).
-        let now = cur
-        corr.withUnsafeMutableBufferPointer { corr in
-            concurrentBands(frames.count, minBand: 1) { band in
-                for f in band {
-                    let pts = now[f]
-                    // Robust scale of this frame's residuals.
-                    var absr: [Double] = []
-                    var i = 0
-                    let scaleStep = max(step, pts.count / 4000)
-                    while i < pts.count {
-                        let q = pts[i]
-                        if let sm = surf.sample(x: q.x, y: q.y) {
-                            absr.append(abs(q.z - sm.h) / (1 + sm.gx * sm.gx + sm.gy * sm.gy).squareRoot())
-                        }
-                        i += scaleStep
-                    }
-                    guard absr.count >= 50 else { continue }
-                    let sigma = max(1e-6, 1.4826 * median(absr))
-                    let clip = options.huberK * sigma
-                    var a = [Double](repeating: 0, count: 36)
-                    var g = [Double](repeating: 0, count: 6)
-                    var used = 0
-                    i = 0
-                    while i < pts.count {
-                        let q = pts[i]
-                        i += step
-                        guard let sm = surf.sample(x: q.x, y: q.y) else { continue }
-                        let inv = 1 / (1 + sm.gx * sm.gx + sm.gy * sm.gy).squareRoot()
-                        let m = Vec3(-sm.gx * inv, -sm.gy * inv, inv)
-                        let e = (q.z - sm.h) * inv
-                        let w = abs(e) <= clip ? 1.0 : clip / abs(e)
-                        let lever = (q - pivot).cross(m)
-                        let j0 = lever.x, j1 = lever.y, j2 = lever.z, j3 = m.x, j4 = m.y, j5 = m.z
-                        let we = w * e
-                        g[0] -= j0 * we; g[1] -= j1 * we; g[2] -= j2 * we
-                        g[3] -= j3 * we; g[4] -= j4 * we; g[5] -= j5 * we
-                        a[0] += w * j0 * j0; a[1] += w * j0 * j1; a[2] += w * j0 * j2
-                        a[3] += w * j0 * j3; a[4] += w * j0 * j4; a[5] += w * j0 * j5
-                        a[7] += w * j1 * j1; a[8] += w * j1 * j2; a[9] += w * j1 * j3
-                        a[10] += w * j1 * j4; a[11] += w * j1 * j5
-                        a[14] += w * j2 * j2; a[15] += w * j2 * j3; a[16] += w * j2 * j4; a[17] += w * j2 * j5
-                        a[21] += w * j3 * j3; a[22] += w * j3 * j4; a[23] += w * j3 * j5
-                        a[28] += w * j4 * j4; a[29] += w * j4 * j5
-                        a[35] += w * j5 * j5
-                        used += 1
-                    }
-                    guard used >= 50 else { continue }
-                    for r in 0..<6 { for c in r..<6 { a[c * 6 + r] = a[r * 6 + c] } }
-                    // Work in units where a rotation is measured by the movement it causes at
-                    // the page edge, so rotations and translations can be compared.
-                    let unit = [1 / reach, 1 / reach, 1 / reach, 1.0, 1.0, 1.0]
-                    let s2 = 1 / (sigma * sigma)
-                    for r in 0..<6 {
-                        for c in 0..<6 { a[r * 6 + c] *= s2 * unit[r] * unit[c] }
-                        g[r] *= s2 * unit[r]
-                    }
-                    // Depth says nothing about some motions (sliding a flat panel in its own
-                    // plane, sliding along a crease). In those directions the equations hold
-                    // only noise, and solving them would shuffle frames about at random. Keep
-                    // the directions that at least `minObservability` of a fully seen
-                    // translation's information supports; leave the rest alone.
-                    let eig = symmetricEigen(a, n: 6)
-                    let floor = options.minObservability * Double(used) * s2
-                    let basis = (0..<6).filter { eig.values[$0] >= floor }.map { eig.vectors[$0] }
-                    let kdim = basis.count
-                    if kdim == 0 { continue }
-                    // Prior on the total correction, in the same units.
-                    let rv = corr[f].rotation, tv = corr[f].translation
-                    let total = [rv.x * reach, rv.y * reach, rv.z * reach, tv.x, tv.y, tv.z]
-                    for k in 0..<6 {
-                        let prec = k < 3 ? pr / (reach * reach) : pt
-                        a[k * 6 + k] += prec
-                        g[k] -= prec * total[k]
-                    }
-                    var ra = [Double](repeating: 0, count: kdim * kdim)
-                    var rg = [Double](repeating: 0, count: kdim)
-                    for i in 0..<kdim {
-                        var av = [Double](repeating: 0, count: 6)
-                        for r in 0..<6 { for c in 0..<6 { av[r] += a[r * 6 + c] * basis[i][c] } }
-                        for j in 0..<kdim { for r in 0..<6 { ra[j * kdim + i] += basis[j][r] * av[r] } }
-                        for r in 0..<6 { rg[i] += basis[i][r] * g[r] }
-                    }
-                    guard let y = solveLinearSystem(ra, rg, n: kdim) else { continue }
-                    var d = [Double](repeating: 0, count: 6)
-                    for i in 0..<kdim { for r in 0..<6 { d[r] += basis[i][r] * y[i] } }
-                    for r in 0..<6 { d[r] *= unit[r] }
-                    corr[f].rotation += Vec3(d[0], d[1], d[2])
-                    corr[f].translation += Vec3(d[3], d[4], d[5])
+        for f in 0..<frames.count {
+            let pts = cur[f]
+            // Robust scale of this frame's residuals.
+            var absr: [Double] = []
+            var i = 0
+            let scaleStep = max(step, pts.count / 4000)
+            while i < pts.count {
+                let q = pts[i]
+                if let sm = surf.sample(x: q.x, y: q.y) {
+                    absr.append(abs(q.z - sm.h) / (1 + sm.gx * sm.gx + sm.gy * sm.gy).squareRoot())
                 }
+                i += scaleStep
             }
-        }
-        let done = corr
-        cur.withUnsafeMutableBufferPointer { cur in
-            concurrentBands(frames.count, minBand: 1) { band in
-                for f in band { cur[f] = done[f].apply(frames[f], pivot: pivot) }
+            guard absr.count >= 50 else { continue }
+            let sigma = max(1e-6, 1.4826 * median(absr))
+            let clip = options.huberK * sigma
+            var a = [Double](repeating: 0, count: 36)
+            var g = [Double](repeating: 0, count: 6)
+            var used = 0
+            i = 0
+            while i < pts.count {
+                let q = pts[i]
+                i += step
+                guard let sm = surf.sample(x: q.x, y: q.y) else { continue }
+                let inv = 1 / (1 + sm.gx * sm.gx + sm.gy * sm.gy).squareRoot()
+                let m = Vec3(-sm.gx * inv, -sm.gy * inv, inv)
+                let e = (q.z - sm.h) * inv
+                let w = abs(e) <= clip ? 1.0 : clip / abs(e)
+                let lever = (q - pivot).cross(m)
+                let j0 = lever.x, j1 = lever.y, j2 = lever.z, j3 = m.x, j4 = m.y, j5 = m.z
+                let we = w * e
+                g[0] -= j0 * we; g[1] -= j1 * we; g[2] -= j2 * we
+                g[3] -= j3 * we; g[4] -= j4 * we; g[5] -= j5 * we
+                a[0] += w * j0 * j0; a[1] += w * j0 * j1; a[2] += w * j0 * j2
+                a[3] += w * j0 * j3; a[4] += w * j0 * j4; a[5] += w * j0 * j5
+                a[7] += w * j1 * j1; a[8] += w * j1 * j2; a[9] += w * j1 * j3
+                a[10] += w * j1 * j4; a[11] += w * j1 * j5
+                a[14] += w * j2 * j2; a[15] += w * j2 * j3; a[16] += w * j2 * j4; a[17] += w * j2 * j5
+                a[21] += w * j3 * j3; a[22] += w * j3 * j4; a[23] += w * j3 * j5
+                a[28] += w * j4 * j4; a[29] += w * j4 * j5
+                a[35] += w * j5 * j5
+                used += 1
             }
+            guard used >= 50 else { continue }
+            for r in 0..<6 { for c in r..<6 { a[c * 6 + r] = a[r * 6 + c] } }
+            // Work in units where a rotation is measured by the movement it causes at
+            // the page edge, so rotations and translations can be compared.
+            let unit = [1 / reach, 1 / reach, 1 / reach, 1.0, 1.0, 1.0]
+            let s2 = 1 / (sigma * sigma)
+            for r in 0..<6 {
+                for c in 0..<6 { a[r * 6 + c] *= s2 * unit[r] * unit[c] }
+                g[r] *= s2 * unit[r]
+            }
+            // Depth says nothing about some motions (sliding a flat panel in its own
+            // plane, sliding along a crease). In those directions the equations hold
+            // only noise, and solving them would shuffle frames about at random. Keep
+            // the directions that at least `minObservability` of a fully seen
+            // translation's information supports; leave the rest alone.
+            let eig = symmetricEigen(a, n: 6)
+            let floor = options.minObservability * Double(used) * s2
+            let basis = (0..<6).filter { eig.values[$0] >= floor }.map { eig.vectors[$0] }
+            let kdim = basis.count
+            if kdim == 0 { continue }
+            // Prior on the total correction, in the same units.
+            let rv = corr[f].rotation, tv = corr[f].translation
+            let total = [rv.x * reach, rv.y * reach, rv.z * reach, tv.x, tv.y, tv.z]
+            for k in 0..<6 {
+                let prec = k < 3 ? pr / (reach * reach) : pt
+                a[k * 6 + k] += prec
+                g[k] -= prec * total[k]
+            }
+            var ra = [Double](repeating: 0, count: kdim * kdim)
+            var rg = [Double](repeating: 0, count: kdim)
+            for i in 0..<kdim {
+                var av = [Double](repeating: 0, count: 6)
+                for r in 0..<6 { for c in 0..<6 { av[r] += a[r * 6 + c] * basis[i][c] } }
+                for j in 0..<kdim { for r in 0..<6 { ra[j * kdim + i] += basis[j][r] * av[r] } }
+                for r in 0..<6 { rg[i] += basis[i][r] * g[r] }
+            }
+            guard let y = solveLinearSystem(ra, rg, n: kdim) else { continue }
+            var d = [Double](repeating: 0, count: 6)
+            for i in 0..<kdim { for r in 0..<6 { d[r] += basis[i][r] * y[i] } }
+            for r in 0..<6 { d[r] *= unit[r] }
+            corr[f].rotation += Vec3(d[0], d[1], d[2])
+            corr[f].translation += Vec3(d[3], d[4], d[5])
         }
+        for f in 0..<frames.count { cur[f] = corr[f].apply(frames[f], pivot: pivot) }
     }
     return FineAlignResult(corrections: corr, pivot: pivot, frames: cur)
 }
