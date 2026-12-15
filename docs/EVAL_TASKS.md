@@ -35,14 +35,15 @@ Use Manual mode, 28–30 cm, sharing on.
 15. **Text tab.** On a letter and on a receipt, open Text and switch from Lines to Layout and Markdown. Do they read sensibly (paragraphs whole, table columns lined up, nothing missing or run together)?
 16. **Nothing pops up while scanning.** In Scan mode with "Start by itself" on, scan three pages in a row without pausing. Does anything pop up or cover the camera between pages? While they process, is there a small "N processing" under Documents, and does the camera view and the record button stay put? Then scan one bad page (a corner off the photo): does a dot with "1 to check" appear by Documents (red for a clear fault, else amber), and does tapping it open that page with the reason and "Scan again"? Do the same once in Manual mode: does the result stay away until you open it from Captures, and does the same caption ("N processing", then a dot with "N to check" for a bad capture) show under Captures and open the list when tapped?
 17. **Page looks.** Open a document with a letter, a receipt (a faded one if you have it), a page with pencil or a light stamp, a page with a highlighted line, and a page with a photo or colour chart. Under Look, try Clean, Grey and B&W in turn. Is any faint mark (pencil, stamp, faded print, highlighter) weaker or gone compared with Original? Is the paper white with no grey patches or blotches? In B&W, is the text crisp and black, does the highlighted text still read, and does the photo stay a grey picture rather than black blobs? Then set one page alone to another look (the look button under the page): do its thumbnail, the PDF and the JPEGs follow it? Set Original again: is the page exactly as before? Nothing should pop up while you scan.
+18. **Move closer, then the scan.** With "Start by itself" on, start beyond 35 cm so it says "Move closer", and come in at an ordinary pace. Does the scan start only once you have stopped, and does it never end with "Move back a little" still showing? If you go too close on purpose and stay there, does it run to the time limit and say the phone was too close? On a wide page (an opened booklet), do "Move closer" and "Move back a little" still take turns?
 
 ## C. Does it feel right? (your judgment; no right answer)
 
-18. **Scan cues.** "Move back a little", "Move closer", "Focusing…": helpful, or nagging? Does any cue stay up when the page is plainly fine?
-19. **Speed.** Does a scan end as soon as you expect? Is there any wait you notice between pages?
-20. **Looks.** Pick three finished pages. Does each look like a flat clean sheet? What bothers you first?
+19. **Scan cues.** "Move back a little", "Move closer", "Focusing…": helpful, or nagging? Does any cue stay up when the page is plainly fine?
+20. **Speed.** Does a scan end as soon as you expect? Is there any wait you notice between pages?
+21. **Looks.** Pick three finished pages. Does each look like a flat clean sheet? What bothers you first?
 
 ## D. One-off measurements
 
-21. Measure the printed 150 mm bar on your sheets with the ruler (the 200 mm bar read 190.8).
-22. Enter the bar readings on the Test sheets screen.
+22. Measure the printed 150 mm bar on your sheets with the ruler (the 200 mm bar read 190.8).
+23. Enter the bar readings on the Test sheets screen.

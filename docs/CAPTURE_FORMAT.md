@@ -171,10 +171,11 @@ The app also writes these. Readers may use them but must not need them.
   (page in view, phone moving too fast) and `pagePhotoSeconds` (when a sharp
   photo taken with the whole page in view was first in hand; from then on
   the scan ends as soon as the other checks and the minimum time are met,
-  whatever the hand does).
+  whatever the hand does, unless "Move back a little" stands).
   `missing` may hold "hold": every check was met at the end, but no sharp
   photo was taken while the whole page was in view; or "focus", beside
-  "steady": the phone was still but no photo measured sharp. `sharpnessMethod`; `focusWaitSeconds` (time
+  "steady": the phone was still but no photo measured sharp; or "near" (from
+  2026-12-15): the scan ended, not good, with "Move back a little" standing. `sharpnessMethod`; `focusWaitSeconds` (time
   the ring waited for the lens); `liveEdgeWidthBest` and
   `liveEdgeWidthMedian` (the video picture's edge width, video pixels);
   `pagePixelsPerMM` (photo pixels to the millimeter of paper, from focal
