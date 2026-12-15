@@ -28,8 +28,10 @@ lands and move finished stories to HISTORY.md.
 - A free Apple account is enough for signing. The app expires after 7 days;
   reinstall it.
 
-The simulator cannot scan: it has no camera and no depth sensor. It can show
-the screens; see [Screens in the simulator](#screens-in-the-simulator).
+The simulator has no camera and no depth sensor. It can show the screens,
+and in a Debug build it can play a made-up scanning session through the
+app's own scan code; see [Screens in the simulator](#screens-in-the-simulator)
+and [Simulated captures](#simulated-captures).
 
 ## Build and run the capture app
 
@@ -95,6 +97,53 @@ where the camera picture goes (`#if targetEnvironment(simulator)`). The launch
 argument `-uiScreens`, read only in Debug simulator builds
 (`UIScreensSample.swift`), gives it a made-up two-page document with a drawn
 page and invented text. Nothing of this is built for a phone.
+
+## Simulated captures
+
+In a Debug build in the simulator, the launch argument `-simCapture <script>`
+plays a made-up scanning session in place of the camera: a table with a
+drawn page on it (white paper, dark bars for lines of print, a layout of its
+own for each page), a depth map of the table, the camera's pose, and photos
+on request. The frames go through the recorder's own code from the moment
+they arrive, as ARKit's do: the page finder (Vision), "Start by itself", the
+scan rules, the photos, capture writing and flattening. Only the source
+differs (`FrameSource.swift`: `SourceFrame`, `SourceStill`).
+
+Scripts (FlattenKit `SimCapture.swift`, `SimScript`):
+
+- `two-pages`: the camera over the empty table, then over page 1 and held
+  still; once a scan has ended, held 5 s more; the page turned in place to
+  page 2; held. The UI test uses this one.
+- `hand-over`: page 1 scanned, then a hand passes over it. No second scan
+  should start.
+- `swing-away`: page 1 scanned, the camera swung away for 2 s and back. The
+  same page is scanned again.
+
+To run one by hand: in Xcode, edit the FlatScanCapture scheme, add
+`-simCapture two-pages` under Run, Arguments, and run on an iPhone simulator.
+It sets Scan mode and "Start by itself" on, and closes any open document.
+
+CI's App screens job runs `SimCaptureUITests`: it reads the instruction and
+the strip about twice a second, checks the cues, that each scan starts by
+itself and the second only after the page is turned, that both pages are
+flattened, and that the document opens from Documents and Save PDF… opens
+the picker. Its screenshots are named `sim-NN-…`; what the screen said,
+moment by moment, is printed in the job's log (`sim-log`).
+
+To add a script: add a `SimScript` in `SimCapture.swift` (a list of
+`SimSegment`s: a name, a duration, where the camera goes, which page lies on
+the table, a hand, and `untilScans` to hold a moment until the app has
+finished that many scans) and list it in `SimScript.all`. `SimCaptureTests`
+plays each script through `ScanIdle` on Linux, with the outline taken from
+the truth; add a check there for what the script should do.
+
+What it cannot show. The depth is a clean plane with a millimetre of noise,
+far cleaner than LiDAR; the picture is drawn without blur, glare, shadow or
+lens; the page is flat; photos are 1920 × 1440, not 4032 × 3024; the
+simulator's Vision is not the phone's. It tests the flow and the rules, not
+flattening quality or what a phone's sensors do. The player is compiled only
+for Debug simulator builds (`#if DEBUG && targetEnvironment(simulator)`): a
+phone, and TestFlight, have no way to fake a scan.
 
 ## The release train
 

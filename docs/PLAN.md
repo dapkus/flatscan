@@ -348,6 +348,12 @@ beyond that only the owner's phone checks it. The plan:
   three seconds before the tap. Once new captures carry it, replay them
   exactly (decode the trace, feed `ScanTrace.reading` rows) instead of from
   hand-made traces.
+- [x] Simulated captures: in a Debug simulator build, `-simCapture <script>`
+  plays a made-up session (camera, depth, pose, photos) through the
+  recorder's own code, and CI's App screens job runs a two-page session end
+  to end: cues, starts by itself, the page turned, flattening, Documents,
+  Save PDF ([DEVELOPING.md](DEVELOPING.md#simulated-captures)). Done
+  2026-12-15. It cannot judge flattening quality or the phone's sensors.
 - [x] Check the screens in the simulator at normal and large text sizes.
   Done 2026-12-15: CI's App screens job saves a screenshot of each screen at
   both sizes and checks the key buttons stay one line

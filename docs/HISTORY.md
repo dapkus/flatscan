@@ -1520,3 +1520,31 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   looking and no page found, it now says "Point at the page" (or "Show the
   whole page" when something flat fills the view at a sane distance); the
   distance cues wait for a page.
+
+## 2026-12-15: simulated captures
+
+- **Why.** The scan flow (point, cue, start by itself, the page in the
+  strip, turn the page, the next scan) could only be checked on the owner's
+  phone. The simulator tour showed a seeded document; the recorder had no
+  frames there.
+- **What.** The recorder now reads frames and photos as `SourceFrame` and
+  `SourceStill` (`FrameSource.swift`), from ARKit on a phone, or in a Debug
+  simulator build from a player (`SimCapturePlayer.swift`, launch argument
+  `-simCapture <script>`). Everything after the frame arrives is the same
+  code. On a phone the values read are the same ones as before, taken from
+  the same ARFrame fields.
+- **The scene** (FlattenKit `SimCapture.swift`): a page drawn in code on a
+  dark table, a depth map of the table plane with about a millimetre of
+  noise, the camera's pose with a small tremor, and scripted moments (away,
+  coming closer, held still, page turned in place, a hand, swung away and
+  back). Each script is played through `ScanIdle` on Linux
+  (`SimCaptureTests`); `two-pages` runs whole in CI's App screens job
+  (`SimCaptureUITests`).
+- **Limits.** Synthetic depth is far cleaner than LiDAR, the picture has no
+  blur, glare or shadow, the page is flat, and photos are 1920 × 1440. It
+  tests the flow and the rules, not flattening quality.
+- **Not done.** Replaying a recorded `scan.trace` through the player: the
+  trace holds the rules' readings, not pictures, and `ScanReplayTests`
+  already replays those through the rules.
+- No version bump: nothing on a phone changes.
+

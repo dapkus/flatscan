@@ -9,6 +9,11 @@
 // session runs the video format ARKit recommends for high-resolution frames
 // and each still's size is written as the buffer's own. Each is measured for
 // sharpness on a side queue before the burst sees it.
+//
+// Frames and photos are read as SourceFrame and SourceStill (FrameSource.swift).
+// On a phone they come from the ARSession. In a debug build in the simulator,
+// launched with -simCapture, a player makes them up instead
+// (SimCapturePlayer.swift) and hands them to the same code.
 
 import ARKit
 import AVFoundation
@@ -85,6 +90,13 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     /// Measures how crumpled the sheet looks on a few frames of each burst.
     /// Safe from any thread; recorded only.
     private let sheetWatch = SheetWatch()
+    /// Where photos come from: the ARSession, or the simulated-capture player.
+    /// Set on the main thread before the session runs.
+    private var stillSource: StillSource!
+    #if DEBUG && targetEnvironment(simulator)
+    /// The simulated session, when the app was launched with -simCapture.
+    private var simPlayer: SimCapturePlayer?
+    #endif
     /// Photos are measured here, off the delegate queue.
     private let measureQueue = DispatchQueue(label: "com.flatscan.capture.stillmeasure", qos: .userInitiated)
     /// The camera ARKit runs, for the lens's state. Set once per run.
@@ -164,6 +176,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         super.init()
         session.delegate = self
         session.delegateQueue = queue
+        stillSource = ARKitStillSource(session: session)
     }
 
     // MARK: Session control
@@ -172,7 +185,11 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     func start(smoothedDepth: Bool) {
         #if targetEnvironment(simulator)
         // No camera in the simulator: no session is run. The screen shows a
-        // placeholder (ContentView.preview).
+        // placeholder (ContentView.preview), or with -simCapture the
+        // simulated session's pictures.
+        #if DEBUG
+        startSimulated()
+        #endif
         return
         #else
         smoothedOnMain = smoothedDepth
@@ -185,6 +202,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     func stop() {
         runningOnMain = false
         session.pause()
+        #if DEBUG && targetEnvironment(simulator)
+        simPlayer?.pause()
+        #endif
         queue.async {
             self.running = false
             if let burst = self.burst {
@@ -344,6 +364,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             DispatchQueue.main.async { onScanEnded?(endedBy, endsItself, missing) }
             // The same page is not scanned again by itself.
             idle.scanEnded()
+            #if DEBUG && targetEnvironment(simulator)
+            simPlayer?.scanEnded()
+            #endif
             // Let the live reading show again at once.
             lastScanPublish = 0
         }
@@ -358,21 +381,20 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         let corners = pageFinder.current(at: time).reading?.imageCorners ?? []
         let lensPosition = cameraDevice.map { Double($0.lensPosition) }
         let measureQueue = self.measureQueue
-        session.captureHighResolutionFrame { [weak self] frame, error in
+        stillSource.captureStill { [weak self] still, error in
             guard let self else { return }
             var payload: StillPayload?
-            if let frame {
-                let camera = frame.camera
+            if let still {
                 payload = StillPayload(
-                    pixelBuffer: frame.capturedImage,
-                    timestamp: frame.timestamp,
-                    intrinsics: camera.intrinsics,
-                    imageResolution: camera.imageResolution,
-                    transform: camera.transform,
-                    trackingState: Self.trackingName(camera.trackingState).state,
-                    exposureDuration: camera.exposureDuration,
-                    iso: Self.isoSpeed(frame.exifData),
-                    exposureOffset: Double(camera.exposureOffset),
+                    pixelBuffer: still.pixelBuffer,
+                    timestamp: still.timestamp,
+                    intrinsics: still.intrinsics,
+                    imageResolution: still.imageResolution,
+                    transform: still.transform,
+                    trackingState: still.trackingState,
+                    exposureDuration: still.exposureDuration,
+                    iso: still.iso,
+                    exposureOffset: still.exposureOffset,
                     lensPosition: lensPosition,
                     sharpness: nil)
             }
@@ -515,19 +537,19 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     /// The scan is about to end as `endedBy` ("good", or "fixedBurst"). If it asked
     /// for a sweep and one can begin, it begins and the scan goes on recording.
     /// Returns whether it began. Delegate queue.
-    private func beginSweepIfAsked(_ burst: Burst, frame: ARFrame, endedBy: String) -> Bool {
+    private func beginSweepIfAsked(_ burst: Burst, frame: SourceFrame, endedBy: String) -> Bool {
         guard burst.sweepAsked, burst.sweep == nil, burst.sweepRecord == nil else { return false }
         guard let judge = burst.judge, judge.hasSharpPhoto, let anchor = judge.bestStillIndex,
               let anchorPose = burst.stillPoses[anchor] else {
             burst.sweepRecord = SweepGuide.notStartedRecord("noPhoto")
             return false
         }
-        guard case .normal = frame.camera.trackingState else {
+        guard frame.tracking.state == "normal" else {
             burst.sweepRecord = SweepGuide.notStartedRecord("tracking")
             return false
         }
         let run = SweepRun(startTime: frame.timestamp, anchorIndex: anchor, anchorTransform: anchorPose,
-                           cameraTransform: frame.camera.transform, depth: burst.lastDepth,
+                           cameraTransform: frame.transform, depth: burst.lastDepth,
                            imageCorners: judge.pageImageCorners, verdict: sheetWatch.record()?.verdict,
                            turned: burst.sweepTurned)
         burst.sweep = run
@@ -540,11 +562,11 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     }
 
     /// One video frame of a running sweep. Delegate queue.
-    private func updateSweep(_ burst: Burst, _ sweep: SweepRun, frame: ARFrame, trackingNormal: Bool) {
-        let step = sweep.update(time: frame.timestamp, transform: frame.camera.transform,
+    private func updateSweep(_ burst: Burst, _ sweep: SweepRun, frame: SourceFrame, trackingNormal: Bool) {
+        let step = sweep.update(time: frame.timestamp, transform: frame.transform,
                                 trackingNormal: trackingNormal, endRequested: burst.endRequestedByUser)
         if let end = step.end {
-            endSweep(burst, end, closingFrom: trackingNormal ? frame.camera.transform : nil)
+            endSweep(burst, end, closingFrom: trackingNormal ? frame.transform : nil)
             return
         }
         if step.wantStill, !burst.stillInFlight {
@@ -595,29 +617,30 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     // MARK: ARSessionDelegate
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
-        let depthData = useSmoothedDepth ? frame.smoothedSceneDepth : frame.sceneDepth
-        let tracking = Self.trackingName(frame.camera.trackingState)
+        receive(SourceFrame(frame, smoothedDepth: useSmoothedDepth))
+    }
+
+    /// One camera frame, from ARKit or the simulated session. Delegate queue.
+    private func receive(_ frame: SourceFrame) {
+        let tracking = frame.tracking
 
         if frame.timestamp - lastStatusTime >= 0.2 || frame.timestamp < lastStatusTime {
             lastStatusTime = frame.timestamp
             var size: String?
             var center: Float?
-            if let map = depthData?.depthMap {
+            if let map = frame.depthMap {
                 size = "\(CVPixelBufferGetWidth(map))x\(CVPixelBufferGetHeight(map))"
                 center = PixelBufferTools.centerDepthMeters(map)
             }
             publishStatus(tracking: tracking.display, depthSize: size, center: center)
         }
 
-        motionTracker.update(timestamp: frame.timestamp, transform: frame.camera.transform)
+        motionTracker.update(timestamp: frame.timestamp, transform: frame.transform)
 
         // The page's outline, a few times a second. Only the pixel buffer is
         // handed on, and only when the finder is free.
         if pageFinder.wantsFrame(at: frame.timestamp) {
-            // The camera view is upright and 3:4, the shape of the picture
-            // turned upright, so nothing is cropped.
-            let toView = frame.displayTransform(for: .portrait, viewportSize: CGSize(width: 3, height: 4))
-            pageFinder.submit(frame.capturedImage, timestamp: frame.timestamp, toView: toView)
+            pageFinder.submit(frame.capturedImage, timestamp: frame.timestamp, toView: frame.toView())
         }
 
         // The live picture's sharpness, about five times a second, on its own
@@ -640,7 +663,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             idleFrameCount += 1
             if self.burst == nil, idleFrameCount % 6 == 0 {
                 let page = pageFinder.current(at: frame.timestamp)
-                let reading = makeReading(frame: frame, depthData: depthData,
+                let reading = makeReading(frame: frame,
                                           trackingNormal: tracking.state == "normal", outline: page.reading)
                 // The cue, and whether to start by itself (ScanIdle: "Move closer"
                 // for the page's pixels stands only so long, the two distance cues
@@ -666,14 +689,14 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             requestStill(for: burst, at: start)
         }
 
-        if let depthData {
+        if let depthMap = frame.depthMap {
             var keepDepth = true
             if burst.sweep != nil {
                 burst.sweepFrames += 1
                 keepDepth = burst.sweepFrames % Self.sweepFrameStride == 1
             }
             if keepDepth {
-                record(frame: frame, depthData: depthData, tracking: tracking, into: burst)
+                record(frame: frame, depthMap: depthMap, tracking: tracking, into: burst)
             }
         }
 
@@ -684,12 +707,12 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         }
 
         if let judge = burst.judge {
-            burst.videoWidth = Int(frame.camera.imageResolution.width.rounded())
+            burst.videoWidth = Int(frame.imageResolution.width.rounded())
             idle.scanFrame()
             let page = pageFinder.current(at: frame.timestamp)
-            let reading = makeReading(frame: frame, depthData: depthData,
+            let reading = makeReading(frame: frame,
                                       trackingNormal: tracking.state == "normal", outline: page.reading)
-            let outcome = judge.update(reading, cameraTransform: frame.camera.transform)
+            let outcome = judge.update(reading, cameraTransform: frame.transform)
             var snapshot = outcome.snapshot
             snapshot.outline = page.outline
             publishScan(snapshot, at: frame.timestamp)
@@ -764,22 +787,21 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         }
     }
 
-    private func record(frame: ARFrame, depthData: ARDepthData,
-                        tracking: (state: String, reason: String?, display: String),
+    private func record(frame: SourceFrame, depthMap: CVPixelBuffer,
+                        tracking: TrackingNames,
                         into burst: Burst) {
-        guard let depth = PixelBufferTools.copyDepthFloat32(depthData.depthMap) else {
+        guard let depth = PixelBufferTools.copyDepthFloat32(depthMap) else {
             burst.writer.addWarning("frame at \(frame.timestamp): depth map was not DepthFloat32; skipped")
             return
         }
         var confidence: Data?
-        if let map = depthData.confidenceMap,
+        if let map = frame.confidenceMap,
            let copy = PixelBufferTools.copyUInt8(map),
            copy.width == depth.width, copy.height == depth.height {
             confidence = copy.data
         }
         let previewBuffer = PixelBufferTools.downscaledBGRA(frame.capturedImage, targetWidth: Self.previewWidth)
 
-        let camera = frame.camera
         let index = burst.nextDepthIndex
         burst.nextDepthIndex += 1
         var record = DepthFrameRecord(
@@ -787,13 +809,13 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             timestamp: frame.timestamp,
             depthWidth: depth.width,
             depthHeight: depth.height,
-            intrinsics: Geometry.rowMajor(camera.intrinsics),
-            intrinsicsReferenceWidth: Int(camera.imageResolution.width.rounded()),
-            intrinsicsReferenceHeight: Int(camera.imageResolution.height.rounded()),
-            cameraToWorld: Geometry.cameraToWorldRowMajor(arkitTransform: camera.transform),
+            intrinsics: Geometry.rowMajor(frame.intrinsics),
+            intrinsicsReferenceWidth: Int(frame.imageResolution.width.rounded()),
+            intrinsicsReferenceHeight: Int(frame.imageResolution.height.rounded()),
+            cameraToWorld: Geometry.cameraToWorldRowMajor(arkitTransform: frame.transform),
             trackingState: tracking.state)
         record.trackingStateReason = tracking.reason
-        record.exposureDuration = camera.exposureDuration
+        record.exposureDuration = frame.exposureDuration
         if burst.sweepAsked {
             burst.lastDepth = SweepDepthSample(depth: depth.data, confidence: confidence,
                                                width: depth.width, height: depth.height,
@@ -801,9 +823,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                                                referenceWidth: record.intrinsicsReferenceWidth,
                                                referenceHeight: record.intrinsicsReferenceHeight)
         }
-        if let estimate = frame.lightEstimate {
-            burst.lightIntensities.append(Double(estimate.ambientIntensity))
-            burst.lightTemperatures.append(Double(estimate.ambientColorTemperature))
+        if let intensity = frame.ambientIntensity, let temperature = frame.ambientColorTemperature {
+            burst.lightIntensities.append(intensity)
+            burst.lightTemperatures.append(temperature)
         }
 
         if let previewBuffer, sheetWatch.wantsFrame(at: frame.timestamp) {
@@ -856,20 +878,20 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
 
     /// Delegate queue. Samples the frame's depth and brightness; a few thousand
     /// pixels in all.
-    private func makeReading(frame: ARFrame, depthData: ARDepthData?, trackingNormal: Bool,
+    private func makeReading(frame: SourceFrame, trackingNormal: Bool,
                              outline: OutlineReading?) -> FrameReading {
         var reading = FrameReading(
             timestamp: frame.timestamp,
             trackingNormal: trackingNormal,
-            exposure: frame.camera.exposureDuration,
-            focalVideoPixels: frame.camera.intrinsics.columns.0.x,
+            exposure: frame.exposureDuration,
+            focalVideoPixels: frame.intrinsics.columns.0.x,
             motion: motionTracker.now,
-            depth: depthData.flatMap { ScanMeasure.depth($0.depthMap, confidence: $0.confidenceMap) },
+            depth: frame.depthMap.flatMap { ScanMeasure.depth($0, confidence: frame.confidenceMap) },
             light: ScanMeasure.light(frame.capturedImage),
             outline: outline)
         // The photo's width over the video's, once a photo has shown it.
-        if photoWidth > 0, frame.camera.imageResolution.width > 0 {
-            reading.stillScale = Float(photoWidth) / Float(frame.camera.imageResolution.width)
+        if photoWidth > 0, frame.imageResolution.width > 0 {
+            reading.stillScale = Float(photoWidth) / Float(frame.imageResolution.width)
         }
         // Too near: once said, it stands until clearly beyond the limit.
         if let meters = reading.depth?.medianMeters {
@@ -883,14 +905,6 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         // Soft beside the best seen on this page, or the lens is moving.
         reading.softFocus = focus.soft || (cameraDevice?.isAdjustingFocus ?? false)
         return reading
-    }
-
-    /// ISO from an ARFrame's EXIF, if it carries one.
-    private static func isoSpeed(_ exif: [String: Any]) -> Double? {
-        if let list = exif["ISOSpeedRatings"] as? [NSNumber], let first = list.first {
-            return first.doubleValue
-        }
-        return (exif["ISOSpeedRatings"] as? NSNumber)?.doubleValue
     }
 
     /// Delegate queue. Sends a snapshot to the screen if it changed, at most
@@ -916,23 +930,35 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         let onStatus = self.onStatus
         DispatchQueue.main.async { onStatus?(status) }
     }
+}
 
-    private static func trackingName(_ state: ARCamera.TrackingState) -> (state: String, reason: String?, display: String) {
-        switch state {
-        case .normal:
-            return ("normal", nil, "normal")
-        case .notAvailable:
-            return ("notAvailable", nil, "notAvailable")
-        case .limited(let reason):
-            let name: String
-            switch reason {
-            case .initializing: name = "initializing"
-            case .excessiveMotion: name = "excessiveMotion"
-            case .insufficientFeatures: name = "insufficientFeatures"
-            case .relocalizing: name = "relocalizing"
-            @unknown default: name = "unknown"
+#if DEBUG && targetEnvironment(simulator)
+extension ARKitRecorder {
+    /// Main thread. Launched with `-simCapture <script>`: plays the simulated
+    /// session in place of the camera. Its frames go through `receive`, its
+    /// photos through `requestStill`, as ARKit's do. Stopping holds the
+    /// session where it is; starting again goes on from there.
+    fileprivate func startSimulated() {
+        if simPlayer == nil {
+            guard let player = SimCapturePlayer.fromLaunchArguments() else { return }
+            simPlayer = player
+        }
+        guard let player = simPlayer else { return }
+        queue.sync {
+            self.useSmoothedDepth = false
+            self.running = true
+            self.videoFormatDescription = "\(SimCapture.videoWidth)x\(SimCapture.videoHeight)@30 simulated"
+            self.lastError = nil
+            self.cameraDevice = nil
+        }
+        stillSource = player
+        let queue = self.queue
+        player.start { [weak self] frame, done in
+            queue.async {
+                self?.receive(frame)
+                done()
             }
-            return ("limited", name, "limited (\(name))")
         }
     }
 }
+#endif

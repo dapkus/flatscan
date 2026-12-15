@@ -496,12 +496,18 @@ struct ContentView: View {
     @ViewBuilder
     private var preview: some View {
         #if targetEnvironment(simulator)
-        // No camera in the simulator: a plain stand-in, so the screen can be seen.
+        // No camera in the simulator: a plain stand-in, so the screen can be
+        // seen, or in a Debug build the simulated session's pictures
+        // (-simCapture, SimCapturePlayer.swift).
         ZStack {
             Color(white: 0.18)
+            #if DEBUG
+            SimCameraView()
+            #else
             Text("Camera (simulator)")
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.6))
+            #endif
         }
         #else
         ARPreviewView(session: model.arkit.session, holder: model.previewHolder)
