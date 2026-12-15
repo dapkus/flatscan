@@ -173,9 +173,8 @@ public struct SheetMeshOptions {
     /// The least height that counts, meters: at the first look, and at the later ones.
     public var reliefMinHeight = 0.002
     public var reliefMoreHeight = 0.001
-    /// No point of print is believed to stand further off than this, meters: depth does
-    /// not miss more, and a larger figure is the print itself being odd.
-    public var reliefMost = 0.010
+    /// No point of print is believed to stand further off than this, meters.
+    public var reliefMost = 0.025
     /// A point of print speaks for the net this far along its line and across it, meters.
     public var reliefAlong = 0.003
     public var reliefAcross = 0.012
@@ -211,7 +210,8 @@ public struct SheetMeshOptions {
     /// The sides' height is taken this share of what they say, and no more than `sideReliefMost`, meters.
     public var sideReliefGain = 1.0
     public var sideReliefMost = 0.005
-    /// All that print and sides together may raise the net at one place, meters.
+    /// All that print and sides together may raise the net at one place, meters: depth
+    /// does not miss more than this, and a larger figure is the print itself being odd.
     public var reliefSum = 0.012
     /// Folds across the quick pass's creases (CrossFold.swift): the net starts from the
     /// quick pass's surface hinged at them, and bends freely along them.
