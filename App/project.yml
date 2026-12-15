@@ -22,12 +22,6 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: FlatScanCapture
-        excludes:
-          - "Models/*.mlpackage"
-      # The Core ML model is one file to Xcode, which compiles it to .mlmodelc.
-      - path: FlatScanCapture/Models/UVDoc_fp16.mlpackage
-        type: file
-        buildPhase: sources
     dependencies:
       - package: FlattenKit
         product: FlattenKit

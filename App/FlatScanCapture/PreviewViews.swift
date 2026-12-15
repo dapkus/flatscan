@@ -1,7 +1,6 @@
-// Live camera previews, one per mode.
+// The live camera preview.
 
 import ARKit
-import AVFoundation
 import SceneKit
 import SwiftUI
 import UIKit
@@ -34,26 +33,4 @@ struct ARPreviewView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: ARSCNView, context: Context) {}
-}
-
-final class CapturePreviewUIView: UIView {
-    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
-
-    var previewLayer: AVCaptureVideoPreviewLayer? {
-        layer as? AVCaptureVideoPreviewLayer
-    }
-}
-
-struct AVPreviewView: UIViewRepresentable {
-    let session: AVCaptureSession
-
-    func makeUIView(context: Context) -> CapturePreviewUIView {
-        let view = CapturePreviewUIView(frame: .zero)
-        view.backgroundColor = .black
-        view.previewLayer?.session = session
-        view.previewLayer?.videoGravity = .resizeAspect
-        return view
-    }
-
-    func updateUIView(_ uiView: CapturePreviewUIView, context: Context) {}
 }

@@ -138,10 +138,6 @@ not read or list them, and uploads expire after a week. A build with a key
 built in uploads nothing until the person switches on "Share my scans for
 testing". The bucket's name and keys are never in this repository.
 
-**"Iron out wrinkles" (experimental, off).** A small pretrained model, UVDoc,
-looks at the flattened picture and proposes a smoother one. Its picture is
-kept only if the page's own lines of print are measurably straighter in it.
-
 **Test sheets and scorers.** The app carries four printable sheets: a board
 of coded squares (A), an ordinary letter (B), a random speckle (C), and a
 page of small and faint print (D). Scans of them are scored off the phone:
@@ -211,9 +207,7 @@ App usage is in [App/README.md](App/README.md).
 
 Built by Pete Dapkus and Claude.
 
-The "Iron out wrinkles" option uses the UVDoc model by Floor Verhoeven,
-Tanguy Magne and Olga Sorkine-Hornung (MIT). See
-[THIRD_PARTY.md](THIRD_PARTY.md). The launch screen is drawn after Edwin
+The launch screen is drawn after Edwin
 Abbott's *Flatland* (1884).
 
 Licence: [PolyForm Strict 1.0.0](LICENSE.md). The source may be read and the app used for noncommercial purposes; it may not be distributed or changed. See [NOTICE.md](NOTICE.md), which also says whom to ask for other terms.

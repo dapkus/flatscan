@@ -731,3 +731,18 @@ four captures to 0.2 degrees.
   0.04 mm of placement on these six and nothing clear in steps. Kept: the
   option, and a test with a twisted panel that shows the fault.
 
+
+## Removed ideas
+
+- **2026-12-15: "Iron out wrinkles" (UVDoc).** The experimental switch, `Ironing.swift`,
+  the app's `Ironer.swift`, the 15.8 MB model and its licence notes are gone. It was
+  off by default and never beat our own picture by reading ("a wash"); its keep rule
+  (12 or more lines, spread under 0.6 of ours) is in the text above. Remove-only commit:
+  revert it to get the code and weights back.
+- **2026-12-15: the non-LiDAR recorder (AVFoundation).** `AVFRecorder.swift`, Manual mode's
+  "Mode" picker, its preview and its photo-count setting are gone. The owner decided the app
+  supports LiDAR phones only; the recorder was a comparison path (chosen against in
+  `PLAN.md`: ARKit). The analyser, the flattener and the app still open old captures whose
+  `capture.json` says `"source": "avfoundation"`. A device without ARKit scene depth shows a
+  plain message that a LiDAR iPhone or iPad is needed. Remove-only commit: revert it to get
+  the recorder back.
