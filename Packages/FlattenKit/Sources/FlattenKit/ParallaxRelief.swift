@@ -85,6 +85,9 @@ public struct ParallaxOptions {
     /// and by this share more (of its length, either way), or the relief is refused: a
     /// fold fit that turns the page several millimetres wider went astray, not the paper.
     public var outlineSlack = 0.005
+    /// Relief never makes the paper shorter: a refit whose unrolled sheet shrinks by more
+    /// than this share is refused too.
+    public var shrinkSlack = 0.0025
     /// Use this one of the other photos alone; for experiments.
     public var only: Int? = nil
     public var sheetRounds = 8

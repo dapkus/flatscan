@@ -868,22 +868,30 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                 // Paper does not stretch: the photos' relief may lengthen the unrolled sheet
                 // by what it adds itself (`lengthGainPercent`), and no more. A refit whose
                 // unrolled sheet grows or shrinks beyond that went astray, and is refused.
+                // The unrolled points' spread along their own two main axes, which does not
+                // turn with the fit's axes.
                 func spans(_ m: FoldModel, _ pts: [Vec3]) -> (s: Double, t: Double) {
                     let f = pts.map { m.unfold($0) }
-                    func span(_ v: [Double]) -> Double {
-                        let q = v.sorted(), n = q.count
-                        return n < 50 ? 0 : q[n * 49 / 50] - q[n / 50]
-                    }
-                    return (span(f.map(\.s)), span(f.map(\.t)))
+                    guard f.count >= 50 else { return (0, 0) }
+                    let n = Double(f.count)
+                    let ms = f.reduce(0) { $0 + $1.s } / n, mt = f.reduce(0) { $0 + $1.t } / n
+                    var a = 0.0, b = 0.0, c = 0.0
+                    for q in f { a += (q.s - ms) * (q.s - ms); b += (q.s - ms) * (q.t - mt); c += (q.t - mt) * (q.t - mt) }
+                    a /= n; b /= n; c /= n
+                    let mid = 0.5 * (a + c), r = (0.25 * (a - c) * (a - c) + b * b).squareRoot()
+                    return ((mid + r).squareRoot(), max(0, mid - r).squareRoot())
                 }
                 let was = spans(fit.model, cells.points), now = spans(again.model, movedPoints)
                 let grew = was.s > 0 && was.t > 0 ? (now.s / was.s - 1, now.t / was.t - 1) : (0, 0)
                 var adds = made.report.lengthGainPercent?.max() ?? 0
                 if parallaxOptions.maxLengthGain > 0 { adds = min(adds, parallaxOptions.maxLengthGain) }
                 let allowed = adds / 100 + options.parallax.outlineSlack
-                let said = String(format: "the unrolled sheet changes by %+.1f%% across the folds and %+.1f%% along them; the relief itself adds %.1f%%",
+                let said = String(format: "the unrolled sheet changes by %+.1f%% along its length and %+.1f%% across; the relief itself adds %.1f%%",
                                   grew.0 * 100, grew.1 * 100, adds)
-                if max(abs(grew.0), abs(grew.1)) > allowed {
+                    + String(format: " (folds fitted to %.2f mm on depth, %.2f mm on the relief)", fit.residuals.rms * 1000, again.residuals.rms * 1000)
+                // Relief only lengthens the surface; a refit that shrinks the sheet is the
+                // fold fit going astray (on a folded sheet it narrowed the page 2%).
+                if max(grew.0, grew.1) > allowed || min(grew.0, grew.1) < -options.parallax.shrinkSlack {
                     edgeLog.append("parallax: " + said + ": paper does not stretch, and the relief is refused")
                     refit = nil
                     made.report.reason = "the relief changed the page's size more than it lengthens the paper"
