@@ -75,6 +75,16 @@ public struct ParallaxOptions {
     /// limit takes real shape with it (a book's gutter loses two thirds of its depth at 0.15 %);
     /// for experiments. `ParallaxReport.lengthGainPercent` says how much longer it made it.
     public var maxLengthGain = 0.0
+    /// The same limit where the photos run because they can measure
+    /// (`FlattenOptions.reliefWhenPhotosMeasure`), percent. Paper does not stretch: on the
+    /// crumpled sweeps the whole relief drew the page 1.4% longer than its print (scale
+    /// 0.975 to 1.014 on one, 1.003 to 1.015 on another); held to 0.5% the placement gain
+    /// stays (sim 2.02 to 1.63 and 1.40 to 1.01 mm) and so does the page's size.
+    public var measuredLengthGain = 0.5
+    /// There, the unrolled sheet refitted on the relief may change by what the relief adds
+    /// and by this share more (of its length, either way), or the relief is refused: a
+    /// fold fit that turns the page several millimetres wider went astray, not the paper.
+    public var outlineSlack = 0.005
     /// Use this one of the other photos alone; for experiments.
     public var only: Int? = nil
     public var sheetRounds = 8

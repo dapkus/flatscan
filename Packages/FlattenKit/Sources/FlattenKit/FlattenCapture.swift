@@ -829,6 +829,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         }
         let world = cells.points.map { l2w.transformPoint($0) }
         var parallaxOptions = options.parallax
+        if photosMeasure, parallaxOptions.maxLengthGain <= 0 { parallaxOptions.maxLengthGain = parallaxOptions.measuredLengthGain }
         if cuspHeightsOnly { parallaxOptions.minBaseline = max(parallaxOptions.minBaseline, parallaxOptions.witnessBaseline) }
         var made = parallaxRelief(reference: ParallaxView(gray: GrayImage(image, factor: f), k: k.binned(f), worldToCamera: w2c),
                                   others: others, points: world, options: parallaxOptions, pixelScale: Double(f),
@@ -862,13 +863,43 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             let movedPoints = world.map { page.frame.toLocal(field.corrected($0)) }
             var foldOptions = opt.fold
             foldOptions.penalty *= options.parallax.fitPenalty
-            if let again = fitFoldModel(points: movedPoints, weights: cells.weights, toward: toward, options: foldOptions) {
+            var refit = fitFoldModel(points: movedPoints, weights: cells.weights, toward: toward, options: foldOptions)
+            if photosMeasure, let again = refit {
+                // Paper does not stretch: the photos' relief may lengthen the unrolled sheet
+                // by what it adds itself (`lengthGainPercent`), and no more. A refit whose
+                // unrolled sheet grows or shrinks beyond that went astray, and is refused.
+                func spans(_ m: FoldModel, _ pts: [Vec3]) -> (s: Double, t: Double) {
+                    let f = pts.map { m.unfold($0) }
+                    func span(_ v: [Double]) -> Double {
+                        let q = v.sorted(), n = q.count
+                        return n < 50 ? 0 : q[n * 49 / 50] - q[n / 50]
+                    }
+                    return (span(f.map(\.s)), span(f.map(\.t)))
+                }
+                let was = spans(fit.model, cells.points), now = spans(again.model, movedPoints)
+                let grew = was.s > 0 && was.t > 0 ? (now.s / was.s - 1, now.t / was.t - 1) : (0, 0)
+                var adds = made.report.lengthGainPercent?.max() ?? 0
+                if parallaxOptions.maxLengthGain > 0 { adds = min(adds, parallaxOptions.maxLengthGain) }
+                let allowed = adds / 100 + options.parallax.outlineSlack
+                let said = String(format: "the unrolled sheet changes by %+.1f%% across the folds and %+.1f%% along them; the relief itself adds %.1f%%",
+                                  grew.0 * 100, grew.1 * 100, adds)
+                if max(abs(grew.0), abs(grew.1)) > allowed {
+                    edgeLog.append("parallax: " + said + ": paper does not stretch, and the relief is refused")
+                    refit = nil
+                    made.report.reason = "the relief changed the page's size more than it lengthens the paper"
+                } else {
+                    edgeLog.append("parallax: " + said)
+                }
+            }
+            if let again = refit {
                 cells.points = movedPoints
                 reliefField = field
                 fit = again
             } else {
                 parallaxReport?.used = false
-                parallaxReport?.reason = "no fold fit on the corrected surface"
+                parallaxReport?.reason = made.report.reason ?? "no fold fit on the corrected surface"
+                if options.sheetMesh, photosMeasure { options.mesh.crease.enabled = false }
+                made.report.used = false
             }
         }
         edgeLog.append("parallax: " + (made.report.used

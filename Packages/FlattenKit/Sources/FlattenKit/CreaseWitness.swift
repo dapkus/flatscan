@@ -107,6 +107,12 @@ public struct CreaseWitnessOptions {
     /// too long and bent print on zigzag mail, while measured heights closed folds; for
     /// experiments.
     public var kinkCusps = false
+    /// Look for cusps in the photos' heights alone, where no straight thing is kinked
+    /// (`findCuspsByParallax`). Off: one witness alone is not believed, and a crease must
+    /// be placed by the kinks and measured by the photos. On a zigzag letter the photos
+    /// alone read a bulge 80 mm wide as a cusp, and its text lines bent 0.09 to 0.17 mm;
+    /// for experiments.
+    public var photoOnlyCusps = false
     /// Keep the paper, on average, at the net's own distance (see `measureCreases`).
     public var keepMean = true
     /// Cusps are kept only if the lines of print are then no less straight than on the

@@ -386,6 +386,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "mostkink": fo.mesh.crease.mostKinkHeight = v / 1000
                 case "photos": fo.mesh.crease.heightsFromPhotos = v != 0
                 case "kink": fo.mesh.crease.kinkCusps = v != 0
+                case "photoonly": fo.mesh.crease.photoOnlyCusps = v != 0
                 case "pz": fo.mesh.crease.cuspParallaxZ = v
                 case "pleast": fo.mesh.crease.cuspParallaxLeast = v / 1000
                 default: fail("--crease-opt: unknown \(kv[0])")

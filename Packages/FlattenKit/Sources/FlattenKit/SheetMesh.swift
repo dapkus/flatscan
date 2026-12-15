@@ -2075,7 +2075,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                         found = measured.search
                         log += measured.log
                     }
-                    if let rel = relief, rel.namesHeights {
+                    if let rel = relief, rel.namesHeights, o.crease.photoOnlyCusps {
                         // And those only the photos show.
                         let more = findCuspsByParallax(mesh: mesh, bounds: netPage.bounds, patches: rel.patches, known: placed, options: o.crease)
                         log += more.log
