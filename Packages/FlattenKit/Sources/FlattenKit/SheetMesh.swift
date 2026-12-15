@@ -193,7 +193,8 @@ public struct SheetMeshOptions {
     /// is short there by up to spacing × (1 / cos(fold / 2) − 1): 0.2 mm at a 30° fold,
     /// 0.6 mm at 50°. The fold is the quick pass's; the panels are still free to slide,
     /// so a fold the net finds to be otherwise is not held to it.
-    public var creaseStrings = true
+    /// Off until real scans show a gain (see `FoldFitOptions.flankWavelength`).
+    public var creaseStrings = false
     public init() {}
 }
 
