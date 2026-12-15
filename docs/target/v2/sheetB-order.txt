@@ -1,0 +1,74 @@
+# Sheet B in reading order, for the reading-order scores (vocer, vrows): the lines of sheetB-text.txt,
+# blank lines between paragraphs, each table row one paragraph with its cells left to right and its
+# first line marked `| `, each list item one paragraph. Written by hand; keep it in step with
+# sheetB-text.txt (make_targets.py), which stays one line per printed line for vcer.
+Northfield Garden Supply
+
+412 Orchard Lane, Millbrook, OR 97000  |  (555) 014-2290
+
+December 14, 2026
+
+Account 30-4471-902
+
+Jordan Example
+88 Willow Court, Apt 3B
+Riverton, OR 97001
+
+Re: Your seasonal order and delivery schedule
+
+Thank you for your order of December 2. We have reserved the items listed below and will deliver
+them in two parts, so that the plants arrive after the risk of a hard frost has passed. Please check
+the quantities and tell us of any change before January 15; after that date the nursery begins
+potting and we can no longer swap varieties without a charge.
+
+| Item
+Qty
+Unit
+Total
+
+| Blueberry, Northland, 2 gal
+6
+18.50
+111.00
+
+| Raspberry canes, bundle of 10
+2
+24.00
+48.00
+
+| Compost, screened, cubic yard
+3
+42.75
+128.25
+
+| Drip line kit, 50 ft
+1
+36.90
+36.90
+
+| Delivery, two trips
+1
+30.00
+30.00
+
+| Total
+354.15
+
+Before delivery, please clear a level place near the gate about two metres square. Our driver will leave the
+compost on a tarp if you are not at home, and the plants in the shade on the north side of the house. Water
+the blueberries within a day of delivery; the pots dry quickly in wind even in cool weather.
+
+Bring the pots indoors if a frost below -5 C is forecast in the first week.
+
+Mulch the raspberry canes with 5 cm of compost after planting.
+
+Keep this letter: it is your receipt for the deposit of 100.00.
+
+Kind regards,
+
+Sam Placeholder, Orders
+
+Terms: deposits are refundable until January 15. Plants are guaranteed for one growing season when planted and watered as
+described above. Prices include tax where it applies. This letter was generated as a test page and refers to no real business.
+
+Page 1 of 1

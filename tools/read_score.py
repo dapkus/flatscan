@@ -148,11 +148,19 @@ class Row(str):
 ROW_WHOLE = 0.1     # a row counts as found whole when its cells come out together, in order, within this share of edits
 
 
-def load_truth(path):
+def load_truth(path, order=None):
     """(lines, paragraphs) from a reference transcript: one line of the file per line of
     print, `#` lines skipped. Blank lines mark paragraphs; with none, paragraphs is None
     and ocer is not given. A paragraph whose first line starts `| ` is a table row (cells
-    one per line, left to right); the marker is not part of the text. Rows give `rows`."""
+    one per line, left to right); the marker is not part of the text. Rows give `rows`.
+    `order`: a second file with the same lines marked this way, for a reference that must stay
+    one line per printed line (sheet B's is generated); paragraphs come from it."""
+    if order:
+        lines, _ = load_truth(path)
+        order_lines, paras = load_truth(order)
+        if order_lines != lines:
+            raise ValueError(f"{order} does not hold the lines of {path}")
+        return lines, paras
     lines, paras, cur, marked, rows = [], [], [], False, set()
     for raw in open(path, encoding="utf-8"):
         if raw.startswith("#"):

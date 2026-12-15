@@ -25,8 +25,10 @@ makes the page look flatter and cleaner **without** reading worse. Reading is
 measured with the OCR yardstick (answer keys, character error, key recall)
 and by eye on side-by-side crops of the hard spots; looks by millimetre
 error, line straightness, paper evenness and the same side-by-sides. A step
-must never erase faint ink, cut content, or invent or smear detail. The
-untouched photo is always kept beside the scan.
+must never erase faint ink or cut content. It should avoid inventing or
+smearing detail: a step that can make things up is judged by measurement
+like any other, and counts what it made up against itself. The untouched
+photo is always kept beside the scan.
 
 ## Standing rules
 
