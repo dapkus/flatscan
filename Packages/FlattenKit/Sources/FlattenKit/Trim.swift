@@ -67,6 +67,11 @@ public struct TrimOptions {
     public var overhangInk = 0.006
     /// Overhang that does not reach a corner may stand out this far at most, meters.
     public var overhangLoose = 0.008
+    /// Paper that runs on past the trimmed edge is the page's own: it looks the same just
+    /// outside the edge as just inside. Where the picture steps at the edge by
+    /// `minContrast` or more, the page ends there, and what lies beyond (a table in
+    /// another light, beside a page printed to its rim) is not followed.
+    public var overhangNeedsNoStep = true
     /// The trimmed edge is a line through stations; the paper's own edge wanders a
     /// little about it, and its last pixels are part table. From the trimmed edge
     /// inwards, what is still table (or part table) is given the paper's colour, as far
@@ -447,7 +452,22 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
             guard looked >= 8, Double(shows) >= o.overhangTableShare * Double(looked) else { continue }
             var ext = [Double?](repeating: nil, count: n)
             var cut = [Bool](repeating: false, count: n)
-            for j in 0..<n {
+            // Stations where the picture steps at the trimmed edge: the page ends there.
+            var stepAtEdge = [Bool](repeating: false, count: n)
+            if o.overhangNeedsNoStep {
+                func mean(_ j: Int, from a: Double, to b: Double) -> (Double, Double, Double)? {
+                    var r = 0.0, g = 0.0, bl = 0.0, m = 0.0
+                    var v = a
+                    while v <= b { if let c = at(j, v) { r += c.0; g += c.1; bl += c.2; m += 1 }; v += step }
+                    return m > 0 ? (r / m, g / m, bl / m) : nil
+                }
+                let a = 0.0005 * ppm, b = 0.0015 * ppm
+                for j in 0..<n {
+                    if let inside = mean(j, from: edge[j] - b, to: edge[j] - a), let outside = mean(j, from: edge[j] + a, to: edge[j] + b),
+                       dist(inside, outside) >= o.minContrast { stepAtEdge[j] = true }
+                }
+            }
+            for j in 0..<n where !stepAtEdge[j] {
                 let start = edge[j]
                 // The edge is the last sample that looks like paper. Print on it is let
                 // by (a few millimetres of dark), but a long stretch that is neither

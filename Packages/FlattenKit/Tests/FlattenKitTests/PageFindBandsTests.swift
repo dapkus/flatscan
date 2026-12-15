@@ -68,7 +68,10 @@ final class PageFindBandsTests: XCTestCase {
                     for hm in [nil, heights(slope: 0), heights(slope: shade ? 0.3 : 0)] as [HeightMap?] {
                         for prior in [nil, [Vec2(61, 59), Vec2(339, 61), Vec2(340, 277), Vec2(60, 275)],
                                       [Vec2(60, 60), Vec2(243, 60), Vec2(243, 276), Vec2(60, 276)]] as [[Vec2]?] {
+                            // The copy kept below has none of the rules added since; they are
+                            // left off here, so that what is compared is the same search.
                             var o = PageEdgeOptions()
+                            o.carriesOnPastABand = false; o.triesOtherDirections = false; o.sheetOnALargerThing = false
                             if seed == 8 { o.candidatesPerSide = 40 }
                             let a = findPageOutline(rect: rect, heights: hm, options: o, wantDebug: false, prior: prior)
                             let b = findPageOutlineAsBefore(rect: rect, heights: hm, options: o, wantDebug: false, prior: prior)
