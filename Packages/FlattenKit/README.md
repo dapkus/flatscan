@@ -36,7 +36,6 @@ only and the app does not link it. `flatscan-analyze` is the tool.
 | `EdgeStraighten.swift`, `LinePolish.swift` | Move trimmed sides onto straight lines; straighten leftover wobble by the print's own lines |
 | `Wrinkles.swift` | Report whether fine wrinkles look to be left |
 | `ScanQuality.swift`, `SheetCondition.swift`, `GuidedSweep.swift` | After-scan verdict, flat / bent / crumpled from one frame, and the phone's sweep after the photo (records photos only) |
-| `Ironing.swift` | The arithmetic around the optional UVDoc model; the model itself runs in the app |
 | `TextLayout.swift` | Headings, paragraphs, lists and tables from where read text sits on the page |
 | `Synthetic.swift` | A virtual folded sheet and LiDAR phone, with known answers; the sheet alone, on a desk, or on a notice board among other sheets |
 | `Pipeline.swift` | Steps shared by the report and the app path: load, judge the pose, find the page, bring frames into the page frame |
