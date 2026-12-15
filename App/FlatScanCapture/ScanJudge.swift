@@ -202,13 +202,22 @@ enum ScanTuning {
     /// reading with the page check met, so the wait is bounded.
     static let autoStartGraceSeconds: Double = 0.4
     static let autoStartFallbackSeconds: Double = 3.0
-    /// After a scan, the next starts by itself once the page has been out of
-    /// view a second, or the depth in the middle of the view has moved by
-    /// `rearmDepthChangeMeters` for `rearmDisturbSeconds` (a page being
-    /// turned under the phone), or at the latest after `rearmAfterSeconds`.
-    static let rearmDepthChangeMeters: Float = 0.02
-    static let rearmDisturbSeconds: Double = 0.2
-    static let rearmAfterSeconds: Double = 10
+    /// After a scan, the next starts by itself only once a new page is in
+    /// view (FlattenKit's PageChangeWatch): no page for `rearmLostSeconds`;
+    /// the picture inside the outline unlike the scanned page's
+    /// (PageThumb.difference over `rearmPictureDifference`) for
+    /// `rearmPictureSeconds`, the outline where it was; the outline moved by
+    /// `rearmMoveShare` of the picture or its area by `rearmAreaChange`, and
+    /// settled there `rearmSettleSeconds`; or the phone moving
+    /// `rearmMotionSeconds` on end, then still. Same-page and new-page
+    /// pictures of the dev book spreads differ by 0.07–0.3 and 0.5–1.1.
+    static let rearmLostSeconds: Double = 1.0
+    static let rearmPictureDifference: Double = 0.45
+    static let rearmPictureSeconds: Double = 0.5
+    static let rearmMoveShare: Double = 0.08
+    static let rearmAreaChange: Double = 0.25
+    static let rearmSettleSeconds: Double = 1.0
+    static let rearmMotionSeconds: Double = 0.7
 
     /// The shown hint goes from "Move closer" straight to "Move back a little",
     /// or back, only once the new one has stood this long (OppositeCueHold).
@@ -261,9 +270,13 @@ enum ScanTuning {
         t.autoStartSeconds = autoStartSeconds
         t.autoStartGraceSeconds = autoStartGraceSeconds
         t.autoStartFallbackSeconds = autoStartFallbackSeconds
-        t.rearmDepthChangeMeters = rearmDepthChangeMeters
-        t.rearmDisturbSeconds = rearmDisturbSeconds
-        t.rearmAfterSeconds = rearmAfterSeconds
+        t.rearmLostSeconds = rearmLostSeconds
+        t.rearmPictureDifference = rearmPictureDifference
+        t.rearmPictureSeconds = rearmPictureSeconds
+        t.rearmMoveShare = rearmMoveShare
+        t.rearmAreaChange = rearmAreaChange
+        t.rearmSettleSeconds = rearmSettleSeconds
+        t.rearmMotionSeconds = rearmMotionSeconds
         t.settleWindowSeconds = settleWindowSeconds
         t.settleFallMeters = settleFallMeters
         t.cueFlipSeconds = cueFlipSeconds
@@ -300,9 +313,13 @@ enum ScanTuning {
             "autoStartSeconds": autoStartSeconds,
             "autoStartGraceSeconds": autoStartGraceSeconds,
             "autoStartFallbackSeconds": autoStartFallbackSeconds,
-            "rearmDepthChangeMeters": Double(rearmDepthChangeMeters),
-            "rearmDisturbSeconds": rearmDisturbSeconds,
-            "rearmAfterSeconds": rearmAfterSeconds,
+            "rearmLostSeconds": rearmLostSeconds,
+            "rearmPictureDifference": rearmPictureDifference,
+            "rearmPictureSeconds": rearmPictureSeconds,
+            "rearmMoveShare": rearmMoveShare,
+            "rearmAreaChange": rearmAreaChange,
+            "rearmSettleSeconds": rearmSettleSeconds,
+            "rearmMotionSeconds": rearmMotionSeconds,
             "settleWindowSeconds": settleWindowSeconds,
             "settleFallMeters": Double(settleFallMeters),
             "cueFlipSeconds": cueFlipSeconds,

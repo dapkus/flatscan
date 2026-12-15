@@ -43,6 +43,9 @@ final class PageFinder {
     /// The same sheet's corners in the camera picture as the sensor delivers
     /// it (0…1 from its top-left), as Vision last gave them, not smoothed.
     private var imageCorners: [CGPoint] = []
+    /// A small grey picture of what lies inside those corners (PageThumb),
+    /// for telling a new page from the one just scanned.
+    private var thumb: [UInt8] = []
     /// Document segmentation failed outright once; use plain rectangles.
     private var useRectangles = false
 
@@ -52,6 +55,7 @@ final class PageFinder {
         if !value {
             outline = nil
             imageCorners = []
+            thumb = []
             lastAnswer = -1
             lastSeen = -1
         }
@@ -83,6 +87,10 @@ final class PageFinder {
 
         work.async {
             let found = Self.detect(pixelBuffer, rectangles: rectangles)
+            var thumb: [UInt8] = []
+            if case .quad(let corners) = found, PageQuad.isUsable(corners) {
+                thumb = Self.thumb(pixelBuffer, corners: corners)
+            }
             self.lock.lock()
             defer { self.lock.unlock() }
             self.busy = false
@@ -103,6 +111,7 @@ final class PageFinder {
                 let inView = corners.map { $0.applying(toView) }
                 self.outline = Self.makeOutline(inView, after: self.outline)
                 self.imageCorners = corners
+                self.thumb = thumb
             }
         }
     }
@@ -123,7 +132,7 @@ final class PageFinder {
             return (outline, OutlineReading(found: true, areaShare: Float(outline.areaShare),
                                             touchesEdge: outline.touchesEdge,
                                             extentShare: Float(extent),
-                                            imageCorners: imageCorners))
+                                            imageCorners: imageCorners, thumb: thumb))
         }
         return (nil, OutlineReading(found: false, areaShare: 0, touchesEdge: false))
     }
@@ -169,6 +178,26 @@ final class PageFinder {
         }
         guard corners.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { return .none }
         return .quad(corners)
+    }
+
+    /// The grey picture inside `corners` (0…1 from the picture's top-left),
+    /// read from the luma plane of the camera's picture; empty for any other
+    /// kind of buffer.
+    private static func thumb(_ pixelBuffer: CVPixelBuffer, corners: [CGPoint]) -> [UInt8] {
+        guard CVPixelBufferIsPlanar(pixelBuffer), CVPixelBufferGetPlaneCount(pixelBuffer) >= 1 else { return [] }
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0) else { return [] }
+        let width = CVPixelBufferGetWidthOfPlane(pixelBuffer, 0)
+        let height = CVPixelBufferGetHeightOfPlane(pixelBuffer, 0)
+        let stride = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)
+        guard width > 1, height > 1 else { return [] }
+        let bytes = base.assumingMemoryBound(to: UInt8.self)
+        return PageThumb.sample(corners: corners) { x, y in
+            let column = min(width - 1, max(0, Int(x * Double(width - 1))))
+            let row = min(height - 1, max(0, Int(y * Double(height - 1))))
+            return bytes[row * stride + column]
+        }
     }
 
     /// Smooths the corners against the last outline and measures the result.

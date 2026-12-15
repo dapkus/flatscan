@@ -78,13 +78,19 @@ public struct ScanRuleTuning: Equatable, Sendable {
     /// long, start on a reading with the page check met, even if it never
     /// held for autoStartSeconds.
     public var autoStartFallbackSeconds: Double = 3.0
-    /// After a scan, "Start by itself" waits for a new page: the page out of
-    /// view for a second, or the depth in the middle of the view changed by
-    /// this much (a hand, a page being turned) for rearmDisturbSeconds, or,
-    /// at the latest, rearmAfterSeconds.
-    public var rearmDepthChangeMeters: Float = 0.02
-    public var rearmDisturbSeconds: Double = 0.2
-    public var rearmAfterSeconds: Double = 10
+    /// After a scan, "Start by itself" waits for a new page (PageChangeWatch):
+    /// no page for rearmLostSeconds; the picture inside the outline differing
+    /// from the scanned page's by over rearmPictureDifference (PageThumb) for
+    /// rearmPictureSeconds; the outline moved by rearmMoveShare of the
+    /// picture, or its area changed by rearmAreaChange, and settled there
+    /// rearmSettleSeconds; or the phone moving rearmMotionSeconds on end.
+    public var rearmLostSeconds: Double = 1.0
+    public var rearmPictureDifference: Double = 0.45
+    public var rearmPictureSeconds: Double = 0.5
+    public var rearmMoveShare: Double = 0.08
+    public var rearmAreaChange: Double = 0.25
+    public var rearmSettleSeconds: Double = 1.0
+    public var rearmMotionSeconds: Double = 0.7
     public var settleWindowSeconds: Double = 0.5
     public var settleFallMeters: Float = 0.008
     public var cueFlipSeconds: Double = 0.4
@@ -159,20 +165,25 @@ public struct OutlineReading: Equatable {
     /// 0…1 each way from its top-left, in order round the page. For choosing
     /// where to measure sharpness and for the page's size in pixels.
     public var imageCorners: [CGPoint] = []
+    /// A small grey picture of what lies inside the outline (PageThumb), or
+    /// empty. For telling a new page from the one just scanned.
+    public var thumb: [UInt8] = []
 
     public init(found: Bool, areaShare: Float, touchesEdge: Bool, extentShare: Float = 0,
-                imageCorners: [CGPoint] = []) {
+                imageCorners: [CGPoint] = [], thumb: [UInt8] = []) {
         self.found = found
         self.areaShare = areaShare
         self.touchesEdge = touchesEdge
         self.extentShare = extentShare
         self.imageCorners = imageCorners
+        self.thumb = thumb
     }
 
     // Written out: the app's build did not find CGPoint's own Equatable here.
     public static func == (a: OutlineReading, b: OutlineReading) -> Bool {
         a.found == b.found && a.areaShare == b.areaShare && a.touchesEdge == b.touchesEdge
-            && a.extentShare == b.extentShare && a.imageCorners.count == b.imageCorners.count
+            && a.extentShare == b.extentShare && a.thumb == b.thumb
+            && a.imageCorners.count == b.imageCorners.count
             && zip(a.imageCorners, b.imageCorners).allSatisfy { $0.x == $1.x && $0.y == $1.y }
     }
 }
@@ -475,8 +486,8 @@ public enum ScanRules {
 public struct ScanIdle {
     public let tuning: ScanRuleTuning
     public private(set) var autoStartEnabled = false
-    /// False from the end of a scan until a new page may be in view (see
-    /// `considerRearm`), so that one page is not scanned over and over.
+    /// False from the end of a scan until a new page is in view (see
+    /// PageChangeWatch), so that one page is not scanned over and over.
     public private(set) var autoArmed = true
     /// Since when the page check has held, breaks shorter than
     /// autoStartGraceSeconds forgiven.
@@ -487,12 +498,8 @@ public struct ScanIdle {
     /// in the outline shorter than autoStartGraceSeconds forgiven).
     private var patientSince: TimeInterval?
     private var lastOutlinedAt: TimeInterval?
-    private var pageLostSince: TimeInterval?
-    /// After a scan: when it ended (the first reading after), the depth then,
-    /// and since when the depth has stood apart from it.
-    private var disarmedAt: TimeInterval?
-    private var disarmedMeters: Float?
-    private var disturbedSince: TimeInterval?
+    /// After a scan: whether a new page has come into view.
+    private var pageChange: PageChangeWatch
     /// Since when "Move closer" has stood for the page's size in pixels.
     private var coarseSince: TimeInterval?
     /// The page's distance over the last moment, so "Start by itself" waits
@@ -512,21 +519,19 @@ public struct ScanIdle {
         approachWatch = ApproachWatch(windowSeconds: tuning.settleWindowSeconds,
                                       maxFallMeters: tuning.settleFallMeters)
         cueHold = tuning.cueHold()
+        pageChange = PageChangeWatch(tuning: tuning)
     }
 
     public mutating func setAutoStart(_ value: Bool) {
         autoStartEnabled = value
         autoArmed = true
         resetHold()
-        pageLostSince = nil
-        disarmedAt = nil
     }
 
     /// The receiver of the start could not start a scan.
     public mutating func rearm() {
         autoArmed = true
         resetHold()
-        disarmedAt = nil
         waitFrozen = false
         wait.started = nil
     }
@@ -535,10 +540,7 @@ public struct ScanIdle {
     public mutating func scanEnded() {
         autoArmed = false
         resetHold()
-        pageLostSince = nil
-        disarmedAt = nil
-        disarmedMeters = nil
-        disturbedSince = nil
+        pageChange.reset()
         recent.removeAll()
         wait = ScanWait()
         lastWaitTime = nil
@@ -580,12 +582,24 @@ public struct ScanIdle {
             reading.resolutionCueSeconds = 0
         }
         approachWatch.add(time: time, meters: reading.depth?.medianMeters)
-        considerRearm(reading, pageSeen: pageSeen, at: time)
-        // "to scan" promises a start by itself: said only while one can come.
         var screen = ScanRules.idleScreen(reading, autoStart: autoStartEnabled, tuning: tuning)
-        if autoStartEnabled, screen.cue == "Hold still to scan",
-           !autoArmed || !screen.met.contains(.depth) {
-            screen.cue = "Tap to scan"
+        let steady = screen.met.contains(.steady)
+        if autoStartEnabled, !autoArmed,
+           let why = pageChange.update(time: time, pageSeen: pageSeen, outline: reading.outline, steady: steady) {
+            autoArmed = true
+            resetHold()
+            if !waitFrozen { wait.rearmedBy = why }
+        }
+        // "to scan" promises a start by itself: said only while one is coming.
+        // Otherwise the cue says what it waits for.
+        if autoStartEnabled, screen.cue == "Hold still to scan" {
+            if !autoArmed {
+                screen.cue = ScanIdle.scannedCue
+            } else if !steady || approachWatch.approaching {
+                screen.cue = "Hold still"
+            } else if !screen.met.contains(.depth) {
+                screen.cue = "Reading depth…"
+            }
         }
         screen.cue = cueHold.update(screen.cue, time: time)
         let start = considerAutoStart(screen, pageSeen: pageSeen, approaching: approachWatch.approaching,
@@ -595,51 +609,8 @@ public struct ScanIdle {
         return (screen, start != nil)
     }
 
-    /// After a scan, "Start by itself" waits for another page: the page out
-    /// of view for a second, or the middle of the view nearer or farther by
-    /// rearmDepthChangeMeters for a moment (a hand turning the page), or at
-    /// the latest rearmAfterSeconds.
-    private mutating func considerRearm(_ reading: FrameReading, pageSeen: Bool, at time: TimeInterval) {
-        guard autoStartEnabled, !autoArmed else { return }
-        if !pageSeen {
-            // Gone for a second: the next page may start by itself.
-            if let lost = pageLostSince, time >= lost {
-                if time - lost >= 1.0 { autoArmed = true }
-            } else {
-                pageLostSince = time
-            }
-        } else {
-            pageLostSince = nil
-        }
-        guard let since = disarmedAt, time >= since else {
-            disarmedAt = time
-            disarmedMeters = reading.depth?.medianMeters
-            return
-        }
-        let meters = reading.depth?.medianMeters
-        if disarmedMeters == nil { disarmedMeters = meters }
-        let moved: Bool
-        if let meters, let before = disarmedMeters {
-            moved = abs(meters - before) >= tuning.rearmDepthChangeMeters
-        } else {
-            moved = false
-        }
-        if moved {
-            if let from = disturbedSince, time >= from {
-                if time - from >= tuning.rearmDisturbSeconds { autoArmed = true }
-            } else {
-                disturbedSince = time
-            }
-        } else {
-            disturbedSince = nil
-        }
-        if time - since >= tuning.rearmAfterSeconds { autoArmed = true }
-        if autoArmed {
-            resetHold()
-            disarmedAt = nil
-            disturbedSince = nil
-        }
-    }
+    /// Said while "Start by itself" waits for another page after a scan.
+    public static let scannedCue = "Scanned. Turn the page, or tap to scan again"
 
     /// Starts a scan by itself when that is on and Vision has seen the page,
     /// whole and still, for long enough, and the phone is no longer coming
@@ -742,6 +713,10 @@ public struct ScanWait: Codable, Equatable, Sendable {
     /// "auto" (held long enough), "fallback" (held still with the page
     /// outlined long enough), or nil: started by a tap.
     public var started: String?
+    /// After the last scan, why "Start by itself" took a new page to be in
+    /// view (PageChangeWatch: "gone", "picture", "place", "moved"); nil if it
+    /// did not in this wait.
+    public var rearmedBy: String?
     public var autoStartOn = false
     var firstSeen: TimeInterval?
     var lastUnmet: [String] = []
@@ -749,7 +724,7 @@ public struct ScanWait: Codable, Equatable, Sendable {
     public init() {}
 
     enum CodingKeys: String, CodingKey {
-        case seconds, unmetSeconds, breaks, started, autoStartOn
+        case seconds, unmetSeconds, breaks, started, rearmedBy, autoStartOn
     }
 }
 

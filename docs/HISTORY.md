@@ -1357,12 +1357,27 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   The crossed shape is Vision's: its four corners now and then come out of
   order (two sides crossing) or run together, and they were drawn and
   believed (the shoelace area of a crossed shape is wrong, so "Move
-  closer"). Changed, version 0.5:
-  - After a scan, "Start by itself" re-arms also when the depth in the middle
-    of the view moves 2 cm for 0.2 s (a hand, a page being turned), and at
-    the latest after 10 s.
-  - "Hold still to scan" only while a start by itself can come; while
-    disarmed, or with depth unmet, it says "Tap to scan".
+  closer"). A second recording on the Mac confirmed the disarm: later spreads
+  started by themselves only when the camera was swung away between them.
+  Changed, version 0.5:
+  - After a scan, "Start by itself" re-arms when a new page is in view
+    (FlattenKit's `PageChangeWatch`): no page for a second, as before; the
+    picture inside the outline (a 16 × 16 grey thumbnail, brightness and
+    contrast taken out, `PageThumb`) unlike the scanned page's for 0.5 s with
+    the outline where it was (a page turned in place); the outline moved by
+    8 % of the picture or its area by 25 %, settled there a second (a new page
+    put down elsewhere); or the phone moving 0.7 s on end and then still
+    (swung away and back). The same page, untouched and steady, is not scanned
+    again however long it is held; a hand passing over it is not a new page,
+    but one that stays over it half a second, the outline unmoved, re-arms it
+    once. On the dev book spreads' preview frames the thumbnails of one page
+    differ by 0.07 to 0.3 (up to 0.6 while the phone slides sideways in a
+    scan, when the page is not compared), of two spreads by 0.5 to 1.1; the
+    line is 0.45.
+  - The cue says what the start waits for: "Hold still to scan" only while a
+    start is coming; "Hold still" while the phone moves, "Reading depth…"
+    while depth is unmet, and after a scan, until a new page is in view,
+    "Scanned. Turn the page, or tap to scan again".
   - A break in the page check shorter than 0.4 s, with the phone still, no
     longer starts the hold over; and with the phone still and a page outlined
     for 3 s, the scan starts on the next reading with the page check met.

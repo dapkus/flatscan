@@ -78,9 +78,9 @@ final class ScanRulesTests: XCTestCase {
         XCTAssertNotNil(back.start)
     }
 
-    /// Question (a): after a scan the same page does not start again by itself until
-    /// Vision has lost it for a second. A booklet whose page is turned in view, or a
-    /// page put straight back after a retake, keeps it disarmed: a press is needed.
+    /// Question (a): after a scan the same page does not start again by itself, and
+    /// the cue says so. Lost from view for a second, it re-arms (the other ways a
+    /// new page shows, a page turned in view among them, are in PageChangeTests).
     func testAfterAScanThePageMustLeaveTheViewForASecond() {
         var idle = ScanIdle(tuning: tuning)
         idle.setAutoStart(true)
@@ -88,7 +88,7 @@ final class ScanRulesTests: XCTestCase {
         var latched = false
         let stays = idleRun(&idle, count: 50, meters: { _ in 0.27 }, latched: &latched)
         XCTAssertNil(stays.start, "disarmed while the page stays in view")
-        XCTAssertEqual(stays.cues, ["Tap to scan"], "no start is promised (question (g))")
+        XCTAssertEqual(stays.cues, [ScanIdle.scannedCue], "no start is promised (question (g))")
 
         // Out of view for 0.5 s: not enough.
         let brief = idleRun(&idle, from: 5, count: 30, meters: { _ in 0.27 },
@@ -100,36 +100,6 @@ final class ScanRulesTests: XCTestCase {
         // (0.6 s after the first reading back, or the next, as the clock rounds.)
         let start = gone.start ?? -1
         XCTAssertTrue(start >= 8 + 1.1 + 0.6 - 1e-6 && start <= 8 + 1.1 + 0.7 + 1e-6, "\(start)")
-    }
-
-    /// Question (g): a book's page turned under a phone held over it. The spread
-    /// never leaves the view, so before this the next page never started by itself
-    /// and the screen said "Hold still to scan" until the person pressed. Now the
-    /// hand and the turning page, which change the depth in the middle of the view
-    /// by centimetres, re-arm it; and failing that, ten seconds do.
-    func testPageTurnedUnderThePhoneStartsByItself() {
-        var idle = ScanIdle(tuning: tuning)
-        idle.setAutoStart(true)
-        idle.scanEnded()
-        var latched = false
-        // Held over the scanned spread 2 s, the page turned (the middle of the view
-        // 2 cm nearer for half a second), then held over the next spread.
-        let out = idleRun(&idle, count: 60, meters: { i in (20..<25).contains(i) ? 0.255 : 0.275 },
-                          latched: &latched)
-        // Re-armed 0.2 s into the turn; held 0.6 s, and no longer coming closer.
-        let start = out.start ?? -1
-        XCTAssertTrue(start >= 2.2 + 0.6 - 1e-6 && start <= 3.2, "\(start)")
-        XCTAssertEqual(out.cues.first, "Tap to scan")
-        XCTAssertEqual(out.cues.last, "Hold still to scan")
-        XCTAssertEqual(idle.wait.started, "auto")
-        XCTAssertGreaterThan(idle.wait.unmetSeconds["armed"] ?? 0, 2)
-
-        // A wobble of a few millimetres is not a page turned; ten seconds are enough.
-        var still = ScanIdle(tuning: tuning)
-        still.setAutoStart(true)
-        still.scanEnded()
-        let held = idleRun(&still, count: 130, meters: { i in 0.275 + Float(i % 3) * 0.003 }, latched: &latched)
-        XCTAssertEqual(held.start ?? -1, 10 + 0.6, accuracy: 0.11)
     }
 
     /// Question (a), 100333's shape, and (g): the outline flickering between the
@@ -204,8 +174,8 @@ final class ScanRulesTests: XCTestCase {
         }
     }
 
-    /// Question (g): "Hold still to scan" only while a start can come. With depth
-    /// unmet (tracking limited), nothing starts, so the cue asks for a tap.
+    /// Question (g): "Hold still to scan" only while a start is coming. With depth
+    /// unmet (tracking limited), nothing starts, and the cue says what it waits for.
     func testHoldStillToScanOnlyWhenAStartCanCome() {
         var idle = ScanIdle(tuning: tuning)
         idle.setAutoStart(true)
@@ -218,7 +188,7 @@ final class ScanRulesTests: XCTestCase {
             XCTAssertFalse(out.start)
             cues.insert(out.screen.cue ?? "")
         }
-        XCTAssertEqual(cues, ["Tap to scan"])
+        XCTAssertEqual(cues, ["Reading depth…"])
         XCTAssertEqual(idle.wait.unmetSeconds["depth"] ?? 0, 2.9, accuracy: 1e-6)
     }
 
@@ -280,10 +250,12 @@ final class ScanRulesTests: XCTestCase {
         XCTAssertNil(wait?.started)
         XCTAssertEqual(wait?.seconds ?? -1, 1.4, accuracy: 1e-6)
         XCTAssertEqual(wait?.unmetSeconds, [:])
-        let json = try? JSONEncoder().encode(wait)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let json = try? encoder.encode(wait)
         let back = json.flatMap { try? JSONDecoder().decode(ScanWait.self, from: $0) }
         XCTAssertEqual(back?.seconds, wait?.seconds)
-        XCTAssertEqual(back.flatMap { try? JSONEncoder().encode($0) }, json)
+        XCTAssertEqual(back.flatMap { try? encoder.encode($0) }, json)
     }
 
     /// A phone moving in after "Move closer" (095100's shape) does not start until
