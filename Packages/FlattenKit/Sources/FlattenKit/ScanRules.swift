@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics // CGPoint's Equatable, on Apple platforms
+#endif
 
 // "Scan until good", the rules: which checks a scan has met, the one cue to show,
 // when to take a photo, when the scan ends and how, and, before a scan, when it

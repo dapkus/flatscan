@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics // CGPoint's Equatable, on Apple platforms
+#endif
 
 /// Checks on the four corners Vision gives for a page, before they are drawn or
 /// believed. Vision's document finder now and then returns corners out of order
