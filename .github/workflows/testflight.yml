@@ -38,6 +38,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # A scheduled run starts from the repository's default branch, which is not
+          # main here; the train is about main, so say so. A hand-started run builds
+          # the branch it was started on.
+          ref: ${{ github.event_name == 'schedule' && 'main' || github.ref }}
           fetch-depth: 0
       - name: Has this commit changed since the last build sent?
         id: decide
@@ -67,6 +71,11 @@ jobs:
       APPLE_TEAM_ID: 9FB79HRAAF
     steps:
       - uses: actions/checkout@v4
+        with:
+          # A scheduled run starts from the repository's default branch, which is not
+          # main here; the train is about main, so say so. A hand-started run builds
+          # the branch it was started on.
+          ref: ${{ github.event_name == 'schedule' && 'main' || github.ref }}
       - name: Check secrets
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
