@@ -47,12 +47,18 @@ it; **Done** shows the document, with a Look picker (Original, Clean,
 Grey, B&W), Save PDF, JPEGs, PNGs, text or Markdown through the Files picker,
 and Share PDF. **Documents**, left of the shutter, lists past documents, from
 which several can be shared or deleted at once. The gear opens Settings:
-label, paper, notes, test sheets and storage, with the version and build at
+paper, a note, test sheets and storage, with the version and build at
 the foot. "Start by itself" is off unless switched on.
 
-**Manual mode.** Choose a label and, if you like, a note. Hold the
-phone over the page so the cross sits on the paper, check the distance, and
-press the shutter.
+The app does not ask what the page looks like (flat, folded, crumpled) or
+what the light is: a session on the Mac labels each uploaded scan from its
+photos, into the captures INDEX. The note is only for what a photo cannot
+show (e.g. "single overhead light").
+
+**Manual mode.** Hold the phone over the page so the cross sits on the
+paper, check the distance, and press the shutter. The row under the picker
+shows how the next scan is taken (paper, burst, sweep); tap it to change
+them, or to add a note.
 
 The distance to the page under the cross is shown large at the bottom of the
 preview, in inches and centimetres. Green is good: 12-16 in (30-40 cm) is
@@ -137,7 +143,9 @@ After a capture, its warnings appear in red under the "Last:" line.
 ## Getting captures off the phone
 
 Each capture is a folder in the app's `Documents/Captures/`, named
-`<label>-<source>-<yyyyMMdd-HHmmss>` (local time).
+`scan-<source>-<yyyyMMdd-HHmmss>` (local time); a Test sheets scan starts
+with its step instead of `scan` (e.g. `sheetB_thirds-arkit-…`). Older
+captures start with the label once picked in the app (`flat`, `trifold`, …).
 
 - **Finder:** connect the phone to the Mac, select it in the Finder sidebar,
   open the **Files** tab, and drag the `Captures` folder out of

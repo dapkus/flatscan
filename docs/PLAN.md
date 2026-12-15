@@ -43,6 +43,11 @@ Kept word for word from where they were set.
   EVAL_LOOP.md: "The tool knows the test sheets. The app and FlattenKit must
   not: nothing here is linked into them, and `EvaluationIsolationTests` must
   keep passing."
+- **Labels come from the images** (set 2026-12-15): labels come from the
+  images, filled in by the Mac session into the captures INDEX; the app does
+  not ask. The app writes no `label` or `lightLabel` (a Test sheets scan
+  keeps its step as `label`); the person may type a note for what a photo
+  cannot show. The flattener reads none of these.
 - **Privacy** (SPEC.md): "All processing happens on the device. No analytics
   that include document content. Network use is limited to the storage service
   the user chooses." "Developer mode is the exception, by design: it sends raw
