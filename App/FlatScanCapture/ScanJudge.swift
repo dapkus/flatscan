@@ -1,6 +1,12 @@
 // "Scan until good": the live checks that decide when a scan has what it
 // needs, the cue shown while it does not, and when to take a photo.
 //
+// The rules themselves are FlattenKit's (ScanRules.swift: ScanRun for one scan,
+// ScanIdle before one), where they are tested and recorded scans replayed. This
+// file measures (depth, light, sharpness, motion), holds the thresholds
+// (ScanTuning), and turns the rules' answers into what the screen and
+// capture.json need.
+//
 // Nothing here touches ARKit types beyond pixel buffers and simd matrices.
 // ScanJudge and MotionTracker are used on the recorder's queue only; a
 // ScanSnapshot is a value handed to the main thread for the screen.
@@ -15,13 +21,21 @@ import FlattenKit
 import Foundation
 import simd
 
-enum ScanCheck: String, CaseIterable {
-    case page
-    case steady
-    case depth
-    case secondView
-    case light
+// Moved to FlattenKit (ScanRules.swift) unchanged; the names stay (DepthReading
+// is ScanDepthReading there, as FlattenKit has a DepthReading of its own).
+typealias ScanCheck = FlattenKit.ScanCheck
+typealias DepthReading = FlattenKit.ScanDepthReading
+typealias LightReading = FlattenKit.LightReading
+typealias MotionSample = FlattenKit.MotionSample
+typealias OutlineReading = FlattenKit.OutlineReading
+typealias SharpnessReading = FlattenKit.SharpnessReading
+typealias FrameReading = FlattenKit.FrameReading
+typealias ScanDecision = FlattenKit.ScanDecision
+typealias ScanOptions = FlattenKit.ScanOptions
+typealias ScanTrace = FlattenKit.ScanTrace
+typealias ScanWait = FlattenKit.ScanWait
 
+extension ScanCheck {
     /// Short name for the missing-checks line.
     var title: String {
         switch self {
@@ -181,19 +195,95 @@ enum ScanTuning {
     static let settleWindowSeconds: Double = 0.5
     static let settleFallMeters: Float = 0.008
 
+    /// A break in the page check shorter than this, with the phone still,
+    /// does not start that hold over: Vision's outline flickers between the
+    /// whole page, part of it and nothing. And with the phone still and the
+    /// page outlined `autoStartFallbackSeconds`, it starts on the next
+    /// reading with the page check met, so the wait is bounded.
+    static let autoStartGraceSeconds: Double = 0.4
+    static let autoStartFallbackSeconds: Double = 3.0
+    /// After a scan, the next starts by itself only once a new page is in
+    /// view (FlattenKit's PageChangeWatch): no page for `rearmLostSeconds`;
+    /// the picture inside the outline unlike the scanned page's
+    /// (PagePicture.difference over `rearmPictureDifference`) for
+    /// `rearmPictureSeconds`, the outline where it was; the outline moved by
+    /// `rearmMoveShare` of the picture or its area by `rearmAreaChange`, and
+    /// settled there `rearmSettleSeconds`; or the phone moving
+    /// `rearmMotionSeconds` on end, then still. Same-page and new-page
+    /// pictures of the dev book spreads differ by 0.07–0.3 and 0.5–1.1.
+    static let rearmLostSeconds: Double = 1.0
+    static let rearmPictureDifference: Double = 0.45
+    static let rearmPictureSeconds: Double = 0.5
+    static let rearmMoveShare: Double = 0.08
+    static let rearmAreaChange: Double = 0.25
+    static let rearmSettleSeconds: Double = 1.0
+    static let rearmMotionSeconds: Double = 0.7
+
     /// The shown hint goes from "Move closer" straight to "Move back a little",
     /// or back, only once the new one has stood this long (OppositeCueHold).
     /// The checks themselves are not held; only the words on the screen.
     static let cueFlipSeconds: Double = 0.4
-    static func cueHold() -> OppositeCueHold {
-        OppositeCueHold(first: "Move closer", second: "Move back a little", flipSeconds: cueFlipSeconds)
-    }
 
     /// Used for the smear estimate until the first photo shows the real ratio
     /// of photo width to video width (4032 / 1920).
     static let defaultStillScale: Float = 2.1
     /// Distance assumed when depth gives none.
     static let defaultDistanceMeters: Float = 0.35
+
+    /// The thresholds as FlattenKit's rules take them: every one set from here.
+    static let rules: ScanRuleTuning = {
+        var t = ScanRuleTuning()
+        t.minSeconds = minSeconds
+        t.lightPatienceSeconds = lightPatienceSeconds
+        t.secondViewPatienceSeconds = secondViewPatienceSeconds
+        t.pageValidShare = pageValidShare
+        t.nearMeters = nearMeters
+        t.farMeters = farMeters
+        t.sharpBlurPixels = sharpBlurPixels
+        t.blurTiePixels = blurTiePixels
+        t.sharpEdgeWidthPixels = sharpEdgeWidthPixels
+        t.softEdgeWidthPixels = softEdgeWidthPixels
+        t.edgeWidthTiePixels = edgeWidthTiePixels
+        t.focusPatienceSeconds = focusPatienceSeconds
+        t.minPixelsPerMM = minPixelsPerMM
+        t.closerRoomShare = closerRoomShare
+        t.closerBeyondMeters = closerBeyondMeters
+        t.coarseClearFactor = coarseClearFactor
+        t.nearClearMeters = nearClearMeters
+        t.resolutionPatienceSeconds = resolutionPatienceSeconds
+        t.resolutionIdlePatienceSeconds = resolutionIdlePatienceSeconds
+        t.depthFrames = depthFrames
+        t.secondViewOthers = secondViewOthers
+        t.secondViewBaselineMeters = secondViewBaselineMeters
+        t.nonFlatResidualMM = nonFlatResidualMM
+        t.minMeanLuma = minMeanLuma
+        t.maxBlownShare = maxBlownShare
+        t.maxStills = maxStills
+        t.fallbackStills = fallbackStills
+        t.stillGapSeconds = stillGapSeconds
+        t.fallbackGapSeconds = fallbackGapSeconds
+        t.holdSeconds = holdSeconds
+        t.holdBackOff = holdBackOff
+        t.outlineMinAreaShare = outlineMinAreaShare
+        t.outlineCloserBeyondMeters = outlineCloserBeyondMeters
+        t.sheetPlaneResidualMM = sheetPlaneResidualMM
+        t.autoStartSeconds = autoStartSeconds
+        t.autoStartGraceSeconds = autoStartGraceSeconds
+        t.autoStartFallbackSeconds = autoStartFallbackSeconds
+        t.rearmLostSeconds = rearmLostSeconds
+        t.rearmPictureDifference = rearmPictureDifference
+        t.rearmPictureSeconds = rearmPictureSeconds
+        t.rearmMoveShare = rearmMoveShare
+        t.rearmAreaChange = rearmAreaChange
+        t.rearmSettleSeconds = rearmSettleSeconds
+        t.rearmMotionSeconds = rearmMotionSeconds
+        t.settleWindowSeconds = settleWindowSeconds
+        t.settleFallMeters = settleFallMeters
+        t.cueFlipSeconds = cueFlipSeconds
+        t.defaultStillScale = defaultStillScale
+        t.defaultDistanceMeters = defaultDistanceMeters
+        return t
+    }()
 
     static var record: [String: Double] {
         [
@@ -221,6 +311,15 @@ enum ScanTuning {
             "outlineMinAreaShare": Double(outlineMinAreaShare),
             "outlineCloserBeyondMeters": Double(outlineCloserBeyondMeters),
             "autoStartSeconds": autoStartSeconds,
+            "autoStartGraceSeconds": autoStartGraceSeconds,
+            "autoStartFallbackSeconds": autoStartFallbackSeconds,
+            "rearmLostSeconds": rearmLostSeconds,
+            "rearmPictureDifference": rearmPictureDifference,
+            "rearmPictureSeconds": rearmPictureSeconds,
+            "rearmMoveShare": rearmMoveShare,
+            "rearmAreaChange": rearmAreaChange,
+            "rearmSettleSeconds": rearmSettleSeconds,
+            "rearmMotionSeconds": rearmMotionSeconds,
             "settleWindowSeconds": settleWindowSeconds,
             "settleFallMeters": Double(settleFallMeters),
             "cueFlipSeconds": cueFlipSeconds,
@@ -271,6 +370,21 @@ struct ScanSnapshot: Equatable {
     var sweep: SweepCue? = nil
 }
 
+extension ScanSnapshot {
+    /// What the rules decided; the recorder adds the outline and the sweep.
+    init(_ screen: ScanScreen) {
+        self.init()
+        scanning = screen.scanning
+        met = screen.met
+        required = screen.required
+        cue = screen.cue
+        cueSymbol = screen.cueSymbol
+        fraction = screen.fraction
+        progress = screen.progress
+        holding = screen.holding
+    }
+}
+
 /// The page's outline as the screen draws it. Corners are in the camera view,
 /// 0…1 each way from its top-left, in order round the page.
 struct PageOutline: Equatable {
@@ -281,49 +395,7 @@ struct PageOutline: Equatable {
     var touchesEdge: Bool
 }
 
-/// What the page finder told the judge about one moment. `found` false means
-/// Vision looked and saw no page.
-struct OutlineReading {
-    var found: Bool
-    var areaShare: Float
-    var touchesEdge: Bool
-    /// The larger of the outline's width and height, as a share of the view.
-    var extentShare: Float = 0
-    /// The page's corners in the camera picture as the sensor delivers it,
-    /// 0…1 each way from its top-left, in order round the page. For choosing
-    /// where to measure sharpness and for the page's size in pixels.
-    var imageCorners: [CGPoint] = []
-}
-
-/// How sharp a picture is. `edgeWidthPixels` is the worse of the two directions.
-struct SharpnessReading {
-    var edgeWidthPixels: Float
-    var across: Float?
-    var down: Float?
-    var edges: Int
-}
-
 // MARK: - Measurements
-
-struct DepthReading {
-    /// Share of the sampled middle of the map that is valid and high-confidence.
-    var validShare: Float
-    var medianMeters: Float?
-    /// Distance from one plane, mm (RMS, worst tenth dropped). Nil when too few readings.
-    var planeResidualMM: Float?
-}
-
-struct LightReading {
-    /// 0–255, whatever the buffer's range.
-    var meanLuma: Float
-    var blownShare: Float
-}
-
-struct MotionSample {
-    var timestamp: TimeInterval
-    var angularDegreesPerSecond: Float
-    var translationMMPerSecond: Float
-}
 
 enum ScanMeasure {
     /// Reads the middle 60 % of a depth map, every fourth pixel each way.
@@ -698,463 +770,91 @@ struct MotionTracker {
 
     /// Smear in photo pixels over one exposure. Turning smears by angle × focal
     /// length; sliding by (distance moved ÷ distance to the page) × focal length.
+    /// (FlattenKit's MotionSample.blurPixels.)
     static func blurPixels(_ motion: MotionSample, exposure: TimeInterval, focalVideoPixels: Float,
                            stillScale: Float, distanceMeters: Float) -> Float {
-        let seconds = Float(max(0, min(exposure, 0.25)))
-        let turning = motion.angularDegreesPerSecond * .pi / 180
-        let sliding = motion.translationMMPerSecond / 1000 / max(0.1, distanceMeters)
-        return (turning + sliding) * focalVideoPixels * stillScale * seconds
+        MotionSample.blurPixels(motion, exposure: exposure, focalVideoPixels: focalVideoPixels,
+                                stillScale: stillScale, distanceMeters: distanceMeters)
     }
 }
+
 
 // MARK: - The judge
 
-/// What one video frame told the recorder.
-struct FrameReading {
-    var timestamp: TimeInterval
-    var trackingNormal: Bool
-    var exposure: TimeInterval
-    /// fx of the video frame, in its pixels.
-    var focalVideoPixels: Float
-    var motion: MotionSample?
-    var depth: DepthReading?
-    var light: LightReading?
-    /// Nil when the page finder is off or has no recent answer.
-    var outline: OutlineReading? = nil
-    /// Photo width over video width, for turning the video's focal length
-    /// into the photo's.
-    var stillScale: Float = ScanTuning.defaultStillScale
-    /// The lens is hunting, or the video picture is softer than it has been
-    /// on this page. Set by the recorder.
-    var softFocus: Bool = false
-    /// Edge width of the video picture, in its pixels, when last measured.
-    var liveEdgeWidth: Float? = nil
-    /// Before a scan: how long "Move closer" has stood on account of the
-    /// page's size in pixels. Set by the recorder.
-    var resolutionCueSeconds: Double = 0
-    /// "Move back a little" stood on the last reading. Set by the recorder,
-    /// so the cue clears a little beyond where it began.
-    var nearLatched: Bool = false
-}
-
-enum ScanDecision {
-    case goOn
-    case good
-    case timeLimit
-}
-
-/// How a scan is to be run. Built on the main thread from the screen's settings.
-struct ScanOptions {
-    /// "auto": the scan as a user gets it. "manual": settings varied by hand.
-    var mode = "auto"
-    /// The scan ends itself when it is good. False: a fixed burst, as before;
-    /// the judge then only watches, so that the capture still records the checks.
-    var endWhenGood = true
-    var maxSeconds = ScanTuning.maxSeconds
-    /// Take photos only at steady moments (after the first), never on a clock.
-    var steadyOnlyStills = false
-    /// "Sharpen creases" is on: the second view is used, so it is always waited for.
-    var secondViewAlways = false
-    /// The scan started by itself, without a tap.
-    var autoStarted = false
-    /// After the page photo, ask for a guided sweep (see SweepGuide.swift), and
-    /// whether its arrow is turned a quarter turn by hand.
-    var sweep = false
-    var sweepTurned = false
-}
-
-/// One scan's state. Recorder queue only.
+/// One scan's state: FlattenKit's ScanRun, fed the recorder's readings, and its
+/// answers turned into the screen's snapshot and capture.json's record.
+/// Recorder queue only.
 final class ScanJudge {
     let options: ScanOptions
     var secondViewAlways: Bool { options.secondViewAlways }
+    private let run: ScanRun
 
-    private var startTime: TimeInterval?
-    private var elapsed: Double = 0
-    private var depthGoodFrames = 0
-    private var residuals: [Float] = []
-    private var distance: Float = ScanTuning.defaultDistanceMeters
-    /// The depth map has given a distance in this scan.
-    private var distanceKnown = false
-    private var stillScale: Float = ScanTuning.defaultStillScale
-    private var lastMotionBlur: Float?
-    private var met: Set<ScanCheck> = []
-    private var required: Set<ScanCheck> = []
-    private var firstMet: [ScanCheck: Double] = [:]
-    private var cues: [ScanCueRecord] = []
-    private var lastCue: String?
-    /// Time held still with the page in view, less what moving took back.
-    private var held: Double = 0
-    private var lastFrameTime: TimeInterval?
-    private var frames = 0
-    private var outlineFrames = 0
-    private var outlineAreaSum: Double = 0
-
-    /// Time the ring has waited for the lens in this scan.
-    private var focusWait: Double = 0
-    private var liveWidths: [Float] = []
-    private var pixelsPerMMReadings: [Float] = []
-    private var lastImageCorners: [CGPoint] = []
-    private var stillSize: (width: Int, height: Int)?
-
-    /// Recorded under `missing` when every check was met at the end but no
-    /// sharp photo was taken with the whole page in view. `pageLostSeconds`
-    /// and `movingSeconds` on the record say which it was.
-    static let holdName = "hold"
-    /// Recorded under `missing`, beside "steady", when the phone was held
-    /// still enough but no photo came out sharp: focus, not motion.
-    static let focusName = "focus"
-    /// Recorded under `missing` when a scan that did not end well ended with
-    /// "Move back a little" standing: the phone was too near the page.
-    static let nearName = "near"
-    /// "Move back a little" stood on the latest frame.
-    private var tooNearNow = false
-    /// Keeps the two distance cues from flipping back and forth on screen.
-    private var cueHold = ScanTuning.cueHold()
-
-    private struct StillNote {
-        var index: Int
-        var position: SIMD3<Float>
-        var forward: SIMD3<Float>
-        var blur: Float?
-        /// Measured edge width, photo pixels. Nil when it could not be measured.
-        var edgeWidth: Float?
-        /// The whole page was in view on the frame nearest the photo.
-        var pageInView = false
-
-        /// Sharp by measurement when there is one, else by the motion estimate.
-        var sharp: Bool { ScanJudge.isSharp(edgeWidth: edgeWidth, blur: blur) }
-    }
-    private var stills: [StillNote] = []
-    private var lastPosition: SIMD3<Float>?
-
-    /// Whether the page was in view, frame by frame, so a photo that arrives
-    /// later can be matched to the frame it was taken on.
-    private var pageHistory: [(time: TimeInterval, met: Bool)] = []
-    /// Time in the scan with the page not whole in view, and with the page
-    /// in view but the phone moving. Recorded, so a scan that ran out of
-    /// time says why.
-    private var pageLostSeconds: Double = 0
-    private var movingSeconds: Double = 0
-    /// When the page photo was first in hand: sharp, with the page in view.
-    private var photoInHandAt: Double?
+    /// Names recorded under `missing` beside the checks' own (ScanRules).
+    static let holdName = ScanRules.holdName
+    static let focusName = ScanRules.focusName
+    static let nearName = ScanRules.nearName
 
     init(options: ScanOptions) {
         self.options = options
+        run = ScanRun(options: options, tuning: ScanTuning.rules)
     }
 
     /// Whether a photo counts as sharp: by its measured edge width when that is
     /// clear, else by the smear its motion would leave.
     static func isSharp(edgeWidth: Float?, blur: Float?) -> Bool {
-        if let edgeWidth {
-            if edgeWidth <= ScanTuning.sharpEdgeWidthPixels { return true }
-            if edgeWidth > ScanTuning.softEdgeWidthPixels { return false }
-        }
-        return (blur ?? .infinity) <= ScanTuning.sharpBlurPixels
-    }
-
-    /// For the guided sweep: the sharpest photo so far, whether there is a sharp
-    /// one, and the distance to the page.
-    var bestStillIndex: Int? { best?.index }
-    var hasSharpPhoto: Bool { hasSharpStill }
-    var distanceMeters: Float { distance }
-
-    // MARK: Per frame
-
-    /// Takes one frame's readings; returns what to show and whether to end.
-    func update(_ reading: FrameReading, cameraTransform: simd_float4x4) -> (snapshot: ScanSnapshot, decision: ScanDecision) {
-        let start: TimeInterval
-        if let known = startTime {
-            start = known
-        } else {
-            start = reading.timestamp
-            startTime = start
-        }
-        elapsed = max(0, reading.timestamp - start)
-        lastPosition = simd_make_float3(cameraTransform.columns.3)
-
-        let dt: Double
-        if let before = lastFrameTime {
-            dt = min(0.1, max(0, reading.timestamp - before))
-        } else {
-            dt = 0
-        }
-        lastFrameTime = reading.timestamp
-        frames += 1
-        if let outline = reading.outline, outline.found {
-            outlineFrames += 1
-            outlineAreaSum += Double(outline.areaShare)
-        }
-
-        if let outline = reading.outline, outline.found, outline.imageCorners.count == 4 {
-            lastImageCorners = outline.imageCorners
-        }
-        if let live = reading.liveEdgeWidth, liveWidths.count < 200 {
-            liveWidths.append(live)
-        }
-        if let density = Self.pixelsPerMM(reading), pixelsPerMMReadings.count < 400 {
-            pixelsPerMMReadings.append(density)
-        }
-
-        let page = Self.pageState(reading, scanSeconds: elapsed)
-        let pageMet = page.met
-        // Too near holds the scan open, as a blocking cue: the page photo may be
-        // in hand, but the depth now is not to be trusted. Photos taken now do
-        // not count as page photos either (the page is not met).
-        if let meters = reading.depth?.medianMeters {
-            tooNearNow = Self.tooNear(meters, latched: reading.nearLatched)
-        } else {
-            tooNearNow = false
-        }
-        let pageCue = page.cue
-        pageHistory.append((reading.timestamp, pageMet))
-        if pageHistory.count > 600 { pageHistory.removeFirst(pageHistory.count - 600) }
-        if let depth = reading.depth {
-            if let median = depth.medianMeters {
-                distance = median
-                distanceKnown = true
-            }
-            if depth.validShare >= ScanTuning.pageValidShare, reading.trackingNormal {
-                depthGoodFrames += 1
-            }
-            if let residual = depth.planeResidualMM {
-                residuals.append(residual)
-                if residuals.count > 15 { residuals.removeFirst() }
-            }
-        }
-
-        if let motion = reading.motion {
-            lastMotionBlur = MotionTracker.blurPixels(motion, exposure: reading.exposure,
-                                                      focalVideoPixels: reading.focalVideoPixels,
-                                                      stillScale: stillScale, distanceMeters: distance)
-        } else {
-            lastMotionBlur = nil
-        }
-
-        var lightMet = true
-        var lightCue: String?
-        if let light = reading.light {
-            if light.meanLuma < ScanTuning.minMeanLuma {
-                lightMet = false
-                lightCue = "More light"
-            } else if light.blownShare > ScanTuning.maxBlownShare {
-                lightMet = false
-                lightCue = "Tilt to lose the glare"
-            }
-        }
-
-        // The page photo is in hand: a sharp photo taken with the whole page
-        // in view. From then on the page need not stay in view, nor the phone
-        // stay still, for the scan to end well; the photo is already taken.
-        let photoInHand = hasPagePhoto
-        if photoInHand, photoInHandAt == nil { photoInHandAt = elapsed }
-
-        var now: Set<ScanCheck> = []
-        if pageMet || photoInHand { now.insert(.page) }
-        if hasSharpStill { now.insert(.steady) }
-        if depthGoodFrames >= ScanTuning.depthFrames { now.insert(.depth) }
-        if sideViews >= ScanTuning.secondViewOthers { now.insert(.secondView) }
-        if lightMet { now.insert(.light) }
-        for check in now where firstMet[check] == nil {
-            firstMet[check] = elapsed
-        }
-        met = now
-
-        var needed: Set<ScanCheck> = [.page, .steady, .depth]
-        if elapsed < ScanTuning.lightPatienceSeconds { needed.insert(.light) }
-        if secondViewAlways || (nonFlat && elapsed < ScanTuning.secondViewPatienceSeconds) {
-            needed.insert(.secondView)
-        }
-        required = needed
-
-        // Hold to fill. Holding still over the page adds to the hold; moving
-        // takes some back. Moving to the side for the second view, when the
-        // page photo is already in hand, is asked for and costs nothing.
-        let steadyNow = (lastMotionBlur ?? .infinity) <= ScanTuning.sharpBlurPixels
-        let needSide = needed.contains(.secondView) && !now.contains(.secondView) && hasSharpStill
-        // The lens is still settling: the ring waits, neither filling nor
-        // running back, but not for long.
-        let focusing = pageMet && steadyNow && reading.softFocus && !photoInHand
-            && focusWait < ScanTuning.focusPatienceSeconds
-        waitingForFocus = focusing
-        if focusing {
-            focusWait += dt
-        } else if pageMet, steadyNow {
-            held += dt
-        } else if !needSide, !photoInHand {
-            // With the page photo in hand, moving takes nothing back.
-            held = max(0, held - dt * ScanTuning.holdBackOff)
-        }
-        if !pageMet {
-            pageLostSeconds += dt
-        } else if !steadyNow, !focusing {
-            movingSeconds += dt
-        }
-        // The ring. Before the page photo it is the steady hold. Once the
-        // photo is in hand the hold has done its work, and the ring runs out
-        // the short minimum time instead, so it never falls back.
-        var holdShare = min(1, held / ScanTuning.holdSeconds)
-        if photoInHand {
-            holdShare = max(holdShare, min(1, elapsed / ScanTuning.minSeconds))
-        }
-        let unmet = needed.subtracting(now)
-
-        // One instruction: the most important thing to do now.
-        var cue: String?
-        var cueSymbol: String?
-        if tooNearNow {
-            cue = "Move back a little"
-        } else if photoInHand, !needSide, unmet.subtracting([.light]).isEmpty {
-            // Photo taken and the page measured: nothing more to ask of the
-            // hand. Only the light, or the last instant, is waited for.
-            cue = lightMet ? "Hold still" : lightCue
-        } else if !pageMet {
-            cue = pageCue ?? "Point at the page"
-        } else if needSide {
-            cue = "Now move a little to the side"
-            cueSymbol = "arrow.left.and.right"
-        } else if !steadyNow, lastMotionBlur != nil {
-            cue = "Too fast — hold still"
-        } else if focusing {
-            cue = "Focusing…"
-            cueSymbol = "camera.metering.center.weighted"
-        } else if holdShare >= 1, now.contains(.steady), now.contains(.depth), !lightMet {
-            cue = lightCue
-        } else {
-            cue = "Hold still"
-        }
-        cue = cueHold.update(cue, time: reading.timestamp)
-        if cue != lastCue {
-            lastCue = cue
-            if let cue, cues.count < 40 {
-                cues.append(ScanCueRecord(seconds: elapsed, text: cue))
-            }
-        }
-
-        var snapshot = ScanSnapshot()
-        snapshot.scanning = true
-        snapshot.met = now
-        snapshot.required = needed
-        snapshot.cue = cue
-        snapshot.cueSymbol = cueSymbol
-        snapshot.fraction = needed.isEmpty ? 1 : Double(needed.count - unmet.count) / Double(needed.count)
-        snapshot.holding = pageMet && steadyNow && !focusing
-        // The ring stops short of full until every check is met as well.
-        snapshot.progress = unmet.isEmpty && !tooNearNow ? holdShare : min(0.9, holdShare)
-
-        var decision = ScanDecision.goOn
-        // Good: every check met and either the page photo is in hand or the
-        // hold is full. The hold alone used to be required as well, so a
-        // scan with its sharp photo taken at 0.3 s still ran to the time
-        // limit if the hand then moved or the page slipped to the edge.
-        // Never while "Move back a little" stands: the time limit, or a press,
-        // ends a scan that stays too near.
-        let checksDone = unmet.isEmpty && elapsed >= ScanTuning.minSeconds
-            && (photoInHand || held >= ScanTuning.holdSeconds)
-        if ScanDistance.mayEndGood(checksDone: checksDone, tooNear: tooNearNow) {
-            decision = .good
-            snapshot.progress = 1
-        } else if elapsed >= options.maxSeconds {
-            decision = .timeLimit
-        }
-        return (snapshot, decision)
-    }
-
-    /// Whether the page is in view, and what to say if it is not. With an
-    /// outline from Vision: the page must be whole and not too small. Without
-    /// one, depth stands in only for something sheet-like: a surface at a
-    /// sane distance that fills the middle of the depth map and lies close to
-    /// one plane. Before a scan, when Vision has looked and found no sheet,
-    /// that is not enough: "Hold still to scan" is said only for a sheet
-    /// Vision outlines (as auto-start already required). In a scan the
-    /// person has tapped, so a flat surface still counts, for pages Vision
-    /// misses (dark paper, a page filling the view).
-    ///
-    /// `scanSeconds` is the time into a scan, or nil before one. A page too
-    /// small in the picture for fine print asks to come closer, but not for
-    /// long: `resolutionPatienceSeconds` into a scan, and before one until
-    /// the cue has stood `resolutionIdlePatienceSeconds`.
-    static func pageState(_ reading: FrameReading, scanSeconds: Double? = nil) -> (met: Bool, cue: String?) {
-        var depthMet = false
-        var cue: String? = "Point at the page"
-        var median: Float?
-        if let depth = reading.depth, let meters = depth.medianMeters {
-            median = meters
-            if tooNear(meters, latched: reading.nearLatched) {
-                cue = "Move back a little"
-            } else if meters > ScanTuning.farMeters {
-                cue = "Move closer"
-            } else if depth.validShare >= ScanTuning.pageValidShare {
-                if let residual = depth.planeResidualMM, residual <= ScanTuning.sheetPlaneResidualMM {
-                    depthMet = true
-                    cue = nil
-                }
-            }
-        }
-        if let outline = reading.outline, outline.found {
-            if let meters = median, tooNear(meters, latched: reading.nearLatched) {
-                return (false, "Move back a little")
-            }
-            if outline.touchesEdge {
-                return (false, "Move back to show the whole page")
-            }
-            if let meters = median, meters > ScanTuning.farMeters {
-                return (false, "Move closer")
-            }
-            // Not when the page already spans the view one way (a wide page):
-            // coming closer would push it off the edge.
-            if ScanDistance.asksCloserForArea(areaShare: outline.areaShare, extentShare: outline.extentShare,
-                                              meters: median,
-                                              minAreaShare: ScanTuning.outlineMinAreaShare,
-                                              roomShare: ScanTuning.closerRoomShare,
-                                              beyondMeters: ScanTuning.outlineCloserBeyondMeters) {
-                return (false, "Move closer")
-            }
-            let patient: Bool
-            if let scanSeconds {
-                patient = scanSeconds < ScanTuning.resolutionPatienceSeconds
-            } else {
-                patient = reading.resolutionCueSeconds < ScanTuning.resolutionIdlePatienceSeconds
-            }
-            if patient, tooCoarse(reading) {
-                return (false, "Move closer")
-            }
-            return (true, nil)
-        }
-        if reading.outline != nil, scanSeconds == nil, depthMet {
-            // Vision is looking and sees no sheet, yet something flat fills
-            // the view: an empty table, or a page too close to show its edges.
-            return (false, "Show the whole page")
-        }
-        return (depthMet, cue)
+        ScanRules.isSharp(edgeWidth: edgeWidth, blur: blur, tuning: ScanTuning.rules)
     }
 
     /// Nearer than the lens and the depth sensor work. Once said, it stands
     /// until the phone is clearly beyond the limit.
     static func tooNear(_ meters: Float, latched: Bool) -> Bool {
-        ScanDistance.tooNear(meters, latched: latched,
-                             near: ScanTuning.nearMeters, clear: ScanTuning.nearClearMeters)
+        ScanRules.tooNear(meters, latched: latched, tuning: ScanTuning.rules)
     }
 
-    /// The page is small in the view, far enough to come closer, and has too
-    /// few photo pixels to the millimeter for fine print. Once said
-    /// (`resolutionCueSeconds` > 0) it clears a little above the limit.
-    static func tooCoarse(_ reading: FrameReading) -> Bool {
-        guard let outline = reading.outline, outline.found,
-              outline.extentShare > 0, outline.extentShare < ScanTuning.closerRoomShare,
-              let meters = reading.depth?.medianMeters, meters > ScanTuning.closerBeyondMeters,
-              let density = pixelsPerMM(reading) else { return false }
-        let limit = reading.resolutionCueSeconds > 0
-            ? ScanTuning.minPixelsPerMM * ScanTuning.coarseClearFactor : ScanTuning.minPixelsPerMM
-        return density < limit
+    /// For the guided sweep: the sharpest photo so far, whether there is a sharp
+    /// one, and the distance to the page.
+    var bestStillIndex: Int? { run.bestStillIndex }
+    var hasSharpPhoto: Bool { run.hasSharpPhoto }
+    var distanceMeters: Float { run.distanceMeters }
+    /// The page's corners in the camera picture, as last seen in this scan.
+    var pageImageCorners: [CGPoint] { run.pageImageCorners }
+
+    /// The readings taken before the scan began, for `scan.trace`.
+    func setIdleTrace(_ idle: ScanIdle) {
+        run.setIdleTrace(idle.recent, autoStartOn: idle.autoStartEnabled, wait: idle.wait)
     }
 
-    /// Photo pixels to the millimeter of paper, for a page square to the
-    /// camera at the depth map's median distance: focal length over distance.
-    static func pixelsPerMM(_ reading: FrameReading) -> Float? {
-        guard let meters = reading.depth?.medianMeters, meters > 0.05,
-              reading.focalVideoPixels > 0, reading.stillScale > 0 else { return nil }
-        let value = reading.focalVideoPixels * reading.stillScale / (meters * 1000)
-        return value.isFinite ? value : nil
+    /// Takes one frame's readings; returns what to show and whether to end.
+    func update(_ reading: FrameReading, cameraTransform: simd_float4x4) -> (snapshot: ScanSnapshot, decision: ScanDecision) {
+        let outcome = run.update(reading, position: simd_make_float3(cameraTransform.columns.3))
+        return (ScanSnapshot(outcome.screen), outcome.decision)
+    }
+
+    /// Whether to ask for a photo on this frame. `count` is the number asked
+    /// for so far, `sinceLast` the time since the last request.
+    func wantsStill(count: Int, sinceLast: Double) -> Bool {
+        run.wantsStill(count: count, sinceLast: sinceLast)
+    }
+
+    /// A photo arrived. Returns what to write on its record.
+    func noteStill(index: Int, timestamp: TimeInterval, transform: simd_float4x4, exposure: TimeInterval,
+                   focalStillPixels: Float, stillWidth: Int, videoWidth: Int,
+                   stillHeight: Int = 0, sharpness: SharpnessReading? = nil,
+                   motion: MotionSample?) -> (motion: StillMotionRecord?, seconds: Double?, checks: [String],
+                                              distanceMeters: Double?, pixelsPerMM: Double?) {
+        let note = run.noteStill(index: index, timestamp: timestamp,
+                                 position: simd_make_float3(transform.columns.3),
+                                 forward: simd_make_float3(transform.columns.2),
+                                 exposure: exposure, focalStillPixels: focalStillPixels,
+                                 stillWidth: stillWidth, videoWidth: videoWidth, stillHeight: stillHeight,
+                                 edgeWidth: sharpness?.edgeWidthPixels, motion: motion)
+        var record: StillMotionRecord?
+        if let motion, let pixels = note.blurPixels {
+            record = StillMotionRecord(angularDegreesPerSecond: Double(motion.angularDegreesPerSecond),
+                                       translationMMPerSecond: Double(motion.translationMMPerSecond),
+                                       blurPixels: Double(pixels))
+        }
+        return (record, note.seconds, note.checks, note.distanceMeters, note.pixelsPerMM)
     }
 
     /// One plain sentence for a scan that ran out of time: what went wrong
@@ -1184,299 +884,41 @@ final class ScanJudge {
         return "The scan ran out of time. Hold the phone still and try again."
     }
 
-    private var hasSharpStill: Bool {
-        stills.contains { $0.sharp }
-    }
-
-    /// A sharp photo taken with the whole page in view.
-    private var hasPagePhoto: Bool {
-        stills.contains { $0.sharp && $0.pageInView }
-    }
-
-    /// Whether the page was in view on the frame nearest `timestamp`.
-    private func pageWasInView(at timestamp: TimeInterval) -> Bool {
-        var nearest: (gap: TimeInterval, met: Bool)?
-        for entry in pageHistory {
-            let gap = abs(entry.time - timestamp)
-            if nearest == nil || gap < nearest!.gap { nearest = (gap, entry.met) }
-        }
-        // No frame yet, or none near: fall back on the latest reading.
-        guard let nearest, nearest.gap <= 0.25 else { return met.contains(.page) && !hasPagePhoto }
-        return nearest.met
-    }
-
-    /// True while the ring waits for the lens. Photos are not asked for then.
-    private var waitingForFocus = false
-
-    /// The page looks bent: the middle of the depth map is not one plane.
-    private var nonFlat: Bool {
-        guard let median = medianResidual else { return false }
-        return median > ScanTuning.nonFlatResidualMM
-    }
-
-    private var medianResidual: Float? {
-        guard residuals.count >= 5 else { return nil }
-        let sorted = residuals.sorted()
-        return sorted[sorted.count / 2]
-    }
-
-    /// The sharpest photo by measurement, when at least two were measured:
-    /// the narrowest edges; among near-equals the one with less motion, then
-    /// the later. Otherwise the photo with the least motion; among near-equals,
-    /// the latest. A photo whose motion is unknown loses to any whose is known.
-    private var best: StillNote? {
-        let measured = stills.filter { $0.edgeWidth != nil }
-        if measured.count >= 2 {
-            var chosen: StillNote?
-            for still in measured {
-                guard let current = chosen else {
-                    chosen = still
-                    continue
-                }
-                let a = current.edgeWidth ?? .infinity
-                let b = still.edgeWidth ?? .infinity
-                if b < a - ScanTuning.edgeWidthTiePixels {
-                    chosen = still
-                } else if b <= a + ScanTuning.edgeWidthTiePixels,
-                          (still.blur ?? .infinity) <= (current.blur ?? .infinity) + ScanTuning.blurTiePixels {
-                    chosen = still
-                }
-            }
-            return chosen
-        }
-        var chosen: StillNote?
-        for still in stills {
-            guard let current = chosen else {
-                chosen = still
-                continue
-            }
-            let a = current.blur ?? .infinity
-            let b = still.blur ?? .infinity
-            if b <= a + ScanTuning.blurTiePixels { chosen = still }
-        }
-        return chosen
-    }
-
-    /// Distance to the side of the best photo's line of sight.
-    private func sideways(_ position: SIMD3<Float>, from best: StillNote) -> Float {
-        let offset = position - best.position
-        return simd_length(offset - simd_dot(offset, best.forward) * best.forward)
-    }
-
-    /// How many photos are far enough to the side of the best one.
-    private var sideViews: Int {
-        guard let best else { return 0 }
-        return stills.filter { $0.index != best.index
-            && sideways($0.position, from: best) >= ScanTuning.secondViewBaselineMeters }.count
-    }
-
-    /// The page's corners in the camera picture, as last seen in this scan.
-    var pageImageCorners: [CGPoint] { lastImageCorners }
-
-    // MARK: Photos
-
-    /// Whether to ask for a photo on this frame. `count` is the number asked
-    /// for so far, `sinceLast` the time since the last request.
-    func wantsStill(count: Int, sinceLast: Double) -> Bool {
-        guard count < ScanTuning.maxStills, sinceLast >= ScanTuning.stillGapSeconds else { return false }
-        // A photo taken while the lens hunts would be soft.
-        if waitingForFocus { return false }
-        let steadyNow = (lastMotionBlur ?? .infinity) <= ScanTuning.sharpBlurPixels
-        let needSecondView = required.contains(.secondView) && !met.contains(.secondView)
-        var newSideView = false
-        if needSecondView, let best, let position = lastPosition {
-            newSideView = sideways(position, from: best) >= ScanTuning.secondViewBaselineMeters
-        }
-        if hasPagePhoto {
-            // The page photo is in hand. Further photos are for the second
-            // view; a few are taken anyway, as the fixed burst did.
-            if newSideView { return true }
-            return !options.steadyOnlyStills
-                && count < ScanTuning.fallbackStills && sinceLast >= ScanTuning.fallbackGapSeconds
-        }
-        if steadyNow { return true }
-        // Moving (or motion unknown): on a clock, and leave room for a steady moment.
-        return !options.steadyOnlyStills
-            && count < ScanTuning.fallbackStills && sinceLast >= ScanTuning.fallbackGapSeconds
-    }
-
-    /// A photo arrived. Returns what to write on its record.
-    func noteStill(index: Int, timestamp: TimeInterval, transform: simd_float4x4, exposure: TimeInterval,
-                   focalStillPixels: Float, stillWidth: Int, videoWidth: Int,
-                   stillHeight: Int = 0, sharpness: SharpnessReading? = nil,
-                   motion: MotionSample?) -> (motion: StillMotionRecord?, seconds: Double?, checks: [String],
-                                              distanceMeters: Double?, pixelsPerMM: Double?) {
-        if stillWidth > 0, videoWidth > 0 {
-            stillScale = Float(stillWidth) / Float(videoWidth)
-        }
-        if stillWidth > 0, stillHeight > 0 {
-            stillSize = (stillWidth, stillHeight)
-        }
-        var blur: Float?
-        var record: StillMotionRecord?
-        if let motion {
-            // The photo's own focal length, so no scaling from the video's.
-            let pixels = MotionTracker.blurPixels(motion, exposure: exposure, focalVideoPixels: focalStillPixels,
-                                                  stillScale: 1, distanceMeters: distance)
-            if pixels.isFinite {
-                blur = pixels
-                record = StillMotionRecord(angularDegreesPerSecond: Double(motion.angularDegreesPerSecond),
-                                           translationMMPerSecond: Double(motion.translationMMPerSecond),
-                                           blurPixels: Double(pixels))
-            }
-        }
-        var forward = simd_make_float3(transform.columns.2)
-        let length = simd_length(forward)
-        forward = length > 0 ? forward / length : SIMD3<Float>(0, 0, 1)
-        stills.append(StillNote(index: index, position: simd_make_float3(transform.columns.3),
-                                forward: forward, blur: blur, edgeWidth: sharpness?.edgeWidthPixels,
-                                pageInView: pageWasInView(at: timestamp)))
-        let seconds = startTime.map { timestamp - $0 }
-        // Distance to the page when the photo came, and the photo's pixels to
-        // the millimeter of paper there (focal length over distance).
-        var meters: Double?
-        var density: Double?
-        if distanceKnown, distance > 0.05 {
-            meters = Double(distance)
-            if focalStillPixels > 0 { density = Double(focalStillPixels / (distance * 1000)) }
-        }
-        return (record, seconds, ScanCheck.allCases.filter { met.contains($0) }.map(\.rawValue),
-                meters, density)
-    }
-
-    // MARK: The record
-
     /// `endedBy`: "good", "timeLimit", "user", "fixedBurst" or "interrupted".
     func makeRecord(endedBy: String) -> ScanRecord {
-        // Photos may have arrived since the last frame.
-        var final = met
-        if hasSharpStill { final.insert(.steady) }
-        if sideViews >= ScanTuning.secondViewOthers { final.insert(.secondView) }
-        if hasPagePhoto { final.insert(.page) }
-        let checks = ScanCheck.allCases.map { check in
-            ScanCheckRecord(name: check.rawValue, required: required.contains(check),
-                            met: final.contains(check), firstMetSeconds: firstMet[check])
-        }
-        var missing = ScanCheck.allCases.filter { required.contains($0) && !final.contains($0) }.map(\.rawValue)
-        // Every check met at the end, yet the scan did not end well: there
-        // were sharp photos and the page was seen, but never both at once.
-        if missing.isEmpty, options.endWhenGood, endedBy == "timeLimit", !hasPagePhoto {
-            missing.append(Self.holdName)
-        }
-        // No sharp photo although one was taken with the phone still: the
-        // trouble was focus, not the hand.
-        // Ended (not well) with "Move back a little" standing.
-        if options.endWhenGood, endedBy != "good", tooNearNow {
-            missing.insert(Self.nearName, at: 0)
-        }
-        if missing.contains(ScanCheck.steady.rawValue),
-           stills.contains(where: { $0.edgeWidth != nil && ($0.blur ?? .infinity) <= ScanTuning.sharpBlurPixels }) {
-            missing.append(Self.focusName)
-        }
+        let summary = run.summary(endedBy: endedBy)
         var record = ScanRecord(mode: options.mode,
                           endWhenGood: options.endWhenGood,
                           maxSeconds: options.endWhenGood ? options.maxSeconds : nil,
                           steadyOnlyStills: options.endWhenGood ? options.steadyOnlyStills : nil,
-                          durationSeconds: elapsed,
-                          endedBy: endedBy,
-                          checks: checks,
-                          missing: missing,
-                          cues: cues,
-                          bestStillIndex: best?.index,
-                          planeResidualMM: medianResidual.map { Double($0) },
-                          nonFlat: medianResidual == nil ? nil : nonFlat,
+                          durationSeconds: summary.durationSeconds,
+                          endedBy: summary.endedBy,
+                          checks: summary.checks.map {
+                              ScanCheckRecord(name: $0.name, required: $0.required, met: $0.met,
+                                              firstMetSeconds: $0.firstMetSeconds)
+                          },
+                          missing: summary.missing,
+                          cues: summary.cues.map { ScanCueRecord(seconds: $0.seconds, text: $0.text) },
+                          bestStillIndex: summary.bestStillIndex,
+                          planeResidualMM: summary.planeResidualMM,
+                          nonFlat: summary.nonFlat,
                           thresholds: ScanTuning.record)
-        record.heldSeconds = held
-        record.pageLostSeconds = pageLostSeconds
-        record.movingSeconds = movingSeconds
-        record.pagePhotoSeconds = photoInHandAt
+        record.heldSeconds = summary.heldSeconds
+        record.pageLostSeconds = summary.pageLostSeconds
+        record.movingSeconds = summary.movingSeconds
+        record.pagePhotoSeconds = summary.pagePhotoSeconds
         record.autoStarted = options.autoStarted
-        if frames > 0 {
-            record.outlineSeenShare = Double(outlineFrames) / Double(frames)
-        }
-        if outlineFrames > 0 {
-            record.pageAreaShare = outlineAreaSum / Double(outlineFrames)
-        }
+        record.outlineSeenShare = summary.outlineSeenShare
+        record.pageAreaShare = summary.pageAreaShare
         record.sharpnessMethod = ScanMeasure.sharpnessMethod
-        if focusWait > 0 { record.focusWaitSeconds = focusWait }
-        if !liveWidths.isEmpty {
-            let sorted = liveWidths.sorted()
-            record.liveEdgeWidthBest = Double(sorted[0])
-            record.liveEdgeWidthMedian = Double(sorted[sorted.count / 2])
-        }
-        if !pixelsPerMMReadings.isEmpty {
-            let sorted = pixelsPerMMReadings.sorted()
-            record.pagePixelsPerMM = Double(sorted[sorted.count / 2])
-        }
-        if lastImageCorners.count == 4, let size = stillSize {
-            // Side lengths of the outline in photo pixels: the mean of each
-            // pair of opposite sides.
-            func side(_ a: Int, _ b: Int) -> Double {
-                let dx = Double(lastImageCorners[a].x - lastImageCorners[b].x) * Double(size.width)
-                let dy = Double(lastImageCorners[a].y - lastImageCorners[b].y) * Double(size.height)
-                return (dx * dx + dy * dy).squareRoot()
-            }
-            let first = (side(0, 1) + side(2, 3)) / 2
-            let second = (side(1, 2) + side(3, 0)) / 2
-            record.pageLongPixels = max(first, second)
-            record.pageShortPixels = min(first, second)
-        }
+        record.focusWaitSeconds = summary.focusWaitSeconds
+        record.liveEdgeWidthBest = summary.liveEdgeWidthBest
+        record.liveEdgeWidthMedian = summary.liveEdgeWidthMedian
+        record.pagePixelsPerMM = summary.pagePixelsPerMM
+        record.pageLongPixels = summary.pageLongPixels
+        record.pageShortPixels = summary.pageShortPixels
+        record.trace = summary.trace
+        record.wait = summary.wait
         return record
-    }
-
-    // MARK: Before a scan
-
-    /// The live reading shown before the shutter is pressed: page, distance,
-    /// steadiness and light as they are this instant. Nothing is remembered.
-    static func idleSnapshot(_ reading: FrameReading, autoStart: Bool = false) -> ScanSnapshot {
-        var snapshot = ScanSnapshot()
-        let page = pageState(reading, scanSeconds: nil)
-        var distance = ScanTuning.defaultDistanceMeters
-        if let depth = reading.depth, let median = depth.medianMeters {
-            distance = median
-            if page.met, reading.trackingNormal, depth.validShare >= ScanTuning.pageValidShare {
-                snapshot.met.insert(.depth)
-            }
-        }
-        if page.met { snapshot.met.insert(.page) }
-        var steadyNow = false
-        if let motion = reading.motion {
-            let blur = MotionTracker.blurPixels(motion, exposure: reading.exposure,
-                                                focalVideoPixels: reading.focalVideoPixels,
-                                                stillScale: ScanTuning.defaultStillScale, distanceMeters: distance)
-            steadyNow = blur <= ScanTuning.sharpBlurPixels
-            if steadyNow { snapshot.met.insert(.steady) }
-        }
-        var lightCue: String?
-        if let light = reading.light {
-            if light.meanLuma < ScanTuning.minMeanLuma {
-                lightCue = "More light"
-            } else if light.blownShare > ScanTuning.maxBlownShare {
-                lightCue = "Tilt to lose the glare"
-            } else {
-                snapshot.met.insert(.light)
-            }
-        } else {
-            snapshot.met.insert(.light)
-        }
-        snapshot.required = [.page, .steady, .depth, .light]
-        // Before the tap the instruction says what to do next, in order: find
-        // the page, fix the light, then hold still and tap.
-        if !page.met {
-            snapshot.cue = page.cue ?? "Point at the page"
-        } else if let lightCue {
-            snapshot.cue = lightCue
-        } else if steadyNow, reading.softFocus {
-            snapshot.cue = "Focusing…"
-            snapshot.cueSymbol = "camera.metering.center.weighted"
-        } else {
-            // "to scan" promises a start by itself, which needs Vision's outline.
-            let outlined = reading.outline?.found == true
-            snapshot.cue = autoStart && outlined ? "Hold still to scan" : "Hold still, then tap"
-        }
-        snapshot.holding = page.met && steadyNow
-        let unmet = snapshot.required.subtracting(snapshot.met)
-        snapshot.fraction = Double(snapshot.required.count - unmet.count) / Double(snapshot.required.count)
-        return snapshot
     }
 }
