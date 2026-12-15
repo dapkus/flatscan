@@ -133,13 +133,7 @@ private func findSeams(_ image: RGB8Image, rows: PageRows, alongX: Bool, ppm: Do
         guard Double(n) >= 0.5 * fullCount, n >= 12 else { continue }
         let want = Int(Double(n) * options.percentile)
         for ch in 0..<3 {
-            let base = i * 3 * levels + ch * levels
-            var acc = 0, l = 0
-            while l < levels - 1 {
-                acc += Int(hist[base + l])
-                if acc > want { break }
-                l += 1
-            }
+            let l = paperBin(hist, base: i * 3 * levels + ch * levels, bins: levels, want: want)
             paper[i * 3 + ch] = log(Double(l) * 4 + 2)
         }
     }
@@ -234,15 +228,7 @@ private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRow
         guard n >= 12, n * 10 >= total * 7 else { return nil }
         let want = Int(Double(n) * 0.85)
         var v = [0.0, 0.0, 0.0]
-        for ch in 0..<3 {
-            var acc = 0, l = 0
-            while l < 255 {
-                acc += hist[ch * 256 + l]
-                if acc > want { break }
-                l += 1
-            }
-            v[ch] = Double(max(1, l))
-        }
+        for ch in 0..<3 { v[ch] = Double(max(1, paperBin(hist, base: ch * 256, bins: 256, want: want))) }
         return (v[0], v[1], v[2])
     }
 
