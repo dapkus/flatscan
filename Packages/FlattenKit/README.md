@@ -38,7 +38,8 @@ only and the app does not link it. `flatscan-analyze` is the tool.
 | `Wrinkles.swift` | Report whether fine wrinkles look to be left |
 | `PageLook.swift` | Page looks made from the flattened picture: Original, Clean colour, Greyscale, Black & white |
 | `ScanQuality.swift`, `SheetCondition.swift`, `GuidedSweep.swift` | After-scan verdict, flat / bent / crumpled from one frame, and the phone's sweep after the photo (records photos only) |
-| `TextLayout.swift` | Headings, paragraphs, lists and tables from where read text sits on the page |
+| `ReadingOrder.swift` | Reading order from line boxes: the pages of a spread, columns, a side panel after the text beside it; tables and forms keep their rows |
+| `TextLayout.swift` | Headings, paragraphs, lists, tables and chart labels from where read text sits on the page, column by column |
 | `Synthetic.swift` | A virtual folded sheet and LiDAR phone, with known answers; the sheet alone, on a desk, or on a notice board among other sheets |
 | `Pipeline.swift` | Steps shared by the report and the app path: load, judge the pose, find the page, bring frames into the page frame |
 | `LightMap.swift` | Luminance of every pixel, and the mean light in a window round each |
