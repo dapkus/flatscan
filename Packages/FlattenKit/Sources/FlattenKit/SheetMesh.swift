@@ -328,8 +328,12 @@ public struct SheetMesh: Equatable {
     public var rotation: Double
     /// World positions, row by row: node (i, j) is at `nodes[j * nx + i]`.
     public var nodes: [Vec3]
-    private var cr: Double
-    private var sr: Double
+    /// Creases the paper stands off the net at (CreaseLayer.swift). With any, the flat
+    /// coordinates below are the paper's own, which is longer than the net across each
+    /// crease; with none, the paper is the net.
+    public var creases: [SheetCrease] = []
+    var cr: Double
+    var sr: Double
 
     public init(s0: Double, t0: Double, spacing: Double, nx: Int, ny: Int, rotation: Double, nodes: [Vec3]) {
         precondition(nx >= 2 && ny >= 2 && nodes.count == nx * ny)
@@ -338,9 +342,9 @@ public struct SheetMesh: Equatable {
         cr = cos(rotation); sr = sin(rotation)
     }
 
-    /// The surface at turned flat coordinates. Beyond the net it carries on straight.
+    /// The net itself at its own turned flat coordinates. Beyond the net it carries on straight.
     @inline(__always)
-    public func pointTurned(_ sp: Double, _ tp: Double) -> Vec3 {
+    public func netPointTurned(_ sp: Double, _ tp: Double) -> Vec3 {
         let fx = (sp - s0) / spacing, fy = (tp - t0) / spacing
         let i = max(0, min(nx - 2, Int(fx.rounded(.down)))), j = max(0, min(ny - 2, Int(fy.rounded(.down))))
         let a = fx - Double(i), b = fy - Double(j)
@@ -352,6 +356,13 @@ public struct SheetMesh: Equatable {
                         w00 * p00.y + w10 * p10.y + w01 * p01.y + w11 * p11.y,
                         w00 * p00.z + w10 * p10.z + w01 * p01.z + w11 * p11.z)
         }
+    }
+
+    /// The paper at turned flat coordinates: the net, and where it has creases, the
+    /// paper standing off the net at them (see `SheetCrease`).
+    @inline(__always)
+    public func pointTurned(_ sp: Double, _ tp: Double) -> Vec3 {
+        creases.isEmpty ? netPointTurned(sp, tp) : creasedPointTurned(sp, tp)
     }
 
     /// The surface at the flat sheet's own coordinates (s, t), as `FoldModel.surfacePoint`.
@@ -679,6 +690,18 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
     }
     /// Where each sight line meets the net now.
     func place(_ nodes: [Vec3]) {
+        if !mesh.creases.isEmpty {
+            // The sight lines meet the paper, which stands off the net at its creases.
+            var paper = mesh
+            paper.nodes = nodes
+            for gi in guides.indices {
+                for i in guides[gi].rays.indices {
+                    let q = paper.meet(eye: eye, ray: guides[gi].rays[i], from: guides[gi].sp[i], guides[gi].tp[i])
+                    guides[gi].sp[i] = q.sp; guides[gi].tp[i] = q.tp
+                }
+            }
+            return
+        }
         for gi in guides.indices {
             for i in guides[gi].rays.indices {
                 var sp = guides[gi].sp[i], tp = guides[gi].tp[i]
@@ -853,7 +876,9 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
             let sigma = g.kind == .print ? o.lineSigma : g.kind == .side ? o.sideSigma : o.marginSigma
             let huber = g.kind == .print ? o.lineHuber : g.kind == .side ? o.sideHuber : o.marginHuber
             for i in g.rays.indices {
-                let c = cellAt(nodes, g.sp[i], g.tp[i]), d = g.rays[i]
+                // (With creases, the guide's place is the paper's; the net's is under it.)
+                let under = mesh.creases.isEmpty ? (sp: g.sp[i], tp: g.tp[i]) : mesh.netTurned(fromPaper: g.sp[i], g.tp[i])
+                let c = cellAt(nodes, under.sp, under.tp), d = g.rays[i]
                 let pu = c.su - d * c.su.dot(d), pv = c.sv - d * c.sv.dot(d)
                 let uu = pu.dot(pu), uv = pu.dot(pv), vv = pv.dot(pv)
                 let det = uu * vv - uv * uv
@@ -1700,6 +1725,12 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     let t0 = ProcessInfo.processInfo.systemUptime
     var log: [String] = []
     guard points.count >= 200 else { return nil }
+    // The page's outline on the net, and (once creases are laid over the net as cusps)
+    // on the paper itself, which is longer.
+    let netPage = page
+    var page = page
+    var cuspLook = 0
+    var cuspReports: [CreaseWitnessReport]?
     let c = cos(page.rotation), sn = sin(page.rotation)
 
     // Paper's colour, learned inside the outline.
@@ -1867,6 +1898,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
         var sum = [Double](repeating: 0, count: gx * gy), weight = [Double](repeating: 0, count: gx * gy)
         var start = mesh
         start.nodes = before
+        start.creases = []
         for q in data.indices {
             let x = Int(((start0[q].sp - mesh.s0) / cell).rounded(.down)), y = Int(((start0[q].tp - mesh.t0) / cell).rounded(.down))
             guard x >= 0, y >= 0, x < gx, y < gy else { continue }
@@ -2014,7 +2046,28 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             // the guides were traced on, and raised after the print has had its say.
             // The creases, by their witnesses: each fitted as a crease with bent flanks.
             var creaseLifted = false
-            if o.crease.enabled, creaseLook < 2, !creaseS.isEmpty {
+            if o.crease.enabled, o.crease.layer {
+                if cuspLook == 0 {
+                    let found = findCusps(mesh: mesh, bounds: netPage.bounds, guides: guides, options: o.crease)
+                    log += found.log
+                    if !found.creases.isEmpty {
+                        mesh.creases = found.creases
+                        mesh.measureCreases()
+                        cuspReports = found.reports
+                        page = paperPage(netPage, mesh: mesh)
+                        passes = max(passes, min(o.reliefPasses, pass + 2))
+                    }
+                    cuspLook = 1
+                } else if cuspLook == 1, !mesh.creases.isEmpty {
+                    let said = refineCusps(mesh: &mesh, bounds: netPage.bounds, guides: guides, options: o.crease)
+                    log += said
+                    if !said.isEmpty { mesh.measureCreases(); page = paperPage(netPage, mesh: mesh) }
+                    cuspLook = 2
+                }
+            }
+            // With cusps laid on, the sides and the print are theirs to explain.
+            let cusped = !mesh.creases.isEmpty
+            if o.crease.enabled, !o.crease.layer, creaseLook < 2, !creaseS.isEmpty {
                 var found = witnessCreases(mesh: mesh, model: model, page: page, creaseS: creaseS, guides: guides, data: data,
                                            still: still, intrinsics: k, worldToCamera: w2c, known: creaseLook > 0 ? creaseLines : nil, options: o.crease)
                 log += found.log
@@ -2048,7 +2101,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 }
             }
             var sideLifts: [(lift: [Double], relief: PrintRelief)] = []
-            if o.sideRelief, !sides.isEmpty {
+            if o.sideRelief, !sides.isEmpty, !cusped {
                 for along in [true, false] where !(along && (creaseLifted || (creaseSpoke && !o.crease.thenSides))) {
                     if let found = sideRelief(mesh: mesh, guides: guides, alongS: along,
                                               minHeight: sideRidge == nil ? o.sideReliefMinHeight : o.sideReliefMoreHeight, options: o) {
@@ -2058,7 +2111,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             }
             var printAlongS: Bool?
             // Paper the depth missed, where the print shows it.
-            if o.printRelief, lines > 0, !creaseLifted,
+            if o.printRelief, lines > 0, !creaseLifted, !cusped,
                let found = liftPrintRelief(mesh: &mesh, home: &home, data: &data, guides: guides, eye: eye,
                                            minHeight: ridge == nil ? o.reliefMinHeight : o.reliefMoreHeight,
                                            raisedSum: &raisedSum, options: o) {
@@ -2114,6 +2167,12 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 r.rounds += more.rounds
                 r.endRms = more.endRms; r.grownEndRms = more.grownEndRms; r.worstStretch = more.worstStretch
                 r.printEndRms = more.printEndRms; r.sideEndRms = more.sideEndRms; r.marginEndRms = more.marginEndRms; r.gapEnd = more.gapEnd
+            }
+            // The net has moved under the cusps: their paper is measured on it again.
+            if !mesh.creases.isEmpty {
+                mesh.measureCreases()
+                page = paperPage(netPage, mesh: mesh)
+                for c in mesh.creases { log.append(String(format: "creases: on the net as it lies the cusp holds %.1f mm more paper than the net under it", c.extra(v: 0) * 1000)) }
             }
             solveSeconds += ProcessInfo.processInfo.systemUptime - tSolve
             if photo == nil { photo = r } else {
@@ -2216,7 +2275,12 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     summary.printReliefMM = ridge.map { r2($0 * 1000) }
     summary.sideReliefMM = sideRidge.map { r2($0 * 1000) }
     summary.crossFoldsDeg = crossFolds
-    summary.creases = creaseReports
+    summary.creases = creaseReports ?? cuspReports
+    if let reports = cuspReports {
+        for (q, c) in mesh.creases.enumerated() where q < reports.count {
+            summary.creases?[q].heightMM = [((c.height + c.slope * c.lo) * 1e5).rounded() / 100, ((c.height + c.slope * c.hi) * 1e5).rounded() / 100]
+        }
+    }
     if let g = gated, let l = loudShare {
         log.append(String(format: "mesh: depth disagrees with the quick pass over %.0f%% of the page; %.0f%% of the net, with neither that nor print near, is held to the quick pass's surface", l * 100, g * 100))
     }

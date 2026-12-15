@@ -1078,7 +1078,11 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                      shading: options.evenShading ? options.shading : nil, paper: paper,
                                      square: options.squarePage,
                                      straighten: options.straightenEdges ? options.edgeStraighten : nil,
-                                     background: options.background)
+                                     background: options.background,
+                                     // Creases laid over the net as cusps hold paper the net did not, and
+                                     // stand further off than depth said: the page reads that much larger
+                                     // again, on top of depth's own bias.
+                                     snapMost: (sheet?.summary.creases ?? []).contains { $0.applied && $0.depthAtMM < 0 } ? 0.05 : 0.04)
         edgeStraighten = done.straightened
         if let r = done.straightened {
             edgeLog.append(r.applied

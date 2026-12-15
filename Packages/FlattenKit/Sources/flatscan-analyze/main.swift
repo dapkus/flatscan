@@ -375,6 +375,12 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "move": fo.mesh.crease.moveCrease = v / 1000
                 case "sides": fo.mesh.crease.thenSides = v != 0
                 case "agree": fo.mesh.crease.agree = v / 1000
+                case "layer": fo.mesh.crease.layer = v != 0
+                case "even": fo.mesh.crease.evenHeight = v
+                case "z": fo.mesh.crease.cuspZ = v
+                case "each": fo.mesh.crease.cuspEachSide = v
+                case "cuspmin": fo.mesh.crease.cuspMinHeight = v / 1000
+                case "every": fo.mesh.crease.cuspEvery = v / 1000
                 default: fail("--crease-opt: unknown \(kv[0])")
                 }
             }
