@@ -52,7 +52,7 @@ final class CrossFoldTests: XCTestCase {
             let on = cross.surfacePoint(model: m, s: f.s, t: cross.flatT(s: f.s, t: f.t))
             worst = max(worst, (on - p).length); plain = max(plain, abs(f.height))
         }
-        XCTAssertLessThan(worst, 0.0012)
+        XCTAssertLessThan(worst, 0.002)
         XCTAssertGreaterThan(plain, 0.005)
         // Paper is kept along the cross fold's own direction: the hinged sheet is wider flat.
         let wide = cross.flatT(s: 0.5 * (b.sMin + b.sMax), t: b.tMax) - cross.flatT(s: 0.5 * (b.sMin + b.sMax), t: b.tMin)

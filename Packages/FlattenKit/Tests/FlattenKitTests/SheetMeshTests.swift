@@ -336,7 +336,11 @@ final class SheetMeshTests: XCTestCase {
 
     func testSidesThatBendTogetherRaiseTheNetBetweenThem() throws {
         let (mesh, guides, _, truth) = gutter(depth: 0.009)
-        let o = SheetMeshOptions()
+        var o = SheetMeshOptions()
+        // One look takes no more than `sideReliefMost`; the rest is left for the next.
+        let capped = try XCTUnwrap(sideRelief(mesh: mesh, guides: guides, alongS: true, minHeight: o.sideReliefMinHeight, options: o))
+        XCTAssertEqual(capped.lift.map { abs($0) }.max() ?? 0, o.sideReliefMost, accuracy: 1e-9)
+        o.sideReliefMost = 0.025
         let found = try XCTUnwrap(sideRelief(mesh: mesh, guides: guides, alongS: true, minHeight: o.sideReliefMinHeight, options: o))
         // The humps, at both sides and in the middle of the sheet between them.
         var worst = 0.0
