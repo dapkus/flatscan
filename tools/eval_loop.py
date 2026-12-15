@@ -35,7 +35,8 @@ DEFAULT_OUT = (os.path.expanduser("~/Library/Caches/flatscan-evalloop") if sys.p
 MAC = sys.platform == "darwin"
 APP_READER_SOURCES = ["App/FlatScanCapture/TextReader.swift", "App/FlatScanCapture/PageTurnGeometry.swift",
                       "App/FlatScanCapture/LineRecovery.swift", "tools/app_reader/main.swift",
-                      "tools/app_reader/AppStubs.swift"]
+                      "tools/app_reader/AppStubs.swift",
+                      "Packages/FlattenKit/Sources/FlattenKit/ReadingOrder.swift"]
 SCORER = 7                       # bump when the scoring changes, so old cached scores are not reused
 SWIFT_IMAGE = "swift:6.0-noble"
 # The app flattens with FlattenOptions.app (FlattenCapture.swift): sheetMesh, 300 dpi, 10 million pixels.

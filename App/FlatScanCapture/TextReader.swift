@@ -10,6 +10,11 @@ import UIKit
 import ImageIO
 import CoreGraphics
 import CoreText
+// In the app the reading order comes from FlattenKit; the command-line reader
+// (tools/app_reader) is built with ReadingOrder.swift beside this file instead.
+#if canImport(FlattenKit)
+import FlattenKit
+#endif
 
 /// Files the reader adds to a capture folder.
 enum TextFiles {
@@ -171,11 +176,19 @@ struct TextReading: Codable {
     /// boxes here fit the pictures as they now are. Absent: never turned.
     var turnedBy: Int?
 
-    /// The text in reading order. Pieces on one row are joined on one line.
+    /// The text in reading order, one line of print to a line: column by
+    /// column, page by page, with a blank line between them. Pieces on one
+    /// row of a column are joined on one line.
     var plainText: String {
-        TextReader.rows(lines).map { row in
-            row.map { $0.text }.joined(separator: "   ")
-        }.joined(separator: "\n")
+        TextReader.regions(lines).map { region in
+            region.map { row in row.map { $0.text }.joined(separator: "   ") }.joined(separator: "\n")
+        }.joined(separator: "\n\n")
+    }
+
+    /// The lines in reading order. Readings saved before the order was
+    /// worked out by columns have their lines across the page.
+    var orderedLines: [TextLine] {
+        TextReader.regions(lines).flatMap { $0 }.flatMap { $0 }
     }
 
     /// One sentence for the result screen.
@@ -351,7 +364,7 @@ enum TextReader {
                 passes[index].linesKept = merged.filter { ($0.pass ?? 0) == index }.count
             }
 
-            let ordered = rows(TextTidy.withoutStrayScripts(merged)).flatMap { $0 }
+            let ordered = regions(TextTidy.withoutStrayScripts(merged)).flatMap { $0 }.flatMap { $0 }
             let seconds = ProcessInfo.processInfo.systemUptime - started
             let totals = makeTotals(ordered, source: name, seconds: seconds, turns: turns)
             result = PictureReading(totals: totals, lines: ordered, revision: first.revision,
@@ -948,7 +961,7 @@ enum TextReader {
 
     /// True for an English word, by the phone's own word list; by a rough
     /// rule when the phone has none.
-    private static func wordTest() -> (String) -> Bool {
+    static func wordTest() -> (String) -> Bool {
         let checker = UITextChecker()
         let language = UITextChecker.availableLanguages.first { $0 == "en_US" }
             ?? UITextChecker.availableLanguages.first { $0.hasPrefix("en") }
@@ -1108,6 +1121,18 @@ enum TextReader {
                           lowConfidence: low, seconds: seconds, turnsClockwise: turns)
     }
 
+    /// The lines in reading order (FlattenKit's `ReadingOrder`): each region
+    /// (a column, a page of a spread, a side panel, or a stretch read straight
+    /// across) in turn, and in each its rows, top to bottom, left to right.
+    static func regions(_ lines: [TextLine]) -> [[[TextLine]]] {
+        let placed = lines.map {
+            ReadingOrder.Line(text: $0.text, x: $0.box.x, y: $0.box.y, width: $0.box.width, height: $0.box.height)
+        }
+        return ReadingOrder.regions(placed).map { region in
+            ReadingOrder.rows(placed, region).map { row in row.map { lines[$0] } }
+        }
+    }
+
     /// Lines gathered into rows, top to bottom, each row left to right. Two
     /// lines share a row when their middles lie within half a line's height,
     /// as an item and its price do on a receipt.
@@ -1146,7 +1171,7 @@ enum SearchablePDF {
             prepared.image.draw(in: page)
             guard let reading else { return }
             let cg = context.cgContext
-            for line in reading.lines {
+            for line in reading.orderedLines {
                 draw(line, on: page, in: cg)
             }
         }
@@ -1206,7 +1231,7 @@ enum SearchablePDF {
                         prepared.image.draw(in: page)
                         if let reading = entry.reading {
                             let cg = context.cgContext
-                            for line in reading.lines {
+                            for line in reading.orderedLines {
                                 draw(line, on: page, in: cg)
                             }
                         }

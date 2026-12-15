@@ -213,7 +213,7 @@ Behind a switch, and off:
 | Cross folds | Removed (was CLI `--cross`) | No gain on real scans; a crumpled page went astray; 1 better, 1 worse on held-out |
 | Crease length (`--flank 15`, `--mesh-opt creasestrings=1`) | CLI | On real folded sheets it left the shortfall, grew a page already too large, and handwriting read worse |
 | Straight-piece trim | CLI `--trim-straight` | Hardly straightens the outline; moved pages the wrong way |
-| Structured text (tables, headings, paragraphs) | Text tab: Layout, Markdown | Opt-in; thresholds not tuned against Vision; no pages in two columns |
+| Structured text (tables, headings, paragraphs) | Text tab: Layout (now the default), Markdown | Thresholds not tuned against Vision. Columns, spreads and side panels are read one after another (`ReadingOrder`, 2026-12-15); the .txt export is still one printed line per line |
 | Guided sweep | Manual "Sweep"; Scan mode on a rescan of a bent, crumpled or poor page | Records photos only. Flattening does not use them |
 | Sheet condition | none | Recorded in `capture.json`; nothing acts on it |
 | Start by itself | App switch | Off unless switched on |

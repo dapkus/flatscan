@@ -63,7 +63,7 @@ struct FlattenResultView: View {
     @State private var turning = false
     @State private var sharedPDF: SharedPDF?
     /// Which form of the text the Text tab shows, copies and shares.
-    @State private var textForm: TextForm = .lines
+    @State private var textForm: TextForm = .layout
     /// The text in the chosen form, made once per reading and form (the
     /// layout is worked out off the main thread), with the key it was made for.
     @State private var formatted: (key: String, text: String)?

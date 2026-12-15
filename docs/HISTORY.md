@@ -1278,3 +1278,43 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   text). Phones are unchanged, so no version bump.
 - **Not required for merging** (`continue-on-error`): a flaky simulator must
   not stop the train.
+
+## 2026-12-15: reading order, columns and spreads
+
+- **Why.** On a cookbook spread the Text view read straight across both
+  pages, so a line of the left page and a line of the right came out as one;
+  a side box or ingredient list was woven into the text beside it line by
+  line. Paragraphs and lists were lost in the Lines view.
+- **What.** `ReadingOrder.swift` (FlattenKit, Foundation only) orders read
+  lines from their boxes alone. A gap at least two characters wide that runs
+  down through a stretch of rows is a gutter; the two sides become columns
+  read one after another (page by page, column by column, left to right) only
+  when each side has two lines or more, they share at least half the shorter
+  side's height, and either their rows do not pair up, or both sides are
+  running text, or one is running text and the other a close-set worded list,
+  or one is running text whose lines mostly have nothing beside them (a
+  chart's labels). Rows that pair up otherwise (a bill, a form, a receipt)
+  keep today's row order. A paragraph that runs on past the columns keeps its
+  lines together; a footer under some of the columns comes after all of
+  them. Lines one above the other never share a row, however tall a slanted
+  line's box, and a page a little askew is levelled first.
+- **Where it is used.** The app's reader saves lines in this order (so the
+  PDF's hidden text and `text.txt` follow it; old readings are reordered when
+  shown or exported). The Lines view puts a blank line between columns.
+  `TextLayout` lays each column out on its own; the Text tab opens on Layout.
+  A word broken at a line's end is closed up without its hyphen when the
+  phone's word list knows the whole word, kept otherwise. Plain-text tables
+  have a tab between cells; list items keep the page's mark; rows of short
+  scattered labels with figures (a chart) are one block, apart from the text.
+- **Measured on saved Vision readings** (dev cases, reading-order score from
+  PR 74, line order only): book spreads 114130 37 → 4 %, 114157 45 → 0.5 %,
+  120328 42 → 0 %, 120419 12 → 1 %; booklet 100333 10.5 → 5.3 %; line scores
+  unchanged. Not measured here: the receipt, bills and letters without saved
+  readings; the Mac scores them.
+- **Version 0.5.** What the person sees changed. Not tried on a phone.
+- **Not done.** A paragraph that runs from the foot of one column to the top
+  of the next is two paragraphs. Nested lists are not indented. Text wrapped
+  round a box, and a line Vision reads straight across a narrow gutter, fall
+  back to row order. Vision's RecognizeDocumentsRequest (iOS 26: paragraphs,
+  lists, tables) was not used: the app targets iOS 17 and it cannot be tried
+  here.
