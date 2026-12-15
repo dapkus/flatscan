@@ -1760,7 +1760,12 @@ a phone.
   list mark the reader gave apart from its line. `ReaderChoice` is a rule for
   Auto: Apple's structure only where both read the same characters (98 %
   agreement), and the words only one read listed, lone figures apart.
-  Untuned, and off.
+  Untuned, and off. It also records a sign that our own structure is
+  wrong on a page, a table whose cells are running prose (lines of a
+  paragraph whose edges line up), seen on a paperback with charts; not yet
+  used by the rule. Text the request puts in no paragraph, list or table (a
+  chart's labels) stays as lines of its own at its place in the request's
+  order, never joined to the body.
 - **Switches.** Manual mode "Text reader" (Ours, Apple, Auto); Scan mode
   always ours. The eval: `--reader ours|apple|auto`, and `--score-text
   shown` to score the text the person sees instead of the raw line order.

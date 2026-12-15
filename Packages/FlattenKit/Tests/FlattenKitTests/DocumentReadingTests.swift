@@ -239,4 +239,34 @@ final class DocumentReadingTests: XCTestCase {
 
         XCTAssertFalse(ReaderChoice.pick(ours: [], document: ["text"]).useDocumentReader)
     }
+
+    func testFigureLabelsTheReaderLeftOutOfItsPartsStayApart() {
+        // A chart's labels beside a paragraph: the request lists them in the
+        // page's text but in no paragraph. They stay lines of their own, at
+        // their place in the reader's order, never joined to the body.
+        let body = [line("Sales rose in every quarter of the", row: 0, width: 0.5),
+                    line("year, as the chart shows.", row: 1, width: 0.4)]
+        let labels = [line("Q1", row: 0, x: 0.7, width: 0.03), line("40", row: 1, x: 0.7, width: 0.03),
+                      line("Q2", row: 0, x: 0.8, width: 0.03)]
+        let page = DocumentReading.Page(lines: body + labels, paragraphs: [body])
+        let result = DocumentReading.layout([page])
+        XCTAssertEqual(result.document.plainText, "Sales rose in every quarter of the year, as the chart shows.\n\nQ1\n40\nQ2\n")
+        XCTAssertEqual(result.document.blocks.map(\.kind), [.paragraph, .line, .line, .line])
+    }
+
+    func testTableOfProseIsASignOfAWrongTable() {
+        func block(_ rows: [[String]]) -> TextLayout.Document {
+            let table = TextLayout.Table(rows: rows, alignments: [.left, .left], hasHeader: false)
+            return TextLayout.Document(blocks: [TextLayout.Block(kind: .table(table), text: "", spaceAbove: true)])
+        }
+        XCTAssertTrue(ReaderChoice.tableOfProse(block([
+            ["the committee met twice in the spring and agreed", "that the budget for the coming year would be"],
+            ["set before the summer, so that every depart-", "ment could plan its work in good time for it"],
+        ])))
+        XCTAssertFalse(ReaderChoice.tableOfProse(block([["Tea", "2"], ["Cups", "4"]])))
+        XCTAssertTrue(ReaderChoice.pick(ours: ["a"], document: ["a"], oursLayout: block([
+            ["the committee met twice in the spring and agreed", "that the budget for the coming year would be"],
+            ["set before the summer, so that every depart-", "ment could plan its work in good time for it"],
+        ])).oursTableOfProse)
+    }
 }

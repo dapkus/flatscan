@@ -3,6 +3,7 @@
 // prints JSON {reader, turns, seconds, lines:[{text,confidence,box}], recovered, text, trial}
 //   lines: the reader's lines in reading order (what the eval scores by default).
 //   text:  the page as the person sees it in the Text tab and Copy text (TextLayout's plain text).
+//   kinds: blocks of each kind; tableOfProse: a table whose cells are running prose (a wrong table).
 //   reader: which reading this is: ours, or apple (Apple's RecognizeDocumentsRequest, macOS/iOS 26).
 //   With --reader auto both are read and one kept by ReaderChoice; trial says how far they agreed.
 import Foundation
@@ -36,6 +37,7 @@ struct Trial: Encodable {
     var appleOnly: [String]
     var oursOnly: [String]
     var appleOnlyFigures: [String]
+    var oursTableOfProse: Bool
 }
 struct Out: Encodable {
     var reader: String
@@ -45,7 +47,36 @@ struct Out: Encodable {
     var recovered: Int
     var text: String
     var blocks: Int
+    /// Blocks of each kind: heading, paragraph, listItem, table, figure, line. Text the
+    /// reader put in no paragraph, list or table (a chart's labels) is "line" or "figure".
+    var kinds: [String: Int]
+    /// A table whose cells are running prose (ReaderChoice.tableOfProse): a wrong table.
+    var tableOfProse: Bool
     var trial: Trial?
+}
+
+func kinds(_ document: TextLayout.Document) -> [String: Int] {
+    var out: [String: Int] = [:]
+    for block in document.blocks {
+        let name: String
+        switch block.kind {
+        case .heading: name = "heading"
+        case .paragraph: name = "paragraph"
+        case .listItem: name = "listItem"
+        case .table: name = "table"
+        case .figure: name = "figure"
+        case .line: name = "line"
+        }
+        out[name, default: 0] += 1
+    }
+    return out
+}
+
+func shown(_ reader: String, turns: Int, seconds: Double, lines: [TextLine], recovered: Int,
+           layout: TextLayout.Document) -> Out {
+    Out(reader: reader, turns: turns, seconds: seconds, lines: lines, recovered: recovered,
+        text: layout.plainText, blocks: layout.blocks.count, kinds: kinds(layout),
+        tableOfProse: ReaderChoice.tableOfProse(layout), trial: nil)
 }
 
 var ours: TextReader.PictureReading? = nil
@@ -54,9 +85,8 @@ if mode != "apple" {
     ours = r
 }
 if mode == "ours", let r = ours {
-    let layout = TextReading.layout(of: r.lines)
-    let out = Out(reader: "ours", turns: r.totals.turnsClockwise, seconds: r.totals.seconds, lines: r.lines,
-                  recovered: r.missingLines?.added.count ?? 0, text: layout.plainText, blocks: layout.blocks.count)
+    let out = shown("ours", turns: r.totals.turnsClockwise, seconds: r.totals.seconds, lines: r.lines,
+                    recovered: r.missingLines?.added.count ?? 0, layout: TextReading.layout(of: r.lines))
     FileHandle.standardOutput.write(try! JSONEncoder().encode(out))
     exit(0)
 }
@@ -76,19 +106,21 @@ guard let apple = AppleDocumentReader.read(pictureAt: url, turns: appleTurns) el
     fail("Apple's document reader did not read \(args[1]) (it needs macOS 26)")
 }
 let appleLines = AppleDocumentReader.textLines(apple.result)
-var out = Out(reader: "apple", turns: apple.turns, seconds: lookSeconds + apple.seconds, lines: appleLines,
-              recovered: 0, text: apple.result.document.plainText, blocks: apple.result.document.blocks.count)
+var out = shown("apple", turns: apple.turns, seconds: lookSeconds + apple.seconds, lines: appleLines,
+                recovered: 0, layout: apple.result.document)
 if let r = ours {
-    let verdict = ReaderChoice.pick(ours: r.lines.map { $0.text }, document: appleLines.map { $0.text })
+    let oursLayout = TextReading.layout(of: r.lines)
+    let verdict = ReaderChoice.pick(ours: r.lines.map { $0.text }, document: appleLines.map { $0.text },
+                                    oursLayout: oursLayout)
     let trial = Trial(kept: verdict.useDocumentReader ? "apple" : "ours", agreement: verdict.agreement,
                       oursSeconds: r.totals.seconds, appleSeconds: apple.seconds,
                       oursCharacters: verdict.oursCharacters, appleCharacters: verdict.documentCharacters,
                       appleOnly: verdict.documentOnly, oursOnly: verdict.oursOnly,
-                      appleOnlyFigures: verdict.documentOnlyFigures)
+                      appleOnlyFigures: verdict.documentOnlyFigures,
+                      oursTableOfProse: verdict.oursTableOfProse)
     if !verdict.useDocumentReader {
-        let layout = TextReading.layout(of: r.lines)
-        out = Out(reader: "ours", turns: r.totals.turnsClockwise, seconds: r.totals.seconds, lines: r.lines,
-                  recovered: r.missingLines?.added.count ?? 0, text: layout.plainText, blocks: layout.blocks.count)
+        out = shown("ours", turns: r.totals.turnsClockwise, seconds: r.totals.seconds, lines: r.lines,
+                    recovered: r.missingLines?.added.count ?? 0, layout: oursLayout)
     }
     out.seconds = r.totals.seconds + apple.seconds
     out.trial = trial

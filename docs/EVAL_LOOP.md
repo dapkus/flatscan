@@ -189,7 +189,10 @@ cache is left alone, and `--against` an `ours` baseline compares them):
   each line of it one scored line. False paragraph breaks, kept hyphens, joined list lines and empty
   table cells show there and not in `lines`.
 
-`vsec` in the JSON, and the headline, give the reader's seconds a page.
+`vsec` in the JSON, and the headline, give the reader's seconds a page. `vkinds` counts the blocks of
+each kind in the first reading (text a reader put in no paragraph, list or table, such as a chart's labels,
+is `line` or `figure`), and `vprose_table` the readings whose layout has a table of running prose
+(`ReaderChoice.tableOfProse`: lines of a paragraph cut into "cells", a wrong table).
 
 A Mac run also keeps every photo of a capture as the phone's JPEG, decoded by ImageIO as on
 the phone, in `cache-jpeg`. Linux keeps only the best photo, as PPM. That is why `--parallax`

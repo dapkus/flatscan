@@ -32,6 +32,10 @@ public enum ReaderChoice {
         /// Of `documentOnly`, the words of one or two digits: a lone figure
         /// such as a table cell that our reader may not see.
         public var documentOnlyFigures: [String]
+        /// True when our own blocks hold a table whose cells are running
+        /// prose (`tableOfProse`): a sign our structure is wrong on the page.
+        /// Recorded, not yet used by the rule.
+        public var oursTableOfProse: Bool
     }
 
     // Untuned guesses, kept in one place.
@@ -41,10 +45,14 @@ public enum ReaderChoice {
     public static let agreementNeeded = 0.98
     /// And it must have read at least this share of our characters.
     public static let charactersKept = 0.99
+    /// A table cell this long, with this many words, is running prose.
+    public static let proseCellCharacters = 40
+    public static let proseCellWords = 6
 
     /// `ours` and `document` are the two readings' lines, each in its own
-    /// reading order.
-    public static func pick(ours: [String], document: [String]) -> Verdict {
+    /// reading order; `oursLayout`, where given, our own blocks.
+    public static func pick(ours: [String], document: [String],
+                            oursLayout: TextLayout.Document? = nil) -> Verdict {
         let a = Array(ours.joined(separator: " ").filter { !$0.isWhitespace })
         let b = Array(document.joined(separator: " ").filter { !$0.isWhitespace })
         let shared = common(a, b)
@@ -57,7 +65,22 @@ public enum ReaderChoice {
         let use = !a.isEmpty && agreement >= agreementNeeded && Double(b.count) >= charactersKept * Double(a.count)
         return Verdict(useDocumentReader: use, agreement: agreement, oursCharacters: a.count,
                        documentCharacters: b.count, documentOnly: onlyB, oursOnly: onlyA,
-                       documentOnlyFigures: figures)
+                       documentOnlyFigures: figures,
+                       oursTableOfProse: oursLayout.map(tableOfProse) ?? false)
+    }
+
+    /// True when a table of two rows or more has at least half its filled
+    /// cells long running prose: lines of a paragraph whose edges happened
+    /// to line up, cut into "cells". A real table's cells are short.
+    public static func tableOfProse(_ document: TextLayout.Document) -> Bool {
+        document.blocks.contains { block in
+            guard case .table(let table) = block.kind, table.rows.count >= 2 else { return false }
+            let cells = table.rows.flatMap { $0 }.filter { !$0.isEmpty }
+            let prose = cells.filter {
+                $0.count >= proseCellCharacters && $0.split(separator: " ").count >= proseCellWords
+            }
+            return !cells.isEmpty && 2 * prose.count >= cells.count
+        }
     }
 
     /// A word without the marks around it, so "12," and "12" are one word.

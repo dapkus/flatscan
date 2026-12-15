@@ -495,7 +495,7 @@ def score_app_reading(row, picture, truth_path, reader, rundir, order_path=None,
         truth, paras = rs.load_truth(truth_path, order_path if order_path and os.path.exists(order_path) else None)
     image = Image.open(picture).convert("RGB")
     tmp = os.path.join(rundir, "reading.png")
-    turns, added, secs, kept, trials = None, [], [], [], []
+    turns, added, secs, kept, trials, kinds, prose = None, [], [], [], [], [], []
     reads = {"": [], "0": []}
     n = 5
     for i in range(n):
@@ -526,6 +526,8 @@ def score_app_reading(row, picture, truth_path, reader, rundir, order_path=None,
             if tag == "":
                 added.append(d["recovered"]); secs.append(d["seconds"])
                 kept.append(d.get("reader", "ours"))
+                kinds.append(d.get("kinds"))
+                prose.append(bool(d.get("tableOfProse")))
                 if d.get("trial"):
                     trials.append(d["trial"])
     os.remove(tmp)
@@ -534,10 +536,12 @@ def score_app_reading(row, picture, truth_path, reader, rundir, order_path=None,
     row["vsec"] = round(sum(secs) / n, 2)
     row["vreader"] = mode
     row["vscored"] = score_from
+    row["vkinds"] = kinds[0] if kinds else None    # blocks of each kind, first reading: labels outside the body are "line"/"figure"
+    row["vprose_table"] = sum(prose)                # readings whose layout has a table of running prose (a wrong table)
     if mode != "ours":
         row["vkept"] = kept                     # which reading each of the five was: ours or apple
     if trials:                                  # auto: how far the two readers agreed, per reading
-        row["vtrial"] = [{k: t[k] for k in ("kept", "agreement", "oursSeconds", "appleSeconds")} for t in trials]
+        row["vtrial"] = [{k: t.get(k) for k in ("kept", "agreement", "oursSeconds", "appleSeconds", "oursTableOfProse")} for t in trials]
         row["vapple_only_figures"] = trials[0]["appleOnlyFigures"]
         row["vapple_only"] = trials[0]["appleOnly"][:40]
         row["vours_only"] = trials[0]["oursOnly"][:40]
