@@ -160,3 +160,15 @@ side, 0.86, is the exception). The outline's error is mostly the outline's own. 
 broad part stays in the code, off (`EdgeStraightenOptions.broadMaxMove`, analyser flag
 `--edge-broad-move 4`).
 
+### All 60 dev cases, shipped settings against main before
+
+Outline RMS after straightening, mean over the 60: 1.05 mm on main, 0.68 mm now (1.22
+before any straightening). The largest distance of any side from its best line, mean
+of each page's worst side: 4.03 mm before, 3.34 mm after. Placement, page size and
+line bend: no change on any group. 36 printed rules 9 to 21 mm in: mean RMS 0.148 to
+0.148 mm, none worse by 0.05 mm at worst. Reading on Linux: no change, but for
+handwriting 121717 (an unreadable page either way, misread over 60%). Its pixels
+differ only within 14 mm of two sides, away from the writing; the eval's quarter-turn
+pick for Tesseract flipped (0 instead of 180) on that run. Scored again alone at
+180, the page reads 61.1% misread now against 61.6% on main.
+
