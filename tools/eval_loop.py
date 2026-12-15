@@ -404,7 +404,12 @@ def score_app_reading(row, picture, truth_path, reader, rundir):
         im = image if f == 1.0 else image.resize((round(image.width * f), round(image.height * f)), Image.LANCZOS)
         im.save(tmp)
         for tag, flags in (("", []), ("0", ["--no-recovery"])):
-            r = sh([reader, tmp, *flags] + (["--turns", str(turns)] if turns is not None else []), timeout=600)
+            cmd = [reader, tmp, *flags] + (["--turns", str(turns)] if turns is not None else [])
+            try:
+                r = sh(cmd, timeout=600)
+            except subprocess.TimeoutExpired:
+                # The reader now and then hangs on a page it reads in seconds; once more.
+                r = sh(cmd, timeout=600)
             if r.returncode != 0:
                 raise RuntimeError("app reader: " + (r.stderr or "failed")[-200:])
             d = json.loads(r.stdout)
