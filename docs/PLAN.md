@@ -533,6 +533,75 @@ fill the frame, no nearer than 25 cm.
   points. `tools/read_score.py` now takes five readings and holds one
   turn per page.
 
+## Paper lost at creases (2026-12-14)
+
+A tri-fold on the printed squares came out with the rows beside each crease
+8.3–9.1 mm apart where the panels read 9.5–10: paper eaten at the crease,
+3 mm at one and under 2 mm at the other, and the panels stretched to make
+up the page. Synthetic sheets show the same thing (`CreaseLengthTests`):
+marks every 10 mm down a letter whose creases stand as 60° ridges, the
+paper rolling up to each over 3 cm, come out 9.0–9.5 mm apart beside the
+ridge, 1.5–1.7 mm short at each crease.
+
+Three things eat the paper, measured apart:
+
+- **Our own smoothing, most of it.** With depth as sharp as the paper the
+  quick pass still lost 1.5–1.7 mm. The curve picks one smoothing for the
+  whole page (waves of 6 cm here), which is too stiff for paper that
+  steepens toward its crease: it read the 60° ridge as 30°.
+- **The net cutting the corner.** A string of the net across a crease was
+  as long as the paper under it, so a node's width of paper took the
+  straight line: 0.1–0.15 mm at a 30° fold, more at a sharper one. Where
+  the net has no print near, it is also held to the quick pass's surface
+  and repeats its loss.
+- **The sensor's smoothing, which is not got back.** Depth smoothed over
+  about 9 mm (the synthetic `depthSmoothingRadius` 2) adds 0.2 mm to the
+  loss, over 16 mm 0.5 mm; and what is left after the fix below is mostly
+  the sensor's.
+
+Changed (on by default; `--flank 0` and `--mesh-opt creasestrings=0` give
+the old behaviour):
+
+- Beside each crease the curve keeps sharp, between 8 and 30 mm from it,
+  the curve may follow waves of 15 mm, but only to steepen toward the
+  crease. A vertex that would bend with the crease (which is what a
+  rounded-off crease looks like) is held as before.
+- A string of the net across a crease is the chord of the fold.
+
+| Puckered thirds, mm short at each crease | Before | After |
+|---|---|---|
+| Sharp depth, quick pass | 1.66, 1.52 | 0.49, 0.38 |
+| Sharp depth, net | 1.50, 1.40 | 0.51, 0.40 |
+| Sharp depth, net free of the quick pass (a printed page) | 0.80, 0.84 | 0.53, 0.46 |
+| Depth smoothed over 9 mm, quick pass | 1.85, 1.71 | 1.05, 0.95 |
+| Depth smoothed over 9 mm, free net | 1.27, 1.19 | 1.07, 0.95 |
+| Depth smoothed over 16 mm, quick pass | 2.14, 1.99 | 1.71, 1.60 |
+| Depth smoothed over 16 mm, free net | 1.82, 1.69 | 1.69, 1.56 |
+
+Flat panels at sharp creases lose nothing either way (under 0.05 mm), and
+smoothed ones are as they were (0.25–0.3 mm at 16 mm).
+
+Tried and dropped:
+
+- **Fitting each side from clear of the crease and carrying it straight
+  on to where the sides meet.** Right for flat panels (0.25 → 0 mm) and
+  wrong for paper that rolls up to its crease, which is what real letters
+  do: the straight line misses the steep part (1.66 → 2.47 mm).
+- **Fitting the curve through the sensor's smoothing** (the shape which,
+  smoothed by a given width, gives the depth read). With the right width
+  it gets up to half the loss back; with one too large it makes paper up
+  (6 mm assumed where there was none: 2.3–2.8 mm added at each crease). The
+  sensor's width is not measured, and the free net pulls the result back
+  onto the rounded depth. Needs the width measured on real captures first.
+
+Not verified on a real capture: the raw captures were not at hand. On a
+printed page the net is free, so the gain there is the smaller one in the
+table, and the sensor's share stays. The same sheet should be scored
+again with and without `--flank 0`. If the creases still read short, the
+next thing to try is the paper's own size: on the synthetic sheet the net
+sees the page 2.4 mm short of Letter across the folds, and only holds its
+shape at the scale it has.
+
 ## Next step
 
 Still Phase 0.

@@ -30,6 +30,8 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --no-shading      with --lean: leave the light on the flattened picture as the photo has it
       --no-smooth       with --lean: flat panels only; do not try a smooth curve for the profile
       --smooth-gain X   with --lean: use the curve when its fit error is under X times the panels' (default 1: the score decides)
+      --flank MM        with --lean: beside a crease the smooth curve keeps sharp, the paper may roll
+                        up to the crease in waves this short (default 15; 0: one smoothing everywhere)
       --no-square       with --lean: do not warp the page to a true rectangle
       --no-polish       with --lean: do not straighten the print by its own lines
       --shape NAME      with --synthetic: cone (one corner lifted by --lift-mm, default 40),
@@ -320,6 +322,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--light-creases"] != nil { fo.creasesFromLight = true }
         if flags["--no-smooth"] != nil { fo.analysis.fold.smoothProfile = false }
         if let g = double("--smooth-gain") { fo.analysis.fold.smoothGain = g }
+        if let f = double("--flank") { fo.analysis.fold.flankWavelength = max(0, f) / 1000 }
         if flags["--no-square"] != nil { fo.squarePage = false }
         if flags["--no-polish"] != nil { fo.polishLines = false }
         if flags["--mesh"] != nil { fo.sheetMesh = true }
@@ -419,6 +422,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "gatefew": fo.mesh.gateFewLoud = v; fo.mesh.gateManyLoud = max(fo.mesh.gateManyLoud, v + 0.01)
                 case "gatemany": fo.mesh.gateManyLoud = v
                 case "polish": fo.mesh.polishAfter = v != 0
+                case "creasestrings": fo.mesh.creaseStrings = v != 0
                 default: fail("--mesh-opt: no option '\(kv[0])'")
                 }
             }
