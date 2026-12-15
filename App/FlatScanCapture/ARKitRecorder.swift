@@ -569,8 +569,8 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             center = CGPoint(x: corners.map(\.x).reduce(0, +) / 4, y: corners.map(\.y).reduce(0, +) / 4)
         }
         snapshot.sweep = SweepCue(viewRadians: sweep.arrowViewRadians,
-                                  progress: (step.progress * 50).rounded() / 50, center: center,
-                                  text: step.text)
+                                  progress: (step.progress * 50).rounded() / 50, text: step.text,
+                                  center: center)
         publishScan(snapshot, at: frame.timestamp)
     }
 
