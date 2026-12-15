@@ -74,9 +74,10 @@ public struct ShadingOptions {
     public var creaseTint = 0.06
     /// A crease the model does not have must leave panels at least this wide, meters.
     public var minPanel = 0.025
-    /// Before the smooth light is fitted, look for fold lines along either direction of
-    /// the picture where the paper's light steps, and even the light across each (see
-    /// SeamLight.swift). The fold model has folds along one direction only.
+    /// Before the smooth light is fitted, look for fold lines where the paper's light
+    /// steps, and even the light across each (see SeamLight.swift). The fold model has
+    /// folds along one direction only: seams are looked for across it (along either of
+    /// the picture's directions when the model has no crease).
     public var evenSeams = true
     /// The least step taken for such a line (as a fraction, over and above the drift on
     /// either side), and the share of the page's strips it must show in.
@@ -148,8 +149,12 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     }
     var moved = 0, added = 0
     let untouched = options.evenSeams ? image.pixels : []
+    // The fold model's own creases, and jumps along them, are its business (panels, and
+    // `creasesFromLight`): seams are looked for only the other way.
+    var seamWays = [true, false]
+    if let f = folds.first { seamWays = [abs(f.b) < abs(f.a)] }
     let seams = options.evenSeams
-        ? evenSeams(&image, sides: sides, pixelsPerMeter: pixelsPerMeter, options: options).count : 0
+        ? evenSeams(&image, sides: sides, pixelsPerMeter: pixelsPerMeter, along: seamWays, options: options).count : 0
     if options.findCreases {
         let found = creasesFromLight(image, page: page, sides: sides, folds: folds,
                                      pixelsPerMeter: pixelsPerMeter, options: options)

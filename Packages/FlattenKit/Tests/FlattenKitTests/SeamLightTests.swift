@@ -132,4 +132,14 @@ final class SeamLightTests: XCTestCase {
             XCTAssertEqual(a[ch], 240, accuracy: 10)
         }
     }
+
+    /// A fold the model has is the panels' business: no seam is looked for along it.
+    func testASeamAlongTheModelsCreasesIsLeftToThePanels() throws {
+        var im = page()
+        let w = Double(im.width - 1), h = Double(im.height - 1)
+        let f = Double(im.height / 2)
+        let report = try XCTUnwrap(evenShading(&im, page: [Vec2(0, 0), Vec2(w, 0), Vec2(w, h), Vec2(0, h)],
+                                               creases: [(Vec2(0, f), Vec2(w, f))], pixelsPerMeter: ppm))
+        XCTAssertEqual(report.seams, 0)
+    }
 }
