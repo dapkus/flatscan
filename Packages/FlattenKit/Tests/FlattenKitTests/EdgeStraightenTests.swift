@@ -1,0 +1,174 @@
+import XCTest
+@testable import FlattenKit
+
+/// The straightening of the flattened page's sides: a wavy trimmed edge is moved onto
+/// the picture's straight side, print further in than the shift's reach is not touched,
+/// and a page the photo does not hold whole is left alone.
+final class EdgeStraightenTests: XCTestCase {
+    private let ppm = 150 / 0.0254
+    private let wood: (UInt8, UInt8, UInt8) = (150, 105, 60)
+    private let paper: (UInt8, UInt8, UInt8) = (235, 235, 232)
+    private let grey: (UInt8, UInt8, UInt8) = (112, 112, 112)
+    private let pw = 0.2794, ph = 0.2159, margin = 0.012
+
+    /// A Letter sheet on a wooden table whose top edge waves by a millimetre either way
+    /// (what a crumpled page's unfolding leaves). A ruled line runs across it 30 mm
+    /// down. With `photoEndsBelow` the photo stops at the sheet's bottom side: beyond it
+    /// the picture holds the colour of what no photo covers.
+    private func wavyPage(photoEndsBelow: Bool = false) -> (RGB8Image, FlattenLayout, [Vec2]) {
+        let w = Int(((pw + 2 * margin) * ppm).rounded()), h = Int(((ph + 2 * margin) * ppm).rounded())
+        var im = RGB8Image(width: w, height: h, fill: wood)
+        let layout = FlattenLayout(bounds: FlatBounds(sMin: -margin, sMax: pw + margin, tMin: -margin, tMax: ph + margin),
+                                   pixelsPerMeter: ppm, sAlongX: true, sSign: 1, tSign: 1, width: w, height: h)
+        for y in 0..<h {
+            for x in 0..<w {
+                let f = layout.flat(x: Double(x), y: Double(y))
+                if photoEndsBelow, f.t > ph { im.setPixel(x, y, grey); continue }
+                let top = 0.001 * sin(2 * Double.pi * f.s / 0.08)
+                guard f.s >= 0, f.s <= pw, f.t >= top, f.t <= ph else { continue }
+                im.setPixel(x, y, abs(f.t - 0.030) < 0.0006 && f.s > 0.01 && f.s < 0.27 ? (20, 20, 20) : paper)
+            }
+        }
+        return (im, layout, [Vec2(0, 0), Vec2(pw, 0), Vec2(pw, ph), Vec2(0, ph)])
+    }
+
+    private func finish(_ page: (RGB8Image, FlattenLayout, [Vec2]), straighten: EdgeStraightenOptions?) -> (RGB8Image, PageFinish) {
+        var image = page.0, layout = page.1
+        let done = finishPagePicture(&image, layout: &layout, corners: page.2, creaseS: [], follow: true,
+                                     trimOptions: TrimOptions(), whiteOutside: true, shading: nil,
+                                     paper: (short: 0.2159, long: 0.2794), straighten: straighten, background: grey)
+        return (image, done)
+    }
+
+    /// Pixels painted white (no paper) in the strip just inside the picture's top side.
+    private func whiteAlongTop(_ image: RGB8Image) -> Int {
+        var n = 0
+        for y in 0..<12 {
+            for x in 100..<(image.width - 100) {
+                let c = image.pixel(x, y)
+                if c.0 > 250, c.1 > 250, c.2 > 250 { n += 1 }
+            }
+        }
+        return n
+    }
+
+    func testItIsOffUnlessAskedFor() {
+        XCTAssertFalse(FlattenOptions().straightenEdges)
+        let (_, done) = finish(wavyPage(), straighten: nil)
+        XCTAssertNil(done.straightened)
+        XCTAssertNotNil(done.squared)
+    }
+
+    func testAWavySideIsMadeStraightAndPrintFurtherInIsNotMoved() throws {
+        let page = wavyPage()
+        let (plain, _) = finish(page, straighten: nil)
+        let (straight, done) = finish(page, straighten: EdgeStraightenOptions())
+        XCTAssertEqual(straight.width, plain.width)
+        XCTAssertEqual(straight.height, plain.height)
+        let r = try XCTUnwrap(done.straightened)
+        XCTAssertTrue(r.applied, r.why)
+        XCTAssertGreaterThanOrEqual(r.sides, 1)
+        XCTAssertGreaterThan(r.wanderMM, 0.5)
+        XCTAssertLessThan(r.leftMM, r.wanderMM / 2)
+        XCTAssertLessThanOrEqual(r.peakMoveMM, 2.5 + 1e-6)
+        // The gaps the wave left along the top side are filled with the page's own paper.
+        let before = whiteAlongTop(plain), after = whiteAlongTop(straight)
+        XCTAssertGreaterThan(before, 2000, "the test page's top side does not wave")
+        XCTAssertLessThan(after, before / 4)
+        // Further in than the shift reaches, the two pictures are the same pixel for
+        // pixel: the ruled line 30 mm down has not moved.
+        let inset = Int((0.016 * ppm).rounded())
+        var differ = 0
+        for y in inset..<(plain.height - inset) {
+            for x in inset..<(plain.width - inset) where plain.pixel(x, y) != straight.pixel(x, y) { differ += 1 }
+        }
+        XCTAssertEqual(differ, 0)
+        var ink = 0
+        for y in inset..<(plain.height - inset) where straight.pixel(plain.width / 2, y).0 < 120 { ink += 1 }
+        XCTAssertGreaterThan(ink, 3, "the ruled line is not in the part compared")
+        // Nothing is made up: no pixel is darker than the paper where only paper was.
+        for y in 0..<12 {
+            for x in 100..<(straight.width - 100) {
+                XCTAssertGreaterThan(Int(straight.pixel(x, y).0), 200, "(\(x), \(y)) is \(straight.pixel(x, y))")
+            }
+        }
+    }
+
+    func testAPageThePhotoDoesNotHoldWholeIsLeftAlone() throws {
+        let page = wavyPage(photoEndsBelow: true)
+        let (plain, _) = finish(page, straighten: nil)
+        let (same, done) = finish(page, straighten: EdgeStraightenOptions())
+        let r = try XCTUnwrap(done.straightened)
+        XCTAssertFalse(r.applied)
+        XCTAssertTrue(r.why.contains("photo"), r.why)
+        XCTAssertEqual(same, plain)
+    }
+
+    func testTheShiftIsLimitedFadesOutAndNeverFolds() {
+        let o = EdgeStraightenOptions()
+        // An edge that bows 6 mm into the page over 100 mm of a 250 mm side.
+        let length = 0.25 * ppm
+        var wander: [(along: Double, depth: Double)] = []
+        for j in 0...250 {
+            let u = Double(j) * 0.001
+            let bow = u > 0.05 && u < 0.15 ? 0.006 * sin(Double.pi * (u - 0.05) / 0.1) : 0
+            wander.append((u * ppm, bow * ppm))
+        }
+        let table = makeEdgeShiftTable(wander: wander, length: length, pixelsPerMeter: ppm, options: o)
+        XCTAssertGreaterThan(table.cols, 200)
+        let mm = ppm / 1000
+        // At the edge: the limit, not the whole bow; none where the edge was straight.
+        XCTAssertEqual(table.shift(along: 100 * mm, depth: 0), 2.5 * mm, accuracy: 0.05 * mm)
+        XCTAssertEqual(table.shift(along: 220 * mm, depth: 0), 0, accuracy: 0.01 * mm)
+        // Gone by the reach, and half-way there it is well under the edge's.
+        XCTAssertEqual(table.shift(along: 100 * mm, depth: 14 * mm), 0)
+        XCTAssertLessThan(table.shift(along: 100 * mm, depth: 6 * mm), 1.5 * mm)
+        XCTAssertGreaterThan(table.shift(along: 100 * mm, depth: 6 * mm), 0.8 * mm)
+        // Where a pixel is read from moves inwards with depth, everywhere along the side.
+        for a in stride(from: 0.0, through: 250.0, by: 5) {
+            var last = -Double.infinity
+            for d in stride(from: 0.0, through: 16.0, by: 0.25) {
+                let from = d * mm + table.shift(along: a * mm, depth: d * mm)
+                XCTAssertGreaterThan(from, last, "folds at \(a) mm along, \(d) mm in")
+                last = from
+            }
+        }
+    }
+
+    /// The whole pipeline on a synthetic Letter page: with the option on the picture is
+    /// still the paper's size, and away from the sides it is the same picture.
+    func testFlattenedPageKeepsItsSizeAndItsMiddle() throws {
+        var cfg = SyntheticConfig()
+        cfg.sheet = .letter(foldAnglesDeg: [])
+        cfg.scene = .desk()
+        cfg.tiltDeg = 12; cfg.distance = 0.40; cfg.seed = 1
+        cfg.frameCount = 6; cfg.noiseSigma = 0.003
+        cfg.stillWidth = 1008; cfg.stillHeight = 756
+        let cap = makeSyntheticCapture(cfg)
+        var options = FlattenOptions()
+        options.dpi = 100
+        options.polishLines = false
+        let maps = cap.depthMaps
+        let off = try flattenCapture(manifest: cap.manifest, still: try XCTUnwrap(cap.still), stillIndex: 0,
+                                     options: options, depth: { maps[$0.index] })
+        XCTAssertNil(off.summary.edgeStraighten)
+        options.straightenEdges = true
+        let on = try flattenCapture(manifest: cap.manifest, still: try XCTUnwrap(cap.still), stillIndex: 0,
+                                    options: options, depth: { maps[$0.index] })
+        let r = try XCTUnwrap(on.summary.edgeStraighten)
+        XCTAssertLessThanOrEqual(r.peakMoveMM, 2.5 + 1e-6)
+        XCTAssertEqual([on.summary.widthPixels, on.summary.heightPixels].sorted(), [850, 1100])
+        XCTAssertEqual(on.flattened.width, off.flattened.width)
+        XCTAssertEqual(on.flattened.height, off.flattened.height)
+        XCTAssertEqual(on.layout, off.layout)
+        let inset = Int((0.016 * 100 / 0.0254).rounded())
+        var differ = 0
+        for y in inset..<(off.flattened.height - inset) {
+            for x in inset..<(off.flattened.width - inset) where off.flattened.pixel(x, y) != on.flattened.pixel(x, y) { differ += 1 }
+        }
+        XCTAssertEqual(differ, 0)
+        // The summary still reads back.
+        let data = try JSONEncoder().encode(on.summary)
+        XCTAssertEqual(try JSONDecoder().decode(FlattenSummary.self, from: data).edgeStraighten, r)
+    }
+}

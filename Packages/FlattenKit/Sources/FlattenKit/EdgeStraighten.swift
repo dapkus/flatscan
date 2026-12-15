@@ -1,0 +1,294 @@
+import Foundation
+
+// Straight sides for the flattened page.
+//
+// The trim (Trim.swift) cuts the picture along the paper's edge as it was found, so
+// whatever error is left in the unfolding shows as a wavy outline: a fraction of a
+// millimetre on a cleanly folded page, a few millimetres on a crumpled one. An unrolled
+// sheet is a rectangle. When the page is squared, the trimmed edge of each side is
+// therefore moved onto the picture's own straight side, by a shift across that side
+// that fades to nothing a little way into the page.
+//
+// The step is for looks and is kept out of the print's way. Measured on fourteen
+// flattened pages (tools/edge_straighten), print 12 to 24 mm from the edge did not
+// stray the way the edge did, and moving it with the edge made it worse. So:
+//
+//   · the shift is gone `falloff` into the page (12 mm: inside most margins);
+//   · no place on the edge is moved further than `maxMove`; what wander is left past
+//     that stays in the outline;
+//   · a side whose edge the trim did not see, or past which paper was kept (a curled
+//     corner), is left as it is;
+//   · a page the photo does not hold whole is left as it is: where the photo ends at
+//     the outline, the outline is not the paper's edge.
+//
+// Nothing is cut and nothing is made up: the picture is resampled once, in the same
+// pass that squares it, reading each pixel from a little further in or out.
+
+public struct EdgeStraightenOptions {
+    /// No place on the edge is moved further than this, meters.
+    public var maxMove = 0.0025
+    /// The shift fades to nothing this far into the page, meters.
+    public var falloff = 0.012
+    /// The edge's wander is smoothed over this before use, meters: a nick or a torn
+    /// notch is not chased.
+    public var smooth = 0.002
+    /// The smoothing grows by this much per meter of depth into the page: fine wander
+    /// dies out sooner than broad wander.
+    public var spread = 0.5
+    /// A side on which fewer stations than this share saw the paper's edge is left.
+    public var minFoundShare = 0.75
+    /// A side that wanders less than this, RMS, is left: there is nothing to gain, meters.
+    public var minWander = 0.00025
+    /// The shifts are kept on a grid this fine, meters.
+    public var cell = 0.001
+    /// The page is left alone when, along any side, more than this share of what lies
+    /// just outside the trimmed edge is beyond the photo.
+    public var offPhotoShare = 0.2
+    public init() {}
+}
+
+/// What the step did.
+public struct EdgeStraightenReport: Codable, Equatable {
+    public var applied = false
+    /// Sides that were moved.
+    public var sides = 0
+    /// How far the moved sides strayed from straight before, RMS, and what the limits
+    /// left of it, mm.
+    public var wanderMM = 0.0
+    public var leftMM = 0.0
+    /// The largest shift made, mm. After the step the layout places a point near the
+    /// edge to within this, no closer.
+    public var peakMoveMM = 0.0
+    public var why = ""
+}
+
+/// The shift across one side of the picture, on a coarse grid: row r lies r cells into
+/// the page, column c lies c cells along the side. Pixels.
+struct EdgeShiftTable {
+    var cols = 0
+    var rows = 0
+    var cell = 1.0
+    var values: [Double] = []
+
+    func shift(along: Double, depth: Double) -> Double {
+        guard cols > 0, rows > 1 else { return 0 }
+        let fr = max(0, depth) / cell
+        if fr >= Double(rows - 1) { return 0 }
+        let fc = min(Double(cols - 1), max(0, along / cell))
+        let r0 = Int(fr), c0 = min(cols - 1, Int(fc))
+        let c1 = min(cols - 1, c0 + 1)
+        let ar = fr - Double(r0), ac = fc - Double(c0)
+        let a = values[r0 * cols + c0] * (1 - ac) + values[r0 * cols + c1] * ac
+        let b = values[(r0 + 1) * cols + c0] * (1 - ac) + values[(r0 + 1) * cols + c1] * ac
+        return a * (1 - ar) + b * ar
+    }
+}
+
+/// The shifts for all four sides of the page's rectangle in the finished picture.
+struct EdgeShiftField {
+    var left = 0.0, top = 0.0, right = 0.0, bottom = 0.0
+    /// Pixels: further than this from every side nothing moves.
+    var reach = 0.0
+    var topTable = EdgeShiftTable()
+    var rightTable = EdgeShiftTable()
+    var bottomTable = EdgeShiftTable()
+    var leftTable = EdgeShiftTable()
+
+    /// Where the finished picture's pixel (x, y) is read from, in the squared picture.
+    func source(_ x: Double, _ y: Double) -> (x: Double, y: Double) {
+        var sx = x, sy = y
+        let dt = y - top, db = bottom - y, dl = x - left, dr = right - x
+        if dt < reach { sy += topTable.shift(along: x - left, depth: dt) }
+        if db < reach { sy -= bottomTable.shift(along: x - left, depth: db) }
+        if dl < reach { sx += leftTable.shift(along: y - top, depth: dl) }
+        if dr < reach { sx -= rightTable.shift(along: y - top, depth: dr) }
+        return (sx, sy)
+    }
+}
+
+/// A row of numbers smoothed by a bell curve `sigma` entries wide; the ends are held.
+func smoothedRow(_ v: [Double], sigma: Double) -> [Double] {
+    let n = v.count
+    guard n > 1, sigma > 0.3 else { return v }
+    let r = Int((sigma * 3).rounded(.up))
+    var kernel = [Double](repeating: 0, count: 2 * r + 1)
+    var sum = 0.0
+    for k in -r...r {
+        let w = exp(-0.5 * Double(k * k) / (sigma * sigma))
+        kernel[k + r] = w
+        sum += w
+    }
+    var out = [Double](repeating: 0, count: n)
+    for i in 0..<n {
+        var acc = 0.0
+        for k in -r...r {
+            let j = min(n - 1, max(0, i + k))
+            acc += v[j] * kernel[k + r]
+        }
+        out[i] = acc / sum
+    }
+    return out
+}
+
+/// The table for one side. `wander` is the trimmed edge as it would lie in the finished
+/// picture: places along the side and how deep inside the side the edge is there
+/// (negative: outside), pixels. `length` is the side's length in pixels.
+func makeEdgeShiftTable(wander: [(along: Double, depth: Double)], length: Double, pixelsPerMeter ppm: Double,
+                        options o: EdgeStraightenOptions) -> EdgeShiftTable {
+    var table = EdgeShiftTable()
+    let pairs = wander.sorted { $0.along < $1.along }
+    guard pairs.count >= 2, length > 1, ppm > 0 else { return table }
+    let cell = max(1, o.cell * ppm)
+    let cols = Int((length / cell).rounded(.up)) + 1
+    let reach = max(cell, o.falloff * ppm)
+    let rows = Int((reach / cell).rounded(.up)) + 2
+    let most = max(0, o.maxMove * ppm)
+    // The edge's place at each column, between the stations either side; the ends hold.
+    var profile = [Double](repeating: 0, count: cols)
+    var k = 0
+    for c in 0..<cols {
+        let x = Double(c) * cell
+        while k + 1 < pairs.count - 1, pairs[k + 1].along < x { k += 1 }
+        let a = pairs[k], b = pairs[k + 1]
+        var v = a.depth
+        if x >= b.along {
+            v = b.depth
+        } else if x > a.along, b.along > a.along {
+            v = a.depth + (b.depth - a.depth) * (x - a.along) / (b.along - a.along)
+        }
+        profile[c] = max(-most, min(most, v))
+    }
+    var values = [Double](repeating: 0, count: rows * cols)
+    for r in 0..<(rows - 1) {
+        let depth = Double(r) * cell
+        let t = max(0, 1 - depth / reach)
+        let weight = t * t * (3 - 2 * t)
+        guard weight > 0 else { continue }
+        let sigma = (o.smooth * ppm * o.smooth * ppm + o.spread * depth * o.spread * depth).squareRoot() / cell
+        let row = smoothedRow(profile, sigma: sigma)
+        for c in 0..<cols { values[r * cols + c] = row[c] * weight }
+    }
+    // Never fold the picture: where a pixel is read from must move inwards with depth.
+    for r in 1..<(rows - 1) {
+        for c in 0..<cols {
+            values[r * cols + c] = max(values[r * cols + c], values[(r - 1) * cols + c] - 0.7 * cell)
+        }
+    }
+    table.cols = cols; table.rows = rows; table.cell = cell; table.values = values
+    return table
+}
+
+/// True when the photo ends at the page's outline on some side: just outside the
+/// trimmed edge the working picture shows `background` (what the photo does not cover)
+/// or ends, at more than `share` of the side's stations. The sheet then runs on past
+/// the photo and the outline there is not the paper's edge.
+func outlineRunsOffPhoto(_ image: RGB8Image, trim: PageTrim, background: (UInt8, UInt8, UInt8),
+                         pixelsPerMeter ppm: Double, share: Double) -> Bool {
+    let out = 0.002 * ppm
+    for s in trim.sides {
+        let n = s.offsets.count
+        guard n > 0 else { continue }
+        var off = 0
+        for j in 0..<n {
+            let u = Double(j) * s.spacing, v = s.offsets[j] + out
+            let x = Int((s.a.x + s.d.x * u + s.n.x * v).rounded()), y = Int((s.a.y + s.d.y * u + s.n.y * v).rounded())
+            if x < 0 || y < 0 || x >= image.width || y >= image.height {
+                off += 1
+            } else if image.pixel(x, y) == background {
+                off += 1
+            }
+        }
+        if Double(off) > share * Double(n) { return true }
+    }
+    return false
+}
+
+/// Works out the shifts that put each trimmed side on the picture's straight side.
+/// `toPicture` is the squaring map from the working picture to the finished one, and
+/// `corners` are the page's four corners in the finished picture, in the order of the
+/// trim's sides (side i runs from corner i to corner i + 1). The field is nil when no
+/// side is to be moved; the report says why.
+func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2], pixelsPerMeter ppm: Double,
+                           options o: EdgeStraightenOptions) -> (field: EdgeShiftField?, report: EdgeStraightenReport) {
+    var report = EdgeStraightenReport()
+    guard trim.sides.count == 4, corners.count == 4, h.count == 9, ppm > 0 else {
+        report.why = "the page has no four sides"
+        return (nil, report)
+    }
+    var field = EdgeShiftField()
+    field.left = corners.map { $0.x }.min() ?? 0
+    field.right = corners.map { $0.x }.max() ?? 0
+    field.top = corners.map { $0.y }.min() ?? 0
+    field.bottom = corners.map { $0.y }.max() ?? 0
+    let cell = max(1, o.cell * ppm)
+    field.reach = (Double(Int((max(cell, o.falloff * ppm) / cell).rounded(.up))) + 1) * cell
+    let width = field.right - field.left, height = field.bottom - field.top
+    guard width > 4 * field.reach, height > 4 * field.reach else {
+        report.why = "the page is too small"
+        return (nil, report)
+    }
+    var before = 0.0, after = 0.0, count = 0, peak = 0.0
+    var unseen = 0, kept = 0
+    for (i, s) in trim.sides.enumerated() {
+        let n = s.offsets.count
+        guard n >= 12 else { unseen += 1; continue }
+        if Double(s.found) < o.minFoundShare * Double(n) { unseen += 1; continue }
+        if !s.overhang.isEmpty { kept += 1; continue }
+        let a = corners[i], b = corners[(i + 1) % 4]
+        let across = abs(b.x - a.x) >= abs(b.y - a.y)
+        // Which side of the picture this is: 0 top, 1 right, 2 bottom, 3 left.
+        var which = 0
+        if across {
+            which = abs((a.y + b.y) / 2 - field.top) <= abs((a.y + b.y) / 2 - field.bottom) ? 0 : 2
+        } else {
+            which = abs((a.x + b.x) / 2 - field.left) <= abs((a.x + b.x) / 2 - field.right) ? 3 : 1
+        }
+        // The trimmed edge as it would lie in the finished picture. The ends are left
+        // out: there the next side's edge is read.
+        var wander: [(along: Double, depth: Double)] = []
+        let skip = n / 40
+        for j in skip..<(n - skip) {
+            let u = Double(j) * s.spacing, v = s.offsets[j]
+            let p = applyHomography(h, s.a.x + s.d.x * u + s.n.x * v, s.a.y + s.d.y * u + s.n.y * v)
+            switch which {
+            case 0: wander.append((p.x - field.left, p.y - field.top))
+            case 2: wander.append((p.x - field.left, field.bottom - p.y))
+            case 3: wander.append((p.y - field.top, p.x - field.left))
+            default: wander.append((p.y - field.top, field.right - p.x))
+            }
+        }
+        guard wander.count >= 8 else { unseen += 1; continue }
+        let rms = (wander.reduce(0) { $0 + $1.depth * $1.depth } / Double(wander.count)).squareRoot()
+        if rms < o.minWander * ppm { continue }
+        let table = makeEdgeShiftTable(wander: wander, length: across ? width : height, pixelsPerMeter: ppm, options: o)
+        guard table.cols > 0 else { continue }
+        for w in wander {
+            let moved = table.shift(along: w.along, depth: 0)
+            before += w.depth * w.depth
+            after += (w.depth - moved) * (w.depth - moved)
+            peak = max(peak, abs(moved))
+            count += 1
+        }
+        switch which {
+        case 0: field.topTable = table
+        case 1: field.rightTable = table
+        case 2: field.bottomTable = table
+        default: field.leftTable = table
+        }
+        report.sides += 1
+    }
+    guard report.sides > 0, count > 0 else {
+        if kept > 0 || unseen > 0 {
+            report.why = "no side to move: \(unseen) not seen clearly, \(kept) with paper kept past it"
+        } else {
+            report.why = "the sides are straight already"
+        }
+        return (nil, report)
+    }
+    let mm = 1000 / ppm
+    report.applied = true
+    report.wanderMM = (before / Double(count)).squareRoot() * mm
+    report.leftMM = (after / Double(count)).squareRoot() * mm
+    report.peakMoveMM = peak * mm
+    return (field, report)
+}
