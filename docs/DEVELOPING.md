@@ -78,7 +78,7 @@ the second number in any pull request that changes what the person sees or
 what a scan comes out as: a new screen or control, a changed hint, a flattening
 step turned on. Fixes that only restore intended behaviour, speed-ups with
 identical output, tools and docs do not bump it. The build number still counts
-by itself. Settings shows both at its foot: "Version 0.2 (74)".
+by itself. Settings shows both at its foot: "Version 0.4 (80)".
 
 One-time settings on GitHub: Settings, General, "Allow auto-merge" is on; a
 rule on `main` requires a pull request and the checks `flattenkit-linux`,
