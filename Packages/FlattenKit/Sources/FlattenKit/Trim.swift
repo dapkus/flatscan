@@ -815,16 +815,9 @@ func paperColour(_ image: RGB8Image, trim: PageTrim) -> (UInt8, UInt8, UInt8)? {
         }
     }
     guard n >= 100 else { return nil }
+    // More than 8 in 10 below: acc · 10 > n · 8 is acc > ⌊8n / 10⌋ for whole numbers.
     var out = [UInt8](repeating: 255, count: 3)
-    for ch in 0..<3 {
-        var acc = 0, l = 0
-        while l < 255 {
-            acc += hist[ch * 256 + l]
-            if acc * 10 > n * 8 { break }
-            l += 1
-        }
-        out[ch] = UInt8(l)
-    }
+    for ch in 0..<3 { out[ch] = UInt8(paperBin(hist, base: ch * 256, bins: 256, want: n * 8 / 10)) }
     return (out[0], out[1], out[2])
 }
 

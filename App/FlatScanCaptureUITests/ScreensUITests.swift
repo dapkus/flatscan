@@ -1,7 +1,8 @@
 // A tour of the app's screens in the simulator, at the default text size and
 // at a large one. Each screen is attached to the test result as a screenshot
-// (CI's app-screens job saves them). A few checks catch labels that wrap or
-// buttons that cannot be pressed, as "Done" once broke as "Don" / "e".
+// (CI's app-screens job saves them). A few checks catch labels that wrap,
+// shrink or are cut to "…", controls that overlap or cannot be pressed, as
+// "Done" once broke as "Don" / "e" and later as a bare "…".
 //
 // The app is launched with -uiScreens, which gives it a sample document (see
 // UIScreensSample.swift). The simulator has no camera: the picture is a
@@ -14,6 +15,9 @@ final class ScreensUITests: XCTestCase {
     private var app: XCUIApplication!
     private var sizeName = ""
     private var shotNumber = 0
+    private var textCategory: UIContentSizeCategory = .large
+    /// The tour at an accessibility text size.
+    private var largeText: Bool { textCategory.isAccessibilityCategory }
 
     override func setUp() {
         super.setUp()
@@ -34,6 +38,7 @@ final class ScreensUITests: XCTestCase {
 
     private func tour(sizeName: String, category: String?, textStyleCategory: UIContentSizeCategory) {
         self.sizeName = sizeName
+        textCategory = textStyleCategory
         shotNumber = 0
         app = XCUIApplication()
         app.launchArguments = ["-uiScreens", "YES"]
@@ -58,6 +63,8 @@ final class ScreensUITests: XCTestCase {
             manual.tap()
             pause(1)
             shot("manual")
+            let captures = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Captures'")).firstMatch
+            checkLibraryButton(captures, word: "Captures")
             app.buttons["Scan"].firstMatch.tap()
             pause(1)
         } else {
@@ -70,9 +77,8 @@ final class ScreensUITests: XCTestCase {
             settings.tap()
             pause(1.5)
             shot("settings")
-            app.swipeUp()
-            pause(1)
-            shot("settings-more")
+            checkSettings()
+            shot("settings-foot")
             tapFirstHittable(app.navigationBars["Settings"].buttons.matching(labelled("Done")), what: "Settings' Done")
             pause(1)
         } else {
@@ -90,8 +96,17 @@ final class ScreensUITests: XCTestCase {
             return
         }
         row.tap()
-        pause(1.5)
+        // The document's screen must open: a row that only turns grey once
+        // passed here unnoticed, and nothing after it was reached.
+        let documentBar = app.navigationBars["Document"]
+        let opened = documentBar.waitForExistence(timeout: 5)
+        pause(1)
         shot("document")
+        guard opened else {
+            XCTFail("Tapping the document's row in Documents did not open the Document screen (\(sizeName) text)")
+            app.terminate()
+            return
+        }
 
         // A page, its look menu, its text.
         // The scan screen's strip, under the sheet, has a "Page 1" too: take
@@ -101,6 +116,17 @@ final class ScreensUITests: XCTestCase {
             tapFirstHittable(pages, what: "the document's Page 1")
             pause(2)
             shot("page")
+            // The footer's buttons: whole words on one line ("Res-/can" broke
+            // over two lines at large text).
+            for word in ["Rescan", "Delete"] {
+                if let button = app.buttons.matching(labelled(word)).allElementsBoundByIndex.first(where: { $0.isHittable }) {
+                    assertOneLine(button, word, bodyLine: bodyLine, padding: 16)
+                    assertFullWidth(button, words: word, style: .body, word)
+                    assertOnScreen(button, word)
+                } else {
+                    XCTFail("The page's \(word) cannot be pressed (\(sizeName) text)")
+                }
+            }
             let lookMenu = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Look of this page'")).firstMatch
             if lookMenu.exists {
                 lookMenu.tap()
@@ -112,11 +138,42 @@ final class ScreensUITests: XCTestCase {
             } else {
                 XCTFail("No look menu on the page")
             }
+            // At accessibility sizes the tabs are a menu (segments do not
+            // grow with the text): open it, then choose Text.
+            let pictureQuery = NSPredicate(format: "identifier == 'pictureChoice' OR label == 'Picture'")
+            let pictureMenu = app.buttons.matching(pictureQuery).firstMatch
+            if largeText {
+                XCTAssertTrue(pictureMenu.exists, "The picture choice is not a menu at \(sizeName) text")
+                if pictureMenu.exists {
+                    XCTAssertTrue(spoken(pictureMenu).contains("Flattened"),
+                                  "The picture menu reads \"\(spoken(pictureMenu))\" (\(sizeName) text)")
+                    pictureMenu.tap()
+                    pause(1)
+                }
+            }
             tapFirstHittable(app.buttons.matching(labelled("Text")), what: "the Text tab")
             pause(1.5)
             shot("page-text")
+            // Copy, Share and PDF: words when they fit, else symbols alone,
+            // never words cut to "C…".
+            for word in ["Copy", "Share", "PDF"] {
+                if let button = app.buttons.matching(labelled(word)).allElementsBoundByIndex.first(where: { $0.isHittable }) {
+                    assertOnScreen(button, word)
+                    if !largeText {
+                        assertFullWidth(button, words: word, style: .callout, word)
+                    }
+                } else {
+                    XCTFail("The Text tab's \(word) cannot be pressed (\(sizeName) text)")
+                }
+            }
+            let textOpen = largeText
+                ? spoken(app.buttons.matching(pictureQuery).firstMatch).contains("Text")
+                : app.buttons.matching(labelled("Text")).allElementsBoundByIndex.contains { $0.isSelected }
+            XCTAssertTrue(textOpen, "The Text tab did not open (\(sizeName) text)")
             tapFirstHittable(app.navigationBars.buttons.matching(labelled("Done")), what: "the page's Done")
             pause(1.5)
+            XCTAssertTrue(documentBar.waitForExistence(timeout: 5),
+                          "The page's Done did not go back to the Document screen (\(sizeName) text)")
         } else {
             XCTFail("No Page 1 in the document")
         }
@@ -130,11 +187,36 @@ final class ScreensUITests: XCTestCase {
         let savePDF = app.buttons["Save PDF…"].firstMatch
         if savePDF.exists, savePDF.isHittable {
             savePDF.tap()
-            pause(4)
-            shot("save-pdf")
-            let cancel = app.buttons["Cancel"].firstMatch
-            if cancel.waitForExistence(timeout: 3) { cancel.tap() }
+            // The PDF is made first ("Making the PDF…"), then the system's
+            // save picker opens. It runs in another process and is slow to
+            // come up in the simulator. It shows "Save", and "Cancel" or a
+            // close button; iOS 27 shows only a back arrow and "Save".
+            let save = app.buttons.matching(labelled("Save")).firstMatch
+            let closers = ["Cancel", "Close"].map { app.buttons.matching(labelled($0)).firstMatch }
+            let end = Date().addingTimeInterval(40)
+            var open = false
+            while Date() < end, !open {
+                open = save.exists || closers.contains { $0.exists && $0.isHittable }
+                if !open { pause(0.5) }
+            }
             pause(1)
+            shot("save-pdf")
+            if !open {
+                XCTFail("Save PDF… did not open the save picker (\(sizeName) text). On screen: \(onScreen())")
+            }
+            // Out without saving: Cancel or Close, else swipe the sheet down
+            // (the back arrow only goes up a folder).
+            if let closer = closers.first(where: { $0.exists && $0.isHittable }) {
+                closer.tap()
+            } else if open {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+                    .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+            }
+            pause(1.5)
+            if open {
+                XCTAssertFalse(save.exists && save.isHittable,
+                               "The save picker did not close (\(sizeName) text)")
+            }
         } else {
             XCTFail("Save PDF… is not on screen")
         }
@@ -157,6 +239,131 @@ final class ScreensUITests: XCTestCase {
         assertOneLine(done, "Done", bodyLine: bodyLine, padding: 16)
         assertOneLine(scan, "Scan", bodyLine: bodyLine, padding: 14)
         assertOneLine(manual, "Manual", bodyLine: bodyLine, padding: 14)
+
+        // The bottom row: whole words (or, at accessibility sizes, a symbol
+        // with the words as its label), on screen, not over each other.
+        checkLibraryButton(documentsButton, word: "Documents")
+        XCTAssertTrue(done.label.hasPrefix("Done, "), "Done's label is \"\(done.label)\" (\(sizeName) text)")
+        if !largeText {
+            assertFullWidth(done, words: "Done", style: .body, "Done")
+        }
+        let shutter = app.buttons.matching(NSPredicate(format: "label == 'Shutter' OR label == 'End scan'")).firstMatch
+        let gear = app.buttons["Settings"].firstMatch
+        assertOnScreen(done, "Done")
+        assertOnScreen(gear, "Settings")
+        assertApart(done, shutter, "Done", "the shutter")
+        assertApart(done, gear, "Done", "Settings")
+        assertApart(documentsButton, done, "Documents", "Done")
+
+        // The instruction lies under the Details button, not over it, and
+        // leaves most of the picture clear.
+        let cue = app.descendants(matching: .any).matching(identifier: "scanCue").firstMatch
+        let details = app.buttons["Details"].firstMatch
+        if cue.waitForExistence(timeout: 3), details.exists {
+            assertApart(cue, details, "The instruction", "Details")
+            let screenHeight = app.windows.firstMatch.frame.height
+            XCTAssertLessThanOrEqual(cue.frame.height, screenHeight * 0.25,
+                                     "The instruction is \(cue.frame.height) pt high, over a quarter of the screen (\(sizeName) text)")
+        } else {
+            XCTFail("The instruction or the Details button is missing (\(sizeName) text)")
+        }
+    }
+
+    /// "Documents (1)" or "Captures (2)": the whole words in its label, on
+    /// screen, clear of the shutter, and at the default size drawn at full
+    /// width (not shrunk, not cut to "Docume…").
+    private func checkLibraryButton(_ button: XCUIElement, word: String) {
+        guard button.waitForExistence(timeout: 3) else {
+            XCTFail("\(word) is missing (\(sizeName) text)")
+            return
+        }
+        XCTAssertTrue(button.isHittable, "\(word) cannot be pressed (\(sizeName) text)")
+        let label = button.label
+        XCTAssertNotNil(label.range(of: "^\(word) \\(\\d+\\)$", options: .regularExpression),
+                        "\(word)'s label is \"\(label)\", not the whole words (\(sizeName) text)")
+        assertOnScreen(button, word)
+        let shutter = app.buttons.matching(NSPredicate(format: "label == 'Shutter' OR label == 'End scan'")).firstMatch
+        assertApart(button, shutter, word, "the shutter")
+        if !largeText {
+            assertFullWidth(button, words: label, style: .body, word)
+        }
+    }
+
+    /// Settings: full height at accessibility sizes; its rows whole and on
+    /// screen; scrolled to the foot, where the version line is.
+    private func checkSettings() {
+        let window = app.windows.firstMatch.frame
+        let bar = app.navigationBars["Settings"]
+        guard bar.waitForExistence(timeout: 5) else {
+            XCTFail("Settings did not open (\(sizeName) text)")
+            return
+        }
+        if largeText {
+            XCTAssertLessThan(bar.frame.minY, window.height * 0.3,
+                              "Settings opened at half height; at accessibility sizes most rows are cut off")
+        }
+        let version = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Version '")).firstMatch
+        let form = app.collectionViews.firstMatch
+        for _ in 0..<6 {
+            if version.exists, version.isHittable, window.contains(version.frame) { break }
+            (form.exists ? form : app).swipeUp()
+            pause(1)
+        }
+        XCTAssertTrue(version.exists && window.contains(version.frame),
+                      "The version line at the foot of Settings is not on screen (\(sizeName) text)")
+
+        let storage = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'FlatScan holds'")).firstMatch
+        let freeUp = app.buttons["Free up space…"].firstMatch
+        if storage.exists, freeUp.exists {
+            assertOnScreen(storage, "The storage figures")
+            assertOnScreen(freeUp, "Free up space…")
+            XCTAssertTrue(freeUp.isHittable, "Free up space… cannot be pressed (\(sizeName) text)")
+            assertApart(storage, freeUp, "The storage figures", "Free up space…")
+            assertFullWidth(storage, words: storage.label, style: .callout, "The storage figures")
+            assertFullWidth(freeUp, words: "Free up space…", style: .callout, "Free up space…")
+        } else {
+            XCTFail("The Storage row is missing (\(sizeName) text)")
+        }
+        let printSheets = app.buttons["Print and scan…"].firstMatch
+        XCTAssertTrue(printSheets.exists, "Test sheets' Print and scan… is missing (\(sizeName) text)")
+        if printSheets.exists, printSheets.isHittable {
+            assertFullWidth(printSheets, words: "Print and scan…", style: .callout, "Print and scan…")
+        }
+    }
+
+    /// Words given less room than they need at full size were shrunk or cut
+    /// to "…". Wrapping is fine: the room is the width times the lines the
+    /// frame is high enough for.
+    private func assertFullWidth(_ element: XCUIElement, words: String, style: UIFont.TextStyle, _ name: String) {
+        guard element.exists else { return }
+        let font = UIFont.preferredFont(forTextStyle: style,
+                                        compatibleWith: UITraitCollection(preferredContentSizeCategory: textCategory))
+        let frame = element.frame
+        let lines = max(1, Int((frame.height + 2) / font.lineHeight))
+        let needed = (words as NSString).size(withAttributes: [.font: font]).width
+        XCTAssertGreaterThanOrEqual(frame.width * CGFloat(lines), needed * 0.95,
+                                    "\(name) has \(lines) line(s) of \(frame.width) pt, its words need \(needed) pt at \(sizeName) text: shrunk or cut?")
+    }
+
+    /// What VoiceOver reads: the label and the value.
+    private func spoken(_ element: XCUIElement) -> String {
+        guard element.exists else { return "" }
+        return "\(element.label) \(element.value as? String ?? "")"
+    }
+
+    private func assertOnScreen(_ element: XCUIElement, _ name: String) {
+        guard element.exists else { return }
+        let window = app.windows.firstMatch.frame.insetBy(dx: -1, dy: -1)
+        XCTAssertTrue(window.contains(element.frame),
+                      "\(name) is partly off screen (\(element.frame)) at \(sizeName) text")
+    }
+
+    private func assertApart(_ first: XCUIElement, _ second: XCUIElement, _ firstName: String, _ secondName: String) {
+        guard first.exists, second.exists else { return }
+        // A point of touching is allowed; any more is an overlap.
+        let overlap = first.frame.intersection(second.frame)
+        XCTAssertTrue(overlap.isNull || overlap.width <= 1 || overlap.height <= 1,
+                      "\(firstName) overlaps \(secondName) at \(sizeName) text (\(first.frame), \(second.frame))")
     }
 
     private func assertOneLine(_ element: XCUIElement, _ name: String, bodyLine: CGFloat, padding: CGFloat) {
@@ -173,12 +380,25 @@ final class ScreensUITests: XCTestCase {
         NSPredicate(format: "label == %@", label)
     }
 
+    /// The labels of the buttons and texts on screen, for a failure message.
+    private func onScreen() -> String {
+        let elements = app.buttons.allElementsBoundByIndex + app.staticTexts.allElementsBoundByIndex
+        let labels = elements.filter { $0.exists && $0.isHittable && !$0.label.isEmpty }.map(\.label)
+        return labels.prefix(40).joined(separator: " | ")
+    }
+
     private func shot(_ name: String) {
         shotNumber += 1
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = String(format: "%@-%02d-%@", sizeName, shotNumber, name)
         attachment.lifetime = .keepAlways
         add(attachment)
+        // What the screen holds, as text: CI prints it, for reading a run
+        // without the pictures.
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = attachment.name! + "-tree"
+        tree.lifetime = .keepAlways
+        add(tree)
     }
 
     private func pause(_ seconds: TimeInterval) {

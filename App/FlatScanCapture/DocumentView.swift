@@ -178,7 +178,7 @@ struct DocumentView: View {
                             .accessibilityLabel(look.title)
                     }
                 }
-                .pickerStyle(.segmented)
+                .choicePickerStyle()
                 .disabled(document.pages.isEmpty)
             } header: {
                 Text("Look")
