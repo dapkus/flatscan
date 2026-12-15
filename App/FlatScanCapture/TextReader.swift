@@ -1223,12 +1223,19 @@ enum SearchablePDF {
 
     /// Writes the PDF to the temporary directory for the share sheet.
     /// `completion` runs on the main queue.
-    static func makeShareFile(captureFolder: URL, picture: String,
+    /// A page of a document is drawn in its look (the text is still that
+    /// read from the flattened picture; a look does not move anything).
+    static func makeShareFile(captureFolder: URL, picture: String, look: ScanLook = .original,
                               completion: @escaping (URL?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let reading = TextReader.load(captureFolder: captureFolder)
             var result: URL?
-            if let data = make(pictureAt: captureFolder.appendingPathComponent(picture), reading: reading) {
+            var pictureURL = captureFolder.appendingPathComponent(picture)
+            if picture == FlattenFiles.flattened, look != .original,
+               let shown = LookStore.pictureURL(captureFolder: captureFolder, look: look) {
+                pictureURL = shown
+            }
+            if let data = make(pictureAt: pictureURL, reading: reading) {
                 let folder = FileManager.default.temporaryDirectory
                     .appendingPathComponent("FlatScanPDF", isDirectory: true)
                 try? FileManager.default.removeItem(at: folder)
