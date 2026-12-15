@@ -159,7 +159,10 @@ early. What the screen shows:
   flattened and uploaded; Retake only skips its result screen. The choice is
   written to `scan.afterTimeLimit`.
 - **"Start by itself when the page is still"** (off unless switched on): a
-  whole, still page in view for 0.6 s starts the scan without a tap. The same
+  whole, still page in view for 0.6 s starts the scan without a tap, once
+  the phone has stopped coming closer (the distance fell no more than 8 mm
+  in the last 0.5 s), so the hand following "Move closer" does not carry on
+  inside 25 cm mid-scan. The same
   page is not scanned twice; take it out of view for a second to arm it
   again. The shutter always works.
 
@@ -225,7 +228,12 @@ photo lists "focus" under `missing` and says so.
 and the phone more than 28 cm away, the instruction is "Move closer": for
 4 s before a scan and 1.5 s into one, then it gives way. Both distance cues
 hold on a little past their limits so they do not flicker: "Move back a
-little" clears at 27 cm, "Move closer" at 10.5 pixels to the millimeter. The
+little" clears at 27 cm, "Move closer" at 10.5 pixels to the millimeter.
+The words on the screen go from one of the two straight to the other only
+once the new one has stood 0.4 s. "Move closer" for a page small by area is
+not said when the page already spans 80 % of the view one way. While "Move
+back a little" stands a scan does not end "good"; one that stays too near
+ends at the time limit with `near` under `missing`. The
 aim is a page that fills the view, no nearer than 25 cm: about 300 dpi at
 25 cm, 250 at 30, 215 at 35. Each photo records its distance and pixels to
 the millimeter. `scan` records the

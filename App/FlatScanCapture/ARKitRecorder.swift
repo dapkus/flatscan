@@ -12,6 +12,7 @@
 
 import ARKit
 import AVFoundation
+import FlattenKit
 import Foundation
 
 final class ARKitRecorder: NSObject, ARSessionDelegate {
@@ -97,6 +98,12 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     private var coarseSince: TimeInterval?
     /// "Move back a little" stood on the last reading.
     private var nearLatched = false
+    /// Before a scan: the page's distance over the last moment, so "Start by
+    /// itself" waits while the phone is still coming closer.
+    private var approachWatch = ApproachWatch(windowSeconds: ScanTuning.settleWindowSeconds,
+                                              maxFallMeters: ScanTuning.settleFallMeters)
+    /// Before a scan: keeps "Move closer" and "Move back a little" from flipping.
+    private var idleCueHold = ScanTuning.cueHold()
 
     private final class Burst {
         let id: Int
@@ -663,9 +670,12 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                     reading.resolutionCueSeconds = 0
                 }
                 var snapshot = ScanJudge.idleSnapshot(reading, autoStart: autoStartEnabled)
+                snapshot.cue = idleCueHold.update(snapshot.cue, time: frame.timestamp)
                 snapshot.outline = page.outline
                 publishScan(snapshot, at: frame.timestamp)
-                considerAutoStart(snapshot, pageSeen: page.reading?.found == true, at: frame.timestamp)
+                approachWatch.add(time: frame.timestamp, meters: reading.depth?.medianMeters)
+                considerAutoStart(snapshot, pageSeen: page.reading?.found == true,
+                                  approaching: approachWatch.approaching, at: frame.timestamp)
             }
             return
         }
@@ -699,6 +709,8 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         if let judge = burst.judge {
             burst.videoWidth = Int(frame.camera.imageResolution.width.rounded())
             coarseSince = nil
+            approachWatch.reset()
+            idleCueHold.reset()
             let page = pageFinder.current(at: frame.timestamp)
             let reading = makeReading(frame: frame, depthData: depthData,
                                       trackingNormal: tracking.state == "normal", outline: page.reading)
@@ -907,8 +919,10 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     }
 
     /// Delegate queue, before a scan. Starts one by itself when that is on and
-    /// Vision has seen the page, whole and still, for long enough.
-    private func considerAutoStart(_ snapshot: ScanSnapshot, pageSeen: Bool, at time: TimeInterval) {
+    /// Vision has seen the page, whole and still, for long enough, and the phone
+    /// is no longer coming closer (`approaching`: see ApproachWatch).
+    private func considerAutoStart(_ snapshot: ScanSnapshot, pageSeen: Bool, approaching: Bool,
+                                   at time: TimeInterval) {
         guard autoStartEnabled else {
             idleSteadySince = nil
             return
@@ -933,7 +947,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             idleSteadySince = time
             return
         }
-        if time - since >= ScanTuning.autoStartSeconds {
+        // Still coming closer: not yet. The hold is not restarted, so the scan
+        // starts as soon as the distance settles (within settleWindowSeconds).
+        if time - since >= ScanTuning.autoStartSeconds, !approaching {
             autoArmed = false
             idleSteadySince = nil
             let onAutoStart = self.onAutoStart
