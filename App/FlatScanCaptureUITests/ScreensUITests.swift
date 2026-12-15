@@ -138,6 +138,19 @@ final class ScreensUITests: XCTestCase {
             } else {
                 XCTFail("No look menu on the page")
             }
+            // At accessibility sizes the tabs are a menu (segments do not
+            // grow with the text): open it, then choose Text.
+            let pictureQuery = NSPredicate(format: "identifier == 'pictureChoice' OR label == 'Picture'")
+            let pictureMenu = app.buttons.matching(pictureQuery).firstMatch
+            if largeText {
+                XCTAssertTrue(pictureMenu.exists, "The picture choice is not a menu at \(sizeName) text")
+                if pictureMenu.exists {
+                    XCTAssertTrue(spoken(pictureMenu).contains("Flattened"),
+                                  "The picture menu reads \"\(spoken(pictureMenu))\" (\(sizeName) text)")
+                    pictureMenu.tap()
+                    pause(1)
+                }
+            }
             tapFirstHittable(app.buttons.matching(labelled("Text")), what: "the Text tab")
             pause(1.5)
             shot("page-text")
@@ -153,8 +166,10 @@ final class ScreensUITests: XCTestCase {
                     XCTFail("The Text tab's \(word) cannot be pressed (\(sizeName) text)")
                 }
             }
-            XCTAssertTrue(app.buttons.matching(labelled("Text")).allElementsBoundByIndex.contains { $0.isSelected },
-                          "The Text tab did not open (\(sizeName) text)")
+            let textOpen = largeText
+                ? spoken(app.buttons.matching(pictureQuery).firstMatch).contains("Text")
+                : app.buttons.matching(labelled("Text")).allElementsBoundByIndex.contains { $0.isSelected }
+            XCTAssertTrue(textOpen, "The Text tab did not open (\(sizeName) text)")
             tapFirstHittable(app.navigationBars.buttons.matching(labelled("Done")), what: "the page's Done")
             pause(1.5)
             XCTAssertTrue(documentBar.waitForExistence(timeout: 5),
@@ -174,23 +189,34 @@ final class ScreensUITests: XCTestCase {
             savePDF.tap()
             // The PDF is made first ("Making the PDF…"), then the system's
             // save picker opens. It runs in another process and is slow to
-            // come up in the simulator; its way out is "Cancel" or, in newer
-            // systems, a close button.
+            // come up in the simulator. It shows "Save", and "Cancel" or a
+            // close button; iOS 27 shows only a back arrow and "Save".
+            let save = app.buttons.matching(labelled("Save")).firstMatch
             let closers = ["Cancel", "Close"].map { app.buttons.matching(labelled($0)).firstMatch }
-            let end = Date().addingTimeInterval(20)
-            var closer: XCUIElement?
-            while Date() < end, closer == nil {
-                closer = closers.first { $0.exists && $0.isHittable }
-                if closer == nil { pause(0.5) }
+            let end = Date().addingTimeInterval(40)
+            var open = false
+            while Date() < end, !open {
+                open = save.exists || closers.contains { $0.exists && $0.isHittable }
+                if !open { pause(0.5) }
             }
             pause(1)
             shot("save-pdf")
-            if let closer {
-                closer.tap()
-            } else {
+            if !open {
                 XCTFail("Save PDF… did not open the save picker (\(sizeName) text). On screen: \(onScreen())")
             }
-            pause(1)
+            // Out without saving: Cancel or Close, else swipe the sheet down
+            // (the back arrow only goes up a folder).
+            if let closer = closers.first(where: { $0.exists && $0.isHittable }) {
+                closer.tap()
+            } else if open {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+                    .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+            }
+            pause(1.5)
+            if open {
+                XCTAssertFalse(save.exists && save.isHittable,
+                               "The save picker did not close (\(sizeName) text)")
+            }
         } else {
             XCTFail("Save PDF… is not on screen")
         }
@@ -305,17 +331,24 @@ final class ScreensUITests: XCTestCase {
         }
     }
 
-    /// One line of words drawn narrower than they need at full size were
-    /// shrunk or cut to "…". Words on more than one line are not checked.
+    /// Words given less room than they need at full size were shrunk or cut
+    /// to "…". Wrapping is fine: the room is the width times the lines the
+    /// frame is high enough for.
     private func assertFullWidth(_ element: XCUIElement, words: String, style: UIFont.TextStyle, _ name: String) {
         guard element.exists else { return }
         let font = UIFont.preferredFont(forTextStyle: style,
                                         compatibleWith: UITraitCollection(preferredContentSizeCategory: textCategory))
         let frame = element.frame
-        guard frame.height < font.lineHeight * 1.8 + 16 else { return }
+        let lines = max(1, Int((frame.height + 2) / font.lineHeight))
         let needed = (words as NSString).size(withAttributes: [.font: font]).width
-        XCTAssertGreaterThanOrEqual(frame.width, needed * 0.95,
-                                    "\(name) is \(frame.width) pt wide, its words need \(needed) pt at \(sizeName) text: shrunk or cut?")
+        XCTAssertGreaterThanOrEqual(frame.width * CGFloat(lines), needed * 0.95,
+                                    "\(name) has \(lines) line(s) of \(frame.width) pt, its words need \(needed) pt at \(sizeName) text: shrunk or cut?")
+    }
+
+    /// What VoiceOver reads: the label and the value.
+    private func spoken(_ element: XCUIElement) -> String {
+        guard element.exists else { return "" }
+        return "\(element.label) \(element.value as? String ?? "")"
     }
 
     private func assertOnScreen(_ element: XCUIElement, _ name: String) {

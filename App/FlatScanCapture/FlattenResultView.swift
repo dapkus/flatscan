@@ -91,7 +91,8 @@ struct FlattenResultView: View {
                         Text(choice.title).tag(choice)
                     }
                 }
-                .pickerStyle(.segmented)
+                .choicePickerStyle()
+                .accessibilityIdentifier("pictureChoice")
                 .padding(.horizontal)
 
                 if picture == .text {
@@ -136,6 +137,17 @@ struct FlattenResultView: View {
             .navigationTitle(name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if typeSize.isAccessibilitySize {
+                    // The bar's own title is cut to "ui-screens-s…" at these
+                    // sizes: this one shrinks to fit instead.
+                    ToolbarItem(placement: .principal) {
+                        Text(name)
+                            .font(.headline)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.4)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Redo") { redo() }
                         .disabled(redoing)
@@ -185,7 +197,7 @@ struct FlattenResultView: View {
                         Text(form.title).tag(form)
                     }
                 }
-                .pickerStyle(.segmented)
+                .choicePickerStyle()
                 if let text {
                 // Words and symbols when they fit; at large text sizes the
                 // symbols alone (each keeps its name for VoiceOver), rather
@@ -452,6 +464,28 @@ struct FlattenResultView: View {
     private func redo() {
         guard !redoing else { return }
         model.flatten(captureFolder: captureFolder, copyAfter: false)
+    }
+}
+
+/// Segments for a few short choices; at the accessibility text sizes, where
+/// segments keep the system's small fixed size, a menu whose label grows
+/// with the text.
+struct ChoicePickerStyle: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if typeSize.isAccessibilitySize {
+            content.pickerStyle(.menu)
+        } else {
+            content.pickerStyle(.segmented)
+        }
+    }
+}
+
+extension View {
+    func choicePickerStyle() -> some View {
+        modifier(ChoicePickerStyle())
     }
 }
 

@@ -1317,18 +1317,23 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   the Text tab the notes take less room there and the summary line wraps.
   At the default size only the Storage row changes: full-size figures, the
   button under them when both do not fit.
+  Segmented controls keep the system's small fixed size, so at those sizes
+  the page's Flattened / Plain / Photo / Text, the Text tab's Lines /
+  Layout / Markdown and the document's Look become menus whose label grows
+  with the text. The page's title shrinks to fit instead of being cut.
 - **Left as is.** Scan mode's "Documents" and Manual mode's "Captures" are
   different lists: documents made of pages, and the raw test captures of
-  the test harness. Segmented controls (Flattened / Plain / Photo / Text,
-  the Look choices) keep the system's fixed size; holding one shows it
-  large. The page's title (the capture's folder name) is cut by the system
-  bar. The look menu is the system's and scrolls.
+  the test harness. The look menu on a page is the system's; at the largest
+  sizes it covers the footer and scrolls.
 - **Tour.** It now checks that Documents, Captures and Done carry their
   whole words, are on screen and clear of the shutter and each other, and
   at the default size are drawn at full width; that the instruction does
   not touch Details and is under a quarter of the screen high; that Settings
   opens full height at large text, its storage figures and buttons are whole
-  and on screen; that Rescan, Delete, Copy, Share and PDF are whole. It
+  (wrapping allowed) and on screen; that Rescan, Delete, Copy, Share and PDF
+  are whole and carry their words as labels; that at large text the page's
+  tabs are a menu. The save picker is closed by Cancel, Close or a swipe
+  down (iOS 27 shows neither button). It
   scrolls to the foot of Settings and keeps a screenshot of the version line.
 - **Version 0.5.** Not only a restored behaviour: the person sees symbols
   in place of words, a taller Settings and a re-laid Storage row.
