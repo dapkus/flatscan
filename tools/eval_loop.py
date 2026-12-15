@@ -26,17 +26,19 @@ here is linked into the app or FlattenKit; the tool knows the test sheets, the
 app must not.
 """
 import argparse, concurrent.futures as cf, fcntl, hashlib, json, math, os, re, shlex, shutil
-import subprocess, sys, time, zipfile
+import subprocess, sys, tempfile, time, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = (os.path.expanduser("~/Library/Caches/flatscan-evalloop") if sys.platform == "darwin"
-               else "/tmp/claude-0/s/729248745133/scratchpad/evalloop")
+               else os.path.join(tempfile.gettempdir(), "flatscan-evalloop"))
 MAC = sys.platform == "darwin"
 APP_READER_SOURCES = ["App/FlatScanCapture/TextReader.swift", "App/FlatScanCapture/PageTurnGeometry.swift",
                       "App/FlatScanCapture/LineRecovery.swift", "tools/app_reader/main.swift"]
 SCORER = 7                       # bump when the scoring changes, so old cached scores are not reused
 SWIFT_IMAGE = "swift:6.0-noble"
+# The app flattens with FlattenOptions.app (FlattenCapture.swift): sheetMesh, 300 dpi, 10 million pixels.
+# These flags say the same to the analyser; change them together.
 APP_FLAGS = ["--lean", "--mesh", "--dpi", "300", "--max-pixels", "10000000"]
 PHOTO_FLAGS = {"--parallax", "--crease-witnesses"}   # analyser flags that need every photo of a capture, not only the best
 BARS = "bars 143.1/190.8"        # the test prints came out at 0.954 size; their scale bars measure this

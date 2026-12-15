@@ -19,7 +19,7 @@ you would peel a label off a bottle and press it flat. Paper bends but does not
 stretch, so the unrolled shape is the true page.
 
 This document says what the product is meant to be. Notes in italics say
-what is built, as of 2026-12-14. The [plan](PLAN.md) has the measurements.
+what is built, as of 2026-12-14. The [plan](PLAN.md) says where things stand; the [history](HISTORY.md) has the measurements.
 
 ## Goals
 
@@ -173,8 +173,8 @@ the enhancement modes; PNG.
 - Flattened/original toggle per page, so a bad unroll never costs you a scan.
 
 *Built so far, of v2:* curved pages; text recognition, plain-text export and
-searchable PDF, without structure; rotate after capture. *Not built:*
-structure and Markdown; HEIC and TIFF; Google Drive sign-in; naming rules;
+searchable PDF; opt-in structure and Markdown; rotate after capture. *Not built:*
+structure by default; HEIC and TIFF; Google Drive sign-in; naming rules;
 crop and re-enhance; the per-page toggle inside a document (the result
 screen of a single capture does show flattened, plain and photo).
 
@@ -225,9 +225,10 @@ the page off the phone.
 *As built:* the app reads lines of print with Apple Vision
 (`VNRecognizeTextRequest`), on the phone, from the flattened page, and
 writes them out in reading order as plain text. The searchable PDF is
-built. None of the structure above is kept yet: no headings, paragraphs,
-lists, tables, label-and-value pairs or marked addresses, and no Markdown.
-Work on structure is in progress on a branch (`text-structure`). The
+built. Structure is opt-in: the Text tab opens on Lines, and a geometry-only
+layout reader can show headings, paragraphs, lists and tables as Layout or
+Markdown, and "Save text as Markdown" keeps them. Not kept: label-and-value
+pairs, marked addresses, and pages in two or more columns of running text. The
 language-model pass is not built.
 
 ## Developer mode
@@ -315,8 +316,7 @@ From real captures; details in the [plan](PLAN.md).
 3. Stacking takes the noise from about 2 mm to under 1 mm. Apple's smoothing
    of the depth, not tracking error, sets the floor.
 4. Depth cannot see fine wrinkles, and it blurs a sharp crease to 5–14 mm
-   wide. Crumpled paper is the open problem: see the third round in the
-   plan.
+   wide. Crumpled paper is the open problem: see the plan and the history.
 5. 25 cm is the nearest the lens and depth sensor work, and gives about
    300 dpi on the page. The cues now aim for a page that fills the view from
    no nearer than that; this narrows answer 2.
@@ -343,4 +343,4 @@ From real captures; details in the [plan](PLAN.md).
   experimental switch, off by default, and its picture is kept only when the
   page's own print says it is straighter.
 - Work lands on `main` by pull request, one branch per change.
-- No licence has been chosen for this repository yet.
+- The licence is PolyForm Strict 1.0.0 (see `LICENSE.md`).

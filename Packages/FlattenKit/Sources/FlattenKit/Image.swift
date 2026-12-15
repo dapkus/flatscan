@@ -1,5 +1,12 @@
 import Foundation
 
+/// Luminance of a colour, in the channels' own units (0…255 for 8-bit channels): the
+/// Rec. 601 weights, written once here.
+@inline(__always)
+func luma(_ r: Double, _ g: Double, _ b: Double) -> Double {
+    0.299 * r + 0.587 * g + 0.114 * b
+}
+
 /// Minimal 8-bit RGB raster, row-major, top row first.
 public struct RGB8Image: Equatable {
     public let width: Int
@@ -54,7 +61,7 @@ public struct RGB8Image: Equatable {
     /// Luminance (0…255) by bilinear sampling; nil outside.
     public func luminance(x: Double, y: Double) -> Double? {
         guard let c = sample(x: x, y: y) else { return nil }
-        return 0.299 * c.0 + 0.587 * c.1 + 0.114 * c.2
+        return luma(c.0, c.1, c.2)
     }
 
     /// The raster turned a quarter turn clockwise: its left column becomes the top row.

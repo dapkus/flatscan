@@ -55,17 +55,6 @@ enum CaptureFormat {
         return formatter.string(from: date)
     }
 
-    /// Float32 little-endian bytes. For callers that hold floats rather than
-    /// bytes copied straight from a pixel buffer.
-    static func littleEndianData(_ values: [Float]) -> Data {
-        var data = Data(capacity: values.count * 4)
-        for value in values {
-            var bits = value.bitPattern.littleEndian
-            withUnsafeBytes(of: &bits) { data.append(contentsOf: $0) }
-        }
-        return data
-    }
-
     /// Converts tightly packed Float32 little-endian meters to the stored
     /// encoding: `round(meters × 20000)` as UInt16 little-endian. A reading
     /// that is not finite or not above zero becomes 0; anything past the top
