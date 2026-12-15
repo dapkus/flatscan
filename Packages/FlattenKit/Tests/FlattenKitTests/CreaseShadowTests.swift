@@ -273,17 +273,17 @@ final class CreaseShadowTests: XCTestCase {
         // One row of cells: 200, 195, 150, 148, 200. From the first cell the second is a
         // small step away; the third is an edge, so it and the fourth are not reached; the
         // fifth is bright but cut off.
-        let row = [200.0, 195, 150, 148, 200]
+        let row: [Double] = [200, 195, 150, 148, 200]
         let back = [row, row, row]
         let all = [Bool](repeating: true, count: 5)
         let reached = followPaper(back, 5, 1, start: [true, false, false, false, false], allowed: all, step: 0.07)
         XCTAssertEqual(reached, [true, true, false, false, false])
         // A change in one channel alone is an edge too.
-        let blue = [200.0, 195, 150, 148, 200].map { $0 == 195 ? 160 : $0 }
+        let blue: [Double] = [200, 160, 150, 148, 200]
         let tinted = followPaper([row, row, blue], 5, 1, start: [true, false, false, false, false], allowed: all, step: 0.07)
         XCTAssertEqual(tinted, [true, false, false, false, false])
         // A slope of small steps is followed all the way down.
-        let slope = [200.0, 190, 180, 170, 160]
+        let slope: [Double] = [200, 190, 180, 170, 160]
         let down = followPaper([slope, slope, slope], 5, 1, start: [true, false, false, false, false], allowed: all, step: 0.07)
         XCTAssertEqual(down, all)
     }
