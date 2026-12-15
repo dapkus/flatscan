@@ -25,32 +25,30 @@ final class ScanQualityTests: XCTestCase {
         XCTAssertEqual(moving?.grade, .check)
     }
 
-    func testCornersAreCountedAgainstThePhotosBorder() {
+    func testOnlyCornersOutsideThePhotoOrOnItsBorderCount() {
         // A page well inside a 4032 × 3024 photo.
         let inside: [[Double]] = [[600, 300], [3400, 320], [3380, 2700], [620, 2690]]
-        XCTAssertTrue(cornersAgainstBorder(inside, photoWidth: 4032, photoHeight: 3024) == (0, 0))
-        // One corner 20 pixels from the left side (under 1% of the width).
-        var touching = inside
-        touching[0] = [20, 300]
-        XCTAssertTrue(cornersAgainstBorder(touching, photoWidth: 4032, photoHeight: 3024) == (1, 0))
-        // Two corners below the bottom of the photo.
+        XCTAssertEqual(cornersOffPhoto(inside, photoWidth: 4032, photoHeight: 3024), 0)
+        // Tightly framed: one corner 20 pixels from the left side, one 5 from the
+        // bottom. A good scan; nothing is cut off.
+        var tight = inside
+        tight[0] = [20, 300]; tight[2] = [3380, 3019]
+        XCTAssertEqual(cornersOffPhoto(tight, photoWidth: 4032, photoHeight: 3024), 0)
+        // On the border, within 2 pixels: the page runs on past it.
+        var onBorder = inside
+        onBorder[1] = [4031, 320]
+        XCTAssertEqual(cornersOffPhoto(onBorder, photoWidth: 4032, photoHeight: 3024), 1)
+        // Two corners below the bottom of the photo, one only just.
         var cut = inside
-        cut[2] = [3380, 3200]; cut[3] = [620, 3150]
-        XCTAssertTrue(cornersAgainstBorder(cut, photoWidth: 4032, photoHeight: 3024) == (0, 2))
-        // Just over the border counts as at it, not beyond.
-        var edge = inside
-        edge[1] = [4040, 320]
-        XCTAssertTrue(cornersAgainstBorder(edge, photoWidth: 4032, photoHeight: 3024) == (1, 0))
-        XCTAssertTrue(cornersAgainstBorder(inside, photoWidth: 0, photoHeight: 0) == (0, 0))
+        cut[2] = [3380, 3200]; cut[3] = [620, 3030]
+        XCTAssertEqual(cornersOffPhoto(cut, photoWidth: 4032, photoHeight: 3024), 2)
+        XCTAssertEqual(cornersOffPhoto(inside, photoWidth: 0, photoHeight: 0), 0)
     }
 
-    func testAPageOffThePhotoIsRetakenAndOneAtItsEdgeChecked() {
-        XCTAssertNil(pageInViewConcern(cornersAtBorder: 0, cornersOffPhoto: 0))
-        XCTAssertNil(pageInViewConcern(cornersAtBorder: nil, cornersOffPhoto: nil))
-        let at = pageInViewConcern(cornersAtBorder: 1, cornersOffPhoto: 0)
-        XCTAssertEqual(at?.grade, .check)
-        XCTAssertEqual(at?.reason, "the page touches the edge of the photo; see that nothing is cut off")
-        let off = pageInViewConcern(cornersAtBorder: 1, cornersOffPhoto: 2)
+    func testAPageOffThePhotoIsRetaken() {
+        XCTAssertNil(pageInViewConcern(cornersOffPhoto: 0))
+        XCTAssertNil(pageInViewConcern(cornersOffPhoto: nil))
+        let off = pageInViewConcern(cornersOffPhoto: 2)
         XCTAssertEqual(off?.grade, .retake)
         XCTAssertEqual(off?.reason, "the whole page is not in view; move back and scan again")
     }
@@ -58,24 +56,83 @@ final class ScanQualityTests: XCTestCase {
     /// The readings of the fourteen pages of 2026-12-14 (see ScanQualityLimits).
     func testHardLightIsToldFromOrdinaryLightOnBentPaper() {
         // Flat and folded pages.
-        XCTAssertNil(lightConcern(shadedShare: 0.05, strongPercent: 0.8, blownShare: 0))
-        XCTAssertNil(lightConcern(shadedShare: 0.16, strongPercent: 1.3, blownShare: 0.01))
+        XCTAssertNil(lightConcern(shadedShare: 0.05, strongPercent: 0.8))
+        XCTAssertNil(lightConcern(shadedShare: 0.16, strongPercent: 1.3))
         // Crumpled, in ordinary light.
-        XCTAssertNil(lightConcern(shadedShare: 0.63, strongPercent: 4.3, blownShare: 0.01))
-        // Crumpled, in hard side light.
-        let hard = lightConcern(shadedShare: 0.72, strongPercent: 6.0, blownShare: 0.01)
+        XCTAssertNil(lightConcern(shadedShare: 0.63, strongPercent: 4.3))
+        // Crumpled, in hard side light: told, but only as advice.
+        let hard = lightConcern(shadedShare: 0.72, strongPercent: 6.0)
         XCTAssertEqual(hard?.grade, .check)
+        XCTAssertEqual(hard?.advisory, true)
         XCTAssertEqual(hard?.reason, "hard side light left shadows on the creases; try softer light, or turn the page")
         // Strong shading on a small part of a flat page is not it.
-        XCTAssertNil(lightConcern(shadedShare: 0.1, strongPercent: 7, blownShare: nil))
-        XCTAssertNil(lightConcern(shadedShare: nil, strongPercent: nil, blownShare: nil))
+        XCTAssertNil(lightConcern(shadedShare: 0.1, strongPercent: 7))
+        XCTAssertNil(lightConcern(shadedShare: nil, strongPercent: nil))
     }
 
-    func testGlareIsToldByTheBlownShareOfThePage() {
-        XCTAssertNil(lightConcern(shadedShare: nil, strongPercent: nil, blownShare: 0.03))
-        let glare = lightConcern(shadedShare: 0.1, strongPercent: 1, blownShare: 0.12)
+    func testGlareIsToldByAHotSpot() {
+        XCTAssertNil(glareConcern(spotShare: nil))
+        XCTAssertNil(glareConcern(spotShare: 0))
+        XCTAssertNil(glareConcern(spotShare: 0.005))
+        let glare = glareConcern(spotShare: 0.05)
         XCTAssertEqual(glare?.grade, .check)
+        XCTAssertEqual(glare?.advisory, false)
         XCTAssertEqual(glare?.reason, "glare has washed out part of the page; tilt the phone or soften the light")
+    }
+
+    /// A grey table with a page on it, the page `paper` with rows of dark print.
+    private func page(_ paper: (UInt8, UInt8, UInt8)) -> RGB8Image {
+        var photo = RGB8Image(width: 400, height: 300, fill: (90, 90, 90))
+        for y in 50..<250 {
+            for x in 100..<300 {
+                let print = y % 12 < 2 && x % 7 < 4
+                photo.setPixel(x, y, print ? (30, 30, 30) : paper)
+            }
+        }
+        return photo
+    }
+    private let pageCorners: [[Double]] = [[100, 50], [299, 50], [299, 249], [100, 249]]
+
+    func testEvenlyBrightWhitePaperIsNotGlare() throws {
+        // Blown out nearly all over: clean white paper in good light.
+        let white = page((254, 254, 254))
+        XCTAssertGreaterThan(try XCTUnwrap(blownShare(of: white, corners: pageCorners)), 0.5)
+        XCTAssertEqual(try XCTUnwrap(glareSpot(of: white, corners: pageCorners)), 0)
+        // Bright paper blown in patches, the rest just under the blown level.
+        var patchy = page((246, 246, 244))
+        for y in 50..<250 where (y / 25) % 2 == 0 {
+            for x in 100..<300 where (x / 25) % 2 == 0 && !(y % 12 < 2 && x % 7 < 4) {
+                patchy.setPixel(x, y, (252, 252, 252))
+            }
+        }
+        XCTAssertEqual(try XCTUnwrap(glareSpot(of: patchy, corners: pageCorners)), 0)
+        var s = summary()
+        s.capture = CaptureQualityReport()
+        s.capture?.blownShare = blownShare(of: white, corners: pageCorners)
+        s.capture?.glareSpotShare = glareSpot(of: white, corners: pageCorners)
+        XCTAssertEqual(s.verdict.grade, .good)
+        XCTAssertEqual(s.pageMark.mark, .fine)
+    }
+
+    func testOneHotSpotIsGlare() throws {
+        // Ordinary paper with one blown disc, about 7% of the page.
+        var photo = page((215, 212, 205))
+        for y in 50..<250 {
+            for x in 100..<300 where (x - 160) * (x - 160) + (y - 110) * (y - 110) < 30 * 30 {
+                photo.setPixel(x, y, (255, 255, 255))
+            }
+        }
+        let spot = try XCTUnwrap(glareSpot(of: photo, corners: pageCorners))
+        XCTAssertEqual(spot, 0.07, accuracy: 0.03)
+        var s = summary()
+        s.capture = CaptureQualityReport()
+        s.capture?.glareSpotShare = spot
+        XCTAssertEqual(s.verdict.grade, .check)
+        XCTAssertTrue(s.verdict.reason.hasPrefix("glare"), s.verdict.reason)
+        XCTAssertEqual(s.pageMark.mark, .look)
+        XCTAssertEqual(s.pageMark.reason, "Glare has washed out part of the page.")
+        // The same paper with no spot: nothing.
+        XCTAssertEqual(try XCTUnwrap(glareSpot(of: page((215, 212, 205)), corners: pageCorners)), 0)
     }
 
     func testBlownShareIsReadInsideThePageOnly() throws {
@@ -134,27 +191,65 @@ final class ScanQualityTests: XCTestCase {
         XCTAssertTrue(s.verdict.reason.contains("blurred"), s.verdict.reason)
     }
 
-    func testTheVerdictNamesHardLightAndWrinkles() {
+    /// Hard light and wrinkles are told among the warnings but, tuned on fourteen
+    /// pages, they are advice only: the verdict stays good and the page is not marked.
+    func testHardLightAndWrinklesAreAdviceOnly() {
         var s = summary()
         s.wrinkles = WrinkleReport(score: 0.72, typicalPercent: 2.0, strongPercent: 6.0, blankShare: 0.4, likely: false)
-        XCTAssertEqual(s.verdict.grade, .check)
-        XCTAssertTrue(s.verdict.reason.contains("hard side light"), s.verdict.reason)
+        XCTAssertEqual(s.verdict.grade, .good)
+        XCTAssertEqual(s.pageMark.mark, .fine)
+        XCTAssertTrue(s.captureConcerns.contains { $0.reason.contains("hard side light") && $0.advisory })
         // With the page not found the shading is the table's as much as the paper's.
         s.pageFound = false
         XCTAssertFalse(s.captureConcerns.contains { $0.reason.contains("light") })
         s.pageFound = true
 
         s.wrinkles = WrinkleReport(score: 0.6, typicalPercent: 1.3, strongPercent: 4.0, blankShare: 0.4, likely: true)
-        XCTAssertEqual(s.verdict.grade, .check)
-        XCTAssertEqual(s.verdict.reason, "wrinkles are left and some print is bent; press the page flatter and scan again")
+        XCTAssertEqual(s.verdict.grade, .good)
+        XCTAssertEqual(s.captureConcerns.first?.reason, "wrinkles are left and some print is bent; press the page flatter and scan again")
+        // Advice comes after a real doubt.
+        s.capture = CaptureQualityReport()
+        s.capture?.photoEdgeWidthPixels = 2.8
+        XCTAssertEqual(s.verdict.reason, "the photo is a little soft; look at the small print")
+        XCTAssertEqual(s.captureConcerns.last?.advisory, true)
+        s.capture = nil
         // A picture ironed since is not the one the report read.
         s.ironing = IroningReport(ran: true, kept: true, reason: "")
-        XCTAssertEqual(s.verdict.grade, .good)
+        XCTAssertTrue(s.captureConcerns.isEmpty)
+    }
+
+    func testThePageMarkIsRedOnlyForClearFaults() {
+        var s = summary()
+        XCTAssertEqual(s.pageMark.mark, .fine)
+        XCTAssertEqual(s.pageMark.reason, "")
+        s.capture = CaptureQualityReport()
+        s.capture?.cornersOffPhoto = 1
+        XCTAssertEqual(s.pageMark.mark, .poor)
+        XCTAssertEqual(s.pageMark.reason, "Part of the page is outside the photo.")
+        s.capture = CaptureQualityReport()
+        s.capture?.photoEdgeWidthPixels = 3.4
+        XCTAssertEqual(s.pageMark.mark, .poor)
+        XCTAssertEqual(s.pageMark.reason, "The photo is blurred.")
+        // A soft photo, a doubtful outline, a page not found: worth a look, not red.
+        s.capture?.photoEdgeWidthPixels = 2.7
+        XCTAssertEqual(s.pageMark.mark, .look)
+        XCTAssertEqual(s.pageMark.reason, "The photo is a little soft; small print may not read.")
+        s.capture = nil
+        s.pageConfidence = 0.5
+        XCTAssertEqual(s.pageMark.mark, .look)
+        s.pageConfidence = 1
+        s.pageFound = false
+        XCTAssertEqual(s.verdict.grade, .retake)
+        XCTAssertEqual(s.pageMark.mark, .look)
+        // An older file, written before any of this, still gives a mark.
+        s.pageFound = nil
+        XCTAssertEqual(s.pageMark.mark, .fine)
     }
 
     func testAnOlderDoubtStillComesBeforeACheckOfTheLight() {
         var s = summary()
-        s.wrinkles = WrinkleReport(score: 0.72, typicalPercent: 2.0, strongPercent: 6.0, blankShare: 0.4, likely: false)
+        s.capture = CaptureQualityReport()
+        s.capture?.glareSpotShare = 0.05
         s.pageConfidence = 0.6
         XCTAssertEqual(s.verdict.reason, "the page's outline is doubtful")
     }
