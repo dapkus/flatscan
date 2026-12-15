@@ -26,12 +26,12 @@ here is linked into the app or FlattenKit; the tool knows the test sheets, the
 app must not.
 """
 import argparse, concurrent.futures as cf, fcntl, hashlib, json, math, os, re, shlex, shutil
-import subprocess, sys, time, zipfile
+import subprocess, sys, tempfile, time, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DEFAULT_OUT = (os.path.expanduser("~/Library/Caches/flatscan-evalloop") if sys.platform == "darwin"
-               else "/tmp/claude-0/s/729248745133/scratchpad/evalloop")
+               else os.path.join(tempfile.gettempdir(), "flatscan-evalloop"))
 MAC = sys.platform == "darwin"
 APP_READER_SOURCES = ["App/FlatScanCapture/TextReader.swift", "App/FlatScanCapture/PageTurnGeometry.swift",
                       "App/FlatScanCapture/LineRecovery.swift", "tools/app_reader/main.swift"]

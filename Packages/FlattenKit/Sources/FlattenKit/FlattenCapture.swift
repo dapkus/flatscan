@@ -91,11 +91,9 @@ public struct FlattenOptions {
     /// is left alone unless its lines come out measurably straighter.
     public var polishLines = true
     public var linePolish = LinePolishOptions()
-    /// A prototype: after the folds are fitted, settle a fine net on the depth points
-    /// and flatten through that instead (see SheetMesh.swift). Only when the page's
-    /// edges were found. Off: on 62 real captures it straightens the print on about
-    /// half and adds about a second, but on a few the worst point of a line is worse,
-    /// and a curled page whose width it reads short is named the wrong paper.
+    /// After the folds are fitted, settle a fine net on the depth points and flatten
+    /// through that instead (see SheetMesh.swift). Only when the page's edges were found.
+    /// Off in the package; the app turns it on.
     public var sheetMesh = false
     public var mesh = SheetMeshOptions()
     /// Say in the summary whether fine wrinkles look to be left (Wrinkles.swift). It

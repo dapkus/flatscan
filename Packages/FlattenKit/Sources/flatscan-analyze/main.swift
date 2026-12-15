@@ -58,9 +58,8 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --even-light      with --lean or --score-image (then with --out): even the light on the
                         flattened page finely (shadows, wrinkle shading) and set its white
                         point; print is scaled with the paper under it, never clipped away
-      --straighten-edges  with --lean: move each trimmed side onto a straight line (see
-                        EdgeStraighten.swift; on by default)
-      --no-straighten-edges  with --lean: leave the trimmed sides as found
+      --no-straighten-edges  with --lean: leave the trimmed sides as found (the sides are
+                        moved onto straight lines by default, see EdgeStraighten.swift)
       --trim-straight   with --lean: lay the trimmed edge on straight pieces (TrimOptions.straighten)
       --no-seams        with --lean: do not even the light across fold seams (SeamLight.swift)
       --edge-measure    with --no-straighten-edges: still report how far the trimmed sides
@@ -125,7 +124,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--crease-shadows", "--straighten-edges", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--crease-shadows", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -390,7 +389,6 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--no-square"] != nil { fo.squarePage = false }
         if flags["--no-polish"] != nil { fo.polishLines = false }
         if flags["--mesh"] != nil { fo.sheetMesh = true }
-        if flags["--straighten-edges"] != nil { fo.straightenEdges = true }
         if flags["--trim-straight"] != nil { fo.trim.straighten = true }
         if flags["--no-seams"] != nil { fo.shading.evenSeams = false }
         if flags["--no-straighten-edges"] != nil { fo.straightenEdges = false }
