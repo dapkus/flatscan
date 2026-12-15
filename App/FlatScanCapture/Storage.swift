@@ -93,6 +93,10 @@ enum Storage {
         /// Scans not yet uploaded while sharing is on: left alone.
         var waitingCount = 0
         var waitingBytes: Int64 = 0
+        /// Documents that could not be read. While there are any, no scan is
+        /// removed whole and no unflattened scan is trimmed: any could be
+        /// one of their pages.
+        var unreadableDocuments = 0
 
         var totalBytes: Int64 { trimBytes + deleteBytes }
         var isEmpty: Bool { totalBytes <= 0 }
@@ -143,7 +147,8 @@ enum Storage {
                               except: Set<String>, apply: Bool) -> Plan {
         var plan = Plan()
         let fm = FileManager.default
-        let pages = DocumentStore.captureNamesInUse()
+        let pages = DocumentStore.pagesInUse()
+        plan.unreadableDocuments = pages.unreadableDocuments
         let folders = captureFolders()
         let newest = Set(folders.sorted { stamp($0) > stamp($1) }.prefix(keepNewestRaw).map { $0.lastPathComponent })
         for folder in folders {
@@ -155,7 +160,7 @@ enum Storage {
             }
             let uploaded = CaptureLibrary.isUploaded(folder)
             let names = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
-            if wholeCaptures, uploaded, !pages.contains(name) {
+            if wholeCaptures, uploaded, !pages.mayBePage(name) {
                 let size = names.reduce(Int64(0)) { $0 + fileSize(folder.appendingPathComponent($1)) }
                 plan.deleteCount += 1
                 plan.deleteBytes += size
@@ -163,7 +168,7 @@ enum Storage {
                 continue
             }
             // A page not yet made still needs its frames.
-            if pages.contains(name), !names.contains("flattened.jpg") { continue }
+            if pages.mayBePage(name), !names.contains("flattened.jpg") { continue }
             let keep = photosToKeep(in: folder, names: names)
             let raw = names.filter { isRaw($0, keeping: keep) }
             guard !raw.isEmpty else { continue }

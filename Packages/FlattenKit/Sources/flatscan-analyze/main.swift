@@ -32,6 +32,10 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --no-fall-off     with --lean: fit depth that falls away at a lifted edge as it stands
       --no-side-relief  with --mesh: do not raise the net where the paper's sides bend
       --cross           with --mesh: look for folds across the fold model's creases too (off by default)
+      --crease-witnesses  with --mesh: place each crease by witnesses (kinks in the paper's sides and in
+                        print, the shading step, the crease's own line, depth) and fit it as a crease
+                        with bent flanks (see CreaseWitness.swift); --no-crease-witnesses turns it off.
+                        --crease-opt band=MM,window=MM,gain=X,min=MM,most=MM,blur=MM,move=MM,agree=MM,sides=0|1
       --smooth-gain X   with --lean: use the curve when its fit error is under X times the panels' (default 1: the score decides)
       --flank MM        with --lean: beside a crease the smooth curve keeps sharp, the paper may roll
                         up to the crease in waves this short (default 15; 0: one smoothing everywhere)
@@ -121,7 +125,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--crease-shadows", "--straighten-edges", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--crease-shadows", "--straighten-edges", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -355,6 +359,26 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--no-fall-off"] != nil { fo.analysis.fold.edgeFallOff = false }
         if flags["--no-side-relief"] != nil { fo.mesh.sideRelief = false }
         if flags["--cross"] != nil { fo.mesh.cross.enabled = true }
+        if flags["--crease-witnesses"] != nil { fo.mesh.crease.enabled = true }
+        if flags["--no-crease-witnesses"] != nil { fo.mesh.crease.enabled = false }
+        if let list = flags["--crease-opt"] {
+            for part in list.split(separator: ",") {
+                let kv = part.split(separator: "=", maxSplits: 1)
+                guard kv.count == 2, let v = Double(kv[1]) else { fail("--crease-opt: bad entry \(part)") }
+                switch kv[0] {
+                case "band": fo.mesh.crease.band = v / 1000
+                case "window": fo.mesh.crease.window = v / 1000
+                case "gain": fo.mesh.crease.kinkGain = v
+                case "min": fo.mesh.crease.minHeight = v / 1000
+                case "most": fo.mesh.crease.mostHeight = v / 1000
+                case "blur": fo.mesh.crease.depthBlur = v / 1000
+                case "move": fo.mesh.crease.moveCrease = v / 1000
+                case "sides": fo.mesh.crease.thenSides = v != 0
+                case "agree": fo.mesh.crease.agree = v / 1000
+                default: fail("--crease-opt: unknown \(kv[0])")
+                }
+            }
+        }
         if let g = double("--smooth-gain") { fo.analysis.fold.smoothGain = g }
         if let f = double("--flank") { fo.analysis.fold.flankWavelength = max(0, f) / 1000 }
         if flags["--no-square"] != nil { fo.squarePage = false }

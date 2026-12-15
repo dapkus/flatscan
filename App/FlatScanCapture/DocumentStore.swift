@@ -6,6 +6,21 @@ import Foundation
 import UIKit
 import ImageIO
 
+/// Which captures are pages of documents, as far as can be told. Housekeeping
+/// asks `mayBePage` before removing anything a page needs.
+struct PagesInUse {
+    /// Captures named as pages by the documents that could be read.
+    var names: Set<String>
+    /// Documents whose manifest could not be read. Their pages are unknown.
+    var unreadableDocuments: Int
+
+    /// True if the capture is, or could be, a page of a document. While any
+    /// document cannot be read, every capture could be one of its pages.
+    func mayBePage(_ capture: String) -> Bool {
+        unreadableDocuments > 0 || names.contains(capture)
+    }
+}
+
 enum DocumentStore {
     static let manifestName = "document.json"
 
@@ -39,16 +54,31 @@ enum DocumentStore {
     /// Every saved document, newest first. A folder whose manifest cannot be
     /// read is skipped, not deleted.
     static func loadAll() -> [ScanDocument] {
+        readAll().documents
+    }
+
+    /// Folders whose manifest is there but cannot be read: damaged, or
+    /// written by a newer build. Their pages are unknown.
+    static func unreadableFolders() -> [String] {
+        readAll().unreadable
+    }
+
+    private static func readAll() -> (documents: [ScanDocument], unreadable: [String]) {
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil,
-                                                        options: [.skipsHiddenFiles]) else { return [] }
+                                                        options: [.skipsHiddenFiles]) else { return ([], []) }
         var documents: [ScanDocument] = []
+        var unreadable: [String] = []
         for url in entries {
-            guard let data = try? Data(contentsOf: url.appendingPathComponent(manifestName)),
-                  let document = try? decoder().decode(ScanDocument.self, from: data) else { continue }
+            let manifest = url.appendingPathComponent(manifestName)
+            guard let data = try? Data(contentsOf: manifest),
+                  let document = try? decoder().decode(ScanDocument.self, from: data) else {
+                if fm.fileExists(atPath: manifest.path) { unreadable.append(url.lastPathComponent) }
+                continue
+            }
             documents.append(document)
         }
-        return documents.sorted { $0.created > $1.created }
+        return (documents.sorted { $0.created > $1.created }, unreadable.sorted())
     }
 
     /// Writes the document's manifest. Returns false if it could not.
@@ -70,14 +100,15 @@ enum DocumentStore {
         try? FileManager.default.removeItem(at: folder(for: id))
     }
 
-    /// Folder names of the captures that are pages of saved documents now.
-    /// Read from disk, so it is right on any thread.
-    static func captureNamesInUse() -> Set<String> {
+    /// The captures that are pages of saved documents now. Read from disk,
+    /// so it is right on any thread.
+    static func pagesInUse() -> PagesInUse {
+        let all = readAll()
         var names = Set<String>()
-        for document in loadAll() {
+        for document in all.documents {
             for page in document.pages { names.insert(page.capture) }
         }
-        return names
+        return PagesInUse(names: names, unreadableDocuments: all.unreadable.count)
     }
 
     // MARK: Thumbnails
