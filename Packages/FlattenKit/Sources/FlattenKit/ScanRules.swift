@@ -168,6 +168,13 @@ public struct OutlineReading: Equatable {
         self.extentShare = extentShare
         self.imageCorners = imageCorners
     }
+
+    // Written out: the app's build did not find CGPoint's own Equatable here.
+    public static func == (a: OutlineReading, b: OutlineReading) -> Bool {
+        a.found == b.found && a.areaShare == b.areaShare && a.touchesEdge == b.touchesEdge
+            && a.extentShare == b.extentShare && a.imageCorners.count == b.imageCorners.count
+            && zip(a.imageCorners, b.imageCorners).allSatisfy { $0.x == $1.x && $0.y == $1.y }
+    }
 }
 
 /// How sharp a picture is. `edgeWidthPixels` is the worse of the two directions.
