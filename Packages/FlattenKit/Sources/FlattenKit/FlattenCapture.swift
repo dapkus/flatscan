@@ -963,7 +963,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         if n <= 1 { meshOptions.singleReading = true }
         sheet = fitSheetMesh(model: model, page: fp, points: cells.points.map { l2w.transformPoint($0) },
                              weights: cells.weights, reading: reading, still: image, intrinsics: k,
-                             worldToCamera: w2c, shrink: options.edges.shrink, fallOff: fit.fallOff, options: meshOptions)
+                             worldToCamera: w2c, shrink: options.edges.shrink, fallOff: fit.fallOff, relief: reliefField, options: meshOptions)
         if let m = sheet {
             flatPage = m.page
             edgeLog.append(contentsOf: m.log)

@@ -93,6 +93,12 @@ public struct CreaseWitnessOptions {
     public var cuspEachSide = 0.3
     /// The least height of a cusp that is laid over the net, meters.
     public var cuspMinHeight = 0.0015
+    /// Where the capture's photos name heights (CuspHeight.swift), a cusp is measured
+    /// from them when each flank has at least this many patches of print in its reach;
+    /// it is kept when it stands this many times its uncertainty, and this high, meters.
+    public var cuspPatches = 6
+    public var cuspParallaxZ = 4.0
+    public var cuspParallaxLeast = 0.0007
     /// How far apart places are tried when the sheet is searched for cusps, meters.
     public var cuspEvery = 0.03
     /// The two flanks of a crease may reach different distances (the paper one side of
