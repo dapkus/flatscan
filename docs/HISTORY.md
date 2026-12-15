@@ -1019,9 +1019,9 @@ outlines, the short side against 215.9 mm:
 |---|---|---|---|
 | one folded marketing letter, coated stock (7 scans) | 12/11 evening, 12/12 morning | 258 to 477 | 1.001 to 1.011 |
 | handwritten page of a spiral notebook (2) | 12/14 noon | 263 to 266 | 0.990, 0.997 |
-| bills, notices, statements on office paper (11) | 12/12 afternoon, 12/13 morning | 289 to 363 | 1.023 to 1.044 |
+| bills, notices, statements on office paper (10) | 12/12 afternoon, 12/13 morning | 289 to 363 | 1.023 to 1.044 |
 | test sheets A to D, flat (4) | 12/14 afternoon | 270 to 277 | 1.022 to 1.027 |
-| test sheets, folded (12) | 12/14 afternoon and night | 274 to 323 | 1.009 to 1.042 |
+| test sheets, folded (20) | 12/14 afternoon and night | 271 to 323 | 1.009 to 1.042 |
 
 The "12/11 mail reads 1.00" of the earlier entry is one sheet, the same
 letter, and it reads 1.00 again the next morning in daylight after the storage
