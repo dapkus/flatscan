@@ -71,4 +71,28 @@ final class WholeSheetTests: XCTestCase {
         XCTAssertFalse(paperSnap(across: 0.985, down: 0.970, paper: half).snap)
         XCTAssertTrue(paperSnap(across: 0.985, down: 0.980, paper: half).snap)
     }
+
+    /// A sheet that does not lie flat reads larger than one that does, the same both ways
+    /// (height the net does not have): it is allowed 5% to its paper, a flat one 4%. The
+    /// sides must still agree, a page of another size is still left alone, and half
+    /// sheets are held as closely as before.
+    func testALiftedSheetIsAllowedALittleMoreToItsPaper() {
+        let letter = (short: 0.2159, long: 0.2794)
+        let flat = paperSnapAllowance(reliefRms: 0.001, cusps: false)
+        let lifted = paperSnapAllowance(reliefRms: 0.006, cusps: false)
+        XCTAssertEqual(flat, 0.04); XCTAssertEqual(lifted, 0.05)
+        XCTAssertEqual(paperSnapAllowance(reliefRms: 0.001, cusps: true), 0.05)
+        XCTAssertEqual(paperSnapAllowance(reliefRms: 0.006, cusps: true), 0.05)
+        // 4.1% and 4.7% too large: a lifted sheet, not a flat one.
+        XCTAssertFalse(paperSnap(across: 0.959, down: 0.953, paper: letter, most: flat).snap)
+        XCTAssertTrue(paperSnap(across: 0.959, down: 0.953, paper: letter, most: lifted).snap)
+        // The sides still have to agree, and 6% is still another page.
+        XCTAssertFalse(paperSnap(across: 0.987, down: 0.957, paper: letter, most: lifted).snap)
+        XCTAssertFalse(paperSnap(across: 0.940, down: 0.945, paper: letter, most: lifted).snap)
+        // Half sheets do not get the wider allowance.
+        let half = (short: 0.1397, long: 0.2159)
+        XCTAssertFalse(paperSnap(across: 0.970, down: 0.968, paper: half, most: lifted).snap)
+        // A receipt or a card is not shaped like one paper size at all.
+        XCTAssertNil(paperSizeByShape(0.080, 0.200))
+    }
 }

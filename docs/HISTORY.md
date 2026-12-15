@@ -223,6 +223,10 @@ reads of amounts, dates and IDs.
   The shading step we ship does the real work (1233 to 1488 words) but cost
   reading on one receipt (083208: 205 to 160 words); later shown to be one
   noisy reading (see the second round).
+- **Tried and removed (2026-12-15).** Crease shadows (`CreaseShadows.swift`, `--crease-shadows`,
+  Python prototype `tools/crease_shadows`). Judged on the full dev set: 2 cases better, 2
+  worse, 56 unchanged; crumpled numbers read fell 1.6 points; no group clearly better.
+  Code, tests, flag and prototype deleted.
 - **Dropped.** Crease-aware net (after You, Matsushita and Sinha's multiview
   folded documents). Works on clean synthetic folds (0.22 to 0.07 mm) and
   changes nothing on real captures: within 0.05 mm on the dot target, mixed on
@@ -465,7 +469,7 @@ Documents and tools:
   the net is raised there (rules beside a fold run straighter). A scan that
   cannot start or save says why; the app warns under 500 MB free and refuses
   under 150 MB; after upload it trims depth frames and spare photos.
-- **PR 17 crease shadows** (`CreaseShadows.swift`, off by default, since removed). Evens shadows
+- **PR 17 crease shadows** (`CreaseShadows.swift`, off by default; judged on dev and removed 2026-12-15). Evens shadows
   that fade in gradually on crumpled paper, keeping grey print, the step wedge
   and faint lines. On 14 finished pages (Python prototype, Tesseract): paper's
   5th percentile on crumpled pages rose from 183 to 216 up to 200 to 226,
@@ -473,7 +477,7 @@ Documents and tools:
   to 53%. Loss: two lines on the flat sheet D page read worse after it (13 to
   22 and 15 to 21 wrong characters over 21 readings); the cause was not found.
   Reasons it was off: that loss, and only finished pages were measured. Details
-  in `tools/crease_shadows/README.md`.
+  in `tools/crease_shadows/README.md` (deleted with it; see "Tried, judged by reading").
 - **PR 18 sheet condition** (`SheetCondition.swift`, recorded only). Tells a
   crumpled sheet from a flat or bent one, mostly from shading: print, folds
   and curl run along the page's edges, crumple creases run every way. Swift
@@ -727,3 +731,109 @@ four captures to 0.2 degrees.
   0.04 mm of placement on these six and nothing clear in steps. Kept: the
   option, and a test with a twisted panel that shows the fault.
 
+
+## Removed ideas
+
+- **2026-12-15: "Iron out wrinkles" (UVDoc).** The experimental switch, `Ironing.swift`,
+  the app's `Ironer.swift`, the 15.8 MB model and its licence notes are gone. It was
+  off by default and never beat our own picture by reading ("a wash"); its keep rule
+  (12 or more lines, spread under 0.6 of ours) is in the text above. Remove-only commit:
+  revert it to get the code and weights back.
+- **2026-12-15: the non-LiDAR recorder (AVFoundation).** `AVFRecorder.swift`, Manual mode's
+  "Mode" picker, its preview and its photo-count setting are gone. The owner decided the app
+  supports LiDAR phones only; the recorder was a comparison path (chosen against in
+  `PLAN.md`: ARKit). The analyser, the flattener and the app still open old captures whose
+  `capture.json` says `"source": "avfoundation"`. A device without ARKit scene depth shows a
+  plain message that a LiDAR iPhone or iPad is needed. Remove-only commit: revert it to get
+  the recorder back.
+
+## 2026-12-15: why folded sheets come out too long
+
+Letter is 279.4 by 215.9 mm; folded and crumpled test sheets came out 281 to
+294 mm long. Where the length enters was measured on the dev set, for
+measuring only, from the printed points of sheets A and C: the print's scale
+along each side of the flat picture (before the stretch to paper size), and
+where the picture's four sides lie in the print's own millimetres (the
+"span": how much true paper the picture's outline holds). On sheet A the
+paper's true shape in space was also rebuilt from the one photo (each printed
+point lies on its sight line, neighbours a known distance apart) and compared
+with the net.
+
+- **Three things, two of them hiding each other.** Long side, mm, group
+  means; short side in brackets:
+
+  | group | depth scale | folds and wrinkles | outline past the paper |
+  |---|---|---|---|
+  | flat (2) | +8.3 (+6.4) | -0.8 | +0.4 (0.0) |
+  | across (4) | +6.1 (+4.7) | -6.1 | +2.7 (+0.6) |
+  | thirds (6) | +7.2 (+5.5) | -5.2 | +3.6 (+2.9) |
+  | folded (1) | +4.8 (+3.7) | -10.9 | +7.7 (+2.6) |
+  | crumpled (4) | +1.6 (+1.2) | -1.7 | +6.0 (+1.7) |
+  | crumpled-sweep (3) | +3.2 (+2.5) | -3.0 | +4.0 (+1.9) |
+
+  (On crumpled sheets the first two columns cannot be told apart: wrinkles
+  lose length both ways.) Sheets B and D carry no points; their page sizes
+  behave like their groups'.
+- **Depth scale.** A sheet lying flat measures 288 by 221.6 mm with the print
+  2.7 to 3.0% large both ways, and its outline holds exactly a Letter sheet
+  (216.1 by 280.6 mm of print). The net lies 1.4 to 2.7% further from the
+  camera than the paper rebuilt from the photo. It is not one number: the mail
+  of 12/11 reads about 1.00, later scans 1.02 to 1.035, with the same lens
+  numbers. So it cannot be calibrated out; the stretch to paper size is what
+  removes it.
+- **Folds lose length**, as known (the step at a fold): the long side's print
+  scale is 1 to 5% below the short side's. On 143444 this is why the print is
+  short (0.974 after the stretch) while the page is long.
+- **The outline lies past the paper at lifted ends: 2 to 10 mm.** Not the
+  outline in the photo: at the long end of 143444 it sits on the paper's edge,
+  no shadow. Not length made by noise in the net. The cause is height: at
+  lifted ends and corners the net is 2 to 5 mm lower than the paper (143444:
+  +0.8 to +2.4 mm over the last rows, +4.5 mm at a corner), because depth
+  readings beside a lifted edge mix paper with the table past it. Paper that
+  stands h above the net is laid out h / d too far out, d the camera's
+  distance, so the photo's true edge lands past the sheet's.
+- **Why the stretch to paper size then refuses.** Scale and lifted ends add
+  up to 4 to 5%, over the 4% allowed (143806 4.1 and 4.7%, 143837 4.0 and
+  4.0, 084054 3.9 and 4.2, 083800 5.0 and 4.7, 232919 4.6 and 3.0), or the two
+  sides disagree by more than 1.5% (232738 0.8 and 3.7; 142125; ten in all).
+  Those are the pages that stay 284 to 294 mm.
+- **Tried: readings beside a lifted edge may raise the net, not lower it**
+  (`SheetMeshOptions.edgeBand`, `edgeLow`, `edgeDrop`; `--mesh-opt
+  edgeband=20,edgelow=0.3`). Where what lies just past the outline is 4 mm or
+  more below the sheet carried on, readings within 20 mm of that side pull the
+  net toward the camera in full and away from it only `edgeLow` as hard. It
+  does what the cause says: on the thirds sheets the outline's span goes from
+  217.6 to 220.7 mm across down to 215.6 to 217.8 (true 215.9), and from 280.8
+  to 284.4 long down to 280.4 to 282.6; a crumpled sheet 220.8 by 286.6 to
+  217.6 by 283.4; flat and half-folded sheets are untouched. But placement
+  does not follow. With `edgeLow` 0 the side relief finds much less at the
+  creases once the ends are held up (143718: 8.5 mm below the net before,
+  which the photo's shape confirms, 3.8 and 2.0 after) and the fold's loss
+  returns: sim 0.84 to 1.35 on 143718, 1.09 to 1.43 on 143806. With 0.3:
+  thirds 1.30, 1.83, 1.30, 0.84, 1.09, 0.90 to 1.28, 1.75, 1.44, 0.94, 0.91,
+  0.95 (mean 1.21 to 1.21); crumpled 144909 2.36 to 2.53 (its short side, cut
+  by the outline already, loses 2.7 mm more); folded 155315 1.94 to 2.04;
+  nothing clearly better. **Off** (`edgeBand` 0): the outline is better and
+  placement is not, and three groups' means are a little worse.
+- **Shipped: a sheet that does not lie flat is allowed 5% to its paper, not
+  4%** (`paperSnapAllowance`: relief of 3 mm RMS or more from one plane, or
+  cusps laid). The other 1% is the height the net lacks at lifted ends, 2 to
+  5 mm at 29 cm. Everything else in the rule stands: exactly one paper size
+  must fit by shape (ratio within 5%, sides within 8%), the two sides must
+  agree within 1.5%, and half sheets keep 2.5% and 1%. A receipt, a card or an
+  odd size is shaped like no paper or misses by more than 5%, and is left
+  alone (084030, a receipt read as near 4 by 6 in, misses by 8.1 and 5.0%).
+  Dev eval against main (cd2829b; 60 cases): four pages change, 56 are the
+  same to the last digit. 143806 291.2 by 226.6 to Letter, placement 1.09 to
+  0.94 mm; 143837 291.2 by 225.0 to Letter, 0.90 to 0.86; zigzag letter 084054
+  290.7 by 225.4 to Letter, Tesseract misread 10.9 to 6.9%, numbers read 44 to
+  66%; curled letter 083800 stretched 4.7% (it took 5.0 and 4.7%), lines bend
+  0.89 to 0.74 mm. What it costs: the print's scale goes from about 2% large
+  to about 2% small on the two test sheets (143806 1.019 to 0.975, which now
+  carries the scale flag; 143837 1.022 to 0.980, whose flag clears). The page
+  is the right size and the folds' lost length shows as what it is. No group
+  is worse; thirds placement 1.18 to 1.15 mm.
+- **Not done.** Pages whose sides disagree stay unstretched (232738 281.8 by
+  224.1, 232919 293.0 by 222.5, 143532, 143550, 142125, six letters). The
+  height at lifted ends is still wrong in the net; the outline finder is not
+  at fault and was not touched. Held-out not run.

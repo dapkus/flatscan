@@ -117,18 +117,4 @@ enum PixelBufferTools {
         ]
         return ciContext.jpegRepresentation(of: image, colorSpace: colorSpace, options: options)
     }
-
-    /// Pixel size of an encoded image, read from its header.
-    static func imageSize(ofEncoded data: Data) -> (width: Int, height: Int)? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
-              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
-              width > 0, height > 0 else { return nil }
-        return (width, height)
-    }
-
-    static func isJPEG(_ data: Data) -> Bool {
-        data.count > 3 && data[data.startIndex] == 0xFF && data[data.startIndex + 1] == 0xD8
-    }
 }

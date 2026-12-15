@@ -54,10 +54,10 @@ Kept word for word from where they were set.
 - **Tune on dev, check on held-out once** (EVAL_LOOP.md): "Tune on `dev`.
   Check on `heldout` once, at the end." "Look at the pictures of the worst
   cases before believing a mean."
-- **Licences before any paid release:** UVDoc's code and weights are MIT, but
-  its training data carries third-party terms (DTD textures, Doc3D sources).
-  Check those terms, or retrain on clean data. Do the same for any model added
-  later.
+- **Licences before any paid release:** check the terms of any outside model
+  or its training data, or retrain on clean data. The one model the app had,
+  UVDoc (MIT code and weights, but training data with third-party terms: DTD
+  textures, Doc3D sources), was removed on 2026-12-15 with its licence notes.
 
 ### Decisions, 2026-12-14 (the owner's)
 
@@ -188,7 +188,7 @@ Behind a switch, and off:
 | Feature | Switch | Why it is off |
 |---|---|---|
 | Parallax relief from the capture's other photos | App: "Sharpen creases from all photos (experimental, slower)"; CLI `--parallax` | No clear difference on ordinary mail; the other photos are taken at steady moments, so there is little baseline. Needs at least two other placed photos and 6 mm of motion |
-| UVDoc "iron out wrinkles" | App: "Iron out wrinkles (experimental)" | A wash by reading; kept only when the print is measurably straighter (12 or more lines, spread under 0.6 of ours) |
+| Readings beside a lifted edge raise the net only | CLI `--mesh-opt edgeband=20,edgelow=0.3` | The outline no longer lies past the paper, but placement is no better and a little worse on crumpled and folded sheets |
 | Crease witnesses and the cusp layer | CLI `--crease-witnesses` | Thirds and folded placement improve; reading gets worse on some pages |
 | Cross folds | CLI `--cross` | No gain on real scans; a crumpled page went astray |
 | Crease length (`--flank 15`, `--mesh-opt creasestrings=1`) | CLI | On real folded sheets it left the shortfall, grew a page already too large, and handwriting read worse. The `--flank` help text in `main.swift` still says its default is 15; the code default is 0 |
@@ -199,7 +199,7 @@ Behind a switch, and off:
 | Start by itself | App switch | Off unless switched on |
 
 Tried and removed or being removed from the code: fine light evening
-(`EvenLight`), crease shadows (`CreaseShadows`) and creases by light
+(`EvenLight`), crease shadows (`CreaseShadows`, removed 2026-12-15) and creases by light
 (`CreaseLight`). See HISTORY.md.
 
 ## Open problems and next steps
@@ -228,10 +228,20 @@ measured.
    records them (build 50: 17 scans, groups `thirds-sweep` and
    `crumpled-sweep` in the eval loop). Next: score those scans with
    `--parallax`; the test of true scale has been waiting for them.
-4. **Page size.** Not yet trustworthy to the spec's 2%. Some folded pages
-   still carry a scale flag (about 1.02 on 143837, 143747, 143828; 1.036 on
-   143444 and 143806, not stretched to paper size). The test prints came out at 0.954 scale; a ruler
-   check of the dot target is still owed.
+4. **Page size.** Not yet trustworthy to the spec's 2%. Three causes, measured
+   (HISTORY.md, 2026-12-15, "why folded sheets come out too long"): depth's
+   scale, 2.5 to 3.1% large on flat sheets and not the same from scan to scan,
+   which only the stretch to paper size removes; folds losing length (problem
+   1); and the outline lying 2 to 10 mm past the paper at lifted ends, because
+   the net is 2 to 5 mm too low there (depth beside a lifted edge mixes paper
+   and table). A sheet that does not lie flat is now allowed 5% to its paper.
+   Still not stretched: pages whose two sides disagree by more than 1.5%
+   (232738, 142125, 232919 and others), which is the lifted ends on one side
+   only. Next: get the height at lifted ends right without losing the side
+   relief at the creases (`SheetMeshOptions.edgeBand` removes the outline
+   excess but placement does not improve; off), then the stretch has less to
+   do. The test prints came out at 0.954 scale; a ruler check of the dot
+   target is still owed.
 5. **Edges.** Folded sheets whose sides show shadow or a notch within 3 mm of
    the edge are held, so they are barely straightened; crumpled and curled sides
    stay irregular. The straight-piece trim is not the answer.

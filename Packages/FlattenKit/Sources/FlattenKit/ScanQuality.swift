@@ -302,9 +302,7 @@ extension FlattenSummary {
         if let c = lightConcern(shadedShare: shading?.score, strongPercent: shading?.strongPercent) {
             found.append(c)
         }
-        // The wrinkle report was read before any ironing; a picture ironed since is
-        // not the one it speaks of.
-        if ironing?.kept != true, let c = wrinkleConcern(likely: wrinkles?.likely) {
+        if let c = wrinkleConcern(likely: wrinkles?.likely) {
             found.append(c)
         }
         return found.filter { $0.grade == .retake }

@@ -44,6 +44,17 @@ public struct SheetMeshOptions {
     public var rim = 3
     /// Look for paper beyond the outline at all.
     public var grow = true
+    /// A depth reading nearer the outline than this (meters), inside it or beyond, mixes
+    /// paper with whatever lies past the paper's edge: at a lifted edge that is the table,
+    /// further away, and the reading falls short of the paper. Such a reading still pulls
+    /// the net toward the camera in full, but away from it only `edgeLow` as hard: it is
+    /// a floor under the paper, not a measurement of it. 0: every reading counts both ways.
+    public var edgeBand = 0.0
+    public var edgeLow = 0.0
+    /// Only where what lies just past the outline there is at least this much further
+    /// from the camera than the sheet carried on (meters): an edge that rests on the
+    /// table has nothing below it to mix with.
+    public var edgeDrop = 0.004
     /// One depth point's error along the normal, meters. Larger than the scatter of the
     /// stacked points, because their errors are not independent: the sensor's error is
     /// smooth over a centimetre or so, and a net that trusted each point would follow it.
@@ -516,6 +527,10 @@ struct MeshDatum {
     var tp: Double
     /// True for a point taken in beyond the quick pass's outline.
     var grown: Bool
+    /// Set for a reading near the paper's edge: the unit direction from it to the camera.
+    /// Such a reading may mix paper with the table beyond, so it says how low the paper
+    /// may be, not where it is (see `SheetMeshOptions.edgeBand`).
+    var up: Vec3? = nil
 }
 
 /// A straight thing on the paper as the photo shows it: a line of print, a rule, or one
@@ -860,7 +875,9 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
         for (q, f) in foot.enumerated() {
             let size = abs(f.e)
             let robust = size > o.dataHuber ? (o.dataHuber / size).squareRoot() : 1
-            let w = wData * data[q].w.squareRoot() * robust
+            var w = wData * data[q].w.squareRoot() * robust
+            // A reading at the paper's edge that lies beyond the net, as the camera sees it.
+            if let up = data[q].up, f.e * f.normal.dot(up) > 0 { w *= o.edgeLow }
             let ws = [(1 - f.a) * (1 - f.b), f.a * (1 - f.b), (1 - f.a) * f.b, f.a * f.b]
             let ks = [f.k, f.k + 1, f.k + nx, f.k + nx + 1]
             for c in 0..<4 {
@@ -1359,6 +1376,51 @@ func paperPointsBeyondOutline(model: FoldModel, page: FlatPage, reading: DepthRe
     return out
 }
 
+/// Where, round the outline, what lies just beyond the paper is further from the camera
+/// than the sheet: there a depth reading at the paper's edge mixes paper with it and
+/// falls short of the paper.
+struct LiftedEdges {
+    private var cells: [Int: [Double]] = [:]
+    private let cell = 0.01
+    private let drop: Double
+    private func key(_ s: Double, _ t: Double) -> (Int, Int) { (Int((s / cell).rounded(.down)), Int((t / cell).rounded(.down))) }
+
+    /// `look` tells paper from table by colour, when it can: paper beyond the outline is not table.
+    init?(model: FoldModel, page: FlatPage, reading: DepthReading, look: PaperLook?, intrinsics k: Intrinsics,
+          worldToCamera w2c: Mat4, eye: Vec3, drop: Double) {
+        self.drop = drop
+        var count = 0
+        for v in 0..<reading.height {
+            for u in 0..<reading.width {
+                let d = reading.depth[v * reading.width + u]
+                guard isValidDepth(d) else { continue }
+                let p = reading.cameraToWorld.transformPoint(reading.intrinsics.lift(u: Double(u), v: Double(v), depth: Double(d)))
+                let f = model.unfold(p)
+                let inside = insideDistance(Vec2(f.s, f.t), quad: page.corners)
+                // Clear of the edge's own mixed readings, and still near it.
+                guard inside <= -0.008, inside >= -0.03 else { continue }
+                if let look = look, let uv = k.project(w2c.transformPoint(p)), let col = look.colour(uv.x, uv.y), look.isPaper(col) { continue }
+                let on = model.surfacePoint(s: f.s, t: f.t)
+                let below = (on - p).dot((eye - on).normalized)
+                let q = key(f.s, f.t)
+                cells[q.1 * 100_000 + q.0, default: []].append(below)
+                count += 1
+            }
+        }
+        guard count >= 20 else { return nil }
+    }
+
+    /// Whether the outline nearest the place (s, t) on the flat sheet is a lifted edge.
+    func at(_ s: Double, _ t: Double) -> Bool {
+        let q = key(s, t)
+        var near: [Double] = []
+        for dy in -4...4 { for dx in -4...4 { if let v = cells[(q.1 + dy) * 100_000 + q.0 + dx] { near += v } } }
+        guard near.count >= 5 else { return false }
+        near.sort()
+        return near[near.count / 2] >= drop
+    }
+}
+
 // MARK: - The paper's sides in the flat picture
 
 /// One side of the page in the net's turned coordinates, as a line along t′ (an s-side:
@@ -1814,6 +1876,11 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     var creaseLean: [(tilt: Double, tMid: Double)] = []
     let creaseTurn = (1..<max(1, model.panelCount)).map { model.foldAngleDeg(crease: $0) * Double.pi / 180 }
     let stride = max(1, points.count / 40_000)
+    let eyeAt = w2c.inverseRigid.t
+    // Where the paper's edge stands off what lies beyond it (see `edgeBand`).
+    let lifted = o.edgeBand > 0 ? reading.flatMap { LiftedEdges(model: model, page: page, reading: $0, look: canGrow ? look : nil,
+                                                               intrinsics: k, worldToCamera: w2c, eye: eyeAt, drop: o.edgeDrop) } : nil
+    var edgeData = 0
     var i = 0
     while i < points.count {
         defer { i += stride }
@@ -1821,16 +1888,24 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
         if fallOff.contains(where: { $0.covers(points[i], model: model) }) { continue }
         let f = model.unfold(points[i])
         let w = weights.map { min(2, $0[i] / wMed) } ?? 1
-        data.append(MeshDatum(p: points[i], w: w, sp: f.s * c + f.t * sn, tp: -f.s * sn + f.t * c, grown: false))
+        var datum = MeshDatum(p: points[i], w: w, sp: f.s * c + f.t * sn, tp: -f.s * sn + f.t * c, grown: false)
+        if let lifted = lifted, insideDistance(Vec2(f.s, f.t), quad: page.corners) < o.edgeBand, lifted.at(f.s, f.t) {
+            datum.up = (eyeAt - points[i]).normalized; edgeData += 1
+        }
+        data.append(datum)
     }
     let stacked = data.count
+    if lifted != nil {
+        log.append("mesh: \(edgeData) of \(stacked) depth readings lie within \(Int((o.edgeBand * 1000).rounded())) mm of an edge that stands off what is beyond it: they hold the net up, and pull it down only \(o.edgeLow) as hard")
+    }
     var margin = 0.012
     if canGrow, let r = reading {
         let more = paperPointsBeyondOutline(model: model, page: page, reading: r, look: look, intrinsics: k,
                                             worldToCamera: w2c, shrink: shrink, options: o, log: &log)
         for p in more where !fallOff.contains(where: { $0.covers(p, model: model) }) {
             let f = model.unfold(p)
-            data.append(MeshDatum(p: p, w: 0.5, sp: f.s * c + f.t * sn, tp: -f.s * sn + f.t * c, grown: true))
+            data.append(MeshDatum(p: p, w: 0.5, sp: f.s * c + f.t * sn, tp: -f.s * sn + f.t * c, grown: true,
+                                  up: lifted?.at(f.s, f.t) == true ? (eyeAt - p).normalized : nil))
         }
         // The net reaches as far as paper was found, and a little further.
         var reach = 0.0

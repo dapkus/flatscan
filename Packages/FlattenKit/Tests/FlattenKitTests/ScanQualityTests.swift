@@ -213,9 +213,6 @@ final class ScanQualityTests: XCTestCase {
         XCTAssertEqual(s.verdict.reason, "the photo is a little soft; look at the small print")
         XCTAssertEqual(s.captureConcerns.last?.advisory, true)
         s.capture = nil
-        // A picture ironed since is not the one the report read.
-        s.ironing = IroningReport(ran: true, kept: true, reason: "")
-        XCTAssertTrue(s.captureConcerns.isEmpty)
     }
 
     func testThePageMarkIsRedOnlyForClearFaults() {

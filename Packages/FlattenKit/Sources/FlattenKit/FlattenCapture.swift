@@ -94,11 +94,6 @@ public struct FlattenOptions {
     /// reads the flattened picture only and changes nothing. Never likely when the
     /// page's edges were not found: the table is then in the picture.
     public var reportWrinkles = true
-    /// Even the light on crumpled paper, following the paper only through gradual
-    /// changes so that blocks of grey print keep their tone (CreaseShadows.swift).
-    /// Off unless `creaseShadows.enabled`: measured on flattened test pages only, not
-    /// yet on scans in the app.
-    public var creaseShadows = CreaseShadowOptions()
     public var wrinkles = WrinkleOptions()
     /// Fine relief from parallax between the capture's photos (ParallaxRelief.swift). It
     /// needs the other photos handed to `flattenCapture` as `extraStills`. Off by default.
@@ -284,14 +279,9 @@ public struct FlattenSummary: Codable, Equatable {
     /// shading and its print (Wrinkles.swift). A report only: nothing in flattening acts on it. Nil
     /// when too little blank paper could be read.
     public var wrinkles: WrinkleReport? = nil
-    /// What the model's ironing step did, when it was switched on (Ironing.swift). The
-    /// app runs the model and sets this; `flattenCapture` leaves it nil.
-    public var ironing: IroningReport? = nil
     /// How the page was captured: the photo's sharpness, glare, and whether the whole
     /// page is in the photo (ScanQuality.swift). Nil in files written before it existed.
     public var capture: CaptureQualityReport? = nil
-    /// What the evening of crease shadows did, when it was switched on (CreaseShadows.swift).
-    public var creaseShadows: CreaseShadowReport? = nil
 
     /// The summary of the same pictures after `RGB8Image.rotatedClockwise()`: widths and
     /// heights change places.
@@ -1164,10 +1154,9 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                      square: options.squarePage,
                                      straighten: options.straightenEdges ? options.edgeStraighten : nil,
                                      background: options.background,
-                                     // Creases laid over the net as cusps hold paper the net did not, and
-                                     // stand further off than depth said: the page reads that much larger
-                                     // again, on top of depth's own bias.
-                                     snapMost: (sheet?.summary.creases ?? []).contains { $0.applied && $0.depthAtMM < 0 } ? 0.05 : 0.04)
+                                     snapMost: paperSnapAllowance(
+                                        reliefRms: plane?.rms ?? singlePlaneModel(points: cells.points, weights: cells.weights, like: fit.model, toward: toward)?.rms ?? 0,
+                                        cusps: (sheet?.summary.creases ?? []).contains { $0.applied && $0.depthAtMM < 0 }))
         edgeStraighten = done.straightened
         if let r = done.straightened {
             edgeLog.append(r.applied
@@ -1349,13 +1338,6 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                          background: options.background, options: options.wrinkles)
         if summary.pageFound == false { summary.wrinkles?.likely = false }
     }
-    // Last, so that the wrinkle report still reads the light as it fell.
-    if options.creaseShadows.enabled {
-        let report = evenCreaseShadows(&flattened, pixelsPerMeter: layout.pixelsPerMeter,
-                                       ignore: [(255, 255, 255), options.background], options: options.creaseShadows)
-        summary.creaseShadows = report
-        edgeLog.append(report.plainWords)
-    }
     return FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,
                          summary: summary, model: model, plainModel: plainModel, worldToCamera: w2c,
                          edgeDebug: edgeDebug, edgeLog: edgeLog, mesh: sheet?.mesh, relief: reliefField)
@@ -1449,6 +1431,24 @@ func sameViewBounds(of bounds: FlatBounds, rotation: Double = 0, on model: FoldM
         add(s, bounds.tMin); add(s, bounds.tMax); add(bounds.sMin, t); add(bounds.sMax, t)
     }
     return (FlatBounds(sMin: sMin, sMax: sMax, tMin: tMin, tMax: tMax), turn)
+}
+
+/// How far each side of the measured page may be from a paper's and the picture still be
+/// stretched to that paper (the `most` of `paperSnap`).
+///
+/// Two things make a whole page read large, the same both ways. Depth's own scale: 2.5 to
+/// 3.1% on sheets lying flat. And height the net does not have: paper that stands a height
+/// h nearer the camera than the net is laid out h / d too large, d being the camera's
+/// distance, whichever side it is on. Measured against the print on folded and crumpled
+/// sheets, the net is 2 to 5 mm out at lifted ends and corners, which at 29 cm is 1 to 2%
+/// and puts the outline 2 to 5 mm past the paper on each lifted side.
+///
+/// So a sheet that lies flat (within `flat` of one plane, RMS, meters) is given 4%, and one
+/// that does not 5%. Creases laid over the net as cusps hold paper the net did not, which
+/// also reads as a larger page: 5% as well, and no more for both. `paperSnap` still asks
+/// that the two sides agree, and holds half sheets closer whatever is given here.
+func paperSnapAllowance(reliefRms: Double, cusps: Bool, flat: Double = 0.003) -> Double {
+    cusps || reliefRms >= flat ? 0.05 : 0.04
 }
 
 /// The common paper size a measured page is shaped like, if exactly one fits: long side
