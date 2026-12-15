@@ -25,7 +25,7 @@ import CoreGraphics // CGPoint's Equatable, on Apple platforms
 // compared after taking out its brightness and contrast.
 
 /// A small grey picture of what lies inside the page's outline.
-public enum PageThumb {
+public enum PagePicture {
     /// Samples `size` × `size` cells inside the quad `corners` (picture
     /// coordinates 0…1 from the top-left, in order round the page: top-left,
     /// top-right, bottom-right, bottom-left as Vision gives them), leaving a
@@ -156,7 +156,7 @@ public struct PageChangeWatch {
             return nil
         }
         movedSince = nil
-        if let difference = PageThumb.difference(look.thumb, reference.thumb),
+        if let difference = PagePicture.difference(look.thumb, reference.thumb),
            difference > tuning.rearmPictureDifference {
             if let since = differentSince, time >= since {
                 if time - since >= tuning.rearmPictureSeconds { return "picture" }

@@ -43,7 +43,7 @@ final class PageFinder {
     /// The same sheet's corners in the camera picture as the sensor delivers
     /// it (0…1 from its top-left), as Vision last gave them, not smoothed.
     private var imageCorners: [CGPoint] = []
-    /// A small grey picture of what lies inside those corners (PageThumb),
+    /// A small grey picture of what lies inside those corners (PagePicture),
     /// for telling a new page from the one just scanned.
     private var thumb: [UInt8] = []
     /// Document segmentation failed outright once; use plain rectangles.
@@ -193,7 +193,7 @@ final class PageFinder {
         let stride = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)
         guard width > 1, height > 1 else { return [] }
         let bytes = base.assumingMemoryBound(to: UInt8.self)
-        return PageThumb.sample(corners: corners) { x, y in
+        return PagePicture.sample(corners: corners) { x, y in
             let column = min(width - 1, max(0, Int(x * Double(width - 1))))
             let row = min(height - 1, max(0, Int(y * Double(height - 1))))
             return bytes[row * stride + column]

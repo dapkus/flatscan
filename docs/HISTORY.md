@@ -1430,7 +1430,7 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   - After a scan, "Start by itself" re-arms when a new page is in view
     (FlattenKit's `PageChangeWatch`): no page for a second, as before; the
     picture inside the outline (a 16 × 16 grey thumbnail, brightness and
-    contrast taken out, `PageThumb`) unlike the scanned page's for 0.5 s with
+    contrast taken out, `PagePicture`) unlike the scanned page's for 0.5 s with
     the outline where it was (a page turned in place); the outline moved by
     8 % of the picture or its area by 25 %, settled there a second (a new page
     put down elsewhere); or the phone moving 0.7 s on end and then still

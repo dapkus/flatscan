@@ -80,7 +80,7 @@ public struct ScanRuleTuning: Equatable, Sendable {
     public var autoStartFallbackSeconds: Double = 3.0
     /// After a scan, "Start by itself" waits for a new page (PageChangeWatch):
     /// no page for rearmLostSeconds; the picture inside the outline differing
-    /// from the scanned page's by over rearmPictureDifference (PageThumb) for
+    /// from the scanned page's by over rearmPictureDifference (PagePicture) for
     /// rearmPictureSeconds; the outline moved by rearmMoveShare of the
     /// picture, or its area changed by rearmAreaChange, and settled there
     /// rearmSettleSeconds; or the phone moving rearmMotionSeconds on end.
@@ -165,7 +165,7 @@ public struct OutlineReading: Equatable {
     /// 0…1 each way from its top-left, in order round the page. For choosing
     /// where to measure sharpness and for the page's size in pixels.
     public var imageCorners: [CGPoint] = []
-    /// A small grey picture of what lies inside the outline (PageThumb), or
+    /// A small grey picture of what lies inside the outline (PagePicture), or
     /// empty. For telling a new page from the one just scanned.
     public var thumb: [UInt8] = []
 

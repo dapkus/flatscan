@@ -45,11 +45,11 @@ final class PageChangeTests: XCTestCase {
     func testThumbnailsIgnoreBrightnessAndContrast() {
         let a = page(0)
         let brighter = a.map { UInt8(min(255, Int($0) / 2 + 90)) }
-        XCTAssertLessThan(PageThumb.difference(a, brighter) ?? 9, 0.05)
-        XCTAssertLessThan(PageThumb.difference(a, page(0, noise: 5)) ?? 9, 0.15)
-        XCTAssertGreaterThan(PageThumb.difference(a, page(1)) ?? 0, 0.6)
-        XCTAssertNil(PageThumb.difference(a, [UInt8](repeating: 128, count: 256)), "a blank picture")
-        XCTAssertNil(PageThumb.difference(a, Array(a.prefix(100))))
+        XCTAssertLessThan(PagePicture.difference(a, brighter) ?? 9, 0.05)
+        XCTAssertLessThan(PagePicture.difference(a, page(0, noise: 5)) ?? 9, 0.15)
+        XCTAssertGreaterThan(PagePicture.difference(a, page(1)) ?? 0, 0.6)
+        XCTAssertNil(PagePicture.difference(a, [UInt8](repeating: 128, count: 256)), "a blank picture")
+        XCTAssertNil(PagePicture.difference(a, Array(a.prefix(100))))
     }
 
     /// Sampling inside a quad: a picture dark on its left half and light on its
@@ -57,11 +57,11 @@ final class PageChangeTests: XCTestCase {
     /// same quad given the other way up gives it upside down.
     func testThumbnailSamplesInsideTheQuad() {
         let luma: (Double, Double) -> UInt8 = { x, _ in x < 0.5 ? 20 : 220 }
-        let thumb = PageThumb.sample(corners: corners, size: 4, luma: luma)
+        let thumb = PagePicture.sample(corners: corners, size: 4, luma: luma)
         XCTAssertEqual(thumb.count, 16)
         XCTAssertEqual(Array(thumb.prefix(4)), [20, 20, 220, 220])
         let turned = [corners[2], corners[3], corners[0], corners[1]]
-        XCTAssertEqual(Array(PageThumb.sample(corners: turned, size: 4, luma: luma).prefix(4)), [220, 220, 20, 20])
+        XCTAssertEqual(Array(PagePicture.sample(corners: turned, size: 4, luma: luma).prefix(4)), [220, 220, 20, 20])
     }
 
     /// The same page, untouched and steady, for 30 s: never re-armed.

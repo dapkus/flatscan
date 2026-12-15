@@ -205,7 +205,7 @@ enum ScanTuning {
     /// After a scan, the next starts by itself only once a new page is in
     /// view (FlattenKit's PageChangeWatch): no page for `rearmLostSeconds`;
     /// the picture inside the outline unlike the scanned page's
-    /// (PageThumb.difference over `rearmPictureDifference`) for
+    /// (PagePicture.difference over `rearmPictureDifference`) for
     /// `rearmPictureSeconds`, the outline where it was; the outline moved by
     /// `rearmMoveShare` of the picture or its area by `rearmAreaChange`, and
     /// settled there `rearmSettleSeconds`; or the phone moving
