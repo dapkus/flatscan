@@ -1485,7 +1485,7 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   believed (the shoelace area of a crossed shape is wrong, so "Move
   closer"). A second recording on the Mac confirmed the disarm: later spreads
   started by themselves only when the camera was swung away between them.
-  Changed, version 0.5:
+  Changed, version 0.6:
   - After a scan, "Start by itself" re-arms when a new page is in view
     (FlattenKit's `PageChangeWatch`): no page for a second, as before; the
     picture inside the outline (a 16 × 16 grey thumbnail, brightness and

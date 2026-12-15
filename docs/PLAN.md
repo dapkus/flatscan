@@ -359,7 +359,7 @@ beyond that only the owner's phone checks it. The plan:
   disarm as 114626). Vision's outline flipping between a whole spread and
   one page still flips the scan's page cue (114130); the 4 mm flat/bent line
   has no margin (114248).
-- Version 0.5 (question (g)): "Start by itself" re-arms when a new page is
+- Version 0.6 (question (g)): "Start by itself" re-arms when a new page is
   in view (a page turned in place among them), forgives short outline
   breaks, starts after 3 s still with a page outlined, and the cue says what
   it waits for; crossed outlines are dropped; `scan.wait` records each wait.

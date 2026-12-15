@@ -217,10 +217,10 @@ The app also writes these. Readers may use them but must not need them.
   before; `autoStartOn` true when "Start by itself" was on. Values are rounded
   (distance to 0.1 mm, shares to 0.001). About 30 KB for a 4 s scan. The
   `armed` column: 0 while waiting, after the last scan, for a new page (from
-  version 0.5: out of view for a second, the picture inside the outline
+  version 0.6: out of view for a second, the picture inside the outline
   changed, the outline moved and settled, or the phone moved and came back;
   FlattenKit's PageChangeWatch).
-- `scan.wait` (ARKit, from version 0.5): the wait before the scan, from the
+- `scan.wait` (ARKit, from version 0.6): the wait before the scan, from the
   page first outlined (after the last scan) to the start or the tap.
   `seconds` is that time; `unmetSeconds` the seconds of it each start
   condition was unmet: `outline` (Vision saw no page), `page`, `steady`,
