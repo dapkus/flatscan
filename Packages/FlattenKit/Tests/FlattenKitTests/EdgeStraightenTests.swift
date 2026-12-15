@@ -126,7 +126,8 @@ final class EdgeStraightenTests: XCTestCase {
     /// wrong over that span: the shift is carried well into the page and fades as a
     /// smooth field does, and the most it moves is the two limits together.
     func testABroadBowIsCarriedIntoThePage() {
-        let o = EdgeStraightenOptions()
+        var o = EdgeStraightenOptions()
+        o.broadMaxMove = 0.004
         let mm = ppm / 1000
         let length = 0.216 * ppm
         var wander: [(along: Double, depth: Double)] = []
@@ -140,8 +141,8 @@ final class EdgeStraightenTests: XCTestCase {
         // 20 mm in, a print line along the side is still moved by a good part of it,
         // smoothly; past the broad reach by nothing.
         let at20 = table.shift(along: 108 * mm, depth: 20 * mm)
-        XCTAssertGreaterThan(at20, 0.8 * mm)
-        XCTAssertLessThan(at20, 2.5 * mm)
+        XCTAssertGreaterThan(at20, 0.4 * mm)
+        XCTAssertLessThan(at20, 2 * mm)
         XCTAssertEqual(table.shift(along: 108 * mm, depth: 60 * mm), 0)
         var fine = o
         fine.broadMaxMove = 0
@@ -207,10 +208,10 @@ final class EdgeStraightenTests: XCTestCase {
         let quad = [Vec2(Double(m), Double(m)), Vec2(Double(w - m), Double(m)),
                     Vec2(Double(w - m), Double(h - m)), Vec2(Double(m), Double(h - m))]
         func bow(_ x: Int) -> Double { 0.003 * ppm * sin(Double.pi * Double(x - m) / Double(w - 2 * m)) }
-        func run(follow: Double) throws -> EdgeStraightenReport {
+        func run(follow: Double, at depth: Double = 0.012, broad: Bool = true) throws -> EdgeStraightenReport {
             var im = RGB8Image(width: w, height: h, fill: paper)
             for x in m..<(w - m) {
-                let y0 = Double(m) + 0.012 * ppm + follow * bow(x)
+                let y0 = Double(m) + depth * ppm + follow * bow(x)
                 for y in Int(y0 - 2)...Int(y0 + 2) { im.setPixel(x, y, (30, 30, 30)) }
             }
             var o = TrimOptions(); o.minValidShare = 2
@@ -221,8 +222,10 @@ final class EdgeStraightenTests: XCTestCase {
             }
             trim.sides[0].found = side.offsets.count
             let identity = [1.0, 0, 0, 0, 1, 0, 0, 0, 1]
+            var so = EdgeStraightenOptions()
+            if broad { so.broadMaxMove = 0.004 }
             return planEdgeStraightening(trim: trim, toPicture: identity, corners: quad, pixelsPerMeter: ppm,
-                                         image: im, options: EdgeStraightenOptions()).report
+                                         image: im, options: so).report
         }
         let follows = try run(follow: 0.8)
         XCTAssertTrue(follows.applied, follows.why)
@@ -233,6 +236,14 @@ final class EdgeStraightenTests: XCTestCase {
         XCTAssertEqual(straight.printSides, 1)
         XCTAssertEqual(straight.printShortened + straight.printHeld, 1)
         XCTAssertLessThanOrEqual(straight.printLeftMM, straight.printMM + 0.03)
+        // The fine part alone (the default): a straight rule 6 mm in, where it still
+        // reaches, holds the side; one 20 mm in is out of its way.
+        let near = try run(follow: 0, at: 0.006, broad: false)
+        XCTAssertEqual(near.printHeld, 1)
+        XCTAssertFalse(near.applied)
+        let far = try run(follow: 0, at: 0.02, broad: false)
+        XCTAssertTrue(far.applied, far.why)
+        XCTAssertEqual(far.printHeld, 0)
     }
 
     /// A darker band along the whole side just inside the edge (the paper's own rim, or

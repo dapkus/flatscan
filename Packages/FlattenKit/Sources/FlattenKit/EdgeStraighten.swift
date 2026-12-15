@@ -13,15 +13,18 @@ import Foundation
 // few millimetres of wave) is the edge's alone: print 12 to 24 mm in does not follow it
 // (tools/edge_straighten), so its shift is gone `falloff` into the page. Broad wander (a
 // side bowed, or pulled in towards a corner, over tens of millimetres) is the unfolding
-// gone wrong over that span, and the print near the edge with it; its shift is carried
-// further in, fading as a smooth field of that breadth does, so that the page inside
-// moves with its edge as one. Print is the judge: where print runs along a side a
-// little way in (text lines, a rule, a margin), it must come out as straight as it was
-// or straighter, or the broad part is dropped, or the side left as it is. So:
+// gone wrong over that span, and the print near the edge with it, if the unfolding is
+// to blame; its shift can be carried further in, fading as a smooth field of that
+// breadth does, so that the page inside moves with its edge as one. On the dev
+// captures that did not pay (print 12 to 24 mm in mostly does not follow even the
+// broad wander: the outline's own error, not the page's), so it is off by default
+// (`broadMaxMove`). Print is the judge either way: where print runs along a side where
+// the shift reaches (text lines, a rule, a margin), it must come out as straight as it
+// was or straighter, or the broad part is dropped, or the side left as it is. So:
 //
-//   · the fine shift is gone `falloff` into the page (12 mm) and moves the edge by at
-//     most `maxMove`; the broad shift reaches `broadFalloff` (a quarter of the page's
-//     shorter side at most) and moves it by at most `broadMaxMove` more;
+//   · the shift is gone `falloff` into the page (12 mm) and moves the edge by at most
+//     `maxMove`; with the broad part on, that reaches `broadFalloff` (a quarter of the
+//     page's shorter side at most) and moves the edge by at most `broadMaxMove` more;
 //   · a side whose edge the trim did not see, or past which paper was kept (a curled
 //     corner), is left as it is;
 //   · a page the photo does not hold whole is left as it is: where the photo ends at
@@ -55,14 +58,21 @@ public struct EdgeStraightenOptions {
     /// The edge's broad wander: smoothed over this (meters, a bell curve's width), moved
     /// by at most `broadMaxMove` on top of the fine wander's `maxMove`, and carried this
     /// far in (at most a quarter of the page's shorter side). Zero turns it off.
+    /// Off: on the dev captures it straightened the outline a little more than the fine
+    /// part alone (0.64 mm RMS left against 0.72) and moved print placement on sheets A
+    /// and C by no more than noise, but bent one printed rule 18 mm in by a further
+    /// 0.2 mm (tools/edge_straighten/README.md).
     public var broadSmooth = 0.012
-    public var broadMaxMove = 0.004
+    public var broadMaxMove = 0.0
     public var broadFalloff = 0.05
     /// The broad part is the wander about the side's own best line (its place and lean,
-    /// which the squaring set, then fade within `falloff`), not about the picture's side.
-    public var broadAboutLine = false
-    /// Print running along a side (5 to 40 mm in) must not come out less straight: the
-    /// broad part is dropped, or the side left as it is, when it would. `printSlack`,
+    /// which the squaring set, fade within `falloff`), not about the picture's side.
+    /// About the picture's side, carrying the side's place in moved print on sheets A
+    /// and C by up to 0.1 mm and lost two pages' corner markers.
+    public var broadAboutLine = true
+    /// Print running along a side where the shift reaches (from 3 mm in) must not come
+    /// out less straight: the broad part is dropped, or the side left as it is, when it
+    /// would. `printSlack`,
     /// meters, is what counts as no worse; `printCover` the share of the side the print
     /// must be read along for the check to speak.
     public var printCheck = true
@@ -577,7 +587,9 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         guard table.cols > 0 else { still(); continue }
         // Print running along the side a little way in must come out as straight as it
         // was, or straighter: the shift is carried in only as far as the print agrees.
-        if o.printCheck, let im = image, let pr = printAlongSide(im, side: s, pixelsPerMeter: ppm) {
+        let reachIn = (o.broadMaxMove > 0 ? max(o.falloff, min(o.broadFalloff, broadLimit / ppm)) : o.falloff) + 0.002
+        if o.printCheck, let im = image,
+           let pr = printAlongSide(im, side: s, pixelsPerMeter: ppm, near: 0.003, far: min(0.04, reachIn)) {
             var pa: [Double] = [], pd: [Double] = []
             for (k, u) in pr.along.enumerated() {
                 let v = -pr.depth[k]
