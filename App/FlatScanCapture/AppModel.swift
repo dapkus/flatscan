@@ -207,6 +207,12 @@ final class AppModel: ObservableObject {
     @Published var finePass: Bool = UserDefaults.standard.bool(forKey: "finePass") {
         didSet { UserDefaults.standard.set(finePass, forKey: "finePass") }
     }
+    /// Developer trial: which reader reads the print (Manual mode only;
+    /// Scan mode always uses ours). See `TextReaderChoice`.
+    @Published var textReader: TextReaderChoice = TextReaderChoice(
+        rawValue: UserDefaults.standard.string(forKey: TextReaderChoice.key) ?? "") ?? .ours {
+        didSet { UserDefaults.standard.set(textReader.rawValue, forKey: TextReaderChoice.key) }
+    }
     @Published var flattenAfterCapture: Bool {
         didSet { UserDefaults.standard.set(flattenAfterCapture, forKey: AppModel.flattenAfterCaptureKey) }
     }

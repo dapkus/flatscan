@@ -34,9 +34,13 @@ DEFAULT_OUT = (os.path.expanduser("~/Library/Caches/flatscan-evalloop") if sys.p
                else os.path.join(tempfile.gettempdir(), "flatscan-evalloop"))
 MAC = sys.platform == "darwin"
 APP_READER_SOURCES = ["App/FlatScanCapture/TextReader.swift", "App/FlatScanCapture/PageTurnGeometry.swift",
-                      "App/FlatScanCapture/LineRecovery.swift", "tools/app_reader/main.swift",
+                      "App/FlatScanCapture/LineRecovery.swift", "App/FlatScanCapture/TextStructure.swift",
+                      "App/FlatScanCapture/AppleDocumentReader.swift", "tools/app_reader/main.swift",
                       "tools/app_reader/AppStubs.swift",
-                      "Packages/FlattenKit/Sources/FlattenKit/ReadingOrder.swift"]
+                      "Packages/FlattenKit/Sources/FlattenKit/ReadingOrder.swift",
+                      "Packages/FlattenKit/Sources/FlattenKit/TextLayout.swift",
+                      "Packages/FlattenKit/Sources/FlattenKit/DocumentReading.swift",
+                      "Packages/FlattenKit/Sources/FlattenKit/ReaderChoice.swift"]
 SCORER = 8                       # bump when the scoring changes, so old cached scores are not reused
 SWIFT_IMAGE = "swift:6.0-noble"
 # The app flattens with FlattenOptions.app (FlattenCapture.swift): sheetMesh, 300 dpi, 10 million pixels.
@@ -354,7 +358,8 @@ def run_case(job):
         return {"case": job["case"], **job["info"], "flags": ["tool-error"], "error": f"{type(e).__name__}: {e}"}
 
 
-def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stamp, reader=None, turn_hint=None):
+def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stamp, reader=None, turn_hint=None,
+              reader_mode="ours", score_from="lines"):
     os.makedirs(rundir, exist_ok=True)
     saved = os.path.join(rundir, "result.json")
     if not fresh and os.path.exists(saved):
@@ -422,7 +427,7 @@ def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stam
         if reader and info["sheet"] == "D":
             score_sheet_d(row, picture, reader)
         elif reader:
-            score_app_reading(row, picture, truth, reader, rundir, order)
+            score_app_reading(row, picture, truth, reader, rundir, order, reader_mode, score_from)
         score_lines(row, picture, dpi, binary, rundir)
     row["wall_score"] = round(time.time() - t, 1)
 
@@ -471,10 +476,16 @@ def score_geometry(row, picture, dpi, sheet, captures, rundir):
         row["flags"].append(f"scale-{row['scale']:.3f}")
 
 
-def score_app_reading(row, picture, truth_path, reader, rundir, order_path=None):
+def score_app_reading(row, picture, truth_path, reader, rundir, order_path=None, mode="ours", score_from="lines"):
     """Mac: the app's own reader (Apple Vision, as TextReader runs it), five readings from 1.0x down
     to 0.8x as for Tesseract; with the skipped-line read-back (vcer, vkey) and without it (vcer0).
-    The first reading picks the way up; the rest keep it, so all ten are read the same way up."""
+    The first reading picks the way up; the rest keep it, so all ten are read the same way up.
+
+    mode: which reader (--reader): ours; apple, Apple's document reader (RecognizeDocumentsRequest, macOS 26);
+    auto, both, one kept per reading by FlattenKit's ReaderChoice. vcer0 is ours only.
+    score_from: lines, the reader's lines in reading order (as before); text, the page as the person sees it in
+    the Text tab and Copy text (TextLayout's plain text: paragraphs joined, hyphens closed, table rows one to a
+    line with tabs, list items with their marks), one scored line per line of that text."""
     sys.path.insert(0, HERE)
     import read_score as rs
     from PIL import Image
@@ -484,7 +495,7 @@ def score_app_reading(row, picture, truth_path, reader, rundir, order_path=None)
         truth, paras = rs.load_truth(truth_path, order_path if order_path and os.path.exists(order_path) else None)
     image = Image.open(picture).convert("RGB")
     tmp = os.path.join(rundir, "reading.png")
-    turns, added, secs = None, [], []
+    turns, added, secs, kept, trials = None, [], [], [], []
     reads = {"": [], "0": []}
     n = 5
     for i in range(n):
@@ -492,7 +503,10 @@ def score_app_reading(row, picture, truth_path, reader, rundir, order_path=None)
         im = image if f == 1.0 else image.resize((round(image.width * f), round(image.height * f)), Image.LANCZOS)
         im.save(tmp)
         for tag, flags in (("", []), ("0", ["--no-recovery"])):
-            cmd = [reader, tmp, *flags] + (["--turns", str(turns)] if turns is not None else [])
+            if tag == "0" and mode != "ours":
+                continue
+            cmd = [reader, tmp, *flags] + (["--turns", str(turns)] if turns is not None else []) \
+                + (["--reader", mode] if mode != "ours" else [])
             try:
                 r = sh(cmd, timeout=600)
             except subprocess.TimeoutExpired:
@@ -503,18 +517,34 @@ def score_app_reading(row, picture, truth_path, reader, rundir, order_path=None)
             d = json.loads(r.stdout)
             if turns is None:
                 turns = d["turns"]
-            words = [(w, 100 * l["confidence"], k) for k, l in enumerate(d["lines"]) for w in l["text"].split()]
+            if score_from == "text":
+                shown = [l for l in d["text"].split("\n") if l.strip()]
+                words = [(w, 100.0, k) for k, l in enumerate(shown) for w in l.split()]
+            else:
+                words = [(w, 100 * l["confidence"], k) for k, l in enumerate(d["lines"]) for w in l["text"].split()]
             reads[tag].append(rs.score(words, truth, paras))
             if tag == "":
                 added.append(d["recovered"]); secs.append(d["seconds"])
+                kept.append(d.get("reader", "ours"))
+                if d.get("trial"):
+                    trials.append(d["trial"])
     os.remove(tmp)
     row["vturns"] = turns
     row["vadded"] = round(sum(added) / n, 1)
     row["vsec"] = round(sum(secs) / n, 2)
+    row["vreader"] = mode
+    row["vscored"] = score_from
+    if mode != "ours":
+        row["vkept"] = kept                     # which reading each of the five was: ours or apple
+    if trials:                                  # auto: how far the two readers agreed, per reading
+        row["vtrial"] = [{k: t[k] for k in ("kept", "agreement", "oursSeconds", "appleSeconds")} for t in trials]
+        row["vapple_only_figures"] = trials[0]["appleOnlyFigures"]
+        row["vapple_only"] = trials[0]["appleOnly"][:40]
+        row["vours_only"] = trials[0]["oursOnly"][:40]
     for tag, names in (("", {"cer": "vcer", "ocer": "vocer", "rows": "vrows", "key": "vkey", "good": "vgood"}), ("0", {"cer": "vcer0"})):
         rd = reads[tag]
         for k, name in names.items():
-            if k not in rd[0]:
+            if not rd or k not in rd[0]:
                 continue
             vals = [r.get(k, rd[0][k]) for r in rd]
             mean = sum(vals) / n
@@ -749,6 +779,9 @@ def table(results, base, show_cases=True):
             parts.append(f"app reader order errors {st['vocer']:.1f} % ({st['vocer_n']} pages)")
         if "vrows" in st:
             parts.append(f"table rows whole {st['vrows']:.0f} % ({st['vrows_n']} pages)")
+        vs = [r["vsec"] for r in rows if r.get("vsec") is not None]
+        if vs:
+            parts.append(f"app reader {sum(vs) / len(vs):.1f} s a page")
         ds = [r["d"] for r in rows if r.get("d") and r["d"].get("misread") is not None]
         if ds:
             parts.append(f"sheet D misread {sum(d['misread'] for d in ds) / len(ds):.1f} %, wedge "
@@ -800,6 +833,12 @@ def main():
     ap.add_argument("--selfcheck", action="store_true",
                     help="flatten and score three cases twice (fresh) and check the reading numbers and rotation are identical")
     ap.add_argument("--no-app-reader", action="store_true", help="on a Mac, skip the app's own reader")
+    ap.add_argument("--reader", default="ours", choices=("ours", "apple", "auto"),
+                    help="on a Mac, which reader the v columns score: ours (default); apple, Apple's document "
+                         "reader (macOS 26); auto, both, one kept per page by ReaderChoice (untuned)")
+    ap.add_argument("--score-text", default="lines", choices=("lines", "shown"),
+                    help="on a Mac, what the v columns score: lines, the reader's lines in reading order (default, "
+                         "as before); shown, the text the person sees (Text tab, Copy text)")
     a = ap.parse_args()
 
     t0 = time.time()
@@ -826,7 +865,11 @@ def main():
     variant = shlex.split(a.variant)
     slug = re.sub(r"[^A-Za-z0-9]+", "_", a.variant).strip("_")
     run = key + ("-mac" if MAC else "") + ("-" + slug[:60] + "-" + hashlib.sha1(a.variant.encode()).hexdigest()[:6] if variant else "")
-    stamp = f"{SCORER}:{key}:{a.variant}:{reader_key}:{'mac-jpeg' if MAC else 'linux'}:" + sha(os.path.join(captures, "tools", "eval_v2.py"),
+    # Another reader or another text scored is another run, so the default's cache is left alone.
+    score_from = "text" if a.score_text == "shown" else "lines"
+    if reader and (a.reader != "ours" or score_from != "lines"):
+        run += f"-reader-{a.reader}-{a.score_text}"
+    stamp = f"{SCORER}:{key}:{a.variant}:{reader_key}:{a.reader}:{a.score_text}:{'mac-jpeg' if MAC else 'linux'}:" + sha(os.path.join(captures, "tools", "eval_v2.py"),
                                                  os.path.join(HERE, "sheets", "score_d.py"),
                                                  os.path.join(HERE, "read_score.py"))[:10]
 
@@ -840,7 +883,7 @@ def main():
     prep_s = time.time() - t1
     jobs = [dict(case=c, info=cases[c], folder=folders[c], binary=binary,
                  rundir=os.path.join(out, "runs", run, c), variant=variant, captures=captures,
-                 fresh=a.fresh, stamp=stamp, reader=reader,
+                 fresh=a.fresh, stamp=stamp, reader=reader, reader_mode=a.reader, score_from=score_from,
                  turn_hint=turn_hint(base, c, cases[c])) for c in cases]
     if a.selfcheck:
         sys.exit(selfcheck(jobs, a.jobs))
@@ -859,12 +902,13 @@ def main():
     text, headlines = table(results, (base or {}).get("cases"), show_cases=not a.summary)
     cached = sum(1 for r in results.values() if r.get("cached"))
     meta = {"head": head + ("+edits" if dirty else ""), "kit": key, "platform": "mac" if MAC else "linux",
-            "app_reader": reader_key, "tesseract": bool(shutil.which("tesseract")), "variant": a.variant, "set": a.cases or a.set,
+            "app_reader": reader_key, "reader": a.reader, "score_text": a.score_text, "tesseract": bool(shutil.which("tesseract")), "variant": a.variant, "set": a.cases or a.set,
             "cases": len(results), "when": time.strftime("%Y-%m-%d %H:%M:%S"), "jobs": a.jobs,
             "seconds": {"build": round(build_s, 1), "prepare": round(prep_s, 1), "run": round(run_s, 1),
                         "total": round(time.time() - t0, 1)}, "from_cache": cached,
             "against": a.against, "scorer": SCORER, "pictures": os.path.join(out, "runs", run)}
     print(f"FlattenKit {meta['head']} (kit {key})" + (f", variant {a.variant!r}" if variant else "")
+          + (f", reader {a.reader}, scoring the {'text shown' if score_from == 'text' else 'lines'}" if reader else "")
           + f", set {meta['set']}, {len(results)} cases" + (f", against {a.against} ({base['meta']['head']})" if base else ""))
     print(LEGEND)
     print(text)

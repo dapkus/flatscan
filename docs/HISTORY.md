@@ -1576,3 +1576,33 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   separate matter, not touched here. Vision's RecognizeDocumentsRequest (iOS 26: paragraphs,
   lists, tables) was not used: the app targets iOS 17 and it cannot be tried
   here.
+
+## 2026-12-15: Apple's document reader, on trial beside ours
+
+- **Why.** Our reader orders lines and finds paragraphs, lists and tables
+  from boxes alone. It still errs on narrow columns on shared baselines, two
+  book spreads (7 to 10 % order error), chart labels in text, lone digits in
+  table cells, and nested lists. Apple's `RecognizeDocumentsRequest` (iOS 26)
+  gives its own paragraphs, lists and tables. Is it better, page by page?
+- **What.** A second reader path, off by default. `AppleDocumentReader.swift`
+  (app) runs the request the way up our reader picked and copies the result
+  into plain structs; FlattenKit's `DocumentReading` turns them into the
+  same blocks and plain text `TextLayout` makes (paragraphs joined, hyphens
+  closed the same way, table rows with tabs, list items with the page's
+  mark). Every line the request gave comes out once; a line it lists twice
+  (in the page's text and in a table or paragraph) is one line, and a row the
+  page's text gives whole while the table gives its cells is kept once. Tests
+  check that no character is added or dropped, but for hyphens closed and a
+  list mark the reader gave apart from its line. `ReaderChoice` is a rule for
+  Auto: Apple's structure only where both read the same characters (98 %
+  agreement), and the words only one read listed, lone figures apart.
+  Untuned, and off.
+- **Switches.** Manual mode "Text reader" (Ours, Apple, Auto); Scan mode
+  always ours. The eval: `--reader ours|apple|auto`, and `--score-text
+  shown` to score the text the person sees instead of the raw line order.
+  Version not changed: nothing the person sees changes.
+- **Not known yet.** How the request orders columns and spreads; whether it
+  repeats table and list lines in the page's text; whether its boxes come
+  in the turned picture's frame (assumed, as for the line reader). The Mac
+  runs both readers on dev and decides.
+

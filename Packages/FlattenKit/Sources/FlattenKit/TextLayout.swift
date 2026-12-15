@@ -46,6 +46,12 @@ public enum TextLayout {
         public var alignments: [Alignment]
         /// True when the first row reads as column titles: it has no digits.
         public var hasHeader: Bool
+
+        public init(rows: [[String]], alignments: [Alignment], hasHeader: Bool) {
+            self.rows = rows
+            self.alignments = alignments
+            self.hasHeader = hasHeader
+        }
     }
 
     public enum Kind: Equatable {
@@ -74,6 +80,12 @@ public enum TextLayout {
         /// first. Lines without space between them belong together, as the
         /// lines of an address do.
         public var spaceAbove: Bool
+
+        public init(kind: Kind, text: String, spaceAbove: Bool) {
+            self.kind = kind
+            self.text = text
+            self.spaceAbove = spaceAbove
+        }
     }
 
     public struct Document: Equatable {
