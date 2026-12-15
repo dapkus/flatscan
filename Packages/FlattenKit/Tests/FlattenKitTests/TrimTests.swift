@@ -109,8 +109,8 @@ final class TrimTests: XCTestCase {
             let kept = inked.allSatisfy { !trim.isOutside(Double($0), Double(box.1) - Double(mm(0.4))) }
             return ((vals.max()! - vals.min()!) / ppm * 1000, kept)
         }
-        var off = TrimOptions(); off.straighten = false
-        let wavy = try topSpread(off), straight = try topSpread(TrimOptions())
+        var on = TrimOptions(); on.straighten = true
+        let wavy = try topSpread(TrimOptions()), straight = try topSpread(on)
         XCTAssertGreaterThan(wavy.spread, 0.7, "the test edge does not wander")
         XCTAssertLessThan(straight.spread, 0.3)
         XCTAssertTrue(straight.markKept, "the mark on the bump was cut")

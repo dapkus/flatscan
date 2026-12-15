@@ -88,7 +88,11 @@ public struct TrimOptions {
     /// least, meters), and the trim keeps to them. A piece may be moved in, by
     /// `straightInset` at most (meters), so that the edge found lies outside it nearly
     /// everywhere; off, since that moves the page's corners and so its size.
-    public var straighten = true
+    /// Off by default: on the dev set it moved the squared page enough to cost reading on
+    /// zigzag mail (+2.7 points of characters misread) and placement on sheets folded
+    /// across; the edge straightening of the finish (`FlattenOptions.straightenEdges`)
+    /// does this job after the squaring instead.
+    public var straighten = false
     public var straightPieces = 3
     public var straightPiece = 0.025
     public var straightInset = 0.0
