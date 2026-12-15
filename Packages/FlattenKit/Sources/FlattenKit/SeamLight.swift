@@ -72,17 +72,20 @@ private struct PageRows {
 
 /// Finds the fold lines the light shows and evens the light across each, in place.
 /// `sides` are the page's sides as a·x + b·y + c, positive inside. Returns the seams
-/// that were evened. `ways`: lines along x (true), along y (false), or both.
+/// that were evened. `ways`: lines along x (true), along y (false), or both. `least`: a
+/// seam whose middle step is smaller than this is not taken (see
+/// `ShadingOptions.seamStepUnfolded`).
 @discardableResult
 func evenSeams(_ image: inout RGB8Image, sides: [(a: Double, b: Double, c: Double)],
-               pixelsPerMeter ppm: Double, along ways: [Bool] = [true, false], options: ShadingOptions) -> [LightSeam] {
+               pixelsPerMeter ppm: Double, along ways: [Bool] = [true, false], least: Double = 0,
+               options: ShadingOptions) -> [LightSeam] {
     let w = image.width, h = image.height
     let rows = PageRows(width: w, height: h, sides: sides, keepOff: max(2, options.keepOff * ppm))
     guard rows.xHi - rows.xLo > 40, rows.yHi - rows.yLo > 40 else { return [] }
     var done: [LightSeam] = []
     for alongX in ways {
         for seam in findSeams(image, rows: rows, alongX: alongX, ppm: ppm, options: options)
-        where evenSeam(&image, seam, rows: rows, ppm: ppm, options: options) {
+        where seam.step >= least && evenSeam(&image, seam, rows: rows, ppm: ppm, options: options) {
             done.append(seam)
         }
     }
