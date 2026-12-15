@@ -12,7 +12,7 @@ public struct LightMap {
         var l = [Double](repeating: 0, count: w * h)
         image.pixels.withUnsafeBufferPointer { p in
             for i in 0..<(w * h) {
-                l[i] = 0.299 * Double(p[i * 3]) + 0.587 * Double(p[i * 3 + 1]) + 0.114 * Double(p[i * 3 + 2])
+                l[i] = luma(Double(p[i * 3]), Double(p[i * 3 + 1]), Double(p[i * 3 + 2]))
             }
         }
         var integ = [Double](repeating: 0, count: (w + 1) * (h + 1))

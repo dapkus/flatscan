@@ -116,7 +116,7 @@ final class CreaseShadowTests: XCTestCase {
         XCTAssertEqual(a, 240, accuracy: 6)
     }
 
-    func testGreyStepsKeepTheirToneAndOrderInEvenLight() {
+    func testGreyStepsKeepTheirToneAndOrder() {
         var p = page(blocks: wedge())
         let before = stepLevels(p.image)
         XCTAssertTrue(evenCreaseShadows(&p.image, pixelsPerMeter: ppm).applied)
