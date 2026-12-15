@@ -145,19 +145,20 @@ final class ScreensUITests: XCTestCase {
             savePDF.tap()
             // The PDF is made first ("Making the PDF…"), then the system's
             // save picker opens. It runs in another process and is slow to
-            // come up in the simulator; its way out is "Cancel" or, in newer
-            // systems, a close button.
+            // come up in the simulator. It always has "Save"; "Cancel" or
+            // "Close" depends on the system version.
+            let save = app.buttons.matching(labelled("Save")).firstMatch
             let closers = ["Cancel", "Close"].map { app.buttons.matching(labelled($0)).firstMatch }
-            let end = Date().addingTimeInterval(20)
-            var closer: XCUIElement?
-            while Date() < end, closer == nil {
-                closer = closers.first { $0.exists && $0.isHittable }
-                if closer == nil { pause(0.5) }
+            let end = Date().addingTimeInterval(30)
+            var found = false
+            while Date() < end, !found {
+                found = save.exists || closers.contains { $0.exists && $0.isHittable }
+                if !found { pause(0.5) }
             }
             pause(1)
             shot("save-pdf")
-            if let closer {
-                closer.tap()
+            if found {
+                closeSavePicker(save: save, closers: closers)
             } else {
                 XCTFail("Save PDF… did not open the save picker (\(sizeName) text). On screen: \(onScreen())")
             }
@@ -198,6 +199,24 @@ final class ScreensUITests: XCTestCase {
 
     private func labelled(_ label: String) -> NSPredicate {
         NSPredicate(format: "label == %@", label)
+    }
+
+    /// Leaves the save picker without saving: Cancel or Close where there is
+    /// one, else the back button beside Save, else a swipe down.
+    private func closeSavePicker(save: XCUIElement, closers: [XCUIElement]) {
+        for _ in 0..<4 {
+            if !save.exists && !closers.contains(where: { $0.exists }) { return }
+            if let closer = closers.first(where: { $0.exists && $0.isHittable }) {
+                closer.tap()
+            } else if let back = app.navigationBars.containing(labelled("Save")).buttons.allElementsBoundByIndex
+                .first(where: { $0.exists && $0.isHittable && $0.label != "Save" }) {
+                back.tap()
+            } else {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
+                    .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+            }
+            pause(1.5)
+        }
     }
 
     /// The labels of the buttons and texts on screen, for a failure message.
