@@ -36,7 +36,7 @@ MAC = sys.platform == "darwin"
 APP_READER_SOURCES = ["App/FlatScanCapture/TextReader.swift", "App/FlatScanCapture/PageTurnGeometry.swift",
                       "App/FlatScanCapture/LineRecovery.swift", "tools/app_reader/main.swift",
                       "tools/app_reader/AppStubs.swift"]
-SCORER = 7                       # bump when the scoring changes, so old cached scores are not reused
+SCORER = 8                       # bump when the scoring changes, so old cached scores are not reused
 SWIFT_IMAGE = "swift:6.0-noble"
 # The app flattens with FlattenOptions.app (FlattenCapture.swift): sheetMesh, 300 dpi, 10 million pixels.
 # These flags say the same to the analyser; change them together.
@@ -410,17 +410,18 @@ def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stam
     if info["sheet"] in "AC":
         score_geometry(row, picture, dpi, info["sheet"], captures, rundir)
     else:
-        truth = None
+        truth = order = None
         if info["sheet"] == "B":
             truth = os.path.join(captures, "targets", "v2", "sheetB-text.txt")
+            order = os.path.join(REPO, "docs", "target", "v2", "sheetB-order.txt")
         elif info["sheet"] == "mail":
             truth = os.path.join(captures, "experiments", "ocr", "truth", case + ".txt")
         if shutil.which("tesseract"):
-            score_reading(row, picture, truth, turn_hint)
+            score_reading(row, picture, truth, turn_hint, order)
         if reader and info["sheet"] == "D":
             score_sheet_d(row, picture, reader)
         elif reader:
-            score_app_reading(row, picture, truth, reader, rundir)
+            score_app_reading(row, picture, truth, reader, rundir, order)
         score_lines(row, picture, dpi, binary, rundir)
     row["wall_score"] = round(time.time() - t, 1)
 
@@ -469,7 +470,7 @@ def score_geometry(row, picture, dpi, sheet, captures, rundir):
         row["flags"].append(f"scale-{row['scale']:.3f}")
 
 
-def score_app_reading(row, picture, truth_path, reader, rundir):
+def score_app_reading(row, picture, truth_path, reader, rundir, order_path=None):
     """Mac: the app's own reader (Apple Vision, as TextReader runs it), five readings from 1.0x down
     to 0.8x as for Tesseract; with the skipped-line read-back (vcer, vkey) and without it (vcer0).
     The first reading picks the way up; the rest keep it, so all ten are read the same way up."""
@@ -479,7 +480,7 @@ def score_app_reading(row, picture, truth_path, reader, rundir):
     Image.MAX_IMAGE_PIXELS = None
     truth = paras = None
     if truth_path and os.path.exists(truth_path):
-        truth, paras = rs.load_truth(truth_path)
+        truth, paras = rs.load_truth(truth_path, order_path if order_path and os.path.exists(order_path) else None)
     image = Image.open(picture).convert("RGB")
     tmp = os.path.join(rundir, "reading.png")
     turns, added, secs = None, [], []
@@ -539,7 +540,7 @@ def score_sheet_d(row, picture, reader):
                 "placed_by": r.get("placed_by_lines")}
 
 
-def score_reading(row, picture, truth_path, turn_hint=None):
+def score_reading(row, picture, truth_path, turn_hint=None, order_path=None):
     """Sheets B, D and real mail: how well Tesseract reads the page, five readings.
     `turn_hint` is the rotation the baseline was read at: it is kept unless another rotation
     reads clearly better (read_score.CLEARLY_BETTER times as well); then row["turn_changed_from"] says so."""
@@ -548,7 +549,7 @@ def score_reading(row, picture, truth_path, turn_hint=None):
     from PIL import Image
     truth = paras = None
     if truth_path and os.path.exists(truth_path):
-        truth, paras = rs.load_truth(truth_path)
+        truth, paras = rs.load_truth(truth_path, order_path if order_path and os.path.exists(order_path) else None)
     image = Image.open(picture).convert("RGB")
     scores = rs.turn_scores(image)
     turn = rs.upright(image, prefer=turn_hint, scores=scores)
