@@ -53,6 +53,10 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         sharp crease) from how the print shifts between them. Needs the
                         phone to have moved 6 mm or more. (--parallax-opt floor=MM, default 1.5: drop corrections smaller; length=PCT: most the relief may lengthen the surface (default 0, no limit); detail=MM, default
                         40: keep only relief finer than this; --parallax-dump FILE)
+      --photo-relief    with --lean: when the capture's other photos can measure the paper's height (two or
+                        more, the farthest 12 mm or more away), run --parallax and, with --mesh, the crease
+                        layer with measured cusps only; otherwise neither (--no-photo-relief turns it off).
+                        --crease-opt kink=1 also lays cusps whose height the kinks alone gave (experiments).
       --wrinkles        with --lean or --score-image: say whether fine wrinkles look to be
                         left in the flattened picture, from its shading and its print (a report only)
       --no-straighten-edges  with --lean: leave the trimmed sides as found (the sides are
@@ -119,7 +123,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--crease-shadows", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--crease-shadows", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -144,6 +148,12 @@ func int(_ name: String) -> Int? {
     return v
 }
 
+if flags["--uses-other-photos"] != nil, positional.isEmpty {
+    // For tools/eval_loop.py: whether this build's default flattening may use a capture's
+    // other photos, so that they are unpacked for it.
+    print(FlattenOptions().reliefWhenPhotosMeasure || FlattenOptions.app.reliefWhenPhotosMeasure ? "yes" : "no")
+    exit(0)
+}
 if flags["--help"] != nil || flags["-h"] != nil || (positional.isEmpty && flags.isEmpty) {
     print(usage)
     exit(0)
@@ -375,6 +385,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "perheight": fo.mesh.crease.reachPerHeight = v
                 case "mostkink": fo.mesh.crease.mostKinkHeight = v / 1000
                 case "photos": fo.mesh.crease.heightsFromPhotos = v != 0
+                case "kink": fo.mesh.crease.kinkCusps = v != 0
                 case "pz": fo.mesh.crease.cuspParallaxZ = v
                 case "pleast": fo.mesh.crease.cuspParallaxLeast = v / 1000
                 default: fail("--crease-opt: unknown \(kv[0])")
@@ -399,7 +410,9 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--parallax"] != nil { fo.parallax.enabled = true }
         // The other photos: for parallax relief, and with the crease layer on for the
         // height of creases (which needs them further apart).
-        if fo.parallax.enabled || (fo.sheetMesh && fo.mesh.crease.enabled && fo.mesh.crease.layer && fo.mesh.crease.heightsFromPhotos) {
+        if flags["--photo-relief"] != nil { fo.reliefWhenPhotosMeasure = true }
+        if flags["--no-photo-relief"] != nil { fo.reliefWhenPhotosMeasure = false }
+        if fo.wantsOtherPhotos(stills: capture.manifest.stills, stillIndex: index) {
             for other in capture.manifest.stills where other.index != index {
                 if let im = ImageFiles.load(folder.appendingPathComponent(other.imageFile)) {
                     extraStills.append(ExtraStill(record: other, image: im))

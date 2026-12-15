@@ -103,6 +103,15 @@ public struct FlattenOptions {
     /// Fine relief from parallax between the capture's photos (ParallaxRelief.swift). It
     /// needs the other photos handed to `flattenCapture` as `extraStills`. Off by default.
     public var parallax = ParallaxOptions()
+    /// Measure from the capture's other photos when, and only when, they can measure
+    /// (`photosCanMeasure`: `parallax.minOthers` or more other photos with a tracked
+    /// place, the farthest at least `parallax.witnessBaseline` from the one flattened, as
+    /// a guided sweep or a scan taken while the phone moves gives). Then parallax relief
+    /// runs, and with the net the crease layer lays cusps whose height the photos
+    /// measured (never one the kinks alone gave). Otherwise neither runs, and the picture
+    /// is the same as with both off. The other photos must be handed in as `extraStills`;
+    /// `wantsOtherPhotos` says, before any is decoded, whether they will be used.
+    public var reliefWhenPhotosMeasure = false
     /// Also return the picture the edges were looked for in, with the line candidates
     /// and the outline drawn on it (`FlattenResult.edgeDebug`).
     public var wantEdgeDebug = false
@@ -127,6 +136,28 @@ public struct FlattenOptions {
         options.maxOutputPixels = 10_000_000
         return options
     }
+
+    /// Whether `flattenCapture` will use the capture's other photos with these options,
+    /// told from their tracked places alone, before any is decoded.
+    public func wantsOtherPhotos(stills: [StillRecord], stillIndex: Int) -> Bool {
+        if parallax.enabled { return true }
+        if sheetMesh, mesh.crease.enabled, mesh.crease.layer, mesh.crease.heightsFromPhotos { return true }
+        return reliefWhenPhotosMeasure && photosCanMeasure(stills: stills, stillIndex: stillIndex, options: parallax)
+    }
+}
+
+/// Whether a capture's other photos can measure the paper's height by parallax: at least
+/// `minOthers` of them with a tracked place, the farthest at least `witnessBaseline` from
+/// the photo flattened. From the phone's tracked places only (no photo's content). Photos
+/// taken at steady moments a millimetre or two apart cannot; those of a guided sweep, or
+/// of a scan taken while the phone moves, can.
+public func photosCanMeasure(stills: [StillRecord], stillIndex: Int, options: ParallaxOptions = ParallaxOptions()) -> Bool {
+    guard let me = stills.first(where: { $0.index == stillIndex })?.pose?.t else { return false }
+    let apart = stills.compactMap { s -> Double? in
+        guard s.index != stillIndex, let p = s.pose else { return nil }
+        return (p.t - me).length
+    }
+    return apart.count >= options.minOthers && (apart.max() ?? 0) >= options.witnessBaseline
 }
 
 /// Seconds spent in each stage.
@@ -388,6 +419,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                            depth: (DepthFrameRecord) throws -> [Float],
                            confidence: (DepthFrameRecord) -> [UInt8]? = { _ in nil }) throws -> FlattenResult {
     func now() -> Double { ProcessInfo.processInfo.systemUptime }
+    var options = options
     let start = startedAt ?? now()
     var mark = start
     var timings = FlattenTimings()
@@ -761,6 +793,19 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     let w2c = stillWorldToCamera(still: still, timestamps: timestamps, framePoses: framePoses,
                                  poseFree: borrowStillPose, corrections: corrections, pivot: pivot,
                                  pageFrame: page.frame)
+    // Photos that can measure (`reliefWhenPhotosMeasure`): parallax relief, and with the
+    // net the crease layer, run for this capture. Photos that cannot change nothing.
+    if options.reliefWhenPhotosMeasure, !options.parallax.enabled, !borrowStillPose {
+        let usable = extraStills.filter { $0.record.index != still.index && $0.record.pose != nil
+            && $0.image.width == image.width && $0.image.height == image.height }.map(\.record)
+        if photosCanMeasure(stills: [still] + usable, stillIndex: still.index, options: options.parallax) {
+            options.parallax.enabled = true
+            if options.sheetMesh { options.mesh.crease.enabled = true }
+            edgeLog.append(String(format: "photos: %d other photos, the farthest %.0f mm away, can measure the paper's height: parallax relief%@ run",
+                                  usable.count, (usable.compactMap { $0.pose.map { ($0.t - (still.pose?.t ?? $0.t)).length } }.max() ?? 0) * 1000,
+                                  options.sheetMesh ? " and measured cusps" : ""))
+        }
+    }
     // Fine relief from parallax between the photos: the depth points are moved to where
     // the print's shift between photos says the paper is, and the folds fitted again.
     var parallaxReport: ParallaxReport?

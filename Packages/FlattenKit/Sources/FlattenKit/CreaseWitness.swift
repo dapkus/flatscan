@@ -100,6 +100,13 @@ public struct CreaseWitnessOptions {
     /// With the layer on, compare the capture's photos for the cusps' heights even when
     /// parallax relief itself is off.
     public var heightsFromPhotos = true
+    /// Lay a cusp whose height the kinks alone gave (the fixed shape `kinkShapePrior`),
+    /// where the photos cannot measure it. Off: a cusp is laid only when the capture's
+    /// photos measured its height (CuspHeight.swift); the kinks still place creases for
+    /// the photos to measure. On real sheets the kinks' heights drew pages up to 13 mm
+    /// too long and bent print on zigzag mail, while measured heights closed folds; for
+    /// experiments.
+    public var kinkCusps = false
     /// Keep the paper, on average, at the net's own distance (see `measureCreases`).
     public var keepMean = true
     /// Cusps are kept only if the lines of print are then no less straight than on the
