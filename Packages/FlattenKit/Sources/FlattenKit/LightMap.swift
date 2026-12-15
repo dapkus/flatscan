@@ -11,8 +11,13 @@ public struct LightMap {
         let w = image.width, h = image.height
         var l = [Double](repeating: 0, count: w * h)
         image.pixels.withUnsafeBufferPointer { p in
-            for i in 0..<(w * h) {
-                l[i] = luma(Double(p[i * 3]), Double(p[i * 3 + 1]), Double(p[i * 3 + 2]))
+            l.withUnsafeMutableBufferPointer { l in
+                // Each pixel alone: the rows run in bands at once (Flatten.swift).
+                concurrentBands(h) { rows in
+                    for i in (rows.lowerBound * w)..<(rows.upperBound * w) {
+                        l[i] = luma(Double(p[i * 3]), Double(p[i * 3 + 1]), Double(p[i * 3 + 2]))
+                    }
+                }
             }
         }
         var integ = [Double](repeating: 0, count: (w + 1) * (h + 1))
