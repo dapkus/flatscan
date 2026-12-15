@@ -4,7 +4,7 @@ One list, kept current. Do it whenever you like, on the latest build; nothing he
 
 Report in a sentence each. A screenshot or screen recording helps when something looks wrong.
 
-Last updated: 2026-12-15 (latest build at the time: 61). Build 61 has everything listed here: the guided sweep (in since build 59), page looks, the settings sheet behind a gear, no result popping up over the camera. A later build drops the "Iron out wrinkles" switch and Manual mode's "Mode" picker; neither is asked about here.
+Last updated: 2026-12-15 (latest build at the time: 75, version 0.2). Version 0.2 has everything listed here, PNG export and the one-line Done button included. Settings names the version and build at its foot; name them in a report.
 
 ## A. Scans we need (these feed the test set)
 
@@ -27,11 +27,11 @@ Use Manual mode, 28–30 cm, sharing on.
    - Also "Save PNGs…" on a document with a B&W page and a turned page: one PNG per page, sharp, upright, B&W page grey, opening in Photos or Files?
 9. **Lengthwise fold.** Rescan a letter folded lengthwise. Is the step across the fold gone or smaller? Is one side still a different shade? Is the brown table rim around the page gone?
 10. **Add, insert, reorder.** Add a page in the middle of a document, then drag to reorder. Did it land where you meant?
-11. **Page mark.** Scan a page with one corner off the photo, and one while moving the phone so the photo blurs. Does each get a small red dot on its thumbnail? Does a good, tightly framed page get no dot? Open a marked page: is the reason at the top plain, and does "Scan again" replace that page?
+11. **Page mark.** Scan a page with one corner off the photo, and one while moving the phone so the photo blurs. Does each get a dot on its thumbnail (red for a clear fault, else amber)? Does a good, tightly framed page get none? Does "Scan again" on a marked page replace it? (Item 16 asks about the "to check" caption and the reason shown.)
 12. **No page, no "Hold still".** Point the camera at a sofa, the floor, then an empty table. Does each avoid "Hold still to scan", and does nothing start by itself? Then lay a letter on the table: does it say "Hold still to scan" and start by itself? Try dark paper, and a page so close it fills the view, too.
 13. **Scan screen fits.** In Scan mode, is everything in view with nothing to scroll or cut off: the picker, "Start by itself", and Documents, the shutter and the gear just above the bottom edge? Open the gear: does the camera keep running above the sheet, and does nothing start by itself while it is open? Change the paper, close the sheet and scan: is the new paper on the page?
     - At the foot of Settings, is there a line like "Version 0.2 (74)"?
-   - Does the blue Done button (after a page is scanned) show "Done" on one line, not split as "Don" / "e"?
+    - Does the blue Done button (after a page is scanned) show "Done" on one line, not split as "Don" / "e"?
 14. **Manual summary row.** In Manual mode, tap the row under the picker, change the light and the burst, close the sheet. Does the row show the new values, and do they stay for the next scan?
 15. **Text tab.** On a letter and on a receipt, open Text and switch from Lines to Layout and Markdown. Do they read sensibly (paragraphs whole, table columns lined up, nothing missing or run together)?
 16. **Nothing pops up while scanning.** In Scan mode with "Start by itself" on, scan three pages in a row without pausing. Does anything pop up or cover the camera between pages? While they process, is there a small "N processing" under Documents, and does the camera view and the record button stay put? Then scan one bad page (a corner off the photo): does a dot with "1 to check" appear by Documents (red for a clear fault, else amber), and does tapping it open that page with the reason and "Scan again"? Do the same once in Manual mode: does the result stay away until you open it from Captures, and does the same caption ("N processing", then a dot with "N to check" for a bad capture) show under Captures and open the list when tapped?

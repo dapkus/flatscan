@@ -273,6 +273,6 @@ burst (about 31 depth frames of 256 × 192), measured on one capture:
 | Previews | 1.9 MB | 1.9 MB |
 | One full-size still (JPEG quality 0.9; 3.5 MB at 0.8 before) | about 5 MB | about 5 MB |
 
-With one still (the app's default) that is about 7–9 MB zipped. A second
-still, or a longer burst, can take it past 10 MB: depth, confidence and
-previews grow with the burst length.
+With one still that is about 7–9 MB zipped. Each further still adds about
+5 MB (a Scan-mode scan keeps up to five); depth, confidence and previews grow with
+the burst length.
