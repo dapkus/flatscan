@@ -383,6 +383,9 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "every": fo.mesh.crease.cuspEvery = v / 1000
                 case "explain": fo.mesh.crease.explain = v != 0
                 case "mean": fo.mesh.crease.keepMean = v != 0
+                case "turn": fo.mesh.crease.netTurn = v
+                case "judge": fo.mesh.crease.printJudges = v != 0
+                case "stretch": fo.mesh.crease.mostStretch = v
                 case "square": fo.mesh.crease.squareTilt = v
                 case "bow": fo.mesh.crease.overBow = v
                 case "prior": fo.mesh.crease.kinkShapePrior = v != 0

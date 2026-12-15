@@ -102,6 +102,16 @@ public struct CreaseWitnessOptions {
     public var heightsFromPhotos = true
     /// Keep the paper, on average, at the net's own distance (see `measureCreases`).
     public var keepMean = true
+    /// Cusps are kept only if the lines of print are then no less straight than on the
+    /// sheet fitted without them, by more than this share and this much, mm (see `fitSheetMesh`).
+    public var printJudges = true
+    public var printSlack = 0.25
+    public var printSlackMM = 0.03
+    /// No strip of the picture is drawn more than this share wider across a crease than
+    /// the net alone would draw it (see `measureCreases`): a cusp never opens a gap.
+    public var mostStretch = 0.08
+    /// The share taken of what the net's own bend under a cusp adds to its paper (see `measureCreases`).
+    public var netTurn = 1.0
     /// A crease more than this from square to the paper's sides (ds/dt) is believed
     /// only on agreeing evidence: print kinked with the sides, and the two sides, each
     /// alone, within `skewSides` of each other in height. Otherwise it is fitted again
@@ -110,7 +120,7 @@ public struct CreaseWitnessOptions {
     public var skewSides = 0.6
     /// A cusp must explain this much more of the straight things' bend than an even
     /// bow of each would: paper that curls bends them too, with no crease in it.
-    public var overBow = 0.0
+    public var overBow = 0.10
     /// The shape of a cusp the kinks alone gave (no photos to measure it): straight
     /// flanks, reaching `reachPerHeight` times its height, between `reachLeast` and
     /// `reachMost`; and no taller than `mostKinkHeight`. This is how real folds measured
@@ -127,6 +137,8 @@ public struct CreaseWitnessOptions {
     /// this many times its uncertainty and explain this share of the patches' scatter.
     public var cuspPhotoZ = 10.0
     public var cuspPhotoGain = 0.3
+    /// And have this many patches of print within each flank's reach.
+    public var cuspPhotoPatches = 30
     /// Say in the log what was looked at and why it was not believed; for experiments.
     public var explain = false
     public var cuspParallaxZ = 4.0

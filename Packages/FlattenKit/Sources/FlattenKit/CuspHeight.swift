@@ -171,7 +171,7 @@ func findCuspsByParallax(mesh: SheetMesh, bounds b: FlatBounds, patches: [Relief
             let said = String(format: "%.1f mm along the page's %@ side, %.1f° from square, %+.1f to %+.1f mm off the net, known to %.2f mm, %d and %d patches, %.0f%% of their scatter",
                               (p.at - lo) * 1000, acrossS ? "long" : "short", atan(p.tilt) * 180 / Double.pi, a * 1000, e * 1000, f.fit.sigma * 1000, f.fit.nearOther, f.fit.near, f.fit.gain * 100)
             guard f.z >= o.cuspPhotoZ, a * e > 0, max(abs(a), abs(e)) >= o.cuspMinHeight, f.fit.gain >= o.cuspPhotoGain,
-                  f.fit.near >= 2 * o.cuspPatches, f.fit.nearOther >= 2 * o.cuspPatches, abs(p.tilt) < o.tiltMost - 1e-9 else {
+                  f.fit.near >= o.cuspPhotoPatches, f.fit.nearOther >= o.cuspPhotoPatches, abs(p.tilt) < o.tiltMost - 1e-9 else {
                 if o.explain { log.append("creases: (the photos' heights, looked at " + said + ": not believed)") }
                 continue
             }
@@ -208,7 +208,7 @@ func cuspReadings(mesh: SheetMesh, crease c: SheetCrease, patches: [ReliefPatch]
 /// several millimetres wide and reads the mean height over its width, so the shape is
 /// fitted through that blur: the cusp's point is taller than any patch saw.
 func readCuspHeight(_ r: [CuspReading], lo: Double, hi: Double, reaches: [Double], window: Double,
-                    evenHeight: Double = 1.0, quick: Bool = false) -> CuspHeight? {
+                    evenHeight: Double = 1.0, quick: Bool = false, steepest: Double = 0.4) -> CuspHeight? {
     let n = r.count
     guard n >= 30, hi > lo else { return nil }
     let half = 0.5 * (hi - lo), mid = 0.5 * (hi + lo)
@@ -256,6 +256,9 @@ func readCuspHeight(_ r: [CuspReading], lo: Double, hi: Double, reaches: [Double
         best = nil
         for reach in usable { for other in usable where !quick || other == reach { for power in quick ? [1, 2] : [0, 1, 2, 3] {
             guard let s = solve(reach, other, power, cusp: true) else { continue }
+            // Paper does not stand off the net steeper than about one in two and a half:
+            // a taller, narrower shape is a fit to a few patches, not a fold.
+            guard abs(s.th[4]) <= steepest * min(reach, other) else { continue }
             if best == nil || s.sse < best!.sse { best = (s.sse, s.th, s.own, reach, other, power) }
         } } }
         guard let f = best, round == 0 else { break }
@@ -294,6 +297,18 @@ extension SheetMesh {
             m = max(m, max(0, min(1, 1 - (abs(g.x) - reach) / fade)))
         }
         return m
+    }
+}
+
+extension ReliefField {
+    /// A depth point the sheet of corrections had moved, with what it added taken back
+    /// out within the cusps' reach on `mesh` (the point's place on the net is `sp`, `tp`):
+    /// there the fold's relief is the cusp's alone. Returns the point and how far it moved back.
+    func released(_ moved: Vec3, sp: Double, tp: Double, mesh: SheetMesh) -> (p: Vec3, back: Double) {
+        let m = mesh.withinCusps(sp, tp)
+        guard m > 0 else { return (moved, 0) }
+        let d = delta(at: moved) * m
+        return (moved - frame.n * d, d)
     }
 }
 

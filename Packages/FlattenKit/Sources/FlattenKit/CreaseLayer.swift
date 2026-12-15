@@ -187,7 +187,13 @@ extension SheetMesh {
     /// on average further away, and all of the page drawn that much larger (a percent
     /// for 3 mm at arm's length). So what the cusps take below the net, the whole sheet
     /// gets back above it, evenly.
-    mutating func measureCreases(keepMean: Bool = false) {
+    ///
+    /// No strip of the picture is drawn more than `mostStretch` wider across a crease
+    /// than the net alone would draw it. A cusp's paper is spread along its flanks, a
+    /// few percent at most; paper measured into a narrow strip at the crease (where the
+    /// net turns under a tall cusp) would open a blank gap in the picture there, which
+    /// no photo showed. What is over the limit is not laid.
+    mutating func measureCreases(keepMean: Bool = false, netTurn: Double = 1, mostStretch: Double = .infinity) {
         creaseLevel = 0
         if keepMean, !creases.isEmpty {
             var sum = 0.0
@@ -206,15 +212,21 @@ extension SheetMesh {
             var more = [Double](repeating: 0, count: cols - 1)
             for r in 0..<rows {
                 let v = c.lo + Double(r) * dv
-                var lastNet = Vec3(0, 0, 0), lastPaper = Vec3(0, 0, 0)
+                var lastNet = Vec3(0, 0, 0), lastPaper = Vec3(0, 0, 0), lastLift = 0.0
                 for i in 0..<cols {
                     let x = Double(i - left) * step
                     let s = c.sp + x * c.alongT + v * c.alongS, t = c.tp - x * c.alongS + v * c.alongT
                     let on = netPointTurned(s, t)
                     let e = c.lift(x: x, v: v)
                     let paper = e == 0 ? on : on + netNormalTurned(s, t) * e
-                    if i > 0 { more[i - 1] = (paper - lastPaper).length - (on - lastNet).length }
-                    lastNet = on; lastPaper = paper
+                    if i > 0 {
+                        // `netTurn` is the share taken of what the net's own bend under
+                        // the cusp adds or takes away; the rest is the cusp on a flat net.
+                        let lies = (paper - lastPaper).length - (on - lastNet).length
+                        let flat = (step * step + (e - lastLift) * (e - lastLift)).squareRoot() - step
+                        more[i - 1] = max(-mostStretch * step, min(mostStretch * step, netTurn * lies + (1 - netTurn) * flat))
+                    }
+                    lastNet = on; lastPaper = paper; lastLift = e
                 }
                 var sum = 0.0
                 for i in left..<(cols - 1) { sum += more[i]; table[r * cols + i + 1] = sum }
