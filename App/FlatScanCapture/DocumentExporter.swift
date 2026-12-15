@@ -1,5 +1,5 @@
-// A document's files to save or share: one searchable PDF, a JPEG per page,
-// or the text of every page, plain or as Markdown. Made in the temporary folder, one page in
+// A document's files to save or share: one searchable PDF, a JPEG or PNG per
+// page, or the text of every page, plain or as Markdown. Made in the temporary folder, one page in
 // memory at a time.
 
 import Foundation
@@ -8,7 +8,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 enum ExportKind {
-    case pdf, jpegs, text, markdown
+    case pdf, jpegs, pngs, text, markdown
 }
 
 struct ExportResult {
@@ -125,6 +125,18 @@ enum DocumentExporter {
                 if done { result.urls.append(target) }
             }
             if result.urls.isEmpty { result.note = "The pictures could not be made." }
+        case .pngs:
+            for entry in ready {
+                let name = ready.count == 1 && document.pages.count == 1
+                    ? base + ".png" : String(format: "%@-%02d.png", base, entry.number)
+                let target = folder.appendingPathComponent(name)
+                let turns = TextReader.load(captureFolder: entry.folder)?.totals.turnsClockwise ?? 0
+                let source = picture(entry)
+                // One page decoded and encoded at a time.
+                let done = autoreleasepool { writePNG(from: source, turnsClockwise: turns, to: target) }
+                if done { result.urls.append(target) }
+            }
+            if result.urls.isEmpty { result.note = "The pictures could not be made." }
         case .text, .markdown:
             // Plain text is the page's lines as read, as it always was. The
             // page's shape (paragraphs, lists, tables) is opt-in: only the
@@ -179,6 +191,52 @@ enum DocumentExporter {
             kCGImageDestinationLossyCompressionQuality: 0.92,
         ]
         CGImageDestinationAddImageFromSource(destination, imageSource, 0, properties as CFDictionary)
+        return CGImageDestinationFinalize(destination)
+    }
+
+    /// The page's picture as a PNG, lossless, standing the way its text read
+    /// (the pixels are turned, since PNG viewers do not all honour a turn mark).
+    /// A grey look (Greyscale, Black & white) is written as one grey channel.
+    /// The pixel size is kept, and so is the resolution when the picture has one.
+    private static func writePNG(from source: URL, turnsClockwise: Int, to target: URL) -> Bool {
+        let turns = ((turnsClockwise % 4) + 4) % 4
+        guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(imageSource, 0, nil),
+              let destination = CGImageDestinationCreateWithURL(target as CFURL, UTType.png.identifier as CFString, 1, nil)
+        else { return false }
+        let properties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [CFString: Any]
+        var out: [CFString: Any] = [:]
+        if let dpi = properties?[kCGImagePropertyDPIWidth] {
+            out[kCGImagePropertyDPIWidth] = dpi
+            out[kCGImagePropertyDPIHeight] = properties?[kCGImagePropertyDPIHeight] ?? dpi
+        }
+        var picture = image
+        if turns != 0 {
+            let odd = turns % 2 == 1
+            let width = odd ? image.height : image.width
+            let height = odd ? image.width : image.height
+            let grey = image.colorSpace?.model == .monochrome
+            let space: CGColorSpace
+            if grey {
+                space = image.colorSpace ?? CGColorSpaceCreateDeviceGray()
+            } else if let own = image.colorSpace, own.model == .rgb {
+                space = own
+            } else {
+                space = CGColorSpaceCreateDeviceRGB()
+            }
+            let info = grey ? CGImageAlphaInfo.none.rawValue : CGImageAlphaInfo.noneSkipLast.rawValue
+            guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: 0, space: space, bitmapInfo: info) else { return false }
+            context.interpolationQuality = .none
+            // As PageTurn does: turn the other way about the middle.
+            context.translateBy(x: CGFloat(width) / 2, y: CGFloat(height) / 2)
+            context.rotate(by: -CGFloat(turns) * .pi / 2)
+            context.draw(image, in: CGRect(x: -CGFloat(image.width) / 2, y: -CGFloat(image.height) / 2,
+                                           width: CGFloat(image.width), height: CGFloat(image.height)))
+            guard let turned = context.makeImage() else { return false }
+            picture = turned
+        }
+        CGImageDestinationAddImage(destination, picture, out as CFDictionary)
         return CGImageDestinationFinalize(destination)
     }
 }

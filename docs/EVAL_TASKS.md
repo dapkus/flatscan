@@ -24,6 +24,7 @@ Use Manual mode, 28–30 cm, sharing on.
 6. **Upside-down page.** Scan a page upside down. Does it come out upright, with thumbnail, page view and PDF agreeing?
 7. **Sideways page.** On a page that came out sideways, does Rotate fix it and stay fixed after reopening the document?
 8. **Search in the PDF.** Export a PDF with words containing "fi" or "fl" (e.g. "Northfield", "office"). Does search find them?
+   - Also "Save PNGs…" on a document with a B&W page and a turned page: one PNG per page, sharp, upright, B&W page grey, opening in Photos or Files?
 9. **Lengthwise fold.** Rescan a letter folded lengthwise. Is the step across the fold gone or smaller? Is one side still a different shade? Is the brown table rim around the page gone?
 10. **Add, insert, reorder.** Add a page in the middle of a document, then drag to reorder. Did it land where you meant?
 11. **Page mark.** Scan a page with one corner off the photo, and one while moving the phone so the photo blurs. Does each get a small red dot on its thumbnail? Does a good, tightly framed page get no dot? Open a marked page: is the reason at the top plain, and does "Scan again" replace that page?
