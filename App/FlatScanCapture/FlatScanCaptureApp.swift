@@ -6,6 +6,13 @@ struct FlatScanCaptureApp: App {
     /// The launch picture is still up.
     @State private var launching = true
 
+    init() {
+        #if DEBUG && targetEnvironment(simulator)
+        // The UI tests' sample document, before the model reads the documents.
+        UIScreensSample.seedIfAsked()
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
