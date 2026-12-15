@@ -4,8 +4,9 @@ import Foundation
 //
 // A crumpled sheet, opened out, is a patchwork of small facets, each turned its own way
 // to the light: the paper's white runs from deep shade to glare over a few centimetres.
-// Shading.swift fits one smooth surface to a panel and cannot follow that. EvenLight.swift
-// follows anything, and so takes a pale grey block of print for a shadow and whitens it.
+// Shading.swift fits one smooth surface to a panel and cannot follow that. A pass that
+// followed anything (a fine local percentile, as tried and left off in PLAN.md) took a pale
+// grey block of print for a shadow and whitened it.
 //
 // This pass follows the paper only through gradual changes. Light changes gradually
 // across paper, or at a crease; print has an edge.
@@ -22,8 +23,8 @@ import Foundation
 //      already taken. What is never reached (a grey block, a tinted box, a picture, a
 //      shadow with a hard edge all round) is not the light's doing as far as this can
 //      tell: its background is filled in from the paper round it, and it keeps its tone.
-//   6. Divide every pixel by the background at its place, and set the white point as
-//      EvenLight.swift does. What comes out brighter than paper white is squeezed in
+//   6. Divide every pixel by the background at its place, and set the white point.
+//      What comes out brighter than paper white is squeezed in
 //      under 255, as in Shading.swift, never cut off.
 //
 // What it does not do: take out a shadow with a hard edge all round (a facet between
@@ -101,6 +102,98 @@ public struct CreaseShadowReport: Codable, Equatable {
         s += colourCorrected ? "; white point set (channel gains \(colourGains))" : "; colour left alone (\(reason ?? "paper not near white"))"
         return s + "; \(seconds) s"
     }
+}
+
+/// The grid of paper levels: per cell a high percentile of each channel, or nil where
+/// too few of its pixels belong to the page.
+struct PaperGrid {
+    var gw: Int, gh: Int, cell: Int
+    var v: [[Double]]          // three channels, gw × gh; -1 where not known
+    func lum(_ i: Int) -> Double { 0.299 * v[0][i] + 0.587 * v[1][i] + 0.114 * v[2][i] }
+}
+
+/// A running maximum (or minimum) over a square of the given radius; cells not known
+/// (negative) take no part and stay unknown unless a known one is in reach.
+func runningExtreme(_ a: [Double], _ gw: Int, _ gh: Int, radius r: Int, maximum: Bool) -> [Double] {
+    guard r > 0 else { return a }
+    func better(_ x: Double, _ y: Double) -> Double {
+        if x < 0 { return y }
+        if y < 0 { return x }
+        return maximum ? max(x, y) : min(x, y)
+    }
+    var mid = a
+    for y in 0..<gh { for x in 0..<gw {
+        var m = -1.0
+        for k in max(0, x - r)...min(gw - 1, x + r) { m = better(m, a[y * gw + k]) }
+        mid[y * gw + x] = m
+    } }
+    var out = mid
+    for y in 0..<gh { for x in 0..<gw {
+        var m = -1.0
+        for k in max(0, y - r)...min(gh - 1, y + r) { m = better(m, mid[k * gw + x]) }
+        out[y * gw + x] = m
+    } }
+    return out
+}
+
+/// The mean over a square of the given radius, of known cells only.
+func runningMean(_ a: [Double], _ gw: Int, _ gh: Int, radius r: Int) -> [Double] {
+    guard r > 0 else { return a }
+    var sum = [Double](repeating: 0, count: (gw + 1) * (gh + 1)), cnt = sum
+    for y in 0..<gh {
+        var rs = 0.0, rc = 0.0
+        for x in 0..<gw {
+            let q = a[y * gw + x]
+            if q >= 0 { rs += q; rc += 1 }
+            sum[(y + 1) * (gw + 1) + x + 1] = sum[y * (gw + 1) + x + 1] + rs
+            cnt[(y + 1) * (gw + 1) + x + 1] = cnt[y * (gw + 1) + x + 1] + rc
+        }
+    }
+    var out = a
+    for y in 0..<gh { for x in 0..<gw {
+        let x0 = max(0, x - r), x1 = min(gw, x + r + 1), y0 = max(0, y - r), y1 = min(gh, y + r + 1)
+        func box(_ t: [Double]) -> Double {
+            t[y1 * (gw + 1) + x1] - t[y0 * (gw + 1) + x1] - t[y1 * (gw + 1) + x0] + t[y0 * (gw + 1) + x0]
+        }
+        let n = box(cnt)
+        out[y * gw + x] = n > 0 ? box(sum) / n : -1
+    } }
+    return out
+}
+
+/// The sheet's colour: the middle colour of the brightest share of the paper cells,
+/// each first divided by `light` (its brightness there) so that shadow does not choose.
+func sheetColour(_ grid: PaperGrid, paper: [Bool], light: [Double]?, share: Double) -> [Double]? {
+    var items: [(l: Double, i: Int, k: Double)] = []
+    for i in 0..<(grid.gw * grid.gh) where paper[i] && grid.v[0][i] >= 0 {
+        let k = light.map { $0[i] > 1 ? 1 / $0[i] : 0 } ?? 1
+        guard k > 0 else { continue }
+        items.append((grid.lum(i) * k, i, k))
+    }
+    guard items.count >= 8 else { return nil }
+    items.sort { $0.l > $1.l }
+    let top = items.prefix(max(8, Int(Double(items.count) * share)))
+    return (0..<3).map { c in
+        let s = top.map { grid.v[c][$0.i] * $0.k }.sorted()
+        return s[s.count / 2]
+    }
+}
+
+func paperChroma(_ p: [Double]) -> Double {
+    let l = 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]
+    guard l > 0 else { return 0 }
+    return p.map { abs($0 / l - 1) }.max() ?? 0
+}
+
+func paperSpread(_ grid: PaperGrid, paper: [Bool]) -> Double {
+    var s = 0.0, s2 = 0.0, n = 0.0
+    for i in 0..<(grid.gw * grid.gh) where paper[i] && grid.v[0][i] >= 0 {
+        let l = grid.lum(i)
+        s += l; s2 += l * l; n += 1
+    }
+    guard n > 1, s > 0 else { return 0 }
+    let mean = s / n
+    return max(0, s2 / n - mean * mean).squareRoot() / mean
 }
 
 /// True for the pixels painted round the page: those of an `ignore` colour joined to the

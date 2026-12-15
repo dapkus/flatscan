@@ -94,9 +94,6 @@ public struct FlattenOptions {
     /// reads the flattened picture only and changes nothing. Never likely when the
     /// page's edges were not found: the table is then in the picture.
     public var reportWrinkles = true
-    /// Even the light finely and set the white point, last of all (EvenLight.swift).
-    /// Off unless `evenLight.enabled`.
-    public var evenLight = EvenLightOptions()
     /// Even the light on crumpled paper, following the paper only through gradual
     /// changes so that blocks of grey print keep their tone (CreaseShadows.swift).
     /// Off unless `creaseShadows.enabled`: measured on flattened test pages only, not
@@ -245,8 +242,6 @@ public struct FlattenSummary: Codable, Equatable {
     /// What the model's ironing step did, when it was switched on (Ironing.swift). The
     /// app runs the model and sets this; `flattenCapture` leaves it nil.
     public var ironing: IroningReport? = nil
-    /// What the fine evening of the light did, when it was switched on (EvenLight.swift).
-    public var evenLight: EvenLightReport? = nil
     /// How the page was captured: the photo's sharpness, glare, and whether the whole
     /// page is in the photo (ScanQuality.swift). Nil in files written before it existed.
     public var capture: CaptureQualityReport? = nil
@@ -1230,12 +1225,6 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         let report = evenCreaseShadows(&flattened, pixelsPerMeter: layout.pixelsPerMeter,
                                        ignore: [(255, 255, 255), options.background], options: options.creaseShadows)
         summary.creaseShadows = report
-        edgeLog.append(report.plainWords)
-    }
-    if options.evenLight.enabled {
-        let report = evenLight(&flattened, pixelsPerMeter: layout.pixelsPerMeter,
-                               ignore: [(255, 255, 255), options.background], options: options.evenLight)
-        summary.evenLight = report
         edgeLog.append(report.plainWords)
     }
     return FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,
