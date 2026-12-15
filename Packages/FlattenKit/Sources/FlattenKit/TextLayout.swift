@@ -7,8 +7,8 @@ import Foundation
 // unsure it leaves a line as a plain line. It never drops a piece, and never
 // changes the order of pieces on a row.
 //
-// Not done: pages set in two or more columns of running text. Their lines are
-// taken across the page, as before.
+// Columns, the two pages of a spread and side panels are found first
+// (`ReadingOrder`), and each is laid out on its own, in reading order.
 
 public enum TextLayout {
     /// One piece of read text and its box, in fractions of the page's width
@@ -57,6 +57,11 @@ public enum TextLayout {
         /// true for numbers and letters.
         case listItem(marker: String, ordered: Bool)
         case table(Table)
+        /// Scattered short labels and figures, such as a chart's ticks and
+        /// legend, kept apart from the running text. Its text is the labels
+        /// row by row, a row's labels three spaces apart, rows on lines of
+        /// their own. Nothing is said of what the figure shows.
+        case figure
         /// A line on its own, or one this could not place.
         case line
     }
@@ -108,7 +113,14 @@ public enum TextLayout {
 
     /// The page's blocks in reading order. `aspect` is the page's width over
     /// its height; without it, it is guessed from the shape of the letters.
-    public static func read(_ pieces: [Piece], aspect: Double? = nil) -> Document {
+    ///
+    /// `isWord`, when given, says whether a word is in the language's word
+    /// list. With it, a word broken by a hyphen at a line's end is closed up
+    /// without the hyphen when the whole is a word ("recom-" and "mend" give
+    /// "recommend") and keeps it otherwise ("well-known"). Without it the
+    /// hyphen is always kept.
+    public static func read(_ pieces: [Piece], aspect: Double? = nil,
+                            isWord: ((String) -> Bool)? = nil) -> Document {
         var items: [Item] = []
         // Text with no usable box cannot be placed. It goes last, as lines.
         var unplaced: [Block] = []
@@ -139,10 +151,19 @@ public enum TextLayout {
         for index in items.indices {
             items[index].lift = slope * (items[index].x + items[index].w / 2)
         }
-        let rows = makeRows(items)
-        let tables = findTables(rows, body: body)
-        let drafts = makeDrafts(rows, tables: tables, items: items, body: body)
-        return Document(blocks: finish(drafts, rows: rows, body: body) + unplaced)
+        // Each column, page or panel on its own, in reading order.
+        let regions = ReadingOrder.regions(items.map {
+            ReadingOrder.Line(text: $0.text, x: $0.x, y: $0.y - $0.lift, width: $0.w, height: $0.h)
+        })
+        var blocks: [Block] = []
+        for region in regions {
+            let part = region.map { items[$0] }
+            let rows = makeRows(part)
+            let tables = findTables(rows, body: body)
+            let drafts = makeDrafts(rows, tables: tables, items: part, body: body, isWord: isWord)
+            blocks += finish(drafts, rows: rows, body: body)
+        }
+        return Document(blocks: blocks + unplaced)
     }
 
     /// A piece with its box measured in page heights both ways.
@@ -631,7 +652,7 @@ public enum TextLayout {
         case perhaps(String)
     }
 
-    private static let bullets: Set<Character> = ["•", "·", "‣", "▪", "■", "●", "○", "◦", "∙", "*", "-", "–", "—", "»", "›", "→", "►", "▸"]
+    fileprivate static let bullets: Set<Character> = ["•", "·", "‣", "▪", "■", "●", "○", "◦", "∙", "*", "-", "–", "—", "»", "›", "→", "►", "▸"]
     private static let neverBullets: Set<Character> = ["\"", "'", "“", "”", "‘", "’", "(", "[", "{", "<", "$", "£", "€", "#", "@", "&", "|", "/", "\\"]
 
     /// The list mark a line starts with, and the rest of the line.
@@ -667,19 +688,30 @@ public enum TextLayout {
     }
 
     /// One line run on into the next. A word broken with a hyphen at the line's
-    /// end is closed up with its hyphen kept ("well-" and "known" give
-    /// "well-known"): the hyphen may be the word's own, and nothing read is ever
-    /// dropped.
-    private static func joined(_ a: String, _ b: String) -> String {
-        if a.count > 1, a.hasSuffix("-"), let before = a.dropLast().last, before.isLetter,
-           let next = b.first, next.isLowercase {
-            return a + b
+    /// end, the next line going on with a letter, is closed up. The hyphen is
+    /// dropped only when `isWord` says the word without it is one ("recom-"
+    /// and "mend" give "recommend"); otherwise it is kept ("well-" and
+    /// "known" give "well-known"), as the hyphen may be the word's own.
+    public static func joined(_ a: String, _ b: String, isWord: ((String) -> Bool)? = nil) -> String {
+        guard a.count > 1, a.hasSuffix("-"), let before = a.dropLast().last, before.isLetter,
+              let next = b.first, next.isLetter else { return a + " " + b }
+        // Before a capital the hyphen is the word's own: "Jean-Paul".
+        guard next.isLowercase else { return a + b }
+        if let isWord {
+            // The two halves, letters only: after the last space or hyphen
+            // before the break, and up to the next one after it.
+            let head = String(a.dropLast().split(whereSeparator: { $0 == " " || $0 == "-" }).last ?? "")
+            let tail = String(b.prefix { $0.isLetter })
+            let whole = (head + tail).lowercased()
+            if !head.isEmpty, head.allSatisfy({ $0.isLetter }), !tail.isEmpty, isWord(whole) {
+                return String(a.dropLast()) + b
+            }
         }
-        return a + " " + b
+        return a + b
     }
 
     private static func makeDrafts(_ rows: [[Item]], tables: [FoundTable], items: [Item],
-                                   body: Double) -> [Draft] {
+                                   body: Double, isWord: ((String) -> Bool)?) -> [Draft] {
         var tableAt: [Int: FoundTable] = [:]
         for table in tables {
             for row in table.first...table.last { tableAt[row] = table }
@@ -720,6 +752,24 @@ public enum TextLayout {
             abs(a.x - b.x) < sameEdge * body
         }
 
+        // Scattered labels: rows of short pieces (two words at most), several
+        // rows in a row, some rows in more than one piece and many pieces
+        // figures. A chart's ticks and legend look so; a list of words does not.
+        func fragment(_ piece: Item) -> Bool {
+            piece.count <= 12 && piece.text.split(separator: " ").count <= 2
+        }
+        func figureEnd(_ start: Int) -> Int? {
+            var end = start
+            while end < rows.count, tableAt[end] == nil, rows[end].allSatisfy(fragment) { end += 1 }
+            end -= 1
+            guard end - start + 1 >= 3 else { return nil }
+            let pieces = rows[start...end].flatMap { $0 }
+            let split = rows[start...end].filter { $0.count >= 2 }.count
+            let numbers = pieces.filter { isNumber($0.text) }.count
+            guard split >= 2, Double(numbers) >= 0.3 * Double(pieces.count) else { return nil }
+            return end
+        }
+
         var drafts: [Draft] = []
         var row = 0
         while row < rows.count {
@@ -727,6 +777,13 @@ public enum TextLayout {
                 let text = table.table.rows.map { $0.joined(separator: "\t") }.joined(separator: "\n")
                 drafts.append(Draft(kind: .table(table.table), text: text, first: table.first, last: table.last))
                 row = table.last + 1
+                continue
+            }
+            if let end = figureEnd(row) {
+                let text = (row...end).map { r in rows[r].map { $0.text }.joined(separator: "   ") }
+                    .joined(separator: "\n")
+                drafts.append(Draft(kind: .figure, text: text, first: row, last: end))
+                row = end + 1
                 continue
             }
             if rows[row].count > 1 {
@@ -777,7 +834,7 @@ public enum TextLayout {
             var last = row
             for index in 1..<max(1, run.count) {
                 guard runsOn(run[index - 1], run[index], margin: margin) else { break }
-                text = joined(text, rows[run[index]][0].text)
+                text = joined(text, rows[run[index]][0].text, isWord: isWord)
                 last = run[index]
             }
             if let item {
@@ -868,6 +925,8 @@ extension TextLayout.Document {
                 if case .listItem = before, !block.spaceAbove { gap = "\n" }
             case .table(let table):
                 text = Self.pipes(table)
+            case .figure:
+                text = block.text.split(separator: "\n").map { Self.guarded(String($0)) }.joined(separator: "  \n")
             case .line:
                 text = Self.guarded(block.text)
                 // Two spaces before a line end are Markdown's line break.
@@ -880,8 +939,9 @@ extension TextLayout.Document {
     }
 
     /// The page as plain text: a paragraph on one line, a blank line where
-    /// the page had space, list items after a bullet, and tables as columns
-    /// padded with spaces to line up in fixed-width type.
+    /// the page had space, list items one to a line after the page's own
+    /// mark, and tables one row to a line with a tab between cells, so that
+    /// they paste into a spreadsheet.
     public var plainText: String {
         var out = ""
         var before: TextLayout.Kind?
@@ -889,10 +949,13 @@ extension TextLayout.Document {
             var text = block.text
             var gap = "\n\n"
             switch block.kind {
-            case .heading, .paragraph:
+            case .heading, .paragraph, .figure:
                 break
             case .listItem(let marker, let ordered):
-                text = (ordered ? marker : "•") + " " + block.text
+                // The page's own mark: "•", "-", "1.", "a)". A stray mark
+                // read where a bullet was becomes "•".
+                let shown = ordered || (marker.count == 1 && TextLayout.bullets.contains(marker.first!)) ? marker : "•"
+                text = shown + " " + block.text
                 if case .listItem = before, !block.spaceAbove { gap = "\n" }
             case .table(let table):
                 text = Self.columns(table)
@@ -936,22 +999,8 @@ extension TextLayout.Document {
 
     private static func columns(_ table: TextLayout.Table) -> String {
         let count = table.alignments.count
-        var widths = [Int](repeating: 0, count: count)
-        for row in table.rows {
-            for column in 0..<min(count, row.count) { widths[column] = max(widths[column], row[column].count) }
-        }
-        var lines: [String] = []
-        for row in table.rows {
-            var line = ""
-            for column in 0..<min(count, row.count) {
-                let cell = row[column]
-                let pad = String(repeating: " ", count: widths[column] - cell.count)
-                if column > 0 { line += "  " }
-                line += table.alignments[column] == .right ? pad + cell : cell + pad
-            }
-            while line.hasSuffix(" ") { line.removeLast() }
-            lines.append(line)
-        }
-        return lines.joined(separator: "\n")
+        return table.rows.map { row in
+            (0..<count).map { $0 < row.count ? row[$0] : "" }.joined(separator: "\t")
+        }.joined(separator: "\n")
     }
 }

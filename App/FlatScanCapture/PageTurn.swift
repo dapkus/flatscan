@@ -137,9 +137,9 @@ enum PageTurn {
         Flattener.turnSavedSummary(in: captureFolder, quarterTurnsClockwise: files)
 
         guard var turned = reading else { return files }
-        turned.lines = TextReader.rows(turned.lines.map {
+        turned.lines = TextReader.regions(turned.lines.map {
             PageTurnGeometry.turned($0, quarterTurnsClockwise: asked)
-        }).flatMap { $0 }
+        }).flatMap { $0 }.flatMap { $0 }
         turned.plainOnly = turned.plainOnly?.map { PageTurnGeometry.turned($0, quarterTurnsClockwise: asked) }
         if var look = turned.smallPrint {
             for index in look.blocks.indices {

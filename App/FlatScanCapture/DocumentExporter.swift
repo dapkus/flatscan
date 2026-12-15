@@ -138,10 +138,11 @@ enum DocumentExporter {
             }
             if result.urls.isEmpty { result.note = "The pictures could not be made." }
         case .text, .markdown:
-            // Plain text is the page's lines as read, as it always was. The
-            // page's shape (paragraphs, lists, tables) is opt-in: only the
-            // Markdown file carries it, until it is checked against the
-            // app's own reader on real pages.
+            // Plain text is the page's lines as read, in reading order
+            // (column by column, page by page). The page's shape
+            // (paragraphs, lists, tables) is carried only by the Markdown
+            // file, until it is checked against the app's own reader on
+            // real pages.
             let asMarkdown = kind == .markdown
             var parts: [String] = []
             for entry in ready {
