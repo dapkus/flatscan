@@ -54,10 +54,10 @@ Kept word for word from where they were set.
 - **Tune on dev, check on held-out once** (EVAL_LOOP.md): "Tune on `dev`.
   Check on `heldout` once, at the end." "Look at the pictures of the worst
   cases before believing a mean."
-- **Licences before any paid release:** UVDoc's code and weights are MIT, but
-  its training data carries third-party terms (DTD textures, Doc3D sources).
-  Check those terms, or retrain on clean data. Do the same for any model added
-  later.
+- **Licences before any paid release:** check the terms of any outside model
+  or its training data, or retrain on clean data. The one model the app had,
+  UVDoc (MIT code and weights, but training data with third-party terms: DTD
+  textures, Doc3D sources), was removed on 2026-12-15 with its licence notes.
 
 ### Decisions, 2026-12-14 (the owner's)
 
@@ -188,7 +188,6 @@ Behind a switch, and off:
 | Feature | Switch | Why it is off |
 |---|---|---|
 | Parallax relief from the capture's other photos | App: "Sharpen creases from all photos (experimental, slower)"; CLI `--parallax` | No clear difference on ordinary mail; the other photos are taken at steady moments, so there is little baseline. Needs at least two other placed photos and 6 mm of motion |
-| UVDoc "iron out wrinkles" | App: "Iron out wrinkles (experimental)" | A wash by reading; kept only when the print is measurably straighter (12 or more lines, spread under 0.6 of ours) |
 | Crease witnesses and the cusp layer | CLI `--crease-witnesses` | Thirds and folded placement improve; reading gets worse on some pages |
 | Cross folds | CLI `--cross` | No gain on real scans; a crumpled page went astray |
 | Crease length (`--flank 15`, `--mesh-opt creasestrings=1`) | CLI | On real folded sheets it left the shortfall, grew a page already too large, and handwriting read worse. The `--flank` help text in `main.swift` still says its default is 15; the code default is 0 |

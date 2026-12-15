@@ -37,6 +37,14 @@ jobs:
       - name: swift test
         working-directory: Packages/FlattenKit
         run: swift test -c release -Xswiftc -enable-testing
+      # The Mac eval builds the app's TextReader as a command (tools/eval_loop.py,
+      # build_app_reader, from APP_READER_SOURCES). Build it the same way here, so a
+      # change that names an app-only type in those files fails CI, not the eval.
+      - name: Build the eval's app reader
+        run: |
+          python3 -I -c "import sys; sys.path.insert(0, 'tools'); import eval_loop, tempfile, os; \
+          out = tempfile.mkdtemp(); os.makedirs(os.path.join(out, 'bin')); \
+          print(eval_loop.build_app_reader(os.getcwd(), out))"
 
   capture-app:
     runs-on: macos-26

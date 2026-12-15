@@ -1,30 +1,9 @@
-// Ties the UI to the two recorders. Only one camera session runs at a time.
+// Ties the UI to the recorder (ARKit with LiDAR depth).
 
 import Combine
 import Foundation
 import SwiftUI
 import UIKit
-
-enum CaptureMode: String, CaseIterable, Identifiable {
-    case arkit
-    case avfoundation
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .arkit: return "ARKit"
-        case .avfoundation: return "AVFoundation"
-        }
-    }
-
-    var source: CaptureSource {
-        switch self {
-        case .arkit: return .arkit
-        case .avfoundation: return .avfoundation
-        }
-    }
-}
 
 /// Who is driving. Switchable at any time; every scan is kept either way.
 enum ScanMode: String, CaseIterable, Identifiable {
@@ -65,9 +44,7 @@ struct Trouble: Equatable {
 final class AppModel: ObservableObject {
     static let labels = ["flat", "trifold", "halffold", "curled", "wrinkled", "other"]
     static let burstDurations: [Double] = [0.5, 1.0, 2.0]
-    static let photoCounts = [1, 3, 5]
 
-    @Published private(set) var mode: CaptureMode = .arkit
     @Published var label = "flat"
     @Published var notes = ""
     /// Manual mode's optional lighting label ("None" leaves it out). For
@@ -159,11 +136,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var scanTick = false
     private var scanTickGeneration = 0
 
-    /// True when the shutter starts a scan that ends itself (ARKit only).
+    /// True when the shutter starts a scan that ends itself.
     var scanEndsItself: Bool {
-        mode == .arkit && (scanMode == .auto || manualEndWhenGood)
+        scanMode == .auto || manualEndWhenGood
     }
-    @Published var photoCount = 3
     @Published var stillsMode: StillsMode = .all
     @Published private(set) var smoothedDepth = false
 
@@ -231,11 +207,6 @@ final class AppModel: ObservableObject {
     @Published var finePass: Bool = UserDefaults.standard.bool(forKey: "finePass") {
         didSet { UserDefaults.standard.set(finePass, forKey: "finePass") }
     }
-    /// Experimental: let a model iron out leftover wrinkles; its picture is used only
-    /// when the print comes out straighter. Read by the flattener from UserDefaults.
-    @Published var ironWrinkles: Bool = UserDefaults.standard.bool(forKey: "ironWrinkles") {
-        didSet { UserDefaults.standard.set(ironWrinkles, forKey: "ironWrinkles") }
-    }
     @Published var flattenAfterCapture: Bool {
         didSet { UserDefaults.standard.set(flattenAfterCapture, forKey: AppModel.flattenAfterCaptureKey) }
     }
@@ -262,21 +233,16 @@ final class AppModel: ObservableObject {
     let documents = DocumentSession()
 
     let arkit = ARKitRecorder()
-    let avf = AVFRecorder()
 
-    let arkitSupported = ARKitRecorder.isSupported
-    let avfSupported = AVFRecorder.isSupported
-    var hasLiDAR: Bool { arkitSupported || avfSupported }
+    /// Whether this device has ARKit scene depth (LiDAR). Without it the app
+    /// only says that a LiDAR iPhone or iPad is needed.
+    let hasLiDAR = ARKitRecorder.isSupported
 
     private var active = false
 
     init() {
         flattenAfterCapture = (UserDefaults.standard.object(forKey: AppModel.flattenAfterCaptureKey) as? Bool) ?? true
-        if !arkitSupported && avfSupported {
-            mode = .avfoundation
-        }
         arkit.onStatus = { [weak self] status in self?.receive(status) }
-        avf.onStatus = { [weak self] status in self?.receive(status) }
         arkit.onProgress = { [weak self] count in self?.receiveProgress(count) }
         arkit.onScan = { [weak self] snapshot in self?.receiveScan(snapshot) }
         arkit.onScanEnded = { [weak self] endedBy, endsItself, missing in
@@ -288,7 +254,6 @@ final class AppModel: ObservableObject {
         }
         arkit.setOutlineEnabled(showOutline)
         arkit.setAutoStart(autoStart && scanMode == .auto)
-        avf.onProgress = { [weak self] count in self?.receiveProgress(count) }
         CaptureLibrary.ensureRoot()
         // Zips whose upload was cut short when the app last closed. Before
         // anything of this run makes new ones.
@@ -331,49 +296,25 @@ final class AppModel: ObservableObject {
         // A scan waiting for Retake or Keep is kept, so that it is delivered.
         if awaitingChoice != nil { chooseAfterTimeLimit(keep: true) }
         arkit.stop()
-        avf.stop()
-    }
-
-    func setMode(_ newMode: CaptureMode) {
-        guard newMode != mode, !isCapturing else { return }
-        mode = newMode
-        status = LiveStatus(source: newMode.source)
-        scan = ScanSnapshot()
-        showCue(nil, nil)
-        if active {
-            startCurrentSession()
-        }
     }
 
     func setSmoothedDepth(_ value: Bool) {
         guard value != smoothedDepth, !isCapturing else { return }
         smoothedDepth = value
-        if active, mode == .arkit {
+        if active {
             arkit.start(smoothedDepth: value)
         }
     }
 
-    /// Stops the other session, waits for it to let go of the camera, then
-    /// starts the one for the current mode.
+    /// Starts the ARKit session.
     private func startCurrentSession() {
-        switch mode {
-        case .arkit:
-            avf.stop { [weak self] in
-                DispatchQueue.main.async {
-                    guard let self, self.active, self.mode == .arkit else { return }
-                    self.arkit.start(smoothedDepth: self.smoothedDepth)
-                }
-            }
-        case .avfoundation:
-            arkit.stop()
-            avf.start()
-        }
+        arkit.start(smoothedDepth: smoothedDepth)
     }
 
     // MARK: Capture
 
     var canCapture: Bool {
-        active && !isCapturing && status.source == mode.source && status.running && scanEnding == nil
+        active && !isCapturing && status.running && scanEnding == nil
     }
 
     /// A scan that ends itself is running: a second tap ends it early.
@@ -391,12 +332,12 @@ final class AppModel: ObservableObject {
         switch scanMode {
         case .auto:
             options.endWhenGood = true
-            options.sweep = mode == .arkit && rescanWantsSweep()
+            options.sweep = rescanWantsSweep()
         case .manual:
             options.endWhenGood = manualEndWhenGood
             options.maxSeconds = manualMaxSeconds
             options.steadyOnlyStills = manualSteadyOnlyStills
-            options.sweep = mode == .arkit && manualSweep
+            options.sweep = manualSweep
             options.sweepTurned = options.sweep && sweepTurned
         }
         return options
@@ -404,7 +345,7 @@ final class AppModel: ObservableObject {
 
     /// "Start by itself" saw a still page. Start, or let the recorder ask again.
     private func autoStartWanted() {
-        if autoStart, scanMode == .auto, mode == .arkit, canCapture, !sheetShowing {
+        if autoStart, scanMode == .auto, canCapture, !sheetShowing {
             if !shutter(autoStarted: true) {
                 // Refused, and the person has been told why. Ask again later,
                 // not at once: the reason will not have gone in a moment.
@@ -434,7 +375,7 @@ final class AppModel: ObservableObject {
         case .none:
             break
         }
-        guard status.source == mode.source, status.running else {
+        guard status.running else {
             startCurrentSession()
             let why = status.message.map { " (\($0))" } ?? ""
             return Trouble(text: "The camera is not running\(why). It is being started again; try in a moment.")
@@ -470,7 +411,6 @@ final class AppModel: ObservableObject {
             trouble = Trouble(text: "The phone is low on space (\(Storage.text(free)) free). Scans will soon fail to save.",
                               offerFreeUp: true)
         }
-        let source = mode.source
         var scanOptions = self.scanOptions
         scanOptions.autoStarted = autoStarted
         if scanMode == .auto {
@@ -478,25 +418,20 @@ final class AppModel: ObservableObject {
             UserDefaults.standard.set(scansStarted, forKey: "scansStarted")
         }
         var settings = CaptureSettingsRecord()
-        switch mode {
-        case .arkit:
-            settings.burstSeconds = scanOptions.endWhenGood ? scanOptions.maxSeconds : burstSeconds
-            settings.smoothedDepth = smoothedDepth
-            settings.previewWidth = ARKitRecorder.previewWidth
-            settings.stillsMode = stillsMode.rawValue
-            settings.scanMode = scanOptions.mode
-            settings.scanUntilGood = scanOptions.endWhenGood
-            if scanOptions.endWhenGood { settings.steadyOnlyStills = scanOptions.steadyOnlyStills }
-        case .avfoundation:
-            settings.photoCount = photoCount
-        }
+        settings.burstSeconds = scanOptions.endWhenGood ? scanOptions.maxSeconds : burstSeconds
+        settings.smoothedDepth = smoothedDepth
+        settings.previewWidth = ARKitRecorder.previewWidth
+        settings.stillsMode = stillsMode.rawValue
+        settings.scanMode = scanOptions.mode
+        settings.scanUntilGood = scanOptions.endWhenGood
+        if scanOptions.endWhenGood { settings.steadyOnlyStills = scanOptions.steadyOnlyStills }
         settings.videoFormat = status.detail
 
         let writer: CaptureWriter
         do {
             writer = try CaptureWriter(
                 root: CaptureLibrary.capturesRoot,
-                source: source,
+                source: .arkit,
                 label: label,
                 notes: notes.trimmingCharacters(in: .whitespacesAndNewlines),
                 paper: paper == "auto" ? nil : paper,
@@ -528,18 +463,13 @@ final class AppModel: ObservableObject {
         // A scan must end: by itself, by its time limit, or by the recorder's
         // own timeout. If none of these happens the button is given back and
         // the person is told, instead of a button that does nothing.
-        let longest = (mode == .arkit ? max(burstSeconds, scanOptions.endWhenGood ? scanOptions.maxSeconds : 0) : 10) + 30
+        let longest = max(burstSeconds, scanOptions.endWhenGood ? scanOptions.maxSeconds : 0) + 30
             + (scanOptions.sweep ? SweepRun.maxSeconds + 2 : 0)
         DispatchQueue.main.asyncAfter(deadline: .now() + longest) { [weak self] in
             self?.captureOverdue(generation)
         }
-        switch mode {
-        case .arkit:
-            arkit.captureBurst(writer: writer, duration: burstSeconds, stillsMode: stillsMode,
-                               scan: scanOptions, completion: completion)
-        case .avfoundation:
-            avf.capturePhotos(count: photoCount, writer: writer, completion: completion)
-        }
+        arkit.captureBurst(writer: writer, duration: burstSeconds, stillsMode: stillsMode,
+                           scan: scanOptions, completion: completion)
         return true
     }
 
@@ -1102,8 +1032,6 @@ final class AppModel: ObservableObject {
     // MARK: Recorder callbacks (main thread)
 
     private func receive(_ newStatus: LiveStatus) {
-        // A session that was just stopped may still report once or twice.
-        guard newStatus.source == mode.source else { return }
         status = newStatus
     }
 
@@ -1113,7 +1041,6 @@ final class AppModel: ObservableObject {
     }
 
     private func receiveScan(_ snapshot: ScanSnapshot) {
-        guard mode == .arkit else { return }
         // The sweep begins: a tap in the hand, as the arrow comes up.
         if snapshot.sweep != nil, scan.sweep == nil {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -1164,7 +1091,7 @@ final class AppModel: ObservableObject {
         let feedback = UINotificationFeedbackGenerator()
         // Scan mode: freeze on the last frame. Good: a tick while the page is
         // made. Out of time: what went wrong, with Retake and Keep.
-        if scanMode == .auto, mode == .arkit {
+        if scanMode == .auto {
             switch endedBy {
             case "good":
                 feedback.notificationOccurred(.success)
