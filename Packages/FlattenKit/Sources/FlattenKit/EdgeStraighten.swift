@@ -23,7 +23,8 @@ import Foundation
 //   · where anything but bare paper shows inside the trimmed edge within the shift's
 //     reach (table the trim left at a notch or a torn or curled bit, a shadow, print
 //     near the edge), that stretch of the side is not moved: moving it would spread
-//     the table or shadow along the side, or move the print.
+//     the table or shadow along the side, or move the print. A side with more than a
+//     few such stations is not moved at all, so that no side is bent at a hold.
 //
 // Nothing is cut and nothing is made up: the picture is resampled once, in the same
 // pass that squares it, reading each pixel from a little further in or out.
@@ -55,6 +56,8 @@ public struct EdgeStraightenOptions {
     public var tableLook = 0.012
     /// ... nor are this many stations either side of such a one.
     public var holdAround = 5
+    /// A side with more than this share of its stations held is not moved at all.
+    public var holdShare = 0.03
     public init() {}
 }
 
@@ -337,8 +340,12 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         // What the page looks like now is measured on every station; the move leaves the
         // held ones where they are.
         let seen = wander
-        for q in held { wander[q].depth = 0 }
         report.heldStations += held.count
+        // Moving part of a side and holding the rest bends it at each hold (on a
+        // receipt with rules printed to its edge the edge came out wavier): a side held
+        // at more than a few stations is left as it is.
+        if Double(held.count) > o.holdShare * Double(wander.count) { wander = wander.map { ($0.along, 0) } }
+        for q in held { wander[q].depth = 0 }
         let sq = seen.reduce(0) { $0 + $1.depth * $1.depth }
         let rms = (wander.reduce(0) { $0 + $1.depth * $1.depth } / Double(wander.count)).squareRoot()
         func still() { allBefore += sq; allAfter += sq; allCount += seen.count }
