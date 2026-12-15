@@ -1303,7 +1303,7 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
     // What other than paper the rim's cleaning left just inside the edge, before the
     // light is evened.
     if let so = straighten, let t = trim {
-        tableInside = notPaperInsideEdge(image, trim: t, look: so.tableLook * work.pixelsPerMeter,
+        tableInside = notPaperInsideEdge(image, trim: t, look: so.tableLook * work.pixelsPerMeter, rim: so.rim * work.pixelsPerMeter,
                                          pixelsPerMeter: work.pixelsPerMeter)
     }
     if let so = shading {

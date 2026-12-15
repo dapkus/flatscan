@@ -53,10 +53,14 @@ public struct EdgeStraightenOptions {
     /// trimmed edge, at two samples or more (meters; the most the edge moves, and a
     /// little more).
     public var tableLook = 0.003
+    /// ... except a band along the whole side this close to the edge (the paper's own
+    /// darker rim or its shadow), which moves with the edge as one, meters.
+    public var rim = 0.0015
     /// ... nor are this many stations either side of such a one.
     public var holdAround = 5
-    /// A side with more than this share of its stations held is not moved at all.
-    public var holdShare = 0.03
+    /// A side with more than this share of its stations held is not moved at all: too
+    /// little of its edge is left to say where it lies.
+    public var holdShare = 0.5
     public init() {}
 }
 
@@ -80,6 +84,11 @@ public struct EdgeStraightenReport: Codable, Equatable {
     /// Stations left where they were because something other than bare paper shows
     /// just inside the edge.
     public var heldStations = 0
+    /// Each side of the picture (top, right, bottom, left): how far its trimmed edge
+    /// strays from its own best straight line, at most, before the step and after, mm;
+    /// -1 where the side's edge was not measured.
+    public var sideStraightMM = [-1.0, -1.0, -1.0, -1.0]
+    public var sideStraightLeftMM = [-1.0, -1.0, -1.0, -1.0]
     public var why = ""
 }
 
@@ -229,11 +238,18 @@ func outlineRunsOffPhoto(_ image: RGB8Image, trim: PageTrim, background: (UInt8,
 /// fold, a torn or curled bit), a shadow, or print running to the edge. A sample is not
 /// paper when it is much darker than the side's paper, or much more coloured. Read on
 /// the working picture before its light is evened.
-func notPaperInsideEdge(_ image: RGB8Image, trim: PageTrim, look: Double, pixelsPerMeter ppm: Double) -> [[Bool]] {
+///
+/// A band that runs along the whole side within `rim` pixels of the edge (the paper's
+/// own darker rim, its shadow, a hair of table the trim kept all along) is not counted:
+/// it moves with the edge as one, so moving the side does not spread it. A band is a
+/// depth at which more than half the side's stations read other than paper.
+func notPaperInsideEdge(_ image: RGB8Image, trim: PageTrim, look: Double, rim: Double = 0,
+                        pixelsPerMeter ppm: Double) -> [[Bool]] {
     let step = max(0.5, 0.00025 * ppm)
+    let depths = Int((look / step).rounded(.down))
     return trim.sides.map { s in
         let n = s.offsets.count
-        guard n >= 8 else { return [Bool](repeating: false, count: n) }
+        guard n >= 8, depths >= 1 else { return [Bool](repeating: false, count: n) }
         func at(_ j: Int, _ v: Double) -> (Double, Double, Double)? {
             let u = Double(j) * s.spacing
             let x = Int((s.a.x + s.d.x * u + s.n.x * v).rounded()), y = Int((s.a.y + s.d.y * u + s.n.y * v).rounded())
@@ -253,21 +269,33 @@ func notPaperInsideEdge(_ image: RGB8Image, trim: PageTrim, look: Double, pixels
         guard lums.count >= 8 else { return [Bool](repeating: false, count: n) }
         lums.sort(); tints.sort()
         let paperL = lums[lums.count * 3 / 4], paperTint = tints[tints.count / 2]
-        var out = [Bool](repeating: false, count: n)
+        // Row k of `odd` is the sample (k + 1) steps in from the edge.
+        var odd = [[Bool]](repeating: [Bool](repeating: false, count: depths), count: n)
+        var perDepth = [Int](repeating: 0, count: depths)
         for j in 0..<n {
-            var hits = 0
-            var v = s.offsets[j] - step
-            while v >= s.offsets[j] - look {
-                if let c = at(j, v) {
-                    let l = c.0 + c.1 + c.2, tint = max(c.0, c.1, c.2) - min(c.0, c.1, c.2)
-                    if l < 0.8 * paperL || tint > paperTint + 30 { hits += 1 }
-                }
-                v -= step
+            for k in 0..<depths {
+                guard let c = at(j, s.offsets[j] - Double(k + 1) * step) else { continue }
+                let l = c.0 + c.1 + c.2, tint = max(c.0, c.1, c.2) - min(c.0, c.1, c.2)
+                if l < 0.8 * paperL || tint > paperTint + 30 { odd[j][k] = true; perDepth[k] += 1 }
             }
-            out[j] = hits >= 2
         }
-        return out
+        var band = [Bool](repeating: false, count: depths)
+        for k in 0..<depths where Double(k + 1) * step <= rim && 2 * perDepth[k] > n { band[k] = true }
+        return odd.map { row in (0..<depths).filter { row[$0] && !band[$0] }.count >= 2 }
     }
+}
+
+/// The farthest a side's trimmed edge (places along it and depths, pixels) lies from
+/// its own best straight line, mm.
+func straightnessMM(_ pts: [(along: Double, depth: Double)], pixelsPerMeter ppm: Double) -> Double {
+    guard pts.count >= 2, ppm > 0 else { return -1 }
+    let n = Double(pts.count)
+    let ma = pts.reduce(0) { $0 + $1.along } / n, md = pts.reduce(0) { $0 + $1.depth } / n
+    var saa = 0.0, sad = 0.0
+    for p in pts { saa += (p.along - ma) * (p.along - ma); sad += (p.along - ma) * (p.depth - md) }
+    let slope = saa > 0 ? sad / saa : 0
+    let worst = pts.reduce(0.0) { max($0, abs($1.depth - md - slope * ($1.along - ma))) }
+    return worst * 1000 / ppm
 }
 
 /// Works out the shifts that put each trimmed side on the picture's straight side.
@@ -296,7 +324,7 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
     }
     var before = 0.0, after = 0.0, count = 0, peak = 0.0
     var allBefore = 0.0, allAfter = 0.0, allCount = 0
-    var unseen = 0, kept = 0
+    var unseen = 0, kept = 0, heldSides = 0
     for (i, s) in trim.sides.enumerated() {
         let n = s.offsets.count
         guard n >= 12 else { unseen += 1; continue }
@@ -336,18 +364,37 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
             }
         }
         guard wander.count >= 8 else { unseen += 1; continue }
-        // What the page looks like now is measured on every station; the move leaves the
-        // held ones where they are.
+        // What the page looks like now is measured on every station.
         let seen = wander
         report.heldStations += held.count
-        // Moving part of a side and holding the rest bends it at each hold (on a
-        // receipt with rules printed to its edge the edge came out wavier): a side held
-        // at more than a few stations is left as it is.
-        if Double(held.count) > o.holdShare * Double(wander.count) { wander = wander.map { ($0.along, 0) } }
-        for q in held { wander[q].depth = 0 }
+        report.sideStraightMM[which] = straightnessMM(seen, pixelsPerMeter: ppm)
+        report.sideStraightLeftMM[which] = report.sideStraightMM[which]
+        // A held station says nothing about where the paper's edge lies: the side's
+        // shift is carried across it from the stations either side, so that what lies
+        // there moves with its neighbours as one. (Holding such a stretch still while the
+        // rest moved bent the side at each end of it.) A side mostly held is left alone.
+        let heldHere = Double(held.count) > o.holdShare * Double(wander.count)
+        if !held.isEmpty {
+            let drop = Set(held)
+            wander = wander.enumerated().filter { !drop.contains($0.offset) }.map { $0.element }
+        }
         let sq = seen.reduce(0) { $0 + $1.depth * $1.depth }
         let rms = (wander.reduce(0) { $0 + $1.depth * $1.depth } / Double(wander.count)).squareRoot()
+        if ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil {
+            let mm = 1000 / ppm
+            var holdRuns: [String] = []
+            var j0 = -1
+            for j in 0...n { let hj = j < n && hold[j]; if hj, j0 < 0 { j0 = j }; if !hj, j0 >= 0 { holdRuns.append("\(j0)-\(j - 1)"); j0 = -1 } }
+            let prof = stride(from: 0, to: seen.count, by: 4).map { String(format: "%.1f", seen[$0].depth * mm) }
+            FileHandle.standardError.write(("EDGE side \(i) which \(which) n \(n) found \(s.found) held \(held.count) rmsSeen \(String(format: "%.2f", (sq / Double(seen.count)).squareRoot() * mm)) holdRuns \(holdRuns.joined(separator: ",")) profile(mm,every4) \(prof.joined(separator: " "))\n").data(using: .utf8)!)
+        }
         func still() { allBefore += sq; allAfter += sq; allCount += seen.count }
+        if let path = ProcessInfo.processInfo.environment["FLATSCAN_EDGE_DUMP"] {
+            let line = "{\"which\":\(which),\"ppm\":\(ppm),\"along\":[\(seen.map { String(format: "%.1f", $0.along) }.joined(separator: ","))],\"depth\":[\(seen.map { String(format: "%.2f", $0.depth) }.joined(separator: ","))],\"held\":[\(held.map(String.init).joined(separator: ","))],\"left\":\(field.left),\"top\":\(field.top),\"right\":\(field.right),\"bottom\":\(field.bottom)}\n"
+            if let fh = FileHandle(forWritingAtPath: path) { fh.seekToEndOfFile(); fh.write(line.data(using: .utf8)!); fh.closeFile() }
+            else { FileManager.default.createFile(atPath: path, contents: line.data(using: .utf8)) }
+        }
+        if heldHere || wander.count < 8 { heldSides += 1; still(); continue }
         if rms < o.minWander * ppm { still(); continue }
         let table = makeEdgeShiftTable(wander: wander, length: across ? width : height, pixelsPerMeter: ppm, options: o)
         guard table.cols > 0 else { still(); continue }
@@ -360,6 +407,8 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         }
         allBefore += sq; allCount += seen.count
         for w in seen { let r = w.depth - table.shift(along: w.along, depth: 0); allAfter += r * r }
+        report.sideStraightLeftMM[which] = straightnessMM(seen.map { ($0.along, $0.depth - table.shift(along: $0.along, depth: 0)) },
+                                                          pixelsPerMeter: ppm)
         switch which {
         case 0: field.topTable = table
         case 1: field.rightTable = table
@@ -373,8 +422,8 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         report.outlineLeftMM = (allAfter / Double(allCount)).squareRoot() * 1000 / ppm
     }
     guard report.sides > 0, count > 0 else {
-        if kept > 0 || unseen > 0 {
-            report.why = "no side to move: \(unseen) not seen clearly, \(kept) with paper kept past it"
+        if kept > 0 || unseen > 0 || heldSides > 0 {
+            report.why = "no side to move: \(unseen) not seen clearly, \(kept) with paper kept past it, \(heldSides) with mostly table, shadow or print just inside it"
         } else {
             report.why = "the sides are straight already"
         }
