@@ -398,7 +398,9 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
         }
         for si in 0..<4 {
             let s = trim.sides[si]
-            let n = s.offsets.count
+            // From the edge as found: paper the straight pieces cut back is not overhang.
+            let edge = s.cornerOffsets
+            let n = edge.count
             guard n >= 8, s.n.x != 0 || s.n.y != 0 else { continue }
             func at(_ j: Int, _ v: Double) -> (Double, Double, Double)? {
                 var r = 0.0, g = 0.0, b = 0.0, m = 0.0
@@ -446,7 +448,7 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
             var ext = [Double?](repeating: nil, count: n)
             var cut = [Bool](repeating: false, count: n)
             for j in 0..<n {
-                let start = s.offsets[j]
+                let start = edge[j]
                 // The edge is the last sample that looks like paper. Print on it is let
                 // by (a few millimetres of dark), but a long stretch that is neither
                 // paper nor table ends the walk: something else lies there.
@@ -478,7 +480,7 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
             var smooth = [Double](repeating: 0, count: n)
             var any = false, cutCount = 0
             for j in 0..<n {
-                smooth[j] = s.offsets[j]
+                smooth[j] = edge[j]
                 var win: [Double] = []
                 let lo = max(0, j - half), hi = min(n - 1, j + half)
                 for q in lo...hi { if let e = ext[q] { win.append(e) } }
@@ -495,11 +497,11 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
                 any = false; cutCount = 0
                 var j = 0
                 while j < n {
-                    guard smooth[j] > s.offsets[j] else { j += 1; continue }
+                    guard smooth[j] > edge[j] else { j += 1; continue }
                     var e = j, most = 0.0
-                    while e < n, smooth[e] > s.offsets[e] { most = max(most, smooth[e] - s.offsets[e]); e += 1 }
+                    while e < n, smooth[e] > edge[e] { most = max(most, smooth[e] - edge[e]); e += 1 }
                     if most > big, j >= ends, e <= n - ends {
-                        for q in j..<e { smooth[q] = s.offsets[q] }
+                        for q in j..<e { smooth[q] = edge[q] }
                     } else {
                         any = true
                         for q in j..<e where cut[q] { cutCount += 1 }
