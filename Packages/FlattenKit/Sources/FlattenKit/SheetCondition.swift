@@ -643,11 +643,10 @@ private func label4(_ m: [Bool], _ w: Int, _ h: Int) -> ([Int], Int) {
         stack.append(start)
         while let i = stack.popLast() {
             let x = i % w, y = i / w
-            for (ok, j) in [(x > 0, i - 1), (x < w - 1, i + 1), (y > 0, i - w), (y < h - 1, i + w)]
-            where ok && m[j] && labels[j] == 0 {
-                labels[j] = count
-                stack.append(j)
-            }
+            if x > 0, m[i - 1], labels[i - 1] == 0 { labels[i - 1] = count; stack.append(i - 1) }
+            if x < w - 1, m[i + 1], labels[i + 1] == 0 { labels[i + 1] = count; stack.append(i + 1) }
+            if y > 0, m[i - w], labels[i - w] == 0 { labels[i - w] = count; stack.append(i - w) }
+            if y < h - 1, m[i + w], labels[i + w] == 0 { labels[i + w] = count; stack.append(i + w) }
         }
     }
     return (labels, count)
@@ -706,7 +705,9 @@ private func boxBlur(_ a: [Float], _ w: Int, _ h: Int, _ r: Int) -> [Float] {
             for k in -r...r { sum += src[base + reflect101(k, n) * step] }
             for i in 0..<n {
                 out[base + i * step] = sum * inv
-                sum += src[base + reflect101(i + r + 1, n) * step] - src[base + reflect101(i - r, n) * step]
+                let add = i + r + 1, drop = i - r
+                let a = add < n ? add : reflect101(add, n), d = drop >= 0 ? drop : reflect101(drop, n)
+                sum += src[base + a * step] - src[base + d * step]
             }
         }
         return out

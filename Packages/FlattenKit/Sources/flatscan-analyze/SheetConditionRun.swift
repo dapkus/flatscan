@@ -6,6 +6,7 @@ import FlattenKit
 // (repeated depth maps counted once) and the verdict (see SheetCondition.swift).
 //   --window <s>        seconds from the first frame (default 0.5)
 //   --each-frame        also print every frame's measures and time
+//   --half              measure on the preview halved (320 wide), as a cheaper app might
 //   --preview-dir <d>   where previews this platform cannot decode were converted
 //                       to PPM: <d>/<capture folder name>/<preview name>.ppm
 
@@ -22,7 +23,19 @@ private func grey(_ image: RGB8Image) -> SheetLuma {
     return SheetLuma(width: image.width, height: image.height, values: out)
 }
 
-func runSheetCondition(folders: [String], window: Double, perFrame: Bool, previewDir: String?) {
+private func halved(_ l: SheetLuma) -> SheetLuma {
+    let w = l.width / 2, h = l.height / 2
+    var v = [Float](repeating: 0, count: w * h)
+    for y in 0..<h {
+        for x in 0..<w {
+            let i = 2 * y * l.width + 2 * x
+            v[y * w + x] = (l.values[i] + l.values[i + 1] + l.values[i + l.width] + l.values[i + l.width + 1]) / 4
+        }
+    }
+    return SheetLuma(width: w, height: h, values: v)
+}
+
+func runSheetCondition(folders: [String], window: Double, perFrame: Bool, half: Bool, previewDir: String?) {
     print("capture\tframes\tshare\toff\trms1\tverdict\tms_per_frame")
     for path in folders {
         let folder = URL(fileURLWithPath: path)
@@ -48,7 +61,7 @@ func runSheetCondition(folders: [String], window: Double, perFrame: Bool, previe
                     .appendingPathComponent(stem + ".ppm"))
             }
             guard let image else { FileHandle.standardError.write(Data("\(name): cannot read \(preview)\n".utf8)); continue }
-            let luma = grey(image)
+            let luma = half ? halved(grey(image)) : grey(image)
             let d = SheetDepth(width: frame.depthWidth, height: frame.depthHeight, meters: depth,
                                confidence: capture.confidenceMap(frame), intrinsics: frame.intrinsics,
                                referenceWidth: frame.intrinsicsReferenceWidth,

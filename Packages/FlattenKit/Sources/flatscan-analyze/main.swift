@@ -105,7 +105,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--sheet-condition", "--each-frame", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -266,7 +266,7 @@ if let path = flags["--score-image"] {
 // Hidden: the sheet-condition measure over capture folders (SheetConditionRun.swift).
 if flags["--sheet-condition"] != nil {
     runSheetCondition(folders: positional, window: double("--window") ?? 0.5,
-                      perFrame: flags["--each-frame"] != nil, previewDir: flags["--preview-dir"])
+                      perFrame: flags["--each-frame"] != nil, half: flags["--half"] != nil, previewDir: flags["--preview-dir"])
     exit(0)
 }
 

@@ -128,6 +128,19 @@ final class SheetConditionTests: XCTestCase {
         }
     }
 
+    func testTimePerFrame() throws {
+        let (luma, _) = picture(turnDeg: 8, shade: .facets, seed: 7)
+        var small = [Float](repeating: 0, count: 320 * 240)
+        for y in 0..<240 { for x in 0..<320 { small[y * 320 + x] = luma.values[2 * y * 640 + 2 * x] } }
+        let d = depth(turnDeg: 8, relief: .flat)
+        for l in [luma, SheetLuma(width: 320, height: 240, values: small)] {
+            _ = SheetCondition.measure(luma: l, depth: d)
+            let start = Date()
+            for _ in 0..<5 { XCTAssertNotNil(SheetCondition.measure(luma: l, depth: d)) }
+            print("SheetCondition \(l.width)x\(l.height): \(String(format: "%.1f", -start.timeIntervalSinceNow * 200)) ms per frame")
+        }
+    }
+
     func testNoPageNoReading() {
         let blank = SheetLuma(width: W, height: H, values: [Float](repeating: 40, count: W * H))
         let d = SheetDepth(width: DW, height: DH, meters: [Float](repeating: 0, count: DW * DH), confidence: nil,
