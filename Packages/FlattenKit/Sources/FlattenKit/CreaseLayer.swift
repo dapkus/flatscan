@@ -178,7 +178,28 @@ extension SheetMesh {
     /// own shape says, by its height times the net's turn: as much as the cusp's own
     /// length. So the length is taken along the paper in space, from the crease outward
     /// on lines across it, less the net's own under it.
-    mutating func measureCreases() {
+    ///
+    /// With `keepMean`, the paper is also kept, on average over the sheet, at the net's
+    /// own distance from the camera. The net is depth's best lie: stiff, so it cuts
+    /// across a fold, but not on the whole nearer or further than the paper. A straight
+    /// thing's kink shows how paper stands off the net relative to the paper either
+    /// side, never the level; and paper laid only below the net at every fold would be
+    /// on average further away, and all of the page drawn that much larger (a percent
+    /// for 3 mm at arm's length). So what the cusps take below the net, the whole sheet
+    /// gets back above it, evenly.
+    ///
+    /// No strip of the picture is drawn more than `mostStretch` wider across a crease
+    /// than the net alone would draw it. A cusp's paper is spread along its flanks, a
+    /// few percent at most; paper measured into a narrow strip at the crease (where the
+    /// net turns under a tall cusp) would open a blank gap in the picture there, which
+    /// no photo showed. What is over the limit is not laid.
+    mutating func measureCreases(keepMean: Bool = false, netTurn: Double = 1, mostStretch: Double = .infinity) {
+        creaseLevel = 0
+        if keepMean, !creases.isEmpty {
+            var sum = 0.0
+            for j in 0..<ny { for i in 0..<nx { sum += creaseLift(net: s0 + Double(i) * spacing, t0 + Double(j) * spacing) } }
+            creaseLevel = -sum / Double(nx * ny)
+        }
         for n in creases.indices {
             var c = creases[n]
             c.arc = []; c.arcCols = 0
@@ -191,15 +212,21 @@ extension SheetMesh {
             var more = [Double](repeating: 0, count: cols - 1)
             for r in 0..<rows {
                 let v = c.lo + Double(r) * dv
-                var lastNet = Vec3(0, 0, 0), lastPaper = Vec3(0, 0, 0)
+                var lastNet = Vec3(0, 0, 0), lastPaper = Vec3(0, 0, 0), lastLift = 0.0
                 for i in 0..<cols {
                     let x = Double(i - left) * step
                     let s = c.sp + x * c.alongT + v * c.alongS, t = c.tp - x * c.alongS + v * c.alongT
                     let on = netPointTurned(s, t)
                     let e = c.lift(x: x, v: v)
                     let paper = e == 0 ? on : on + netNormalTurned(s, t) * e
-                    if i > 0 { more[i - 1] = (paper - lastPaper).length - (on - lastNet).length }
-                    lastNet = on; lastPaper = paper
+                    if i > 0 {
+                        // `netTurn` is the share taken of what the net's own bend under
+                        // the cusp adds or takes away; the rest is the cusp on a flat net.
+                        let lies = (paper - lastPaper).length - (on - lastNet).length
+                        let flat = (step * step + (e - lastLift) * (e - lastLift)).squareRoot() - step
+                        more[i - 1] = max(-mostStretch * step, min(mostStretch * step, netTurn * lies + (1 - netTurn) * flat))
+                    }
+                    lastNet = on; lastPaper = paper; lastLift = e
                 }
                 var sum = 0.0
                 for i in left..<(cols - 1) { sum += more[i]; table[r * cols + i + 1] = sum }
@@ -243,7 +270,7 @@ extension SheetMesh {
 
     /// The creases' height off the net at a place on the net.
     @inline(__always) func creaseLift(net sp: Double, _ tp: Double) -> Double {
-        var e = 0.0
+        var e = creaseLevel
         for c in creases { let f = c.frame(sp, tp); e += c.lift(x: f.x, v: f.v) }
         return e
     }
@@ -341,17 +368,29 @@ struct CuspSearch {
 /// Is this fit of the kinks a cusp to be believed? The flat page's guard: a page with no
 /// crease has straight sides, and whatever is read into their wobble fails one of these.
 func cuspBelieved(_ f: KinkFit, family fam: CuspFamily, least: Double, gain: Double, print: Bool = true, options o: CreaseWitnessOptions) -> Bool {
+    cuspDoubt(f, family: fam, least: least, gain: gain, print: print, options: o) == nil
+}
+
+/// Why a fit of the kinks is not believed to be a cusp; nil when it is.
+func cuspDoubt(_ f: KinkFit, family fam: CuspFamily, least: Double, gain: Double, print: Bool = true, options o: CreaseWitnessOptions) -> String? {
     let a = f.heightAt(t: fam.tLo), b = f.heightAt(t: fam.tHi)
-    guard f.gain >= gain, a * b > 0, max(abs(a), abs(b)) >= least else { return false }
-    guard f.heightSigma > 0, abs(f.height) >= o.cuspZ * f.heightSigma else { return false }
+    guard f.gain >= gain else { return String(format: "explains %.0f%% of the bend", f.gain * 100) }
+    guard !print || 1 - (1 - f.gain) >= f.bowGain + o.overBow else { return String(format: "an even bow explains as much (%.0f%% to its %.0f%%)", f.bowGain * 100, f.gain * 100) }
+    guard a * b > 0 else { return "up at one end and down at the other" }
+    guard max(abs(a), abs(b)) >= least else { return String(format: "only %.1f mm", max(abs(a), abs(b)) * 1000) }
+    guard f.heightSigma > 0, abs(f.height) >= o.cuspZ * f.heightSigma else { return String(format: "%.1f times its uncertainty", abs(f.height) / max(1e-9, f.heightSigma)) }
     // Both of the paper's sides, each alone, the same way up.
     let sides = f.each.filter { fam.sides.contains($0.guide) }
-    guard sides.count >= 2 else { return false }
-    for q in sides where !(q.height * f.height > 0 && abs(q.height) >= o.cuspEachSide * abs(f.height)) { return false }
+    guard sides.count >= 2 else { return "fewer than two sides read" }
+    for q in sides where !(q.height * f.height > 0 && abs(q.height) >= o.cuspEachSide * abs(f.height)) {
+        return String(format: "a side alone shows %+.1f mm of %+.1f", q.height * 1000, f.height * 1000)
+    }
     // And something printed between them: the sides alone curl and lift at a page's edge
     // with no crease there at all.
-    guard !print || f.each.contains(where: { !fam.sides.contains($0.guide) && $0.height * f.height > 0 && abs($0.height) >= o.cuspEachSide * abs(f.height) }) else { return false }
-    return true
+    guard !print || f.each.contains(where: { !fam.sides.contains($0.guide) && $0.height * f.height > 0 && abs($0.height) >= o.cuspEachSide * abs(f.height) }) else {
+        return "no print between the sides shows it (" + f.each.filter { !fam.sides.contains($0.guide) }.map { String(format: "%+.1f", $0.height * 1000) }.joined(separator: ", ") + ")"
+    }
+    return nil
 }
 
 /// Looks over the whole sheet for creases that stand off the net as cusps: places where
@@ -368,14 +407,46 @@ func findCusps(mesh: SheetMesh, bounds: FlatBounds, guides: [MeshGuide], options
         opt.evenHeight = max(o.evenHeight, 1.0)
         // Each place in turn, alone, in a window about it.
         var found: [KinkFit] = []
+        var held = false
         var look = opt
         look.band = o.cuspEvery / 2 + 0.003
         var c = fam.lo + 0.03
         while c <= fam.hi - 0.03 {
             defer { c += o.cuspEvery }
             let w = min(o.window, c - fam.lo - 0.004, fam.hi - c - 0.004)
-            guard w >= 0.025, let f = fitKinks(samples: fam.samples, near: [c], lo: c - w, hi: c + w, options: look)[0] else { continue }
-            guard cuspBelieved(f, family: fam, least: o.cuspMinHeight, gain: o.kinkGain, options: o) else { continue }
+            guard w >= 0.025, let f = fitKinks(samples: fam.samples, near: [c], lo: c - w, hi: c + w, options: look)[0] else {
+                if o.explain { out.log.append(String(format: "creases: (looked %@ at %.0f mm: nothing to read)", acrossS ? "along the long side" : "along the short side", (c - fam.lo) * 1000)) }
+                continue
+            }
+            let doubt = cuspDoubt(f, family: fam, least: o.cuspMinHeight, gain: o.kinkGain, options: o)
+            if o.explain {
+                out.log.append(String(format: "creases: (looked %@ at %.0f mm: best at %.1f mm, %.1f°, %+.1f mm, reach %.0f/%.0f shape %d, gain %.0f%%, z %.1f; each %@: %@)",
+                                      acrossS ? "along the long side" : "along the short side", (c - fam.lo) * 1000, (f.at - fam.lo) * 1000, atan(f.tilt) * 180 / Double.pi, f.height * 1000,
+                                      f.reach * 1000, (f.reachHi ?? f.reach) * 1000, f.power, f.gain * 100, abs(f.height) / max(1e-9, f.heightSigma),
+                                      String(format: "(bow %.0f%%) ", f.bowGain * 100) + f.each.map { String(format: "%@%+.1f", fam.sides.contains($0.guide) ? "s" : "p", $0.height * 1000) }.joined(separator: " "), doubt ?? "believed"))
+            }
+            guard doubt == nil else { continue }
+            // A line well off square needs agreeing evidence: print kinked with the
+            // sides, and the two sides alike. Without it, it is fitted held near square.
+            if abs(f.tilt) > o.squareTilt {
+                let sides = f.each.filter { fam.sides.contains($0.guide) }.map { abs($0.height) }
+                let alike = (sides.min() ?? 0) >= o.skewSides * (sides.max() ?? 1)
+                let printed = f.each.contains { !fam.sides.contains($0.guide) && $0.height * f.height > 0 && abs($0.height) >= o.cuspEachSide * abs(f.height) }
+                if !(alike && printed) {
+                    var heldLook = look
+                    heldLook.tiltMost = o.squareTilt; heldLook.tiltStep = o.squareTilt / 2
+                    let g = fitKinks(samples: fam.samples, near: [c], lo: c - w, hi: c + w, options: heldLook)[0]
+                    let why = g.map { cuspDoubt($0, family: fam, least: o.cuspMinHeight, gain: o.kinkGain, options: o) } ?? "nothing to read"
+                    if o.explain {
+                        out.log.append(String(format: "creases: (the line at %.0f mm is %.1f° off square on %@: held to %.1f°, %@)", (f.at - fam.lo) * 1000, atan(f.tilt) * 180 / Double.pi,
+                                              printed ? "sides that differ" : "the sides alone", atan(o.squareTilt) * 180 / Double.pi, why ?? "still believed"))
+                    }
+                    guard let g = g, why == nil else { continue }
+                    held = true
+                    found.append(g)
+                    continue
+                }
+            }
             found.append(f)
         }
         // One for each place: the strongest first, and none within 25 mm of one kept.
@@ -392,6 +463,7 @@ func findCusps(mesh: SheetMesh, bounds: FlatBounds, guides: [MeshGuide], options
         var near = kept.map(place)
         var fine = opt
         fine.band = 0.005
+        if held { fine.tiltMost = o.squareTilt; fine.tiltStep = o.squareTilt / 2 }
         var ways = kept.map { $0.height }
         for round in 0..<4 {
             var dropped = Set<Int>()
@@ -401,7 +473,14 @@ func findCusps(mesh: SheetMesh, bounds: FlatBounds, guides: [MeshGuide], options
             for (n, f) in all.enumerated() {
                 // The same way up as when it was looked at alone, and not on the last slant tried.
                 if let f = f, cuspBelieved(f, family: fam, least: o.cuspMinHeight, gain: o.kinkGain, print: false, options: o),
-                   f.height * ways[n] > 0, abs(f.tilt) < opt.tiltMost - 1e-9 { good.append(f) } else { dropped.insert(n) }
+                   f.height * ways[n] > 0, held || abs(f.tilt) < opt.tiltMost - 1e-9 { good.append(f) } else {
+                    dropped.insert(n)
+                    if o.explain {
+                        out.log.append("creases: (all together, round \(round), the one near " + String(format: "%.0f mm", (near[n] - fam.lo) * 1000) + " is dropped: "
+                                       + (f.map { g in cuspDoubt(g, family: fam, least: o.cuspMinHeight, gain: o.kinkGain, print: false, options: o)
+                                           ?? (g.height * ways[n] > 0 ? String(format: "on the last slant tried (%.1f°)", atan(g.tilt) * 180 / Double.pi) : "the other way up") } ?? "nothing to read") + ")")
+                    }
+                }
             }
             ways = ways.enumerated().filter { !dropped.contains($0.offset) }.map { $0.element }
             fits = good
@@ -421,9 +500,26 @@ func findCusps(mesh: SheetMesh, bounds: FlatBounds, guides: [MeshGuide], options
                 samples[i].s = s
             }
         }
+        // With no photos to measure them, the cusps take the shape real folds have on a
+        // net (see `CreaseWitnessOptions.kinkShapePrior`), and their heights are solved
+        // again in that shape.
+        let most = o.kinkShapePrior ? min(o.mostHeight, o.mostKinkHeight) : o.mostHeight
+        if o.kinkShapePrior, !fits.isEmpty {
+            for _ in 0..<3 {
+                let places = fits.map { $0.at + $0.tilt * (mid - $0.tMid) }
+                let lo = max(fam.lo, (places.min() ?? fam.lo) - 2.2 * o.window), hi = min(fam.hi, (places.max() ?? fam.hi) + 2.2 * o.window)
+                let shape = fits.map { f -> (reach: Double, reachHi: Double?, power: Int)? in
+                    let r = max(o.reachLeast, min(o.reachMost, o.reachPerHeight * min(most, abs(f.height))))
+                    return (r, r, 1)
+                }
+                let again = fitKinks(samples: samples, near: places, lo: lo, hi: hi, fixed: fits.map { Optional(($0.at, $0.tilt)) }, shape: shape, options: fine)
+                guard again.allSatisfy({ $0 != nil }) else { break }
+                for n in fits.indices where again[n]!.height * fits[n].height > 0 { fits[n] = again[n]! }
+            }
+        }
         for (n, f) in fits.enumerated() {
             let at = f.at + f.tilt * (mid - f.tMid)
-            let a = max(-o.mostHeight, min(o.mostHeight, f.heightAt(t: fam.tLo))), b = max(-o.mostHeight, min(o.mostHeight, f.heightAt(t: fam.tHi)))
+            let a = max(-most, min(most, f.heightAt(t: fam.tLo))), b = max(-most, min(most, f.heightAt(t: fam.tHi)))
             let half = max(1e-6, 0.5 * (fam.tHi - fam.tLo))
             // The line: through (at, mid), slanting `tilt` across for each meter along.
             let len = (1 + f.tilt * f.tilt).squareRoot()
@@ -443,7 +539,8 @@ func findCusps(mesh: SheetMesh, bounds: FlatBounds, guides: [MeshGuide], options
             out.log.append(String(format: "creases: the paper's sides%@ are kinked on a line %.1f mm along the page's %@ side, %.1f° from square to it, as over paper that stands %.1f to %.1f mm %@ the net, bent over %.0f and %.0f mm either side (shape %d; %.0f%% of their bend, %.0f times its uncertainty; %d of %d): depth does not show it; it is laid over the net as a cusp, which holds %.1f mm more paper than the net under it",
                                   f.guides > 2 ? " and print" : "", (at - fam.lo) * 1000, acrossS ? "long" : "short", atan(f.tilt) * 180 / Double.pi,
                                   abs(a) * 1000, abs(b) * 1000, f.height > 0 ? "above" : "below", f.reach * 1000, (f.reachHi ?? f.reach) * 1000, f.power, f.gain * 100,
-                                  abs(f.height) / max(1e-9, f.heightSigma), n + 1, fits.count, crease.extra(v: 0) * 1000))
+                                  abs(f.height) / max(1e-9, f.heightSigma), n + 1, fits.count, crease.extra(v: 0) * 1000)
+                           + "; each alone: " + f.each.map { String(format: "%@%.1f", fam.sides.contains($0.guide) ? "side " : "print ", $0.height * 1000) }.joined(separator: ", "))
         }
     }
     return out
@@ -485,7 +582,8 @@ func refineCusps(mesh: inout SheetMesh, bounds: FlatBounds, guides: [MeshGuide],
             // No more than half again, and never through nothing to the other way up.
             var more = max(-0.5 * abs(c.height), min(0.5 * abs(c.height), f.height))
             if (c.height + more) * c.height <= 0 { more = -0.5 * c.height }
-            mesh.creases[j].height = max(-o.mostHeight, min(o.mostHeight, c.height + more))
+            let most = o.kinkShapePrior ? min(o.mostHeight, o.mostKinkHeight) : o.mostHeight
+            mesh.creases[j].height = max(-most, min(most, c.height + more))
             log.append(String(format: "creases: at a second look the straight things show %.1f mm %@ at the cusp %.0f mm along: it now stands %.1f mm, and holds %.1f mm more paper than the net",
                               abs(more) * 1000, more * c.height > 0 ? "more" : "less", (near[n] - fam.lo) * 1000,
                               abs(mesh.creases[j].height) * 1000, mesh.creases[j].extra(v: 0) * 1000))

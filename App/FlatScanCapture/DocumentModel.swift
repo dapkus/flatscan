@@ -40,6 +40,9 @@ struct DocumentPage: Codable, Identifiable, Equatable {
     /// verdict stands in).
     var mark: String? = nil
     var markReason: String? = nil
+    /// The page's own look ("clean", "greyscale", "blackAndWhite", "original"),
+    /// or nil to take the document's. See PageLooks.swift.
+    var look: String? = nil
 
     /// The mark to show, and why.
     var flag: (level: PageFlag, reason: String) {
@@ -84,6 +87,8 @@ struct ScanDocument: Codable, Identifiable, Equatable {
     var nameIsDefault: Bool = true
     var created: Date
     var pages: [DocumentPage] = []
+    /// The look every page takes unless it has its own; nil is Original.
+    var look: String? = nil
 
     /// Pages still being flattened.
     var waitingPages: Int { pages.filter { $0.state == .waiting }.count }

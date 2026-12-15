@@ -68,10 +68,6 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         the broad part is the side's wander about its own best line
       --edge-no-print-check
                         do not hold the straightening to the print along the sides
-      --crease-shadows  with --lean or --score-image (then with --out): even the light on a
-                        crumpled page, following the paper only through gradual changes, so
-                        that blocks of grey print keep their tone (an experiment: see
-                        CreaseShadows.swift)
       --paper NAME      with --mesh: the paper is letter, a4 or legal; its sides are held
                         that shape apart
       --score-target    with --lean (implied): the capture is of the printed dot target
@@ -126,7 +122,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--crease-shadows", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--edge-broad-about-line", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--edge-broad-about-line", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -258,16 +254,6 @@ if let path = flags["--score-image"] {
     guard let image = ImageFiles.load(URL(fileURLWithPath: path)) else { fail("cannot read \(path)") }
     do {
         let out = flags["--out"].map { URL(fileURLWithPath: $0) }
-        if flags["--crease-shadows"] != nil {
-            var evened = image
-            let report = evenCreaseShadows(&evened, pixelsPerMeter: dpi / 0.0254)
-            print(report.plainWords)
-            if let o = out {
-                try FileManager.default.createDirectory(at: o, withIntermediateDirectories: true)
-                try ImageFiles.save(evened, to: o.appendingPathComponent("crease-shadows." + ImageFiles.outputExtension))
-            }
-            exit(0)
-        }
         if flags["--wrinkles"] != nil {
             if let wr = wrinkleSignal(image, mmPerPixel: 25.4 / dpi) {
                 let bend = wr.printBendMM.map { ", print bend \($0) mm RMS, \(wr.printMedianBendMM ?? 0) median, \(wr.linesMeasured ?? 0) lines" } ?? ", print not measured"
@@ -371,6 +357,19 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "each": fo.mesh.crease.cuspEachSide = v
                 case "cuspmin": fo.mesh.crease.cuspMinHeight = v / 1000
                 case "every": fo.mesh.crease.cuspEvery = v / 1000
+                case "explain": fo.mesh.crease.explain = v != 0
+                case "mean": fo.mesh.crease.keepMean = v != 0
+                case "turn": fo.mesh.crease.netTurn = v
+                case "judge": fo.mesh.crease.printJudges = v != 0
+                case "stretch": fo.mesh.crease.mostStretch = v
+                case "square": fo.mesh.crease.squareTilt = v
+                case "bow": fo.mesh.crease.overBow = v
+                case "prior": fo.mesh.crease.kinkShapePrior = v != 0
+                case "perheight": fo.mesh.crease.reachPerHeight = v
+                case "mostkink": fo.mesh.crease.mostKinkHeight = v / 1000
+                case "photos": fo.mesh.crease.heightsFromPhotos = v != 0
+                case "pz": fo.mesh.crease.cuspParallaxZ = v
+                case "pleast": fo.mesh.crease.cuspParallaxLeast = v / 1000
                 default: fail("--crease-opt: unknown \(kv[0])")
                 }
             }
@@ -394,10 +393,11 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if let v = double("--edge-broad-smooth") { fo.edgeStraighten.broadSmooth = max(0, v) / 1000 }
         if flags["--edge-broad-about-line"] != nil { fo.edgeStraighten.broadAboutLine = true }
         if flags["--edge-no-print-check"] != nil { fo.edgeStraighten.printCheck = false }
-        if flags["--crease-shadows"] != nil { fo.creaseShadows.enabled = true }
         var extraStills: [ExtraStill] = []
-        if flags["--parallax"] != nil {
-            fo.parallax.enabled = true
+        if flags["--parallax"] != nil { fo.parallax.enabled = true }
+        // The other photos: for parallax relief, and with the crease layer on for the
+        // height of creases (which needs them further apart).
+        if fo.parallax.enabled || (fo.sheetMesh && fo.mesh.crease.enabled && fo.mesh.crease.layer && fo.mesh.crease.heightsFromPhotos) {
             for other in capture.manifest.stills where other.index != index {
                 if let im = ImageFiles.load(folder.appendingPathComponent(other.imageFile)) {
                     extraStills.append(ExtraStill(record: other, image: im))
@@ -566,7 +566,6 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 print("  wrinkles: too little blank paper to tell")
             }
         }
-        if let e = s.creaseShadows { print("  \(e.plainWords)") }
         if let e = t.edges { print(String(format: "  of which edge finding: %.3f", e)) }
         for w in s.warnings { print("  warning: \(w)") }
         for n in s.notes { print("  note: \(n)") }

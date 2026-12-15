@@ -199,7 +199,7 @@ Behind a switch, and off:
 | Start by itself | App switch | Off unless switched on |
 
 Tried and removed or being removed from the code: fine light evening
-(`EvenLight`), crease shadows (`CreaseShadows`) and creases by light
+(`EvenLight`), crease shadows (`CreaseShadows`, removed 2026-12-15) and creases by light
 (`CreaseLight`). See HISTORY.md.
 
 ## Open problems and next steps
