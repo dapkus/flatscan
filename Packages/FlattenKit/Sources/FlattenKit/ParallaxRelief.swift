@@ -85,14 +85,17 @@ public struct ParallaxOptions {
     /// and by this share more (of its length, either way), or the relief is refused: a
     /// fold fit that turns the page several millimetres wider went astray, not the paper.
     public var outlineSlack = 0.005
-    /// No strip of the page, one cell wide, may be drawn longer than depth's surface draws
+    /// No strip of the page, `stripWidth` wide, may be drawn longer than depth's surface draws
     /// it by more than this share; the heights about it are scaled down (0: no limit, the
     /// default). See `measuredStripStretch`.
     public var maxStripStretch = 0.0
+    /// The width of those strips, metres (rounded to whole cells).
+    public var stripWidth = 0.01
     /// The same where the photos run because they can measure. On a sweep the relief stepped
-    /// a few millimetres between neighbouring cells at a fold and drew a line of text there
-    /// a third taller.
-    public var measuredStripStretch = 0.1
+    /// a few millimetres at a fold and drew a line of text there a third taller (a 10 mm strip
+    /// 21% longer); crumpled sweeps whose placement the relief improves stay under 8%, though
+    /// one other reaches 17%, and is held to this.
+    public var measuredStripStretch = 0.12
     /// Relief never makes the paper shorter: a refit whose unrolled sheet shrinks by more
     /// than this share is refused too.
     public var shrinkSlack = 0.0025
@@ -144,7 +147,7 @@ public struct ParallaxReport: Codable, Equatable {
     public var lengthGainPercent: [Double]?
     /// What the heights were scaled by to keep within `maxLengthGain` (1: not at all).
     public var heightScale: Double?
-    /// How much longer the relief draws the worst strip of the page, one cell wide, than
+    /// How much longer the relief draws the worst strip of the page, `stripWidth` wide, than
     /// depth's surface does, percent (after `maxStripStretch`).
     public var stripStretchPercent: Double?
     public var seconds: Double
@@ -975,18 +978,19 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
     // relief's paper is spread over centimetres; a correction that steps a few
     // millimetres between neighbouring cells draws the print over the step taller, which
     // no photo showed (on a sweep it drew one line of text a third taller). Where a
-    // strip, one cell wide, would come out more than `maxStripStretch` longer, the
+    // strip, `stripWidth` wide, would come out more than `maxStripStretch` longer, the
     // heights about it are scaled down until it does not.
+    let span = max(1, Int((opt.stripWidth / cell).rounded())), wide = Double(span) * cell
     func stripStretch(_ c: Int, _ cc: Int) -> Double {
         let dz0 = zd.v[cc] - zd.v[c], dz1 = dz0 + (delta.v[cc] - delta.v[c])
-        return (cell * cell + dz1 * dz1).squareRoot() / (cell * cell + dz0 * dz0).squareRoot() - 1
+        return (wide * wide + dz1 * dz1).squareRoot() / (wide * wide + dz0 * dz0).squareRoot() - 1
     }
     func worstStrip() -> (Double, Int) {
         var worst = 0.0, at = 0
         for j in 0..<ny {
             for i in 0..<nx {
                 let c = j * nx + i
-                for cc in [i + 1 < nx ? c + 1 : -1, j + 1 < ny ? c + nx : -1] where cc >= 0 {
+                for cc in [i + span < nx ? c + span : -1, j + span < ny ? c + span * nx : -1] where cc >= 0 {
                     let e = stripStretch(c, cc)
                     if e > worst { worst = e; at = c }
                 }
@@ -1011,14 +1015,14 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
             for j in 0..<ny {
                 for i in 0..<nx {
                     let c = j * nx + i
-                    for cc in [i + 1 < nx ? c + 1 : -1, j + 1 < ny ? c + nx : -1] where cc >= 0 {
+                    for cc in [i + span < nx ? c + span : -1, j + span < ny ? c + span * nx : -1] where cc >= 0 {
                         guard stripStretch(c, cc) > most else { continue }
                         // The largest k for which this strip, at k times its heights, is within.
                         var lo = 0.0, hi = 1.0
                         for _ in 0..<16 {
                             let mid = (lo + hi) / 2
                             let dz0 = zd.v[cc] - zd.v[c], dz1 = dz0 + mid * (delta.v[cc] - delta.v[c])
-                            let e = (cell * cell + dz1 * dz1).squareRoot() / (cell * cell + dz0 * dz0).squareRoot() - 1
+                            let e = (wide * wide + dz1 * dz1).squareRoot() / (wide * wide + dz0 * dz0).squareRoot() - 1
                             if e > most { hi = mid } else { lo = mid }
                         }
                         allow[c] = min(allow[c], share[c] * lo); allow[cc] = min(allow[cc], share[cc] * lo)

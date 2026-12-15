@@ -51,7 +51,7 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --parallax        with --lean, best with --mesh: a prototype; use the capture's other
                         photos to find the fine relief depth blurs away (a book's gutter, a
                         sharp crease) from how the print shifts between them. Needs the
-                        phone to have moved 6 mm or more. (--parallax-opt floor=MM, default 1.5: drop corrections smaller; length=PCT: most the relief may lengthen the surface (default 0, no limit); strip=SHARE: most the relief may lengthen any strip one cell wide (default 0, no limit; 0.1 with --photo-relief); detail=MM, default
+                        phone to have moved 6 mm or more. (--parallax-opt floor=MM, default 1.5: drop corrections smaller; length=PCT: most the relief may lengthen the surface (default 0, no limit); strip=SHARE: most the relief may lengthen any strip (default 0, no limit; 0.12 with --photo-relief); stripwidth=MM, default 10; detail=MM, default
                         40: keep only relief finer than this; --parallax-dump FILE)
       --photo-relief    with --lean: when the capture's other photos can measure the paper's
                         height (two or more, the farthest 12 mm or more away), run --parallax and, with --mesh,
@@ -439,6 +439,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "only": fo.parallax.only = Int(v)
                 case "length": fo.parallax.maxLengthGain = v
                 case "strip": fo.parallax.maxStripStretch = v; fo.parallax.measuredStripStretch = v
+                case "stripwidth": fo.parallax.stripWidth = v / 1000
                 case "floor": fo.parallax.floor = v / 1000
                 case "tilt": fo.parallax.keepTilt = v != 0
                 case "shift": fo.parallax.poseShift = v / 1000
