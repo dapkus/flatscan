@@ -55,11 +55,12 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         flattened page finely (shadows, wrinkle shading) and set its white
                         point; print is scaled with the paper under it, never clipped away
       --straighten-edges  with --lean: move each trimmed side onto a straight line (see
-                        EdgeStraighten.swift; off by default)
+                        EdgeStraighten.swift; on by default)
+      --no-straighten-edges  with --lean: leave the trimmed sides as found
       --trim-straight   with --lean: lay the trimmed edge on straight pieces (TrimOptions.straighten)
       --no-seams        with --lean: do not even the light across fold seams (SeamLight.swift)
-      --edge-measure    with --lean: report how far the trimmed sides wander from straight
-                        (the edge straightening's plan, with nothing moved)
+      --edge-measure    with --no-straighten-edges: still report how far the trimmed sides
+                        wander from straight (the straightening's plan, nothing moved)
       --crease-shadows  with --lean or --score-image (then with --out): even the light on a
                         crumpled page, following the paper only through gradual changes, so
                         that blocks of grey print keep their tone (an experiment: see
@@ -120,7 +121,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--crease-shadows", "--straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--crease-shadows", "--straighten-edges", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -362,7 +363,8 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--straighten-edges"] != nil { fo.straightenEdges = true }
         if flags["--trim-straight"] != nil { fo.trim.straighten = true }
         if flags["--no-seams"] != nil { fo.shading.evenSeams = false }
-        if flags["--edge-measure"] != nil, flags["--straighten-edges"] == nil {
+        if flags["--no-straighten-edges"] != nil { fo.straightenEdges = false }
+        if flags["--edge-measure"] != nil, !fo.straightenEdges {
             // Measure the sides' wander only: the plan is made, nothing is moved.
             fo.straightenEdges = true
             fo.edgeStraighten.maxMove = 0

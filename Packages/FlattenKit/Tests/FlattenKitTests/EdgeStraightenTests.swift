@@ -57,8 +57,8 @@ final class EdgeStraightenTests: XCTestCase {
         return n
     }
 
-    func testItIsOffUnlessAskedFor() {
-        XCTAssertFalse(FlattenOptions().straightenEdges)
+    func testItIsOnByDefaultAndCanBeTurnedOff() {
+        XCTAssertTrue(FlattenOptions().straightenEdges)
         let (_, done) = finish(wavyPage(), straighten: nil)
         XCTAssertNil(done.straightened)
         XCTAssertNotNil(done.squared)
@@ -208,6 +208,7 @@ final class EdgeStraightenTests: XCTestCase {
         var options = FlattenOptions()
         options.dpi = 100
         options.polishLines = false
+        options.straightenEdges = false
         let maps = cap.depthMaps
         let off = try flattenCapture(manifest: cap.manifest, still: try XCTUnwrap(cap.still), stillIndex: 0,
                                      options: options, depth: { maps[$0.index] })

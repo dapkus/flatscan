@@ -80,10 +80,10 @@ public struct FlattenOptions {
     public var squarePage = true
     /// Move the trimmed edge of each side onto the picture's straight side, by a shift
     /// that fades out 12 mm into the page (see EdgeStraighten.swift). Only when the
-    /// page is squared. Off: on fourteen flattened pages a prototype made every whole
-    /// page's outline straighter and left print and reading as they were, but this
-    /// version has not yet been run on real captures.
-    public var straightenEdges = false
+    /// page is squared. On: over the 52 dev captures it made the outline straighter on
+    /// every page it ran on (see docs/PLAN.md, edges, 2026-12-15), and no group's
+    /// placement or reading changed beyond noise.
+    public var straightenEdges = true
     public var edgeStraighten = EdgeStraightenOptions()
     public var shading = ShadingOptions()
     /// Straighten what wobble is left in the flattened picture by the print's own long
