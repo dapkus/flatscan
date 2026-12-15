@@ -294,6 +294,10 @@ public struct CaptureManifest: Codable, Equatable {
     /// What the person capturing said the paper is ("Letter", "A4", …, "other"). The
     /// truth to check the measured size against. Nil when they did not say.
     public var paper: String? = nil
+    /// The guided sweep, when the capture asked for one: a few photos from places
+    /// well apart on the page's plane, for reading height by parallax. Nil in older
+    /// captures and when none was asked for. Nothing in the flattening reads it yet.
+    public var sweep: CaptureSweep? = nil
 
     public init(formatVersion: Int = 1, source: String, label: String, notes: String = "",
                 createdAt: String, deviceModel: String, systemVersion: String,
@@ -309,7 +313,7 @@ public struct CaptureManifest: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case formatVersion, source, label, notes, createdAt, deviceModel, systemVersion, depthFrames, stills
-        case settings, warnings, stats, depthEncoding, paper
+        case settings, warnings, stats, depthEncoding, paper, sweep
     }
 
     public init(from decoder: Decoder) throws {
@@ -328,6 +332,7 @@ public struct CaptureManifest: Codable, Equatable {
         warnings = ((try? c.decodeIfPresent([String].self, forKey: .warnings)) ?? nil) ?? []
         stats = (try? c.decodeIfPresent(CaptureStats.self, forKey: .stats)) ?? nil
         paper = (try? c.decodeIfPresent(String.self, forKey: .paper)) ?? nil
+        sweep = (try? c.decodeIfPresent(CaptureSweep.self, forKey: .sweep)) ?? nil
         // Not an extra: a wrong guess here would misread every depth file, so a name
         // this reader does not know is an error.
         if let name = try c.decodeIfPresent(String.self, forKey: .depthEncoding) {
@@ -357,6 +362,7 @@ public struct CaptureManifest: Codable, Equatable {
         if !warnings.isEmpty { try c.encode(warnings, forKey: .warnings) }
         try c.encodeIfPresent(stats, forKey: .stats)
         try c.encodeIfPresent(paper, forKey: .paper)
+        try c.encodeIfPresent(sweep, forKey: .sweep)
     }
 
     public static func decode(from data: Data) throws -> CaptureManifest {
@@ -370,6 +376,20 @@ public struct CaptureManifest: Codable, Equatable {
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try enc.encode(self)
     }
+}
+
+/// The capture's `sweep` block (see docs/CAPTURE_FORMAT.md). Only the core is read.
+public struct CaptureSweep: Codable, Equatable {
+    public var asked: Bool
+    public var baselineMM: Double
+    /// Unit vector in page coordinates (x along the long side); nil if it never began.
+    public var direction: [Double]?
+    public var stillCount: Int
+    public var reached: Bool
+    public var reason: String?
+    public var anchorStillIndex: Int?
+    public var stillIndices: [Int]?
+    public var endedBy: String?
 }
 
 /// A capture folder on disk.
