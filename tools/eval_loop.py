@@ -46,7 +46,10 @@ A_CORNERS = 432
 V2_DAY = "20261214"
 V2_WINDOWS = [("flat", "141400", "141700"), ("across", "142100", "142800"),
               ("lengthwise", "142900", "143100"), ("thirds", "143400", "143900"),
-              ("crumpled", "144700", "145000"), ("folded", "155200", "155400")]
+              ("crumpled", "144700", "145000"), ("folded", "155200", "155400"),
+              # Build 50 sweep scans (Manual, "move a little to the side"): B and C interleaved in
+              # time, so these two windows also name their sheet.
+              ("thirds-sweep", "232500", "233600", "B"), ("crumpled-sweep", "232500", "233600", "C")]
 # Real mail, by the last six digits of the case name. These have reference transcripts.
 MAIL = {
     "mail-flat": "083115 083127 083143 083404 154558 154622 094301 201103 201151 201227 201356 201413 154406 154514",
@@ -55,7 +58,7 @@ MAIL = {
     "receipts": "083208 084030",
     "handwriting": "121717 121740",
 }
-GROUPS = [g for g, _, _ in V2_WINDOWS] + list(MAIL)
+GROUPS = [w[0] for w in V2_WINDOWS] + list(MAIL)
 QUICK = "141413 142125 142630 143058 143550 144735 144808 083115 083612 084054".split()
 
 # name, unit, lower is better, floor below which a change is "no change"
@@ -97,7 +100,8 @@ def manifest(captures):
         sheet = cells[cols.index("Sheet")][:1]
         if not m or sheet not in "ABCD" or not sheet:
             continue
-        group = next((g for g, a, b in V2_WINDOWS if a <= m.group(2) <= b), None)
+        group = next((g for g, a, b, *only in V2_WINDOWS
+                      if a <= m.group(2) <= b and (not only or sheet == only[0])), None)
         if group:
             cases[m.group(1)] = {"sheet": sheet, "group": group,
                                  "heldout": "yes" in cells[cols.index("Held out")].lower()}

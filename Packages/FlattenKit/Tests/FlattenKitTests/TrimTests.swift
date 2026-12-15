@@ -95,8 +95,10 @@ final class TrimTests: XCTestCase {
         }
         let quad = [Vec2(Double(box.0), Double(box.1)), Vec2(Double(box.2), Double(box.1)),
                     Vec2(Double(box.2), Double(box.3)), Vec2(Double(box.0), Double(box.3))]
+        var corners: [[Vec2]] = []
         func topSpread(_ o: TrimOptions) throws -> (spread: Double, markKept: Bool) {
             let trim = try XCTUnwrap(findPageTrim(im, page: quad, pixelsPerMeter: ppm, options: o))
+            corners.append(try XCTUnwrap(trim.fittedQuad()))
             let top = trim.sides[0]
             // Stations away from the corners and from the inked bump.
             var vals: [Double] = []
@@ -114,6 +116,12 @@ final class TrimTests: XCTestCase {
         XCTAssertGreaterThan(wavy.spread, 0.7, "the test edge does not wander")
         XCTAssertLessThan(straight.spread, 0.3)
         XCTAssertTrue(straight.markKept, "the mark on the bump was cut")
+        // The pieces decide what is painted, not where the page is: its corners, and so
+        // the squaring of the picture and every printed point, stay where they were.
+        for (a, b) in zip(corners[0], corners[1]) {
+            XCTAssertEqual(a.x, b.x, accuracy: 1e-9)
+            XCTAssertEqual(a.y, b.y, accuracy: 1e-9)
+        }
     }
 
     func testPrintThatRunsToTheEdgeIsKept() throws {
