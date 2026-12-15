@@ -38,7 +38,7 @@ public struct CreaseWitnessOptions {
     /// Straight things are read this far either side of the crease, meters.
     public var window = 0.055
     /// The reaches tried for the flanks, meters: how far from the crease the paper is bent.
-    public var reaches: [Double] = [0.008, 0.012, 0.018, 0.027, 0.04]
+    public var reaches: [Double] = [0.008, 0.012, 0.018, 0.027, 0.04, 0.055]
     /// A crease that stands off the net by less than this is left alone, meters.
     public var minHeight = 0.0012
     /// No crease is believed to stand off the net by more, meters.
@@ -161,36 +161,38 @@ struct KinkFit {
     }
 }
 
-/// Fits a crease with bent flanks to the bend of the straight things near `near`.
-/// `lo`…`hi` is as far as they may be read (not past the next crease). With `fixed`, the
-/// place and slant are those given and only height and reach are solved.
-func fitKink(samples all: [KinkSample], near: Double, lo: Double, hi: Double,
-             fixed: (at: Double, tilt: Double)? = nil, options o: CreaseWitnessOptions) -> KinkFit? {
-    let w0 = min(o.window, near - lo, hi - near)
-    guard w0 >= 0.02 else { return nil }
-    // The points in reach, by line; a line must run well to both sides.
+/// Fits creases with bent flanks to the bend of the straight things that cross them,
+/// all the creases at once: each straight thing keeps one straight line of its own from
+/// end to end of the sheet (`lo`…`hi`), and what it is off that line by is laid to the
+/// creases' shapes. `near` is where depth put each crease. With `fixed[j]` set, that
+/// crease's place and slant are those given and only its height and reach are solved.
+/// One result for each crease; nil where the things in reach say nothing.
+func fitKinks(samples all: [KinkSample], near: [Double], lo: Double, hi: Double,
+              fixed: [(at: Double, tilt: Double)?] = [], options o: CreaseWitnessOptions) -> [KinkFit?] {
+    let J = near.count
+    var none = [KinkFit?](repeating: nil, count: J)
+    guard J >= 1, let first = near.min(), let last = near.max() else { return none }
+    // The lines that run well past every crease.
     var byGuide: [Int: [KinkSample]] = [:]
-    for q in all where abs(q.s - near) <= w0 && abs(q.lever) >= o.minLever { byGuide[q.guide, default: []].append(q) }
+    for q in all where q.s >= lo && q.s <= hi && abs(q.lever) >= o.minLever { byGuide[q.guide, default: []].append(q) }
     var pts: [KinkSample] = []
     var groups: [(lo: Int, hi: Int)] = []
     var tLo = Double.infinity, tHi = -Double.infinity
     for (_, g) in byGuide.sorted(by: { $0.key < $1.key }) {
-        let left = g.filter { $0.s < near - 0.004 }.count, right = g.filter { $0.s > near + 0.004 }.count
-        guard left >= 4, right >= 4,
-              let a = g.map({ $0.s }).min(), let b = g.map({ $0.s }).max(), near - a >= 0.6 * w0, b - near >= 0.6 * w0 else { continue }
+        guard g.count >= 12, let a = g.map({ $0.s }).min(), let b = g.map({ $0.s }).max(),
+              first - a >= 0.02, b - last >= 0.02 else { continue }
         groups.append((pts.count, pts.count + g.count))
         pts += g
         for q in g { tLo = min(tLo, q.t); tHi = max(tHi, q.t) }
     }
-    guard groups.count >= 2, pts.count >= 20 else { return nil }
-    let tMid = 0.5 * (tLo + tHi), tHalf = max(0.5 * (tHi - tLo), 1e-6)
     // The lines must stand apart along the crease: one line, or several side by side,
     // cannot tell a crease from a nick or a curl at one edge.
-    let spread = tHi - tLo >= 0.04
-    guard spread else { return nil }
+    guard groups.count >= 2, pts.count >= 24, tHi - tLo >= 0.04 else { return none }
+    let tMid = 0.5 * (tLo + tHi), tHalf = max(0.5 * (tHi - tLo), 1e-6)
     let n = pts.count
     let w = pts.map { 1 / ($0.sigma * $0.sigma) }
-    let u = pts.map { $0.s - near }
+    let sMid = 0.5 * (lo + hi)
+    let u = pts.map { $0.s - sMid }
     let tau = pts.map { ($0.t - tMid) / tHalf }
 
     /// Takes each line's own straight (a level and a slope) out of `v`.
@@ -208,73 +210,125 @@ func fitKink(samples all: [KinkSample], near: Double, lo: Double, hi: Double,
     straighten(&r)
     var sse0 = 0.0
     for i in 0..<n { sse0 += w[i] * r[i] * r[i] }
-    guard sse0 > 0 else { return nil }
+    guard sse0 > 0 else { return none }
 
-    struct Trial { var sse: Double; var a0: Double; var a1: Double }
-    var c0 = [Double](repeating: 0, count: n), c1 = c0
-    func trial(at: Double, tilt: Double, reach: Double, power: Int) -> Trial? {
+    struct Shape { var at: Double; var tilt: Double; var reach: Double; var power: Int }
+    // Each crease's two columns (its height, and the change of height along it).
+    var cols = [[Double]](repeating: [Double](repeating: 0, count: n), count: 2 * J)
+    func build(_ j: Int, _ sh: Shape) -> Bool {
         var any = 0
         for i in 0..<n {
-            let k = -pts[i].lever * creaseShape(pts[i].s - at - tilt * (pts[i].t - tMid), reach: reach, power: power)
-            c0[i] = k; c1[i] = k * tau[i]
+            let k = -pts[i].lever * creaseShape(pts[i].s - sh.at - sh.tilt * (pts[i].t - tMid), reach: sh.reach, power: sh.power)
+            cols[2 * j][i] = k; cols[2 * j + 1][i] = k * tau[i]
             if k != 0 { any += 1 }
         }
-        guard any >= 8 else { return nil }
-        straighten(&c0); straighten(&c1)
-        var m00 = 0.0, m01 = 0.0, m11 = 0.0, b0 = 0.0, b1 = 0.0
-        for i in 0..<n {
-            m00 += w[i] * c0[i] * c0[i]; m01 += w[i] * c0[i] * c1[i]; m11 += w[i] * c1[i] * c1[i]
-            b0 += w[i] * c0[i] * r[i]; b1 += w[i] * c1[i] * r[i]
-        }
-        guard m00 > 0 else { return nil }
-        // The change of height along the crease is held gently to none.
-        m11 += 0.05 * m00
-        let det = m00 * m11 - m01 * m01
-        guard det > 1e-12 * m00 * m11 else { return nil }
-        let a0 = (b0 * m11 - b1 * m01) / det, a1 = (b1 * m00 - b0 * m01) / det
-        var sse = 0.0
-        for i in 0..<n { let e = r[i] - a0 * c0[i] - a1 * c1[i]; sse += w[i] * e * e }
-        return Trial(sse: sse, a0: a0, a1: a1)
+        guard any >= 8 else { return false }
+        straighten(&cols[2 * j]); straighten(&cols[2 * j + 1])
+        return true
     }
-
-    let reaches = o.reaches.filter { $0 <= w0 / 1.25 }
-    guard !reaches.isEmpty else { return nil }
-    let band = min(o.band, w0 - 0.012)
-    guard band > 0 || fixed != nil else { return nil }
-    let places: [Double], tilts: [Double]
-    if let f = fixed {
-        places = [f.at]; tilts = [f.tilt]
-    } else {
-        let steps = Int((band / 0.0005).rounded(.down))
-        places = (-steps...steps).map { near + Double($0) * 0.0005 }
-        tilts = [-0.04, -0.025, -0.012, 0, 0.012, 0.025, 0.04]
-    }
-    var best: (t: Trial, at: Double, tilt: Double, reach: Double, power: Int)?
-    var bestAtPlace = [Double](repeating: .infinity, count: places.count)
-    for (pi, at) in places.enumerated() {
-        for tilt in tilts {
-            for reach in reaches {
-                for power in 1...3 {
-                    guard let t = trial(at: at, tilt: tilt, reach: reach, power: power) else { continue }
-                    bestAtPlace[pi] = min(bestAtPlace[pi], t.sse)
-                    if best == nil || t.sse < best!.t.sse { best = (t, at, tilt, reach, power) }
-                }
+    // Normal equations over the columns in `use`; rebuilt for crease `j` only when it changes.
+    var gram = [Double](repeating: 0, count: 4 * J * J), rhs = [Double](repeating: 0, count: 2 * J)
+    func refresh(_ j: Int) {
+        for a in [2 * j, 2 * j + 1] {
+            var b = 0.0
+            for i in 0..<n { b += w[i] * cols[a][i] * r[i] }
+            rhs[a] = b
+            for c in 0..<(2 * J) {
+                var s = 0.0
+                for i in 0..<n { s += w[i] * cols[a][i] * cols[c][i] }
+                gram[a * 2 * J + c] = s; gram[c * 2 * J + a] = s
             }
         }
     }
-    guard let b = best else { return nil }
-    // How well the place is known: how far it can move before the misfit grows by what
-    // four of the points' own noise would add.
-    let dof = Double(max(1, n - 2 * groups.count - 4))
-    let limit = b.t.sse * (1 + 4 / dof)
-    var sigma = 0.0005
-    if fixed == nil {
-        var far = 0.0
-        for (pi, at) in places.enumerated() where bestAtPlace[pi] <= limit { far = max(far, abs(at - b.at)) }
-        sigma = max(0.0005, far / 2)
+    func solve(without skip: Int? = nil) -> (sse: Double, theta: [Double])? {
+        let use = (0..<(2 * J)).filter { $0 / 2 != skip }
+        let m = use.count
+        guard m > 0 else { return (sse0, []) }
+        var a = [Double](repeating: 0, count: m * m), b = [Double](repeating: 0, count: m)
+        for (p, cp) in use.enumerated() {
+            b[p] = rhs[cp]
+            for (q, cq) in use.enumerated() { a[p * m + q] = gram[cp * 2 * J + cq] }
+            // The change of height along a crease is held gently to none; a whisker
+            // keeps a crease with nothing in reach from making the system singular.
+            if cp % 2 == 1 { a[p * m + p] += 0.05 * gram[(cp - 1) * 2 * J + cp - 1] }
+            a[p * m + p] += 1e-9 * sse0 + 1e-30
+        }
+        guard let th = solveLinearSystem(a, b, n: m) else { return nil }
+        // sse = sse0 − 2 θ·b + θᵀGθ, with the plain gram (no ridge).
+        var fit = 0.0, quad = 0.0
+        for (p, cp) in use.enumerated() {
+            fit += th[p] * rhs[cp]
+            for (q, cq) in use.enumerated() { quad += th[p] * gram[cp * 2 * J + cq] * th[q] }
+        }
+        var theta = [Double](repeating: 0, count: 2 * J)
+        for (p, cp) in use.enumerated() { theta[cp] = th[p] }
+        return (max(0, sse0 - 2 * fit + quad), theta)
     }
-    return KinkFit(at: b.at, tilt: b.tilt, reach: b.reach, power: b.power, height: b.t.a0, slope: b.t.a1,
-                   tMid: tMid, tHalf: tHalf, gain: 1 - b.t.sse / sse0, sigma: sigma, points: n, guides: groups.count)
+
+    var shapes: [Shape] = []
+    for j in 0..<J {
+        let f = j < fixed.count ? fixed[j] : nil
+        shapes.append(Shape(at: f?.at ?? near[j], tilt: f?.tilt ?? 0, reach: 0.027, power: 1))
+        _ = build(j, shapes[j]); refresh(j)
+    }
+    var perPlace = [[(at: Double, sse: Double)]](repeating: [], count: J)
+    for sweep in 0..<2 {
+        for j in 0..<J {
+            let f = j < fixed.count ? fixed[j] : nil
+            // No further than the next crease, or the sheet's end.
+            var room = min(near[j] - lo, hi - near[j])
+            for k in 0..<J where k != j { room = min(room, abs(near[k] - near[j]) * 0.9) }
+            let reaches = o.reaches.filter { $0 <= room }
+            guard !reaches.isEmpty else { continue }
+            func search(places: [Double], tilts: [Double], powers: [Int], record: Bool) {
+                var best = shapes[j]
+                var bestSse = Double.infinity
+                if build(j, best) { refresh(j); bestSse = solve()?.sse ?? .infinity }
+                for at in places {
+                    var here = Double.infinity
+                    for tilt in tilts { for reach in reaches { for power in powers {
+                        let sh = Shape(at: at, tilt: tilt, reach: reach, power: power)
+                        guard build(j, sh) else { continue }
+                        refresh(j)
+                        guard let s = solve() else { continue }
+                        here = min(here, s.sse)
+                        if s.sse < bestSse { bestSse = s.sse; best = sh }
+                    } } }
+                    if record, here.isFinite { perPlace[j].append((at, here)) }
+                }
+                shapes[j] = best
+                _ = build(j, best); refresh(j)
+            }
+            if let f = f {
+                search(places: [f.at], tilts: [f.tilt], powers: [1, 2, 3], record: false)
+            } else {
+                let steps = Int((o.band / 0.001).rounded(.down))
+                if sweep == 1 { perPlace[j] = [] }
+                search(places: (-steps...steps).map { near[j] + Double($0) * 0.001 }, tilts: [-0.09, -0.06, -0.03, 0, 0.03, 0.06, 0.09], powers: [1, 2], record: true)
+                let at = shapes[j].at, tilt = shapes[j].tilt
+                search(places: (-4...4).map { at + Double($0) * 0.00025 }, tilts: [tilt - 0.015, tilt, tilt + 0.015], powers: [1, 2, 3], record: false)
+            }
+        }
+    }
+    guard let full = solve() else { return none }
+    let dof = Double(max(1, n - 2 * groups.count - 4 * J))
+    for j in 0..<J {
+        guard let less = solve(without: j), less.sse > 0 else { continue }
+        var sigma = 0.0005
+        if !(j < fixed.count && fixed[j] != nil) {
+            let limit = full.sse * (1 + 4 / dof)
+            var far = 0.0
+            let least = perPlace[j].map { $0.sse }.min() ?? full.sse
+            for q in perPlace[j] where q.sse - least <= limit - full.sse { far = max(far, abs(q.at - shapes[j].at)) }
+            sigma = max(0.0005, far / 2)
+        }
+        var mine = 0
+        for i in 0..<n where abs(pts[i].s - shapes[j].at) <= shapes[j].reach { mine += 1 }
+        none[j] = KinkFit(at: shapes[j].at, tilt: shapes[j].tilt, reach: shapes[j].reach, power: shapes[j].power,
+                          height: full.theta[2 * j], slope: full.theta[2 * j + 1], tMid: tMid, tHalf: tHalf,
+                          gain: 1 - full.sse / less.sse, sigma: sigma, points: mine, guides: groups.count)
+    }
+    return none
 }
 
 // MARK: - The photo across a crease
@@ -311,60 +365,92 @@ private func madSigmaOf(_ v: [Double], about m: Double) -> Double {
     1.4826 * medianOf(v.map { abs($0 - m) })
 }
 
-/// The change in the bare paper's brightness across the line, if there is one.
-func shadeWitness(_ strip: CreaseStrip, options o: CreaseWitnessOptions) -> PhotoVote? {
+/// The change in the bare paper's brightness across the line, if there is one. `tilt`
+/// is the line's slant (ds/dt); the place is where it crosses the strip's middle row.
+func shadeWitness(_ strip: CreaseStrip, options o: CreaseWitnessOptions) -> (vote: PhotoVote, tilt: Double)? {
     let nx = strip.nx, ny = strip.ny
-    guard nx >= 40, ny >= 20 else { return nil }
-    // Bare paper in each column: the brightness three quarters of its rows are under.
-    var paper = [Double](repeating: .nan, count: nx)
+    let bands = 6, rowsPer = ny / bands
+    guard nx >= 40, rowsPer >= 4 else { return nil }
+    // Bare paper in each column of each band of rows: the brightness three quarters of
+    // its rows are under.
+    var paper = [[Double]](repeating: [Double](repeating: .nan, count: nx), count: bands)
     var col: [Float] = []
-    for x in 0..<nx {
-        col.removeAll(keepingCapacity: true)
-        for y in 0..<ny { let v = strip.lum[y * nx + x]; if v >= 0 { col.append(v) } }
-        guard col.count >= max(10, ny / 2) else { continue }
-        col.sort()
-        paper[x] = log(max(8, Double(col[col.count * 3 / 4])))
+    for b in 0..<bands {
+        for x in 0..<nx {
+            col.removeAll(keepingCapacity: true)
+            for y in (b * rowsPer)..<((b + 1) * rowsPer) { let v = strip.lum[y * nx + x]; if v >= 0 { col.append(v) } }
+            guard col.count >= max(3, rowsPer / 2) else { continue }
+            col.sort()
+            paper[b][x] = log(max(8, Double(col[col.count * 3 / 4])))
+        }
     }
     let near = max(1, Int((0.001 / strip.ds).rounded())), far = max(near + 2, Int((0.007 / strip.ds).rounded()))
     guard nx > 2 * far + 10 else { return nil }
-    var prefix = [Double](repeating: 0, count: nx + 1), count = [Int](repeating: 0, count: nx + 1)
-    for x in 0..<nx { prefix[x + 1] = prefix[x] + (paper[x].isNaN ? 0 : paper[x]); count[x + 1] = count[x] + (paper[x].isNaN ? 0 : 1) }
-    func mean(_ a: Int, _ b: Int) -> Double? { count[b] - count[a] >= (b - a) * 3 / 4 ? (prefix[b] - prefix[a]) / Double(count[b] - count[a]) : nil }
-    var step = [Double](repeating: .nan, count: nx)
-    var seen: [Double] = []
-    for x in far..<(nx - far) {
-        guard let l = mean(x - far, x - near), let r = mean(x + near + 1, x + far + 1) else { continue }
-        step[x] = r - l; seen.append(step[x])
+    let tMidRow = Double(ny) / 2
+    var best: (vote: PhotoVote, tilt: Double)?
+    for tiltStep in -8...8 {
+        let tilt = Double(tiltStep) * 0.0125
+        // The bands laid over one another along the slant.
+        var prefix = [Double](repeating: 0, count: nx + 1), count = [Int](repeating: 0, count: nx + 1)
+        for x in 0..<nx {
+            var sum = 0.0, cnt = 0
+            for b in 0..<bands {
+                let tRow = (Double(b) + 0.5) * Double(rowsPer) - tMidRow
+                let xs = x + Int((tilt * tRow * strip.dt / strip.ds).rounded())
+                guard xs >= 0, xs < nx, !paper[b][xs].isNaN else { continue }
+                sum += paper[b][xs]; cnt += 1
+            }
+            let ok = cnt >= bands - 1
+            prefix[x + 1] = prefix[x] + (ok ? sum / Double(cnt) : 0); count[x + 1] = count[x] + (ok ? 1 : 0)
+        }
+        func mean(_ a: Int, _ b: Int) -> Double? { count[b] - count[a] >= (b - a) * 3 / 4 ? (prefix[b] - prefix[a]) / Double(count[b] - count[a]) : nil }
+        var step = [Double](repeating: .nan, count: nx)
+        var seen: [Double] = []
+        for x in far..<(nx - far) {
+            guard let l = mean(x - far, x - near), let r = mean(x + near + 1, x + far + 1) else { continue }
+            step[x] = r - l; seen.append(step[x])
+        }
+        guard seen.count >= 20 else { continue }
+        // A slow change of light across the band is not a step.
+        let base = medianOf(seen)
+        let noise = max(0.002, madSigmaOf(seen, about: base))
+        var top = -1
+        for x in far..<(nx - far) where !step[x].isNaN {
+            if top < 0 || abs(step[x] - base) > abs(step[top] - base) { top = x }
+        }
+        guard top >= 0 else { continue }
+        let size = abs(step[top] - base)
+        guard size >= o.shadeStep, size >= o.shadeZ * noise else { continue }
+        // A step holds its height over the width of the windows; a dark column (a rule, a
+        // column of print) rises and falls again within them.
+        let sign = step[top] - base > 0 ? 1.0 : -1.0
+        var held = 0, asked = 0
+        let x0 = max(far, top - far + near), x1 = min(nx - far - 1, top + far - near)
+        guard x0 <= x1 else { continue }
+        for x in x0...x1 where !step[x].isNaN {
+            asked += 1
+            if sign * (step[x] - base) > 0 { held += 1 }
+        }
+        guard asked > 0, held * 10 >= asked * 9 else { continue }
+        // The step itself: where the paper's brightness changes fastest near there. The
+        // slant that makes it sharpest is the line's.
+        let h = max(1, Int((0.0006 / strip.ds).rounded()))
+        var at = Double(top), steepest = 0.0
+        let y0 = max(h, top - far / 2), y1 = min(nx - h - 1, top + far / 2)
+        guard y0 <= y1 else { continue }
+        for x in y0...y1 {
+            guard let l = mean(x - h, x), let r = mean(x + 1, x + h + 1) else { continue }
+            let g = sign * (r - l)
+            if g > steepest { steepest = g; at = Double(x) }
+        }
+        if best == nil || steepest > best!.vote.sigma {
+            // (sigma carries the steepness until the best is chosen)
+            best = (PhotoVote(at: strip.s(at), sigma: steepest, strength: size), tilt)
+        }
     }
-    guard seen.count >= 20 else { return nil }
-    // A slow change of light across the band is not a step.
-    let base = medianOf(seen)
-    let noise = max(0.002, madSigmaOf(seen, about: base))
-    var top = -1
-    for x in far..<(nx - far) where !step[x].isNaN {
-        if top < 0 || abs(step[x] - base) > abs(step[top] - base) { top = x }
-    }
-    guard top >= 0 else { return nil }
-    let size = abs(step[top] - base)
-    guard size >= o.shadeStep, size >= o.shadeZ * noise else { return nil }
-    // A step holds its height over the width of the windows; a dark column (a rule, a
-    // column of print) rises and falls again within them.
-    let sign = step[top] - base > 0 ? 1.0 : -1.0
-    var held = 0, asked = 0
-    for x in max(far, top - far + near)...min(nx - far - 1, top + far - near) where !step[x].isNaN {
-        asked += 1
-        if sign * (step[x] - base) > 0 { held += 1 }
-    }
-    guard asked > 0, held * 10 >= asked * 9 else { return nil }
-    // The step itself: where the paper's brightness changes fastest near there.
-    let h = max(1, Int((0.0006 / strip.ds).rounded()))
-    var at = Double(top), steepest = 0.0
-    for x in max(h, top - far / 2)...min(nx - h - 1, top + far / 2) {
-        guard let l = mean(x - h, x), let r = mean(x + 1, x + h + 1) else { continue }
-        let g = sign * (r - l)
-        if g > steepest { steepest = g; at = Double(x) }
-    }
-    return PhotoVote(at: strip.s(at), sigma: 0.001, strength: size)
+    guard var b = best else { return nil }
+    b.vote.sigma = 0.001
+    return b
 }
 
 /// The crease's own thin line, if the photo shows one. `tilt` is its slant (ds/dt).
@@ -406,7 +492,7 @@ func lineWitness(_ strip: CreaseStrip, options o: CreaseWitnessOptions) -> (vote
     // another at each slant and the tallest peak is taken.
     let tMidRow = Double(ny) / 2
     var best: (z: Double, x: Int, tilt: Double)?
-    for tiltStep in -4...4 {
+    for tiltStep in -12...12 {
         let tilt = Double(tiltStep) * 0.008
         for field in [bright, dark] {
             var sum = [Double](repeating: 0, count: nx), cnt = [Int](repeating: 0, count: nx)
@@ -666,6 +752,13 @@ func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: 
         bins[Int((f.s / 0.001).rounded(.down)), default: []].append(f.height)
     }
     let order = creaseS.indices.sorted { creaseS[$0] < creaseS[$1] }
+    if let path = ProcessInfo.processInfo.environment["FLATSCAN_CREASE_DUMP"], !heightsOnly {
+        var text = "creases " + creaseS.map { String($0) }.joined(separator: " ") + "\nbounds \(sLo) \(sHi) \(tLo) \(tHi)\n"
+        for q in samples { text += "k \(q.guide) \(guides[q.guide].kind == .side ? 1 : 0) \(q.s) \(q.t) \(q.off) \(q.lever) \(q.sigma)\n" }
+        for (b, v) in bins.sorted(by: { $0.key < $1.key }) { let m = v.sorted()[v.count / 2]; text += "d \(b) \(m) \(v.count)\n" }
+        try? text.write(toFile: path, atomically: true, encoding: .utf8)
+    }
+    let kinks = fitKinks(samples: samples, near: creaseS, lo: sLo, hi: sHi, options: o)
     for (rank, j) in order.enumerated() {
         let c = creaseS[j]
         let lo = rank == 0 ? sLo : 0.5 * (creaseS[order[rank - 1]] + c)
@@ -682,13 +775,14 @@ func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: 
             let a = f.heightAt(t: tLo), b = f.heightAt(t: tHi)
             return f.gain >= gain && a * b > 0 && max(abs(a), abs(b)) >= o.minHeight
         }
-        var kink = fitKink(samples: samples, near: c, lo: lo, hi: hi, options: o)
+        var kink = kinks[j]
+        var photoTilt: Double?
         if let f = kink, believed(f, gain: o.kinkGain) { vote("kink", f.at, max(f.sigma, 0.001), f.gain) } else { kink = nil }
         // The photo: shading and the crease's own line.
         if !heightsOnly, let img = still,
            let strip = creaseStrip(mesh: mesh, page: page, at: c, still: img, intrinsics: k, worldToCamera: w2c, options: o) {
-            if let v = shadeWitness(strip, options: o), abs(v.at - c) <= o.band { vote("shade", v.at, v.sigma, v.strength) }
-            if let v = lineWitness(strip, options: o), abs(v.vote.at - c) <= o.band { vote("line", v.vote.at, v.vote.sigma, v.vote.strength) }
+            if let v = shadeWitness(strip, options: o), abs(v.vote.at - c) <= o.band { vote("shade", v.vote.at, v.vote.sigma, v.vote.strength); photoTilt = v.tilt }
+            if let v = lineWitness(strip, options: o), abs(v.vote.at - c) <= o.band { vote("line", v.vote.at, v.vote.sigma, v.vote.strength); photoTilt = v.tilt }
         }
         // Parallax: the ridge of the relief the photos gave, if they gave one.
         if !heightsOnly, let rel = relief {
@@ -736,9 +830,14 @@ func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: 
         if !verdict.by.isEmpty {
             if let f = kink, verdict.by.contains("kink"), abs(f.at - verdict.at) <= 0.001 {
                 fit = f
-            } else if let f = fitKink(samples: samples, near: c, lo: lo, hi: hi, fixed: (verdict.at, kink?.tilt ?? 0), options: o),
-                      believed(f, gain: 0.8 * o.kinkGain) {
-                fit = f
+            } else {
+                // The place as settled; the other creases where their own kinks put them.
+                var fixed: [(at: Double, tilt: Double)?] = kinks.map { $0.map { ($0.at, $0.tilt) } }
+                fixed[j] = (verdict.at, kink?.tilt ?? photoTilt ?? 0)
+                if let f = fitKinks(samples: samples, near: creaseS, lo: sLo, hi: sHi, fixed: fixed, options: o)[j],
+                   believed(f, gain: 0.8 * o.kinkGain) {
+                    fit = f
+                }
             }
         }
         if let f = fit {
