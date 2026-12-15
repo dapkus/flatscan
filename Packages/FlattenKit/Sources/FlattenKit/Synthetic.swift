@@ -271,6 +271,12 @@ public struct SyntheticConfig {
     /// many pixels (then rescale to `noiseSigma`), mimicking a depth map upsampled from
     /// a sparse dot pattern.
     public var noiseCorrelationRadius = 0
+    /// 0 = the depth map is as sharp as the paper. Larger values smooth each depth map
+    /// over about this many pixels before the noise goes on (a box blur of this radius,
+    /// twice), as the sensor does when it fills a map in from a few hundred true dots:
+    /// a sharp crease comes out rounded. Only the sheet's own pixels are smoothed, with
+    /// each other; where paper meets table is another matter.
+    public var depthSmoothingRadius = 0
     /// Depth error that is the same in every frame: offset plus a part proportional to
     /// distance from 0.35 m.
     public var biasOffset = 0.0
@@ -618,6 +624,22 @@ public func makeSyntheticCapture(_ cfg: SyntheticConfig) -> SyntheticCapture {
             let seen = renderSurface(f, cameraToWorld: truePose, intrinsics: kd, width: cfg.depthWidth, height: cfg.depthHeight)
             for j in 0..<n where seen.z[j] > 0 { depth[j] = seen.z[j] }
         }
+        if cfg.depthSmoothingRadius > 0, pageShown {
+            // Which pixels show the sheet: with a table behind it, depth alone cannot say.
+            var onSheet = [Bool](repeating: false, count: n)
+            if let f = cfg.surface {
+                let seen = renderSurface(f, cameraToWorld: truePose, intrinsics: kd, width: cfg.depthWidth, height: cfg.depthHeight)
+                for j in 0..<n { onSheet[j] = seen.z[j] > 0 }
+            } else if backgroundDistance != nil {
+                let alone = renderDepth(sheet: moved ? movedSheet : sheet, cameraToWorld: truePose, intrinsics: kd,
+                                        width: cfg.depthWidth, height: cfg.depthHeight)
+                for j in 0..<n { onSheet[j] = alone[j] > 0 }
+            } else {
+                for j in 0..<n { onSheet[j] = depth[j] > 0 }
+            }
+            depth = smoothedDepth(depth, among: onSheet, width: cfg.depthWidth, height: cfg.depthHeight,
+                                  radius: cfg.depthSmoothingRadius)
+        }
         // Noise field.
         var noise = [Double](repeating: 0, count: n)
         for j in 0..<n { noise[j] = rng.gaussian() }
@@ -716,6 +738,22 @@ public func makeSyntheticCapture(_ cfg: SyntheticConfig) -> SyntheticCapture {
     return SyntheticCapture(config: cfg, manifest: manifest, depthMaps: maps, truePoses: truePoses,
                             reportedPoses: reported, still: still, stillTruePose: stillPose,
                             stillIntrinsics: stillK, sheet: sheet, surface: cfg.surface, extraStills: extraStills)
+}
+
+/// `depth` with the pixels marked in `among` smoothed with each other: a box blur of
+/// `radius`, twice, which is a tent 2 × `radius` + 1 pixels wide at half height. The
+/// other pixels are left as they are and lend nothing.
+func smoothedDepth(_ depth: [Float], among: [Bool], width: Int, height: Int, radius: Int) -> [Float] {
+    var value = [Double](repeating: 0, count: depth.count)
+    var cover = [Double](repeating: 0, count: depth.count)
+    for i in depth.indices where among[i] && depth[i] > 0 { value[i] = Double(depth[i]); cover[i] = 1 }
+    for _ in 0..<2 {
+        value = boxBlur(value, width: width, height: height, radius: radius)
+        cover = boxBlur(cover, width: width, height: height, radius: radius)
+    }
+    var out = depth
+    for i in depth.indices where among[i] && depth[i] > 0 && cover[i] > 1e-9 { out[i] = Float(value[i] / cover[i]) }
+    return out
 }
 
 func boxBlur(_ src: [Double], width: Int, height: Int, radius: Int) -> [Double] {
