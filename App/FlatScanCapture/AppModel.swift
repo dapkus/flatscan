@@ -53,6 +53,14 @@ enum ScanEnding: Equatable {
     case kept
 }
 
+/// The one plain message on the scan screen: something stopped a scan from
+/// starting or a page from being saved.
+struct Trouble: Equatable {
+    var text: String
+    /// Freeing space would help: the message offers it.
+    var offerFreeUp = false
+}
+
 final class AppModel: ObservableObject {
     static let labels = ["flat", "trifold", "halffold", "curled", "wrinkled", "other"]
     static let burstDurations: [Double] = [0.5, 1.0, 2.0]
@@ -153,6 +161,22 @@ final class AppModel: ObservableObject {
     @Published private(set) var captureError: String?
     @Published private(set) var captures: [CaptureInfo] = []
 
+    /// What the person must be told, in plain words. Shown on the scan screen
+    /// until dismissed or until the next scan starts.
+    @Published private(set) var trouble: Trouble?
+    /// What the app holds and what the phone has free, for the settings row.
+    @Published private(set) var storage = Storage.Usage()
+    /// Once a scan's zip has been uploaded, remove its raw frames and spare
+    /// photos (see Storage.swift). On unless switched off.
+    @Published var autoFreeUp: Bool = (UserDefaults.standard.object(forKey: "autoFreeUp") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(autoFreeUp, forKey: "autoFreeUp") }
+    }
+    /// The low-space warning has been shown since the phone last had room.
+    private var lowSpaceWarned = false
+    /// Names the capture in flight, so a scan that never ends can be told
+    /// from the next one.
+    private var captureGeneration = 0
+
     /// The folder each capture is copied to as a zip, if one is chosen.
     @Published private(set) var copyFolderURL: URL?
     /// Shown in place of the folder name when none is set.
@@ -211,7 +235,10 @@ final class AppModel: ObservableObject {
     @Published var presentedFlatten: FlattenTarget?
 
     private static let flattenAfterCaptureKey = "flattenAfterCapture"
-    private var flattenPending = 0
+    /// Pages waiting for the flattener, the one in work included.
+    @Published private(set) var flattenPending = 0
+    /// Their capture names: housekeeping leaves these alone.
+    private var flattenNames: [String] = []
     /// Flattens one capture at a time, in the order they were scanned.
     private let flattenQueue = FlattenQueue()
 
@@ -244,6 +271,9 @@ final class AppModel: ObservableObject {
         arkit.setAutoStart(autoStart && scanMode == .auto)
         avf.onProgress = { [weak self] count in self?.receiveProgress(count) }
         CaptureLibrary.ensureRoot()
+        // Zips whose upload was cut short when the app last closed. Before
+        // anything of this run makes new ones.
+        Storage.cleanTemp()
         refreshCaptures()
         switch CaptureExporter.loadDestination() {
         case .notSet:
@@ -270,6 +300,8 @@ final class AppModel: ObservableObject {
         active = true
         UIApplication.shared.isIdleTimerDisabled = true
         startCurrentSession()
+        lowSpaceWarned = false
+        refreshStorage()
     }
 
     /// The app left the foreground.
@@ -351,18 +383,71 @@ final class AppModel: ObservableObject {
     /// "Start by itself" saw a still page. Start, or let the recorder ask again.
     private func autoStartWanted() {
         if autoStart, scanMode == .auto, mode == .arkit, canCapture, !sheetShowing, presentedFlatten == nil {
-            shutter(autoStarted: true)
+            if !shutter(autoStarted: true) {
+                // Refused, and the person has been told why. Ask again later,
+                // not at once: the reason will not have gone in a moment.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                    self?.arkit.rearmAutoStart()
+                }
+            }
         } else {
             arkit.rearmAutoStart()
         }
     }
 
-    func shutter(autoStarted: Bool = false) {
+    /// Why a scan cannot start now, in plain words, or nil if it can. It also
+    /// does what can be done about it: takes down a finished scan's held
+    /// screen, restarts a camera that stopped.
+    private func refusal() -> Trouble? {
+        if !active {
+            activate()
+            return Trouble(text: "The camera is starting. Try again in a moment.")
+        }
+        switch scanEnding {
+        case .some(.problem):
+            return Trouble(text: "Choose Retake or Keep first.")
+        case .some(.good), .some(.kept):
+            // The page is saved and being made; the screen need not wait.
+            clearEnding()
+        case .none:
+            break
+        }
+        guard status.source == mode.source, status.running else {
+            startCurrentSession()
+            let why = status.message.map { " (\($0))" } ?? ""
+            return Trouble(text: "The camera is not running\(why). It is being started again; try in a moment.")
+        }
+        if let free = Storage.freeBytes() {
+            if free < Storage.refuseBelowBytes {
+                refreshStorage()
+                return Trouble(text: "The phone is out of space. Free some space, or delete uploaded scans below.",
+                               offerFreeUp: true)
+            }
+            if free >= Storage.warnBelowBytes { lowSpaceWarned = false }
+        }
+        return nil
+    }
+
+    /// Returns whether a scan started (or a running one was ended).
+    @discardableResult
+    func shutter(autoStarted: Bool = false) -> Bool {
         if canEndScan {
             arkit.endBurstEarly()
-            return
+            return true
         }
-        guard canCapture else { return }
+        // A fixed burst is running; the button shows its progress.
+        guard !isCapturing else { return false }
+        if let why = refusal() {
+            trouble = why
+            if !autoStarted { UINotificationFeedbackGenerator().notificationOccurred(.error) }
+            return false
+        }
+        trouble = nil
+        if let free = Storage.freeBytes(), free < Storage.warnBelowBytes, !lowSpaceWarned {
+            lowSpaceWarned = true
+            trouble = Trouble(text: "The phone is low on space (\(Storage.text(free)) free). Scans will soon fail to save.",
+                              offerFreeUp: true)
+        }
         let source = mode.source
         var scanOptions = self.scanOptions
         scanOptions.autoStarted = autoStarted
@@ -398,7 +483,13 @@ final class AppModel: ObservableObject {
                 settings: settings)
         } catch {
             captureError = error.localizedDescription
-            return
+            if Storage.isOutOfSpace(error) {
+                trouble = Trouble(text: "The phone is out of space. Free some space, or delete uploaded scans below.",
+                                  offerFreeUp: true)
+            } else {
+                trouble = Trouble(text: "The scan could not start: \(error.localizedDescription)")
+            }
+            return false
         }
 
         isCapturing = true
@@ -406,8 +497,17 @@ final class AppModel: ObservableObject {
         captureError = nil
         scanNote = nil
         scanTick = false
+        captureGeneration += 1
+        let generation = captureGeneration
         let completion: (CaptureResult) -> Void = { [weak self] result in
-            DispatchQueue.main.async { self?.captureFinished(result) }
+            DispatchQueue.main.async { self?.captureFinished(result, generation: generation) }
+        }
+        // A scan must end: by itself, by its time limit, or by the recorder's
+        // own timeout. If none of these happens the button is given back and
+        // the person is told, instead of a button that does nothing.
+        let longest = (mode == .arkit ? max(burstSeconds, scanOptions.endWhenGood ? scanOptions.maxSeconds : 0) : 10) + 30
+        DispatchQueue.main.asyncAfter(deadline: .now() + longest) { [weak self] in
+            self?.captureOverdue(generation)
         }
         switch mode {
         case .arkit:
@@ -416,9 +516,29 @@ final class AppModel: ObservableObject {
         case .avfoundation:
             avf.capturePhotos(count: photoCount, writer: writer, completion: completion)
         }
+        return true
     }
 
-    private func captureFinished(_ result: CaptureResult) {
+    /// The scan numbered `generation` should have ended long ago.
+    private func captureOverdue(_ generation: Int) {
+        guard isCapturing, generation == captureGeneration else { return }
+        isCapturing = false
+        captureGeneration += 1
+        earlyChoice = nil
+        clearEnding()
+        trouble = Trouble(text: "The scan did not finish, so no page was saved. Scan it again. If it keeps happening, close the app and open it again.")
+        if active { startCurrentSession() }
+        refreshCaptures()
+    }
+
+    private func captureFinished(_ result: CaptureResult, generation: Int) {
+        guard generation == captureGeneration else {
+            // It ended after it was given up on. What was saved is kept and
+            // delivered, but it is no page: the person was told to scan again.
+            refreshCaptures()
+            if result.error == nil { deliver(captureFolder: result.folderURL) }
+            return
+        }
         isCapturing = false
         lastCaptureName = result.name
         lastCaptureSummary = "\(result.depthFrameCount) depth, \(result.stillCount) stills"
@@ -448,10 +568,32 @@ final class AppModel: ObservableObject {
         // capture.json is on disk by now. The local capture stays either way.
         copyStatus = nil
         uploadStatus = nil
-        guard result.error == nil else {
+        refreshStorage()
+        // A page needs its photo and its depth, and capture.json to name
+        // them. Without them nothing was saved: say so, and say why.
+        let outOfSpaceText = "The phone is out of space, so this page was not saved. Free some space, or delete uploaded scans below."
+        if result.error != nil || result.stillCount == 0 || result.depthFrameCount == 0 {
+            if result.outOfSpace {
+                trouble = Trouble(text: outOfSpaceText, offerFreeUp: true)
+            } else if let error = result.error {
+                trouble = Trouble(text: "This page could not be saved (\(error)). Scan it again.")
+            } else if result.writeFailures > 0 {
+                trouble = Trouble(text: "This page could not be saved: \(result.writeFailures) of its files could not be written. Scan it again.")
+            } else if result.stillCount == 0 {
+                trouble = Trouble(text: "The camera gave no photo, so this page was not saved. Scan it again.")
+            } else {
+                trouble = Trouble(text: "The depth sensor gave nothing, so this page was not saved. Scan it again.")
+            }
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
             earlyChoice = nil
             clearEnding()
+            // What there is of it is still test data.
+            if result.error == nil { deliver(captureFolder: result.folderURL) }
             return
+        }
+        if result.outOfSpace {
+            trouble = Trouble(text: "The phone is almost out of space: part of this scan could not be saved. Free some space before the next page.",
+                              offerFreeUp: true)
         }
         // Scan mode, out of time: the person chooses Retake or Keep first.
         // The capture is kept and delivered whichever they choose.
@@ -564,7 +706,18 @@ final class AppModel: ObservableObject {
     /// folder. `completion` runs on the main queue with whether it worked.
     func flatten(captureFolder: URL, copyAfter: Bool, completion: ((Bool) -> Void)? = nil) {
         let name = captureFolder.lastPathComponent
+        // Its frames were removed to save space: it cannot be made again.
+        if Storage.isTrimmed(captureFolder) {
+            let made = FileManager.default.fileExists(atPath: captureFolder.appendingPathComponent("flattened.jpg").path)
+            flattenStatus = "\(name): its scan data was removed to save space"
+            flattenStatusIsError = true
+            if !made { documents.pageFlattened(capture: name, verdict: nil, succeeded: false) }
+            trouble = Trouble(text: "This page's scan data was removed to save space, so the page cannot be made again. The page as it is stays.")
+            completion?(false)
+            return
+        }
         flattenPending += 1
+        flattenNames.append(name)
         if flatteningName == nil {
             flattenStatus = "Flattening…"
             flattenStatusIsError = false
@@ -580,6 +733,7 @@ final class AppModel: ObservableObject {
         }, completion: { [weak self] result in
             guard let self else { return }
             self.flattenPending = max(0, self.flattenPending - 1)
+            if let at = self.flattenNames.firstIndex(of: name) { self.flattenNames.remove(at: at) }
             // The next in line names itself when it starts.
             self.flatteningName = nil
             var succeeded = false
@@ -638,6 +792,8 @@ final class AppModel: ObservableObject {
     func reportCopyFailure(_ text: String) {
         copyStatus = text
         copyStatusIsError = true
+        // The person asked for this copy: they must hear that it failed.
+        trouble = Trouble(text: text)
     }
 
     /// Zips a capture folder and copies the zip to the chosen folder.
@@ -704,6 +860,11 @@ final class AppModel: ObservableObject {
                 CaptureLibrary.deleteUploaded(keeping: captureFolder)
             }
             refreshCaptures()
+            if autoFreeUp {
+                freeUp(uploadedOnly: true, wholeCaptures: false)
+            } else {
+                refreshStorage()
+            }
         case .failure(let error):
             uploadStatus = "Upload failed: \(error.localizedDescription)"
             uploadStatusIsError = true
@@ -791,6 +952,67 @@ final class AppModel: ObservableObject {
                 completion("Test failed: \(error.localizedDescription)", true)
             } else {
                 completion("Test upload worked: \(key)", false)
+            }
+        }
+    }
+
+    // MARK: Room on the phone
+
+    func dismissTrouble() {
+        trouble = nil
+    }
+
+    /// Counts what the app holds, off the main thread.
+    func refreshStorage() {
+        DispatchQueue.global(qos: .utility).async {
+            let usage = Storage.usage()
+            DispatchQueue.main.async { [weak self] in self?.storage = usage }
+        }
+    }
+
+    /// "FlatScan holds 1.2 GB · 14 GB free".
+    var storageSummary: String {
+        var text = "FlatScan holds \(Storage.text(storage.totalBytes))"
+        if let free = storage.freeBytes { text += " · \(Storage.text(free)) free" }
+        return text
+    }
+
+    /// "Flattening 3 pages…" when the flattener is behind the camera.
+    var backlogText: String? {
+        flattenPending >= 2 ? "Flattening \(flattenPending) pages…" : nil
+    }
+
+    /// What "Free up space" would remove, worked out off the main thread.
+    func planFreeUp(completion: @escaping (Storage.Plan) -> Void) {
+        let sharing = s3UploadConfig != nil
+        let busy = Set(flattenNames)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let plan = Storage.plan(sharing: sharing, uploadedOnly: false, wholeCaptures: true, except: busy)
+            DispatchQueue.main.async { completion(plan) }
+        }
+    }
+
+    /// Removes the raw frames and spare photos of scans that no longer need
+    /// them. No page's pictures or text are touched, and each page keeps the
+    /// photo it was made from. `uploadedOnly`: the careful kind that runs by
+    /// itself. `wholeCaptures`: also remove uploaded test scans that are no
+    /// page of a document.
+    func freeUp(uploadedOnly: Bool, wholeCaptures: Bool, completion: ((Storage.Plan) -> Void)? = nil) {
+        let sharing = s3UploadConfig != nil
+        let busy = Set(flattenNames)
+        DispatchQueue.global(qos: .utility).async {
+            let done = Storage.freeUp(sharing: sharing, uploadedOnly: uploadedOnly,
+                                      wholeCaptures: wholeCaptures, except: busy)
+            let usage = Storage.usage()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.storage = usage
+                if wholeCaptures { self.refreshCaptures() }
+                // Room again: the message that asked for it has done its work.
+                if self.trouble?.offerFreeUp == true, (usage.freeBytes ?? 0) >= Storage.refuseBelowBytes {
+                    self.trouble = nil
+                }
+                completion?(done)
             }
         }
     }

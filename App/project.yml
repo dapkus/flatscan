@@ -45,7 +45,11 @@ targets:
           - arkit
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        UILaunchScreen: {}
+        # The picture is docs/art/launch.svg; LaunchView.swift shows the same
+        # one, so the hand-over from the system's screen to the app's is unseen.
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+          UIImageName: Launch
         ITSAppUsesNonExemptEncryption: false
         # Filled in by the TestFlight workflow from repository secrets; empty otherwise.
         FlatScanS3Bucket: $(FLATSCAN_S3_BUCKET)

@@ -57,6 +57,23 @@ A change to FlattenKit's public names can break the app build.
 
 [App/README.md](../App/README.md) explains the screen and the two modes.
 
+## The release train
+
+Work lands on `main` by pull request and goes out by itself:
+
+1. Open a pull request against `main`. The Auto-merge workflow asks GitHub to
+   squash it in once the three CI jobs pass. Label it `hold` to keep it out.
+2. Twice an hour the TestFlight workflow looks at `main`. If it has moved since
+   the last build sent, it runs the tests on `main` as merged, sends a build
+   and tags that commit `testflight/N`, N being the build number.
+3. A change merged while a build is under way goes out with the next one.
+
+Build numbers skip: every look counts, built or not.
+
+One-time settings on GitHub: `main` is the default branch; Settings, General,
+"Allow auto-merge" is on; a rule on `main` requires a pull request and the
+checks `flattenkit-linux`, `flattenkit-macos` and `capture-app`.
+
 ## Send a build to TestFlight
 
 For installing without a cable. On GitHub, open Actions, choose TestFlight,
@@ -383,6 +400,30 @@ Each capture is a folder under the app's `Documents/Captures/`. Copy the
 folders to the Mac with Finder (select the phone, open the Files tab, drag out
 `Captures`) or with the Files app (On My iPhone, FlatScan Capture, Captures).
 Put them in a top-level `captures/` folder in your clone. Git ignores it.
+
+### Room on the phone
+
+A scan is 20 to 75 MB while raw: every depth frame of the burst (depth,
+confidence and a preview, about 190 KB a frame) and up to five photos at about
+5 MB each. `Storage.swift` keeps that from filling the phone:
+
+- Before each scan the app checks free room: under 500 MB it warns, under
+  150 MB it refuses, with one plain message on the scan screen.
+- Once a scan's zip is uploaded, its depth frames, previews and spare photos
+  are removed ("Trim uploaded scans to save space", on by default). The page
+  keeps `capture.json`, the photo it was made from, `flattened.jpg`,
+  `plain.jpg`, `flatten.json`, `ocr.json` and `text.txt`. The newest six
+  scans stay whole. A trimmed scan holds `.raw-trimmed` and cannot be
+  flattened again; the zip in the test storage has the whole of it.
+- "Free up space…" on the scan screen does the same by hand, says first what
+  it will remove, and also removes uploaded test scans that are in no
+  document. With sharing off it trims all but the newest six.
+- At launch the app removes its own leftovers under `tmp` (zips whose upload
+  was cut short).
+
+The app writes only inside its own container (`Documents/Captures`,
+`Application Support/Documents`, `tmp`), to the copy folder the person chose,
+and to S3.
 
 ## Test sheets in the app
 

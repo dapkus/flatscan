@@ -1,4 +1,5 @@
-// Past documents: open one, save it again, or delete it.
+// Past documents: open one, save it again, or delete it. Select picks
+// several, to share or delete together.
 
 import SwiftUI
 
@@ -9,6 +10,15 @@ struct LibraryView: View {
     @EnvironmentObject private var documents: DocumentSession
     @Environment(\.dismiss) private var dismiss
     @State private var deleting: ScanDocument?
+    @State private var editMode = EditMode.inactive
+    /// The documents ticked while selecting.
+    @State private var selection = Set<String>()
+    @State private var confirmingDeleteSelected = false
+    @State private var working = false
+    @State private var note: String?
+    @State private var toShare: ExportFiles?
+
+    private var selecting: Bool { editMode.isEditing }
 
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -26,7 +36,7 @@ struct LibraryView: View {
                         .foregroundStyle(.secondary)
                         .padding()
                 } else {
-                    List {
+                    List(selection: $selection) {
                         ForEach(documents.documents) { document in
                             NavigationLink(value: document.id) {
                                 row(document)
@@ -36,17 +46,50 @@ struct LibraryView: View {
                             }
                         }
                     }
+                    .environment(\.editMode, $editMode)
+                    .safeAreaInset(edge: .bottom) {
+                        if selecting { selectionBar }
+                    }
                 }
             }
-            .navigationTitle("Documents")
+            .navigationTitle(selecting && !selection.isEmpty ? "\(selection.count) selected" : "Documents")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { id in
                 DocumentView(documentID: id, backToCamera: backToCamera)
             }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                ToolbarItem(placement: .topBarLeading) {
+                    if !documents.documents.isEmpty {
+                        Button(selecting ? "Cancel" : "Select") {
+                            withAnimation { editMode = selecting ? .inactive : .active }
+                            selection = []
+                            note = nil
+                        }
+                    }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if selecting {
+                        let all = Set(documents.documents.map(\.id))
+                        Button(selection == all ? "Select none" : "Select all") {
+                            selection = selection == all ? [] : all
+                        }
+                    } else {
+                        Button("Done") { dismiss() }
+                    }
+                }
+            }
+            .sheet(item: $toShare) { files in
+                ActivityView(items: files.urls)
+            }
+            .confirmationDialog(selection.count == 1 ? "Delete 1 document?" : "Delete \(selection.count) documents?",
+                                isPresented: $confirmingDeleteSelected, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    selection.forEach { documents.deleteDocument($0) }
+                    selection = []
+                    withAnimation { editMode = .inactive }
+                }
+            } message: {
+                Text("Their scans stay in Captures.")
             }
             .confirmationDialog("Delete “\(deleting?.name ?? "")”?",
                                 isPresented: Binding(get: { deleting != nil },
@@ -57,6 +100,55 @@ struct LibraryView: View {
                     deleting = nil
                 }
             }
+        }
+    }
+
+    /// What can be done to the ticked documents.
+    private var selectionBar: some View {
+        VStack(spacing: 6) {
+            if working {
+                HStack {
+                    ProgressView()
+                    Text("Making the PDFs…")
+                }
+                .font(.footnote)
+            } else if let note {
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            HStack {
+                Button {
+                    shareSelected()
+                } label: {
+                    Label("Share PDFs", systemImage: "square.and.arrow.up")
+                }
+                Spacer()
+                Button(role: .destructive) {
+                    confirmingDeleteSelected = true
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+            .buttonStyle(.bordered)
+            .disabled(selection.isEmpty || working)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    /// One PDF per ticked document, in the list's order, to the share sheet.
+    private func shareSelected() {
+        let chosen = documents.documents.filter { selection.contains($0.id) }
+        guard !chosen.isEmpty else { return }
+        working = true
+        note = nil
+        DocumentExporter.makePDFs(of: chosen) { result in
+            working = false
+            note = result.urls.isEmpty ? "None of these has a flattened page yet, so there is nothing to share."
+                                       : result.note
+            if !result.urls.isEmpty { toShare = ExportFiles(urls: result.urls) }
         }
     }
 
