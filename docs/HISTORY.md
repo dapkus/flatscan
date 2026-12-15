@@ -1279,6 +1279,65 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
 - **Not required for merging** (`continue-on-error`): a flaky simulator must
   not stop the train.
 
+## 2026-12-15: a document opens from Documents again
+
+- **What was wrong.** Tapping a document's row in Documents turned the row
+  grey and opened nothing. Seen on the phone with a 12-page document, and in
+  the simulator tour with the two-page sample (the tour did not check that
+  the document opened, so it passed). The list's selection, added for Select
+  (PR 4), was bound all the time, so the list took a tap on a row as a
+  selection and the row's link never fired. Not a load problem: the
+  document's screen does no heavy work before it shows, and thumbnails
+  already load one by one with a spinner on pages still being made.
+- **Fix.** The selection is bound only while selecting. Outside Select, the
+  row is a button that pushes the document itself. The tour now fails when
+  the Document screen, the page's Text tab, the way back or the save picker
+  does not appear.
+- **Not a fault.** The page strip went because the blue Done on the scan
+  screen ends the open document on purpose before showing it; Documents
+  does not end it. Restores intended behaviour, so no version bump.
+
+## 2026-12-15: the screens at the largest text sizes
+
+- **What was wrong.** The simulator tour at Accessibility XL showed controls
+  cut to "…": "Docume…" and a bare "…" for Done beside the shutter,
+  "Captures…" in Manual mode, Copy / Share / PDF as "C…", "S…", "P…" and
+  "Res-/can", "Del-/ete" on a page. The instruction lay over the Details
+  button and the top third of the page. Page numbers on thumbnails grew
+  past the thumbnail. Settings opened at half height with most rows cut, and
+  its Storage row was cut; at the default size the storage figures were
+  shrunk to fit one line.
+- **Fix.** At the accessibility text sizes Documents and Captures show a
+  symbol and the count, and Done a tick; their spoken labels are the words.
+  Rows that do not fit on one line are stacked instead (the page's footer,
+  Settings' rows, the Select bar in Documents); Copy / Share / PDF fall back
+  to their symbols. The instruction sits under the Details button and stops
+  growing past the largest standard size; the "to check" caption and the
+  thumbnail numbers do too. Settings opens full height at those sizes. On
+  the Text tab the notes take less room there and the summary line wraps.
+  At the default size only the Storage row changes: full-size figures, the
+  button under them when both do not fit.
+  Segmented controls keep the system's small fixed size, so at those sizes
+  the page's Flattened / Plain / Photo / Text, the Text tab's Lines /
+  Layout / Markdown and the document's Look become menus whose label grows
+  with the text. The page's title shrinks to fit instead of being cut.
+- **Left as is.** Scan mode's "Documents" and Manual mode's "Captures" are
+  different lists: documents made of pages, and the raw test captures of
+  the test harness. The look menu on a page is the system's; at the largest
+  sizes it covers the footer and scrolls.
+- **Tour.** It now checks that Documents, Captures and Done carry their
+  whole words, are on screen and clear of the shutter and each other, and
+  at the default size are drawn at full width; that the instruction does
+  not touch Details and is under a quarter of the screen high; that Settings
+  opens full height at large text, its storage figures and buttons are whole
+  (wrapping allowed) and on screen; that Rescan, Delete, Copy, Share and PDF
+  are whole and carry their words as labels; that at large text the page's
+  tabs are a menu. The save picker is closed by Cancel, Close or a swipe
+  down (iOS 27 shows neither button). It
+  scrolls to the foot of Settings and keeps a screenshot of the version line.
+- **Version 0.5.** Not only a restored behaviour: the person sees symbols
+  in place of words, a taller Settings and a re-laid Storage row.
+
 ## 2026-12-15: one paper tone? An audit of the paper-brightness estimates
 
 - **The claim.** PLAN said three estimates of the paper's brightness exist and
@@ -1339,8 +1398,14 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   side's height, and either their rows do not pair up, or both sides are
   running text, or one is running text and the other a close-set worded list,
   or one is running text whose lines mostly have nothing beside them (a
-  chart's labels). Rows that pair up otherwise (a bill, a form, a receipt)
-  keep today's row order. A paragraph that runs on past the columns keeps its
+  chart's labels). Rows pair when their boxes overlap by 0.4 of the smaller
+  height or their middles are within 0.6 of it, so the test holds at any
+  scale and a figure's short box still pairs. A column of figures beside
+  labels that nearly all have a figure on their row is a table; two columns
+  on shared baselines stay columns only when both are prose (half their
+  lines 25 characters or longer). Rows that pair up otherwise (a bill, a
+  form, a receipt, an unruled table) keep today's row order: in doubt, a
+  table. A paragraph that runs on past the columns keeps its
   lines together; a footer under some of the columns comes after all of
   them. Lines one above the other never share a row, however tall a slanted
   line's box, and a page a little askew is levelled first.
@@ -1354,10 +1419,11 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   scattered labels with figures (a chart) are one block, apart from the text.
 - **Measured on saved Vision readings** (dev cases, reading-order score from
   PR 74, line order only): book spreads 114130 37 → 4 %, 114157 45 → 0.5 %,
-  120328 42 → 0 %, 120419 12 → 1 %; booklet 100333 10.5 → 5.3 %; line scores
+  120328 42 → 0 %, 120419 12 → 1 %; booklet 100333 10.5 → 7.4 %; line scores
   unchanged. Not measured here: the receipt, bills and letters without saved
   readings; the Mac scores them.
-- **Version 0.5.** What the person sees changed. Not tried on a phone.
+- **Version 0.7** (0.6 is another change's). What the person sees changed.
+  Not tried on a phone.
 - **Not done.** A paragraph that runs from the foot of one column to the top
   of the next is two paragraphs. Nested lists are not indented. Text wrapped
   round a box, and a line Vision reads straight across a narrow gutter, fall
