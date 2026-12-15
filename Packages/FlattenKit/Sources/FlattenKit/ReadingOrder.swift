@@ -5,13 +5,19 @@ import Foundation
 // text it sits beside, not interleaved with it line by line.
 //
 // It works from the lines' boxes and words alone and knows no particular page.
-// A gap that runs down between lines (a gutter) splits them into columns, but
-// only where the two sides are really side by side: each side has two lines or
-// more, they share most of their height, and their rows do not pair up like the
-// cells of a table. Rows that pair up (a label and its amount, a form) are kept
-// together unless both sides are running text, or one side is running text and
-// the other a close-set list. When unsure, lines keep the plain row order:
-// top to bottom, each row left to right, as the reader gave them before.
+// A gap that runs down between lines (a gutter) splits them into columns only
+// on strong evidence. Each side holds three lines or more over a shared
+// height, and either
+//  - their rows do not line up, one side is running text and the other words
+//    (a panel, a list, another page), or
+//  - their rows line up, and both sides are running prose in long lines with
+//    a wide gutter between (the pages of a spread), or one side is running
+//    text and the other the cut edge of the next page (word ends, mostly
+//    lower case, each line different).
+// Anything else (a table, a form, labels beside figures, the pieces of one
+// printed line) keeps the plain row order the reader gave before: top to
+// bottom, each row left to right. Lines are never changed, dropped or added;
+// only their order.
 //
 // This file stands alone (Foundation only), so the app's command-line text
 // reader can be built with it outside the package.
@@ -51,9 +57,9 @@ public enum ReadingOrder {
     /// Two sides whose rows pair up this often are a table, unless one is
     /// prose beside prose, a list or scattered labels.
     private static let tableShare = 0.5
-    /// Running text beside other print is its own column when fewer than
-    /// this share of its lines have a partner across the gutter.
-    private static let loneText = 0.4
+    /// Prose columns on shared baselines need a gutter this many times the
+    /// narrowest (so at least four characters).
+    private static let wideGutter = 2.0
     /// The sides of a gutter must share this much of the shorter side's height.
     private static let sharedHeight = 0.5
     /// How deep columns may nest.
@@ -65,6 +71,12 @@ public enum ReadingOrder {
     /// bottom, each row left to right. Lines with no usable box come last,
     /// as a region of their own.
     public static func regions(_ lines: [Line]) -> [[Int]] {
+        regionRows(lines).map { $0.flatMap { $0 } }
+    }
+
+    /// The regions, each as its rows. With no columns found, the one region
+    /// is the plain rows the reader used before, line for line.
+    public static func regionRows(_ lines: [Line]) -> [[[Int]]] {
         var placed: [Int] = []
         var unplaced: [Int] = []
         for (index, line) in lines.enumerated() {
@@ -75,15 +87,15 @@ public enum ReadingOrder {
                 unplaced.append(index)
             }
         }
-        var out: [[Int]] = []
-        if !placed.isEmpty {
-            // Boxes are taken as given: a flattened page is level, and
-            // TextLayout levels a slanted one before it asks. (Guessing a
-            // slant here took a table's uneven baselines for one.)
-            let page = Page(lines: lines)
-            out = page.arrange(placed, depth: 0).filter { !$0.isEmpty }
+        // Boxes are taken as given: a flattened page is level, and
+        // TextLayout levels a slanted one before it asks. (Guessing a slant
+        // here took a table's uneven baselines for one.)
+        let found = placed.isEmpty ? [] : Page(lines: lines).arrange(placed, depth: 0).filter { !$0.isEmpty }
+        guard found.count > 1 else {
+            return lines.isEmpty ? [] : [rows(lines, Array(lines.indices), apart: false)]
         }
-        if !unplaced.isEmpty { out.append(unplaced) }
+        var out = found.map { rows(lines, $0.sorted()) }
+        if !unplaced.isEmpty { out.append(unplaced.map { [$0] }) }
         return out
     }
 
@@ -94,8 +106,10 @@ public enum ReadingOrder {
 
     /// Lines gathered into rows, top to bottom, each row left to right. Two
     /// lines share a row when their middles lie within half the height of the
-    /// row's first line or of the line, whichever is smaller.
-    public static func rows(_ lines: [Line], _ indices: [Int]) -> [[Int]] {
+    /// row's first line or of the line, whichever is smaller. Kept `apart`,
+    /// a line under another one (their spans across overlap) is never on its
+    /// row; without, the rows are exactly the reader's old ones.
+    public static func rows(_ lines: [Line], _ indices: [Int], apart: Bool = true) -> [[Int]] {
         func middle(_ i: Int) -> Double { lines[i].y + lines[i].height / 2 }
         let sorted = indices.sorted { middle($0) < middle($1) }
         var rows: [[Int]] = []
@@ -106,7 +120,7 @@ public enum ReadingOrder {
             // on its row, however tall a slanted line's box makes it.
             if let last = rows.last, let first = last.first,
                abs(m - rowMiddle) < rowReach * min(lines[first].height, lines[index].height),
-               !last.contains(where: { other in
+               !apart || !last.contains(where: { other in
                    let shared = min(lines[other].x + lines[other].width, lines[index].x + lines[index].width)
                        - max(lines[other].x, lines[index].x)
                    return shared > 0.25 * min(lines[other].width, lines[index].width)
@@ -263,35 +277,30 @@ public enum ReadingOrder {
                 }.count
                 return Double(paired) / Double(these.count)
             }
-            // Rows that do not line up: two blocks side by side.
-            if pairedShare(few, many) < tableShare { return true }
-            // Rows line up. A column of figures beside labels that nearly all
-            // have a figure on their row is a table, whatever the labels are.
-            // (Beside a chart's ticks, most lines of text have none.)
-            if figures(a), pairedShare(b, a) >= loneText { return false }
-            if figures(b), pairedShare(a, b) >= loneText { return false }
-            // Two columns of prose that happen to share baselines: both
-            // sides running text in lines of some length.
-            let textA = running(a), textB = running(b)
-            if textA && textB && prose(a) && prose(b) { return true }
-            if textA && list(b) { return true }
-            if textB && list(a) { return true }
-            // Running text beside scattered words (a chart's labels): most
-            // lines of the text have nothing on their row. A table's rows
-            // nearly all do, on both sides.
-            if textA && pairedShare(a, b) < loneText { return true }
-            if textB && pairedShare(b, a) < loneText { return true }
-            // In doubt, a table: rows read across.
-            return false
+            // Columns only on strong evidence. Anything else (a table, a
+            // form, labels and figures, scattered words) keeps the rows as
+            // they were.
+            guard a.count >= 3, b.count >= 3 else { return false }
+            // Rows that do not line up: running text on one side, words (not
+            // figures) on the other, as a page's text beside a panel, a list
+            // or the cut edge of the next page.
+            if pairedShare(few, many) < tableShare {
+                return (running(a) && wordy(b)) || (running(b) && wordy(a))
+            }
+            // Rows that line up baseline to baseline are a table unless both
+            // sides are running prose in long lines and the gutter is wide
+            // (the pieces of one printed line, split by the reader at a curl,
+            // are not), or one side is running text and the other the cut
+            // edge of the next page: word ends, mostly lower case.
+            if running(a) && running(b) {
+                return prose(a) && prose(b) && gap(a, b) >= wideGutter * gutter
+            }
+            return (running(a) && cutEdge(b)) || (running(b) && cutEdge(a))
         }
 
-        /// Most lines are figures: digits and marks, no letters.
-        func figures(_ part: [Int]) -> Bool {
-            let numbers = part.filter { i in
-                let text = lines[i].text
-                return text.contains { $0.isNumber } && text.filter { $0.isLetter }.count <= 1
-            }.count
-            return 2 * numbers >= part.count
+        /// The clear space between two sides, left one first.
+        func gap(_ a: [Int], _ b: [Int]) -> Double {
+            (b.map { lines[$0].x }.min() ?? 0) - (a.map { right($0) }.max() ?? 0)
         }
 
         /// Prose: half the lines or more run 25 characters or longer. A label
@@ -299,6 +308,32 @@ public enum ReadingOrder {
         func prose(_ part: [Int]) -> Bool {
             let long = part.filter { lines[$0].text.count >= 25 }.count
             return 2 * long >= part.count
+        }
+
+        /// The cut edge of a page: five lines or more of a word or two, most
+        /// starting in lower case, as the ends of lines cut off do.
+        func cutEdge(_ part: [Int]) -> Bool {
+            guard part.count >= 5, wordy(part) else { return false }
+            let short = part.filter { lines[$0].text.split(separator: " ").count <= 2 }.count
+            let lower = part.filter { i in
+                lines[i].text.first(where: { $0.isLetter || $0.isNumber }).map { $0.isLowercase } ?? false
+            }.count
+            // Each line a different word end, of some length: not a column
+            // of units ("kg", "each") or codes.
+            let distinct = Set(part.map { lines[$0].text }).count
+            let length = ReadingOrder.median(part.map { Double(lines[$0].text.count) }) ?? 0
+            return 3 * short >= 2 * part.count && 5 * lower >= 3 * part.count
+                && 5 * distinct >= 4 * part.count && length >= 5
+        }
+
+        /// Words: most lines are mostly letters, not figures.
+        func wordy(_ part: [Int]) -> Bool {
+            let texty = part.filter { i in
+                let text = lines[i].text.filter { !$0.isWhitespace }
+                let letters = text.filter { $0.isLetter }.count
+                return letters >= 2 && 2 * letters >= text.count
+            }.count
+            return Double(texty) >= 0.6 * Double(part.count)
         }
 
         /// Running text: most lines hold several words and are mostly letters.
@@ -311,19 +346,6 @@ public enum ReadingOrder {
                 return words >= 3 && text.count >= 15 && 2 * letters >= text.count
             }.count
             return Double(texty) >= 0.6 * Double(part.count)
-        }
-
-        /// A list set close, line under line, in words rather than figures:
-        /// ingredients, a side panel's points.
-        func list(_ part: [Int]) -> Bool {
-            guard part.count >= 4 else { return false }
-            let worded = part.filter { lines[$0].text.filter { $0.isLetter }.count >= 3 }.count
-            guard Double(worded) >= 0.7 * Double(part.count) else { return false }
-            let sorted = part.sorted { middle($0) < middle($1) }
-            let steps = zip(sorted, sorted.dropFirst()).map { middle($1) - middle($0) }
-            guard let step = ReadingOrder.median(steps),
-                  let height = ReadingOrder.median(part.map { lines[$0].height }) else { return false }
-            return step <= 2.0 * height
         }
     }
 

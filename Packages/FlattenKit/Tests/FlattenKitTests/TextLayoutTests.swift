@@ -427,7 +427,8 @@ final class TextLayoutTests: XCTestCase {
     func testSpreadGivesEachPageItsOwnParagraph() {
         // Two pages on the same baselines: before, each row joined a line of
         // the left page to one of the right.
-        let document = read(column("left", x: 0.04, top: 0.1, count: 12) + column("right", x: 0.62, top: 0.1, count: 12))
+        let document = read(column("left", x: 0.03, top: 0.1, count: 12, characters: 36)
+            + column("right", x: 0.56, top: 0.1, count: 12, characters: 36))
         let paragraphs = document.blocks.filter { $0.kind == .paragraph }.map { $0.text }
         XCTAssertEqual(paragraphs.count, 2, document.plainText)
         XCTAssertTrue(paragraphs[0].hasPrefix("left0 "), document.plainText)
@@ -501,5 +502,44 @@ final class TextLayoutTests: XCTestCase {
         // Text, then the figure, then text.
         XCTAssertEqual(kinds.first, .paragraph)
         XCTAssertEqual(kinds.last, .paragraph)
+    }
+
+    /// The layout only reorders, joins and separates: every character the
+    /// reader gave comes out once, but for a line-end hyphen dropped where
+    /// a word was joined.
+    func testEveryCharacterComesOutOnce() {
+        func counts(_ text: String) -> [Character: Int] {
+            text.filter { !$0.isWhitespace }.reduce(into: [:]) { $0[$1, default: 0] += 1 }
+        }
+        var table: [Piece] = []
+        for (index, row) in [("Item", "Qty", "Unit", "Total"), ("Twine", "3", "4.10", "12.30"),
+                             ("Potatoes", "", "6.00", "6.00"), ("Planter", "1", "9.25", "9.25")].enumerated() {
+            let y = 0.62 + 0.018 * Double(index)
+            table += [line(row.0, 0.1, y), line(row.1, 0.4, y), line(row.2, 0.55, y), line(row.3, 0.7, y)]
+        }
+        table = table.filter { !$0.text.isEmpty }
+        let fixtures: [[Piece]] = [
+            column("left", x: 0.03, top: 0.1, count: 12, characters: 36)
+                + column("right", x: 0.56, top: 0.1, count: 12, characters: 36),
+            [line("Dear Ms Smith,", 0.1, 0.1),
+             line("This paragraph has a line that goes on to the margin and we recom-", 0.1, 0.13),
+             line("mend that you read this line to its end, for it speaks of a well-", 0.1, 0.148),
+             line("Known rule, and a Jean-", 0.1, 0.166),
+             line("- first item that is long enough to run past the end of this line and", 0.1, 0.2),
+             line("on to the next", 0.125, 0.218),
+             line("- second item", 0.1, 0.236),
+             line("1. a numbered item", 0.1, 0.27),
+             line("2. another one", 0.1, 0.288)] + table
+                + [line("Jan", 0.2, 0.8), line("Feb", 0.35, 0.8), line("300", 0.1, 0.75), line("200", 0.1, 0.77)],
+        ]
+        let known: Set<String> = ["recommend"]
+        for pieces in fixtures {
+            let document = TextLayout.read(pieces, aspect: 0.77, isWord: { known.contains($0) })
+            var given = counts(pieces.map { $0.text }.joined())
+            let out = counts(document.plainText)
+            for (character, count) in out { given[character, default: 0] -= count }
+            let left = given.filter { $0.value != 0 }
+            XCTAssertTrue(left.allSatisfy { $0.key == "-" && $0.value > 0 }, "\(left)\n\(document.plainText)")
+        }
     }
 }

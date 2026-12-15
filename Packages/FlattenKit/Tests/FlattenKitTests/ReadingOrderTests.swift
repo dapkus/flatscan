@@ -54,7 +54,7 @@ final class ReadingOrderTests: XCTestCase {
 
     /// The order the reader used before: rows straight across the page.
     private func rowOrder(_ lines: [Line]) -> [Int] {
-        ReadingOrder.rows(lines, Array(lines.indices)).flatMap { $0 }
+        ReadingOrder.rows(lines, Array(lines.indices), apart: false).flatMap { $0 }
     }
 
     func testSpreadIsReadPageByPage() {
@@ -69,11 +69,13 @@ final class ReadingOrderTests: XCTestCase {
     }
 
     func testSpreadWithTitleOverOnePage() {
-        // The right page has a title across its whole width, then two columns.
+        // The right page has a title across its whole width, then two
+        // columns on shared baselines with a gutter of some five characters.
+        // (Narrower columns closer set stay in rows: too like a table.)
         let left = Self.column("L", x: 0.06, width: 0.38, top: 0.08, count: 40)
-        let title = [Line(text: "Title of the recipe", x: 0.56, y: 0.06, width: 0.38, height: 0.03)]
-        let first = Self.column("A", x: 0.56, width: 0.18, top: 0.12, count: 30)
-        let second = Self.column("B", x: 0.76, width: 0.18, top: 0.12, count: 30)
+        let title = [Line(text: "Title of the recipe", x: 0.52, y: 0.06, width: 0.44, height: 0.03)]
+        let first = Self.column("A", x: 0.52, width: 0.2, top: 0.12, count: 30)
+        let second = Self.column("B", x: 0.76, width: 0.2, top: 0.12, count: 30)
         let lines = left + second + title + first
         XCTAssertEqual(runs(lines, ReadingOrder.order(lines)), ["L", "Title", "A", "B"])
     }
@@ -87,20 +89,31 @@ final class ReadingOrderTests: XCTestCase {
         XCTAssertEqual(runs(lines, ReadingOrder.order(lines)), ["B", "P"])
     }
 
-    func testBodyWithIngredientListOnTheSameBaselines() {
-        // A list of ingredients beside the method, set on the same baselines.
+    func testIngredientListOnItsOwnLeadingIsReadWhole() {
+        // Ingredients in smaller type, closer set, beside the method.
         let method = Self.column("M", x: 0.40, width: 0.52, top: 0.20, count: 30)
-        let items = ["2 cups flour", "1 teaspoon salt", "1 cup warm water", "2 large eggs", "3 tablespoons honey",
-                     "1 packet yeast", "4 tablespoons butter", "1 egg for glazing"]
+        let items = ["2 cups unbleached white flour", "1 teaspoon fine table salt", "1 cup warm water, or more",
+                     "2 large eggs, beaten well", "3 tablespoons clover honey", "1 packet instant dry yeast",
+                     "4 tablespoons melted butter", "1 egg beaten for the glaze"]
+        let list = items.enumerated().map { index, text in
+            Line(text: text, x: 0.08, y: 0.21 + Double(index) * 0.0145, width: 0.006 * Double(text.count), height: 0.009)
+        }
+        let lines = method + list
+        let order = ReadingOrder.order(lines)
+        XCTAssertEqual(order.prefix(list.count).map { lines[$0].text }, items)
+        XCTAssertEqual(tags(lines, Array(order.dropFirst(list.count))), (0..<30).map { "M\($0)" })
+    }
+
+    func testShortListOnTheTextsBaselinesKeepsRows() {
+        // Short items set line for line with the text beside them: not
+        // enough to call columns, so the order is as before.
+        let method = Self.column("M", x: 0.40, width: 0.52, top: 0.20, count: 12)
+        let items = ["2 cups flour", "1 tsp salt", "1 cup water", "2 eggs", "honey", "yeast"]
         let list = items.enumerated().map { index, text in
             Line(text: text, x: 0.08, y: 0.20 + Double(index) * 0.02, width: 0.0075 * Double(text.count), height: 0.012)
         }
         let lines = method + list
-        let order = ReadingOrder.order(lines)
-        // The list comes whole, then the method whole: never line by line.
-        let listAt = order.compactMap { index in index >= method.count ? order.firstIndex(of: index) : nil }
-        XCTAssertEqual(listAt, Array(0..<list.count))
-        XCTAssertEqual(tags(lines, Array(order.dropFirst(list.count))), (0..<30).map { "M\($0)" })
+        XCTAssertEqual(ReadingOrder.order(lines), rowOrder(lines))
     }
 
     func testLetterKeepsItsOrder() {
@@ -175,18 +188,95 @@ final class ReadingOrderTests: XCTestCase {
         XCTAssertEqual(runs(lines, ReadingOrder.order(lines)), ["A", "B", "C", "Spring"])
     }
 
-    func testChartLabelsBesideTextAreNotWovenIn() {
-        // A chart on the right: tick numbers and two legend words, some on the
-        // body's rows.
+    func testChartLabelsBesideTextKeepRowOrder() {
+        // A chart's ticks and legend beside text are not running text: no
+        // columns are called, and the order is as before. (Not handled: the
+        // labels come in among the text's rows. Inside a column, TextLayout
+        // gathers such labels into one figure block.)
         let body = Self.column("T", x: 0.08, width: 0.5, top: 0.1, count: 30)
         let labels = ["400", "300", "200", "100", "0", "Jan", "Feb", "Mar", "Sales", "Costs"]
         let places: [(Double, Double)] = [(0.66, 0.12), (0.66, 0.18), (0.66, 0.24), (0.66, 0.30), (0.66, 0.36),
                                           (0.70, 0.40), (0.78, 0.40), (0.86, 0.40), (0.72, 0.44), (0.84, 0.44)]
         let chart = zip(labels, places).map { Line(text: $0.0, x: $0.1.0, y: $0.1.1, width: 0.0075 * Double($0.0.count), height: 0.012) }
         let lines = body + chart
-        let order = ReadingOrder.order(lines)
-        XCTAssertEqual(tags(lines, Array(order.prefix(30))), (0..<30).map { "T\($0)" })
-        XCTAssertEqual(Set(order.suffix(chart.count)), Set(body.count..<lines.count))
+        XCTAssertEqual(ReadingOrder.order(lines), rowOrder(lines))
+    }
+
+    /// A printed line the reader cut in two at a curl, row after row: long
+    /// pieces on shared baselines with a word space between. Not columns.
+    func testLinesCutInTwoAreNotColumns() {
+        var lines: [Line] = []
+        for row in 0..<10 {
+            let text = Self.text("P", row, characters: 80)
+            let cut = text.index(text.startIndex, offsetBy: 40)
+            let head = String(text[..<cut]), tail = String(text[cut...])
+            let y = 0.2 + 0.02 * Double(row) + 0.002 * Double(row % 3)
+            lines.append(Line(text: head, x: 0.08, y: y, width: 0.0075 * Double(head.count), height: 0.012))
+            lines.append(Line(text: tail, x: 0.08 + 0.0075 * Double(head.count + 2), y: y + 0.001,
+                              width: 0.0075 * Double(tail.count), height: 0.012))
+        }
+        XCTAssertEqual(ReadingOrder.order(lines), rowOrder(lines))
+    }
+
+    /// An unruled table whose label column and figure columns would each
+    /// make a tidy block: the header's figure titles read as one piece, some
+    /// quantities missing, the rows on a gentle curve. Rows whole at every
+    /// scale.
+    func testLabelBlockBesideFigureBlockStaysATable() {
+        let rows = [("Item", "Qty Unit Total"), ("Garden twine, jute, three rolls", "3  4.10  12.30"),
+                    ("Seed potatoes, first early", "  6.00  6.00"), ("Bulb planter with depth marks", "1  9.25  9.25"),
+                    ("Fleece for frost, two metres", "  3.40  3.40"), ("Total due", "31.95")]
+        for scale in [0.6, 0.8, 1.0, 1.25, 1.6] {
+            let height = 0.012 * scale
+            var lines: [Line] = []
+            for (index, row) in rows.enumerated() {
+                let y = 0.3 + 1.5 * height * Double(index)
+                lines.append(Line(text: row.0, x: 0.1, y: y, width: 0.0075 * scale * Double(row.0.count), height: height))
+                let cells = row.1.split(separator: " ").map(String.init)
+                for (column, cell) in cells.reversed().enumerated() {
+                    let right = 0.86 - 0.12 * Double(column)
+                    let width = 0.0075 * scale * Double(cell.count)
+                    let curve = 0.15 * height * sin(right * 3)
+                    lines.append(Line(text: cell, x: right - width, y: y + 0.1 * height + curve,
+                                      width: width, height: 0.8 * height))
+                }
+            }
+            let texts = ReadingOrder.order(lines).map { lines[$0].text }
+            for row in rows {
+                guard let at = texts.firstIndex(of: row.0) else { return XCTFail("lost \(row.0)") }
+                let first = row.1.split(separator: " ").first.map(String.init)
+                XCTAssertEqual(texts[at + 1], first, "scale \(scale): \(texts)")
+            }
+        }
+    }
+
+    /// The cut edge of the next page beside the text, on the text's
+    /// baselines: line ends a word or two long. Read after the text.
+    func testCutEdgeOfTheNextPageComesAfterTheText() {
+        let body = Self.column("T", x: 0.08, width: 0.6, top: 0.1, count: 20)
+        let ends = ["ould be", "the oven", "ingre-", "select", "ou in-", "ns how", "whole", "ages of",
+                    "idlessly", "free.", "tchen.", "best-", "ok au-", "baking", "in Des-", "around"]
+        let edge = ends.enumerated().map { index, text in
+            Line(text: text, x: 0.86, y: 0.1 + 0.02 * Double(index), width: 0.0075 * Double(text.count), height: 0.012)
+        }
+        let lines = edge + body
+        XCTAssertEqual(tags(lines, Array(ReadingOrder.order(lines).prefix(20))), (0..<20).map { "T\($0)" })
+        XCTAssertEqual(ReadingOrder.order(lines).suffix(ends.count).map { lines[$0].text }, ends)
+    }
+
+    /// A table of items, a unit in lower case and a price: rows whole.
+    func testUnitsColumnBesideItemsKeepsRows() {
+        let rows = [("Garden twine, jute, three rolls", "pack", "12.30"), ("Seed potatoes, first early", "kg", "6.00"),
+                    ("Bulb planter with depth marks", "each", "9.25"), ("Fleece for frost, two metres", "roll", "3.40"),
+                    ("Twine for the bean poles", "pack", "2.10"), ("Labels for the seed trays", "box", "1.95")]
+        var lines: [Line] = []
+        for (index, row) in rows.enumerated() {
+            let y = 0.3 + 0.02 * Double(index)
+            lines += [Line(text: row.0, x: 0.1, y: y, width: 0.0075 * Double(row.0.count), height: 0.012),
+                      Line(text: row.1, x: 0.5, y: y + 0.001, width: 0.0075 * Double(row.1.count), height: 0.012),
+                      Line(text: row.2, x: 0.7, y: y, width: 0.0075 * Double(row.2.count), height: 0.012)]
+        }
+        XCTAssertEqual(ReadingOrder.order(lines), rowOrder(lines))
     }
 
     func testEveryLineComesOnce() {

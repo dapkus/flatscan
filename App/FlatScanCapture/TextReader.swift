@@ -1128,8 +1128,8 @@ enum TextReader {
         let placed = lines.map {
             ReadingOrder.Line(text: $0.text, x: $0.box.x, y: $0.box.y, width: $0.box.width, height: $0.box.height)
         }
-        return ReadingOrder.regions(placed).map { region in
-            ReadingOrder.rows(placed, region).map { row in row.map { lines[$0] } }
+        return ReadingOrder.regionRows(placed).map { region in
+            region.map { row in row.map { lines[$0] } }
         }
     }
 
