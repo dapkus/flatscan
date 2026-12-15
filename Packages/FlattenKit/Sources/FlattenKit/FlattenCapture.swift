@@ -824,6 +824,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         let world = cells.points.map { l2w.transformPoint($0) }
         var parallaxOptions = options.parallax
         if photosMeasure, parallaxOptions.maxLengthGain <= 0 { parallaxOptions.maxLengthGain = parallaxOptions.measuredLengthGain }
+        if photosMeasure, parallaxOptions.maxStripStretch <= 0 { parallaxOptions.maxStripStretch = parallaxOptions.measuredStripStretch }
         if cuspHeightsOnly { parallaxOptions.minBaseline = max(parallaxOptions.minBaseline, parallaxOptions.witnessBaseline) }
         var made = parallaxRelief(reference: ParallaxView(gray: GrayImage(image, factor: f), k: k.binned(f), worldToCamera: w2c),
                                   others: others, points: world, options: parallaxOptions, pixelScale: Double(f),

@@ -85,6 +85,14 @@ public struct ParallaxOptions {
     /// and by this share more (of its length, either way), or the relief is refused: a
     /// fold fit that turns the page several millimetres wider went astray, not the paper.
     public var outlineSlack = 0.005
+    /// No strip of the page, one cell wide, may be drawn longer than depth's surface draws
+    /// it by more than this share; the heights about it are scaled down (0: no limit, the
+    /// default). See `measuredStripStretch`.
+    public var maxStripStretch = 0.0
+    /// The same where the photos run because they can measure. On a sweep the relief stepped
+    /// a few millimetres between neighbouring cells at a fold and drew a line of text there
+    /// a third taller.
+    public var measuredStripStretch = 0.1
     /// Relief never makes the paper shorter: a refit whose unrolled sheet shrinks by more
     /// than this share is refused too.
     public var shrinkSlack = 0.0025
@@ -136,6 +144,9 @@ public struct ParallaxReport: Codable, Equatable {
     public var lengthGainPercent: [Double]?
     /// What the heights were scaled by to keep within `maxLengthGain` (1: not at all).
     public var heightScale: Double?
+    /// How much longer the relief draws the worst strip of the page, one cell wide, than
+    /// depth's surface does, percent (after `maxStripStretch`).
+    public var stripStretchPercent: Double?
     public var seconds: Double
 }
 
@@ -929,6 +940,7 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
     }
     // How much longer the relief makes the surface, along each axis, where the sheet is known;
     // the heights are scaled down until that is within budget.
+    func grid0(_ c: Int) -> (Double, Double) { (zd.a0 + Double(c % nx) * cell, zd.b0 + Double(c / nx) * cell) }
     func lengthGain(_ k: Double) -> (Double, Double) {
         var with = [0.0, 0.0], without = [0.0, 0.0]
         for j in 0..<ny {
@@ -959,6 +971,86 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         for c in 0..<delta.v.count { delta.v[c] *= scale }
     }
     report.heightScale = (scale * 1000).rounded() / 1000
+    // No strip of the page is drawn much wider than depth's own surface draws it. The
+    // relief's paper is spread over centimetres; a correction that steps a few
+    // millimetres between neighbouring cells draws the print over the step taller, which
+    // no photo showed (on a sweep it drew one line of text a third taller). Where a
+    // strip, one cell wide, would come out more than `maxStripStretch` longer, the
+    // heights about it are scaled down until it does not.
+    func stripStretch(_ c: Int, _ cc: Int) -> Double {
+        let dz0 = zd.v[cc] - zd.v[c], dz1 = dz0 + (delta.v[cc] - delta.v[c])
+        return (cell * cell + dz1 * dz1).squareRoot() / (cell * cell + dz0 * dz0).squareRoot() - 1
+    }
+    func worstStrip() -> (Double, Int) {
+        var worst = 0.0, at = 0
+        for j in 0..<ny {
+            for i in 0..<nx {
+                let c = j * nx + i
+                for cc in [i + 1 < nx ? c + 1 : -1, j + 1 < ny ? c + nx : -1] where cc >= 0 {
+                    let e = stripStretch(c, cc)
+                    if e > worst { worst = e; at = c }
+                }
+            }
+        }
+        return (worst, at)
+    }
+    let most = opt.maxStripStretch
+    let before = worstStrip()
+    report.stripStretchPercent = (before.0 * 1000).rounded() / 10
+    if most <= 0 || before.0 <= most {
+        let wa = grid0(before.1)
+        log?(String(format: "parallax: the relief draws no strip of the page more than %.1f%% longer than depth does (at (%.0f, %.0f) mm)", before.0 * 100, wa.0 * 1000, wa.1 * 1000))
+    }
+    if most > 0, before.0 > most {
+        // Each node's share is the least its strips allow, spread to its neighbours and
+        // smoothed so that the scaling makes no step of its own; again until within.
+        let full = delta.v
+        var share = [Double](repeating: 1, count: N)
+        for _ in 0..<6 {
+            var allow = share
+            for j in 0..<ny {
+                for i in 0..<nx {
+                    let c = j * nx + i
+                    for cc in [i + 1 < nx ? c + 1 : -1, j + 1 < ny ? c + nx : -1] where cc >= 0 {
+                        guard stripStretch(c, cc) > most else { continue }
+                        // The largest k for which this strip, at k times its heights, is within.
+                        var lo = 0.0, hi = 1.0
+                        for _ in 0..<16 {
+                            let mid = (lo + hi) / 2
+                            let dz0 = zd.v[cc] - zd.v[c], dz1 = dz0 + mid * (delta.v[cc] - delta.v[c])
+                            let e = (cell * cell + dz1 * dz1).squareRoot() / (cell * cell + dz0 * dz0).squareRoot() - 1
+                            if e > most { hi = mid } else { lo = mid }
+                        }
+                        allow[c] = min(allow[c], share[c] * lo); allow[cc] = min(allow[cc], share[cc] * lo)
+                    }
+                }
+            }
+            var m = allow
+            for _ in 0..<2 {
+                var out = m
+                for j in 0..<ny {
+                    for i in 0..<nx {
+                        var v = m[j * nx + i]
+                        for dj in -1...1 { for di in -1...1 {
+                            let ii = i + di, jj = j + dj
+                            if ii >= 0, jj >= 0, ii < nx, jj < ny { v = min(v, m[jj * nx + ii]) }
+                        } }
+                        out[j * nx + i] = v
+                    }
+                }
+                m = out
+            }
+            share = spread(m, grow: false)
+            for k in 0..<N { share[k] = min(share[k], allow[k]); delta.v[k] = full[k] * share[k] }
+            if worstStrip().0 <= most * 1.01 { break }
+        }
+        let after = worstStrip()
+        let held = share.filter { $0 < 0.999 }.count
+        let wa = grid0(before.1)
+        log?(String(format: "parallax: a strip of the page at (%.0f, %.0f) mm would be drawn %.0f%% longer than depth draws it; the heights about %d of %d cells are scaled down, to %.0f%% at most",
+                    wa.0 * 1000, wa.1 * 1000, before.0 * 100, held, N, after.0 * 100))
+        report.stripStretchPercent = (after.0 * 1000).rounded() / 10
+    }
     var field = ReliefField(frame: frame, grid: delta, base: zd)
     // The patches themselves, for whoever needs more than the smooth sheet holds.
     for i in keep {
