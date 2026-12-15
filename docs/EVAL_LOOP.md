@@ -57,15 +57,19 @@ Other flags: `--repo DIR` builds another checkout's kit; `--summary` prints grou
 
 ## The sets
 
-- `dev` (default): every printed test sheet not held out (including the build-50 sweep scans, groups `thirds-sweep` and `crumpled-sweep`), and the real mail with transcripts.
+- `dev` (default, 71 cases): every printed test sheet not held out (including the build-50
+  sweep scans, groups `thirds-sweep` and `crumpled-sweep`), and the real scans listed in `MAIL`:
+  flat, curled and zigzag mail, receipts, handwriting, and the groups `on-object` (paper on a 3D
+  object), `booklet` and `small` (cards, notes, a coaster).
 - `quick`: ten dev cases, one or two per condition. For a fast look while working.
-- `heldout`: every second capture of each test sheet. **For final checks only.** Do not tune on
-  it, and do not look at its pictures to decide what to build. Run it once a change is finished,
-  and report it apart from dev.
+- `heldout` (39 cases): every second capture of each test sheet, and the real scans listed in
+  `MAIL_HELDOUT`. **For final checks only.** Do not tune on it, and do not look at its pictures
+  to decide what to build. Run it once a change is finished, and report it apart from dev.
 - `all`: both.
 
-The case list comes from the private repository's `cases/INDEX.md` (sheet letter and held-out
-mark); the page condition comes from when the sheet was scanned.
+The test sheets' list comes from the private repository's `cases/INDEX.md` (sheet letter and
+held-out mark); their page condition comes from when the sheet was scanned. The real scans are
+named in `MAIL` and `MAIL_HELDOUT` in `tools/eval_loop.py`.
 
 ## The numbers
 
@@ -145,6 +149,9 @@ Results name private captures and the pictures show them. Keep them out of this 
 - The tool knows the test sheets. The app and FlattenKit must not: nothing here is linked into
   them, and `EvaluationIsolationTests` must keep passing.
 - Tune on `dev`. Check on `heldout` once, at the end.
+- A scan placed in held-out is not flattened or looked at, beyond its original still, before a
+  final check.
+- New real scans alternate between dev and held-out within each kind, dev first.
 - Look at the pictures of the worst cases before believing a mean.
 
 ## On a Mac
@@ -168,3 +175,7 @@ Mac results are cached apart from Linux ones (the build key ends in `-mac`), and
 
     tools/eval_loop.py --captures ~/flatscan-captures --save-baseline mac-02ed59a
     tools/eval_loop.py --captures ~/flatscan-captures --against mac-02ed59a
+
+The current Mac baselines are `mac-main-c0057a9` (dev, 71 cases) and
+`mac-main-7bf0a13-heldout` (held-out, 33 cases: it predates the six held-out scans of
+15 December, which a run against it lists as new).

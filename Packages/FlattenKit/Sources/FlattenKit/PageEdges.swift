@@ -268,17 +268,20 @@ func rectifyPhoto(still: RGB8Image, intrinsics k: Intrinsics, worldToCamera w2c:
     let frame = out
     out.rgb.withUnsafeMutableBufferPointer { rgb in
         out.valid.withUnsafeMutableBufferPointer { valid in
-            for j in 0..<h {
-                let row = o + dy * Double(j)
-                for i in 0..<w {
-                    var cam = row + dx * Double(i)
-                    if lifted { cam = cam + dn * frame.lift(px: Double(i), py: Double(j)) }
-                    guard cam.z > 1e-6 else { continue }
-                    let u = (k.fx * cam.x / cam.z + k.cx - fo) * fs, v = (k.fy * cam.y / cam.z + k.cy - fo) * fs
-                    guard let c = small.sample(x: u, y: v) else { continue }
-                    let q = (j * w + i) * 3
-                    rgb[q] = Float(c.0); rgb[q + 1] = Float(c.1); rgb[q + 2] = Float(c.2)
-                    valid[j * w + i] = true
+            // Each pixel is worked out alone: the rows run in bands at once.
+            concurrentBands(h, minBand: 8) { rows in
+                for j in rows {
+                    let row = o + dy * Double(j)
+                    for i in 0..<w {
+                        var cam = row + dx * Double(i)
+                        if lifted { cam = cam + dn * frame.lift(px: Double(i), py: Double(j)) }
+                        guard cam.z > 1e-6 else { continue }
+                        let u = (k.fx * cam.x / cam.z + k.cx - fo) * fs, v = (k.fy * cam.y / cam.z + k.cy - fo) * fs
+                        guard let c = small.sample(x: u, y: v) else { continue }
+                        let q = (j * w + i) * 3
+                        rgb[q] = Float(c.0); rgb[q + 1] = Float(c.1); rgb[q + 2] = Float(c.2)
+                        valid[j * w + i] = true
+                    }
                 }
             }
         }
@@ -478,6 +481,8 @@ private struct LineCandidate {
 func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdgeOptions,
                      wantDebug: Bool, prior: [Vec2]? = nil) -> PageSearch {
     var result = PageSearch()
+    // Read once: looking up the environment is slow.
+    let verbose = ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil
     let w = rect.width, h = rect.height, n = w * h
     let scale = rect.pixelsPerMeter / 1000        // pixels per millimetre
     let centre = rect.pixel(Vec2(0, 0))
@@ -500,17 +505,22 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
 
     // Blur a little (3×3), then colour gradients (Sobel on each channel, joined as the
     // largest eigenvector of their structure tensor: Di Zenzo).
+    // Each pixel of both passes is worked out alone: the rows run in bands at once.
     var blur = [Float](repeating: 0, count: n * 3)
-    rect.rgb.withUnsafeBufferPointer { src in
-        blur.withUnsafeMutableBufferPointer { dst in
-            for y in 1..<(h - 1) {
-                for x in 1..<(w - 1) {
-                    let i = (y * w + x) * 3
-                    for c in 0..<3 {
-                        let up = i - w * 3 + c, here = i + c, down = i + w * 3 + c
-                        let a: Float = src[up - 3] + src[up + 3] + src[down - 3] + src[down + 3]
-                        let b: Float = src[up] + src[down] + src[here - 3] + src[here + 3]
-                        dst[here] = (a + 2 * b + 4 * src[here]) / 16
+    if h > 2 {
+        rect.rgb.withUnsafeBufferPointer { src in
+            blur.withUnsafeMutableBufferPointer { dst in
+                concurrentBands(h - 2, minBand: 8) { band in
+                    for y in (band.lowerBound + 1)..<(band.upperBound + 1) {
+                        for x in 1..<(w - 1) {
+                            let i = (y * w + x) * 3
+                            for c in 0..<3 {
+                                let up = i - w * 3 + c, here = i + c, down = i + w * 3 + c
+                                let a: Float = src[up - 3] + src[up + 3] + src[down - 3] + src[down + 3]
+                                let b: Float = src[up] + src[down] + src[here - 3] + src[here + 3]
+                                dst[here] = (a + 2 * b + 4 * src[here]) / 16
+                            }
+                        }
                     }
                 }
             }
@@ -518,25 +528,35 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     }
     var mag = [Float](repeating: 0, count: n)
     var ang = [Float](repeating: 0, count: n)
-    blur.withUnsafeBufferPointer { b in
-        for y in 2..<(h - 2) {
-            for x in 2..<(w - 2) where ok[y * w + x] {
-                let i = (y * w + x) * 3
-                var gxx: Float = 0, gyy: Float = 0, gxy: Float = 0
-                for c in 0..<3 {
-                    let up = i - w * 3 + c, here = i + c, down = i + w * 3 + c
-                    let tl: Float = b[up - 3], tc: Float = b[up], tr: Float = b[up + 3]
-                    let ml: Float = b[here - 3], mr: Float = b[here + 3]
-                    let bl: Float = b[down - 3], bc: Float = b[down], br: Float = b[down + 3]
-                    let right: Float = tr + 2 * mr + br, left: Float = tl + 2 * ml + bl
-                    let lower: Float = bl + 2 * bc + br, upper: Float = tl + 2 * tc + tr
-                    let gx: Float = (right - left) / 8
-                    let gy: Float = (lower - upper) / 8
-                    gxx += gx * gx; gyy += gy * gy; gxy += gx * gy
+    if h > 4 {
+        blur.withUnsafeBufferPointer { b in
+            ok.withUnsafeBufferPointer { ok in
+                mag.withUnsafeMutableBufferPointer { mag in
+                    ang.withUnsafeMutableBufferPointer { ang in
+                        concurrentBands(h - 4, minBand: 8) { band in
+                            for y in (band.lowerBound + 2)..<(band.upperBound + 2) {
+                                for x in 2..<(w - 2) where ok[y * w + x] {
+                                    let i = (y * w + x) * 3
+                                    var gxx: Float = 0, gyy: Float = 0, gxy: Float = 0
+                                    for c in 0..<3 {
+                                        let up = i - w * 3 + c, here = i + c, down = i + w * 3 + c
+                                        let tl: Float = b[up - 3], tc: Float = b[up], tr: Float = b[up + 3]
+                                        let ml: Float = b[here - 3], mr: Float = b[here + 3]
+                                        let bl: Float = b[down - 3], bc: Float = b[down], br: Float = b[down + 3]
+                                        let right: Float = tr + 2 * mr + br, left: Float = tl + 2 * ml + bl
+                                        let lower: Float = bl + 2 * bc + br, upper: Float = tl + 2 * tc + tr
+                                        let gx: Float = (right - left) / 8
+                                        let gy: Float = (lower - upper) / 8
+                                        gxx += gx * gx; gyy += gy * gy; gxy += gx * gy
+                                    }
+                                    let d = ((gxx - gyy) * (gxx - gyy) + 4 * gxy * gxy).squareRoot()
+                                    mag[y * w + x] = (0.5 * (gxx + gyy + d)).squareRoot()
+                                    ang[y * w + x] = 0.5 * atan2(2 * gxy, gxx - gyy)
+                                }
+                            }
+                        }
+                    }
                 }
-                let d = ((gxx - gyy) * (gxx - gyy) + 4 * gxy * gxy).squareRoot()
-                mag[y * w + x] = (0.5 * (gxx + gyy + d)).squareRoot()
-                ang[y * w + x] = 0.5 * atan2(2 * gxy, gxx - gyy)
             }
         }
     }
@@ -751,7 +771,14 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 }
             }
         }
-        for g in 0..<4 { for q in groups[g].indices { tracePath(&groups[g][q]) } }
+        // Each candidate is traced alone: they run in bands at once.
+        for g in 0..<4 {
+            groups[g].withUnsafeMutableBufferPointer { cands in
+                concurrentBands(cands.count, minBand: 2) { range in
+                    for q in range { tracePath(&cands[q]) }
+                }
+            }
+        }
         for g in 0..<4 { groups[g].removeAll { $0.offset.isEmpty } }
         // Two candidates that ended up following the same edge pixels are one edge: keep the
         // one that covers more.
@@ -776,7 +803,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             groups[g] = keep
         }
         if wantDebug { debugLines = groups.map { $0.map { ($0.nx, $0.ny, $0.rho, $0.tMin, $0.offset) } } }
-        if ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil {
+        if verbose {
             for g in 0..<4 {
                 result.log.append("  DBG group \(g): " + groups[g].map { String(format: "%.0f(%d/%d)", $0.rho, $0.cumStraight.last ?? 0, $0.offset.count) }.joined(separator: " "))
             }
@@ -807,7 +834,13 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             return max(straight, kinkWeight * path) / Double(hi - lo + 1)
         }
         let minPx = options.minSide * rect.pixelsPerMeter, maxPx = options.maxSide * rect.pixelsPerMeter
-        struct Quad { var a0: Int; var a1: Int; var b0: Int; var b1: Int; var quick: Double; var cov: [Double] }
+        // The four coverages are kept as plain numbers, so that a quad holds nothing on
+        // the heap: there may be hundreds of thousands of them to sort.
+        struct Quad {
+            var a0: Int; var a1: Int; var b0: Int; var b1: Int; var quick: Double
+            var c0: Double, c1: Double, c2: Double, c3: Double
+            var cov: [Double] { [c0, c1, c2, c3] }
+        }
         var quads: [Quad] = []
         let A0 = groups[0], A1 = groups[1], B0 = groups[2], B1 = groups[3]
         // Corner tables: every family-0 line against every family-1 line.
@@ -817,35 +850,72 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             return out
         }
         let c00 = corners(A0, B0), c10 = corners(A1, B0), c01 = corners(A0, B1), c11 = corners(A1, B1)
-        for ia0 in A0.indices {
-            for ia1 in A1.indices {
-                for ib0 in B0.indices {
-                    guard let p00 = c00[ia0 * B0.count + ib0], let p10 = c10[ia1 * B0.count + ib0] else { continue }
-                    let lenB0 = abs(along(B0[ib0], p10) - along(B0[ib0], p00))
-                    guard lenB0 >= minPx, lenB0 <= maxPx else { continue }
-                    let covB0 = coverage(B0[ib0], along(B0[ib0], p00), along(B0[ib0], p10))
-                    for ib1 in B1.indices {
-                        guard let p01 = c01[ia0 * B1.count + ib1], let p11 = c11[ia1 * B1.count + ib1] else { continue }
-                        let lenA0 = abs(along(A0[ia0], p01) - along(A0[ia0], p00))
-                        let lenA1 = abs(along(A1[ia1], p11) - along(A1[ia1], p10))
-                        let lenB1 = abs(along(B1[ib1], p11) - along(B1[ib1], p01))
-                        guard lenA0 >= minPx, lenA0 <= maxPx, lenA1 >= minPx, lenA1 <= maxPx,
-                              lenB1 >= minPx, lenB1 <= maxPx else { continue }
-                        let cov = [coverage(A0[ia0], along(A0[ia0], p00), along(A0[ia0], p01)),
-                                   coverage(A1[ia1], along(A1[ia1], p10), along(A1[ia1], p11)),
-                                   covB0,
-                                   coverage(B1[ib1], along(B1[ib1], p01), along(B1[ib1], p11))]
-                        let quick = 0.5 * (cov[0] + cov[1] + cov[2] + cov[3]) / 4 + 0.5 * cov.min()!
-                        guard quick > 0.25 else { continue }
-                        quads.append(Quad(a0: ia0, a1: ia1, b0: ib0, b1: ib1, quick: quick, cov: cov))
+        // Each pair of family-0 lines is worked out alone, so the pairs run in bands at
+        // once; their quads are joined in the pairs' order, the order of the loops as before.
+        let pairs = A0.count * A1.count
+        var quadsOfPair = [[Quad]](repeating: [], count: pairs)
+        quadsOfPair.withUnsafeMutableBufferPointer { out in
+            concurrentBands(pairs, minBand: 4) { range in
+                for pair in range {
+                    let ia0 = pair / A1.count, ia1 = pair % A1.count
+                    let la0 = A0[ia0], la1 = A1[ia1]
+                    var found: [Quad] = []
+                    for ib0 in B0.indices {
+                        guard let p00 = c00[ia0 * B0.count + ib0], let p10 = c10[ia1 * B0.count + ib0] else { continue }
+                        let lb0 = B0[ib0]
+                        let lenB0 = abs(along(lb0, p10) - along(lb0, p00))
+                        guard lenB0 >= minPx, lenB0 <= maxPx else { continue }
+                        let covB0 = coverage(lb0, along(lb0, p00), along(lb0, p10))
+                        for ib1 in B1.indices {
+                            guard let p01 = c01[ia0 * B1.count + ib1], let p11 = c11[ia1 * B1.count + ib1] else { continue }
+                            let lb1 = B1[ib1]
+                            let lenA0 = abs(along(la0, p01) - along(la0, p00))
+                            let lenA1 = abs(along(la1, p11) - along(la1, p10))
+                            let lenB1 = abs(along(lb1, p11) - along(lb1, p01))
+                            guard lenA0 >= minPx, lenA0 <= maxPx, lenA1 >= minPx, lenA1 <= maxPx,
+                                  lenB1 >= minPx, lenB1 <= maxPx else { continue }
+                            let cov0 = coverage(la0, along(la0, p00), along(la0, p01))
+                            let cov1 = coverage(la1, along(la1, p10), along(la1, p11))
+                            let cov3 = coverage(lb1, along(lb1, p01), along(lb1, p11))
+                            // (The least of the four as Array.min() finds it: none is NaN.)
+                            var least = cov0
+                            if cov1 < least { least = cov1 }
+                            if covB0 < least { least = covB0 }
+                            if cov3 < least { least = cov3 }
+                            let quick = 0.5 * (cov0 + cov1 + covB0 + cov3) / 4 + 0.5 * least
+                            guard quick > 0.25 else { continue }
+                            found.append(Quad(a0: ia0, a1: ia1, b0: ib0, b1: ib1, quick: quick,
+                                              c0: cov0, c1: cov1, c2: covB0, c3: cov3))
+                        }
                     }
+                    out[pair] = found
                 }
             }
         }
+        for q in quadsOfPair { quads.append(contentsOf: q) }
         guard !quads.isEmpty else { result.log.append("no four lines make a page-sized outline"); return nil }
         let combos = quads.count
+        // The 3000 best, best first, as a stable sort of them all would leave them: the
+        // 3000th best value is found first, and only the quads above it (and as many of
+        // those equal to it as are needed, the earliest first) are sorted.
+        let keep = 3000
+        if quads.count > keep {
+            var values = quads.map(\.quick)
+            values.sort(by: >)
+            let cut = values[keep - 1]
+            var equalLeft = keep - values.prefix(keep).filter { $0 > cut }.count
+            var kept: [Quad] = []
+            kept.reserveCapacity(keep)
+            for q in quads {
+                if q.quick > cut {
+                    kept.append(q)
+                } else if q.quick == cut && equalLeft > 0 {
+                    kept.append(q); equalLeft -= 1
+                }
+            }
+            quads = kept
+        }
         quads.sort { $0.quick > $1.quick }
-        if quads.count > 3000 { quads.removeSubrange(3000...) }
 
         // Full score of the most promising.
         struct Scored { var quad: Quad; var score: Double; var corners: [Vec2]; var area: Double; var depthOK: Int
@@ -871,10 +941,14 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // larger page around the one chosen (see "a crumpled sheet" below): a crumpled or
         // curled sheet seen from above leans at its corners.
         let angleLimit = maxAngle < 6 ? 6.0 : maxAngle
-        var inner: [(Float, Float, Float)] = [], outer: [(Float, Float, Float)?] = []
-        var sideOf: [Int] = []
-        var channel = [[Float]](repeating: [], count: 3)
-        func score(_ q: Quad) -> Scored? {
+        // Scratch for one scorer: each band of quads below has its own.
+        struct ScoreScratch {
+            var inner: [(Float, Float, Float)] = [], outer: [(Float, Float, Float)?] = []
+            var sideOf: [Int] = []
+            var channel = [[Float]](repeating: [], count: 3)
+        }
+        func score(_ q: Quad, _ inner: inout [(Float, Float, Float)], _ outer: inout [(Float, Float, Float)?],
+                   _ sideOf: inout [Int], _ channel: inout [[Float]]) -> Scored? {
             let lines = [A0[q.a0], A1[q.a1], B0[q.b0], B1[q.b1]]
             guard let p00 = intersect(lines[0], lines[2]), let p10 = intersect(lines[1], lines[2]),
                   let p11 = intersect(lines[1], lines[3]), let p01 = intersect(lines[0], lines[3]) else { return nil }
@@ -1045,8 +1119,19 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                           v[0], c[0], c[1], c[2], c[3], v[9], v[10], v[11], v[12], v[1], v[2], Int(v[3]), Int(v[4]), v[5], v[6], v[7],
                           v[8] > 0 ? " (paper size)" : "", Int(v[13]))
         }
+        // Each quad is scored alone, so the quads run in bands at once; the scores are
+        // gathered in the quads' order.
+        var scoredAt = [Scored?](repeating: nil, count: quads.count)
+        quads.withUnsafeBufferPointer { qs in
+            scoredAt.withUnsafeMutableBufferPointer { out in
+                concurrentBands(qs.count, minBand: 16) { range in
+                    var k = ScoreScratch()
+                    for i in range { out[i] = score(qs[i], &k.inner, &k.outer, &k.sideOf, &k.channel) }
+                }
+            }
+        }
         var scored: [Scored] = []
-        for q in quads { if let s = score(q) { scored.append(s) } }
+        for s in scoredAt { if let s = s { scored.append(s) } }
         guard !scored.isEmpty else { result.log.append("no outline has four right angles"); return nil }
         scored.sort { $0.score > $1.score }
         // One sheet has no cliffs in it. An outline with a long step in height inside it
@@ -1464,11 +1549,11 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         for s in scored {
             let isNew = shown.allSatisfy { o in (0..<4).contains { abs(o.corners[$0].x - s.corners[$0].x) + abs(o.corners[$0].y - s.corners[$0].y) > 30 * scale } }
             if isNew { shown.append(s) }
-            if shown.count == (ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil ? 12 : 3) { break }
+            if shown.count == (verbose ? 12 : 3) { break }
         }
         for (rank, s) in shown.enumerated() {
             result.log.append(String(format: "  #%d score %.3f: ", rank + 1, s.score) + describe(s))
-            if ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil {
+            if verbose {
                 let l = [A0[s.quad.a0], A1[s.quad.a1], B0[s.quad.b0], B1[s.quad.b1]]
                 result.log.append(String(format: "     DBG rho %.0f %.0f %.0f %.0f", l[0].rho, l[1].rho, l[2].rho, l[3].rho))
             }
@@ -1891,37 +1976,51 @@ func sideThePageRunsPast(page: FlatPage, model: FoldModel, depth: DepthReading, 
     }
     // Every depth reading near the sheet: where it is on the sheet, and its colour.
     struct Sample { var side: Int; var outside: Bool; var height: Double; var colour: (Double, Double, Double) }
-    var samples: [Sample] = []
-    var inner: [(Double, Double, Double)] = []
     let near = 0.006, far = 0.030
-    for v in 0..<depth.height {
-        for u in 0..<depth.width {
-            let d = depth.depth[v * depth.width + u]
-            guard isValidDepth(d) else { continue }
-            let p = depth.cameraToWorld.transformPoint(depth.intrinsics.lift(u: Double(u), v: Double(v), depth: Double(d)))
-            let f = model.unfold(p)
-            guard abs(f.height) < 0.05 else { continue }
-            // Signed distance outside each side; the reading belongs to the side it is furthest outside of.
-            var worst = -Double.infinity, which = 0, along = 0.0
-            for (i, sd) in sides.enumerated() {
-                let o = (f.s - sd.ax) * sd.nx + (f.t - sd.ay) * sd.ny
-                if o > worst { worst = o; which = i; along = (f.s - sd.ax) * sd.ux + (f.t - sd.ay) * sd.uy }
-            }
-            guard let uv = k.project(w2c.transformPoint(p)), let col = still.sample(x: uv.x, y: uv.y) else { continue }
-            if worst < -far {
-                if (u + v) % 3 == 0 { inner.append(col) }
-                continue
-            }
-            let sd = sides[which]
-            guard along > 0.12 * sd.len, along < 0.88 * sd.len else { continue }
-            if worst >= near && worst <= far {
-                samples.append(Sample(side: which, outside: true, height: f.height, colour: col))
-            } else if worst <= -near {
-                // Just inside: nearest side by the same measure.
-                samples.append(Sample(side: which, outside: false, height: f.height, colour: col))
+    // Each reading is worked out alone: the rows run in bands at once, and what each row
+    // finds is joined in the rows' order.
+    var rowSamples = [[Sample]](repeating: [], count: depth.height)
+    var rowInner = [[(Double, Double, Double)]](repeating: [], count: depth.height)
+    rowSamples.withUnsafeMutableBufferPointer { rowSamples in
+        rowInner.withUnsafeMutableBufferPointer { rowInner in
+            concurrentBands(depth.height, minBand: 4) { rows in
+                for v in rows {
+                    var samples: [Sample] = []
+                    var inner: [(Double, Double, Double)] = []
+                    for u in 0..<depth.width {
+                        let d = depth.depth[v * depth.width + u]
+                        guard isValidDepth(d) else { continue }
+                        let p = depth.cameraToWorld.transformPoint(depth.intrinsics.lift(u: Double(u), v: Double(v), depth: Double(d)))
+                        let f = model.unfold(p)
+                        guard abs(f.height) < 0.05 else { continue }
+                        // Signed distance outside each side; the reading belongs to the side it is furthest outside of.
+                        var worst = -Double.infinity, which = 0, along = 0.0
+                        for (i, sd) in sides.enumerated() {
+                            let o = (f.s - sd.ax) * sd.nx + (f.t - sd.ay) * sd.ny
+                            if o > worst { worst = o; which = i; along = (f.s - sd.ax) * sd.ux + (f.t - sd.ay) * sd.uy }
+                        }
+                        guard let uv = k.project(w2c.transformPoint(p)), let col = still.sample(x: uv.x, y: uv.y) else { continue }
+                        if worst < -far {
+                            if (u + v) % 3 == 0 { inner.append(col) }
+                            continue
+                        }
+                        let sd = sides[which]
+                        guard along > 0.12 * sd.len, along < 0.88 * sd.len else { continue }
+                        if worst >= near && worst <= far {
+                            samples.append(Sample(side: which, outside: true, height: f.height, colour: col))
+                        } else if worst <= -near {
+                            // Just inside: nearest side by the same measure.
+                            samples.append(Sample(side: which, outside: false, height: f.height, colour: col))
+                        }
+                    }
+                    rowSamples[v] = samples
+                    rowInner[v] = inner
+                }
             }
         }
     }
+    let samples = rowSamples.flatMap { $0 }
+    let inner = rowInner.flatMap { $0 }
     guard inner.count >= 30 else { return nil }
     func med(_ v: [Double]) -> Double { let s = v.sorted(); return s[s.count / 2] }
     let paper = (med(inner.map { $0.0 }), med(inner.map { $0.1 }), med(inner.map { $0.2 }))

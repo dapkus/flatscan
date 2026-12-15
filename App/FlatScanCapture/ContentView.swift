@@ -107,6 +107,15 @@ struct ContentView: View {
         .onChange(of: choosingCopyFolder) { _, _ in noteSheets() }
     }
 
+    /// "Version 0.2 (74)": the version from App/project.yml, then the build
+    /// number TestFlight gave it. Shown at the foot of Settings.
+    static var versionLine: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "Version \(version) (\(build))"
+    }
+
     /// Settings, in a sheet over the running camera. "This scan" first: in
     /// Manual mode those values are set for every test scan.
     private var settingsSheet: some View {
@@ -123,8 +132,12 @@ struct ContentView: View {
                 Section {
                     testSheetsRow
                 }
-                Section("Storage") {
+                Section {
                     storageRow(inSettings: true)
+                } header: {
+                    Text("Storage")
+                } footer: {
+                    Text(Self.versionLine)
                 }
             }
             .font(.callout)
@@ -420,8 +433,8 @@ struct ContentView: View {
                 .accessibilityLabel("Start by itself when the page is still")
                 .accessibilityHint(model.scanMode == .auto ? "" : "Works in Scan mode only")
 
-            // Manual mode: what this test scan is filed under and how it is
-            // taken, one tap from changing it.
+            // Manual mode: how this test scan is taken, one tap from
+            // changing it.
             if model.scanMode == .manual {
                 Button {
                     showingSettings = true
@@ -450,10 +463,11 @@ struct ContentView: View {
         }
     }
 
-    /// "flat · Letter · Window · 2 s": Manual mode's settings for the next scan.
+    /// "Letter · 2 s · Sweep": how Manual mode takes the next scan. What the
+    /// page looks like is not asked: the Mac session labels scans from their
+    /// photos.
     private var manualSummary: String {
-        var parts = [model.label, model.paper]
-        if model.lightLabel != "None" { parts.append(model.lightLabel) }
+        var parts = [model.paper == "auto" ? "Auto paper size" : model.paper]
         parts.append(model.manualEndWhenGood
                      ? String(format: "until good, %g s", model.manualMaxSeconds)
                      : String(format: "%g s", model.burstSeconds))
@@ -463,7 +477,17 @@ struct ContentView: View {
 
     @ViewBuilder
     private var preview: some View {
+        #if targetEnvironment(simulator)
+        // No camera in the simulator: a plain stand-in, so the screen can be seen.
+        ZStack {
+            Color(white: 0.18)
+            Text("Camera (simulator)")
+                .font(.footnote)
+                .foregroundStyle(.white.opacity(0.6))
+        }
+        #else
         ARPreviewView(session: model.arkit.session, holder: model.previewHolder)
+        #endif
     }
 
     /// The page's edge, drawn on the page. White while the scan is live, green
@@ -798,20 +822,12 @@ struct ContentView: View {
         return parts.joined(separator: " · ")
     }
 
-    /// What the next scan is filed under and, in Manual mode, how it is
-    /// taken. The label and notes only tag the capture for testing; nothing
-    /// in the flattening reads them.
+    /// The paper size, a note and, in Manual mode, how the scan is taken.
+    /// Nothing here asks what the page looks like (flat, folded, the light):
+    /// a session on the Mac labels each uploaded scan from its photos. The
+    /// note is for what a photo cannot show; nothing in the flattening reads it.
     @ViewBuilder
     private var thisScanRows: some View {
-        Picker("Label", selection: $model.label) {
-            // A label set from Test sheets is not in the list; show it too.
-            ForEach(AppModel.labels.contains(model.label) ? AppModel.labels : AppModel.labels + [model.label],
-                    id: \.self) { label in
-                Text(label).tag(label)
-            }
-        }
-        .pickerStyle(.menu)
-
         Picker("Paper", selection: $model.paper) {
             ForEach(AppModel.papers, id: \.self) { paper in
                 Text(paper).tag(paper)
@@ -819,18 +835,10 @@ struct ContentView: View {
         }
         .pickerStyle(.menu)
 
-        TextField("Notes (optional)", text: $model.notes)
+        TextField("Note: what the photo can't show (optional)", text: $model.notes)
             .autocorrectionDisabled()
 
         if model.scanMode == .manual {
-            // A label for evaluation; the flattener never reads it.
-            Picker("Light", selection: $model.lightLabel) {
-                ForEach(AppModel.lights, id: \.self) { light in
-                    Text(light).tag(light)
-                }
-            }
-            .pickerStyle(.menu)
-
             manualControls
         }
     }
