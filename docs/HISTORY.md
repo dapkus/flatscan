@@ -741,6 +741,14 @@ four captures to 0.2 degrees.
 
 - **2026-12-15: Done button label.** On the scan screen the blue Done button wrapped as "Don" / "e" on a phone; its label (and the Documents / Captures links) now stay on one line and shrink to 70% before wrapping. Not yet checked on a phone (EVAL_TASKS item 13).
 
+## 2026-12-15: version numbers
+
+The version had stood at 0.1 since the first build; only the build number
+moved. It is now 0.2 and is bumped by hand in `App/project.yml` whenever a
+pull request changes what the person sees or what a scan comes out as
+(docs/DEVELOPING.md has the rule). Settings shows "Version 0.2 (74)" at its
+foot, so a report can name the version it was made with.
+
 ## Removed ideas
 
 - **2026-12-15: "Iron out wrinkles" (UVDoc).** The experimental switch, `Ironing.swift`,
