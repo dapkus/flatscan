@@ -74,6 +74,22 @@ public struct ShadingOptions {
     public var creaseTint = 0.06
     /// A crease the model does not have must leave panels at least this wide, meters.
     public var minPanel = 0.025
+    /// Before the smooth light is fitted, look for fold lines along either direction of
+    /// the picture where the paper's light steps, and even the light across each (see
+    /// SeamLight.swift). The fold model has folds along one direction only.
+    public var evenSeams = true
+    /// The least step taken for such a line (as a fraction, over and above the drift on
+    /// either side), and the share of the page's strips it must show in.
+    public var seamStep = 0.03
+    public var seamShare = 0.6
+    /// How far from the line the light is followed on each side, meters.
+    public var seamReach = 0.05
+    /// From one small cell to the next on the way out the paper's level changes by this
+    /// at most (log of the ratio) more than it does in the cell before or after, and by
+    /// three times this at most. A greater change is the edge of print.
+    public var seamSmooth = 0.06
+    /// Half-width of the mix of the two sides on the line, meters.
+    public var seamBlend = 0.001
     public init() {}
 }
 
@@ -83,6 +99,8 @@ public struct ShadingReport: Equatable {
     /// Creases moved to a jump in brightness, and creases added at one.
     public var creasesMoved = 0
     public var creasesAdded = 0
+    /// Fold lines the light showed, across which the light was evened first.
+    public var seams = 0
     /// Mean level of bare paper in each panel before, 0…255 (green channel's weight
     /// mostly; plain luminance).
     public var paperLevels: [Double]
@@ -129,6 +147,9 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
         folds.append((a, b, -(a * p.x + b * p.y)))
     }
     var moved = 0, added = 0
+    let untouched = options.evenSeams ? image.pixels : []
+    let seams = options.evenSeams
+        ? evenSeams(&image, sides: sides, pixelsPerMeter: pixelsPerMeter, options: options).count : 0
     if options.findCreases {
         let found = creasesFromLight(image, page: page, sides: sides, folds: folds,
                                      pixelsPerMeter: pixelsPerMeter, options: options)
@@ -327,7 +348,10 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
         usable[p] = true
     }
     // White paper over most of the page, or nothing is done.
-    guard usable.contains(true), Double(notPaper) <= 0.15 * Double(cellsWithData) else { return nil }
+    guard usable.contains(true), Double(notPaper) <= 0.15 * Double(cellsWithData) else {
+        if seams > 0 { image.pixels = untouched }
+        return nil
+    }
     // A panel with no paper to go by (a sliver) borrows its neighbour's light.
     for p in 0..<panels where !usable[p] {
         var best: Int?
@@ -401,7 +425,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
             }
         }
     }
-    return ShadingReport(panels: panels, creasesMoved: moved, creasesAdded: added,
+    return ShadingReport(panels: panels, creasesMoved: moved, creasesAdded: added, seams: seams,
                          paperLevels: paperLevels.map { ($0 * 10).rounded() / 10 })
 }
 

@@ -67,6 +67,17 @@ public struct TrimOptions {
     public var overhangInk = 0.006
     /// Overhang that does not reach a corner may stand out this far at most, meters.
     public var overhangLoose = 0.008
+    /// The trimmed edge is a line through stations; the paper's own edge wanders a
+    /// little about it, and its last pixels are part table. From the trimmed edge
+    /// inwards, what is still table (or part table) is given the paper's colour, as far
+    /// as the first pixel that is paper and no further than this, meters. Never done
+    /// where table and paper are too alike to tell apart. A table with no colour of its
+    /// own (grey, black) cannot be told from grey print: there the reach is `rimReachGrey`.
+    public var rimReach = 0.006
+    public var rimReachGrey = 0.0015
+    /// A pixel is part table when it lies this share of the way, at least, from the
+    /// paper's colour to the table's (or to a darker shade of the table's).
+    public var rimShare = 0.25
     public init() {}
 }
 
@@ -565,11 +576,180 @@ private func edgeOffset(_ p: [(Double, Double, Double)], sideTable: (Double, Dou
     return (v(f) + 0.5 * step, true)
 }
 
+/// The paper's colour: a high percentile of each channel over the trimmed page. Nil
+/// when the page holds too few pixels.
+func paperColour(_ image: RGB8Image, trim: PageTrim) -> (UInt8, UInt8, UInt8)? {
+    var hist = [Int](repeating: 0, count: 3 * 256)
+    var n = 0
+    let step = max(1, min(image.width, image.height) / 300)
+    image.pixels.withUnsafeBufferPointer { px in
+        for y in stride(from: 0, to: image.height, by: step) {
+            for x in stride(from: 0, to: image.width, by: step) where !trim.isOutside(Double(x), Double(y)) {
+                let i = (y * image.width + x) * 3
+                hist[Int(px[i])] += 1; hist[256 + Int(px[i + 1])] += 1; hist[512 + Int(px[i + 2])] += 1
+                n += 1
+            }
+        }
+    }
+    guard n >= 100 else { return nil }
+    var out = [UInt8](repeating: 255, count: 3)
+    for ch in 0..<3 {
+        var acc = 0, l = 0
+        while l < 255 {
+            acc += hist[ch * 256 + l]
+            if acc * 10 > n * 8 { break }
+            l += 1
+        }
+        out[ch] = UInt8(l)
+    }
+    return (out[0], out[1], out[2])
+}
+
+/// Gives the paper's colour to what is still table just inside the trimmed edge (see
+/// `TrimOptions.rimReach`). At each place along a side the picture is read from the
+/// trimmed edge inwards; pixels that lie between the paper's colour there and the
+/// table's are repainted until one is paper. Print is not on that line of colours, and
+/// print that does not touch the edge is never reached.
+@discardableResult
+func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Double, options o: TrimOptions) -> [Int] {
+    let w = image.width, h = image.height
+    let reach = o.rimReach * ppm
+    var painted: [Int] = []
+    guard reach >= 1 else { return painted }
+    for s in trim.sides where s.table.count == 3 && s.plainShare >= o.minPlainShare && s.offsets.count >= 8 {
+        let t = (s.table[0], s.table[1], s.table[2])
+        let n = s.offsets.count
+        // The paper at each station: what lies a millimetre past the reach, where bright.
+        var paper = [(Double, Double, Double)?](repeating: nil, count: n)
+        var lums: [Double] = []
+        image.pixels.withUnsafeBufferPointer { px in
+            for j in 0..<n {
+                let u = Double(j) * s.spacing, v = s.offset(at: u) - reach - 0.001 * ppm
+                var r = 0.0, g = 0.0, b = 0.0, m = 0.0
+                for e in -2...2 {
+                    let vv = v - Double(e + 2) * 0.00025 * ppm
+                    let xi = Int((s.a.x + s.d.x * u + s.n.x * vv).rounded()), yi = Int((s.a.y + s.d.y * u + s.n.y * vv).rounded())
+                    guard xi >= 0, yi >= 0, xi < w, yi < h else { continue }
+                    let i = (yi * w + xi) * 3
+                    r += Double(px[i]); g += Double(px[i + 1]); b += Double(px[i + 2]); m += 1
+                }
+                if m > 0 { paper[j] = (r / m, g / m, b / m); lums.append((r + g + b) / m) }
+            }
+        }
+        guard lums.count >= 8 else { continue }
+        lums.sort()
+        let bright = lums[lums.count * 3 / 4]
+        var mids: [[Double]] = [[], [], []]
+        for case let p? in paper where p.0 + p.1 + p.2 >= 0.9 * bright { mids[0].append(p.0); mids[1].append(p.1); mids[2].append(p.2) }
+        guard mids[0].count >= 4 else { continue }
+        for c in 0..<3 { mids[c].sort() }
+        let usual = (mids[0][mids[0].count / 2], mids[1][mids[1].count / 2], mids[2][mids[2].count / 2])
+        // Table and paper must be well apart, or a shadow on the paper would pass for table.
+        guard max(abs(usual.0 - t.0), abs(usual.1 - t.1), abs(usual.2 - t.2)) >= 2 * o.minContrast else { continue }
+        for j in 0..<n {
+            if let p = paper[j], p.0 + p.1 + p.2 >= 0.85 * bright { continue }
+            paper[j] = usual
+        }
+        func chroma(_ c: (Double, Double, Double)) -> Double { max(c.0, c.1, c.2) - min(c.0, c.1, c.2) }
+        let coloured = chroma(t) >= 25
+        let depth = coloured ? reach : min(reach, o.rimReachGrey * ppm)
+        /// Table: the table's colour or a darker shade of it, with the table's own
+        /// colour in it (black print is near a dark shade of brown, but has no brown).
+        func isTable(_ c: (Double, Double, Double), _ tables: [(Double, Double, Double)]) -> Bool {
+            for t in tables {
+                let tl = t.0 + t.1 + t.2
+                guard tl > 1 else { continue }
+                let k = min(1.05, max(0.35, (c.0 + c.1 + c.2) / tl))
+                let e = (t.0 * k, t.1 * k, t.2 * k)
+                guard max(abs(c.0 - e.0), abs(c.1 - e.1), abs(c.2 - e.2)) <= o.tableTolerance else { continue }
+                if chroma(e) > 20, chroma(c) < 0.5 * chroma(e) { continue }
+                return true
+            }
+            return false
+        }
+        /// Part table, part paper (the edge's own blur): on the line from the paper's
+        /// colour to the table's, a fair way along it.
+        func partTable(_ c: (Double, Double, Double), _ p: (Double, Double, Double), _ tables: [(Double, Double, Double)]) -> Bool {
+            for t in tables {
+                for k in [1.0, 0.7, 0.45] {
+                    let ax = (t.0 * k - p.0, t.1 * k - p.1, t.2 * k - p.2)
+                    let aa = ax.0 * ax.0 + ax.1 * ax.1 + ax.2 * ax.2
+                    guard aa > 1 else { continue }
+                    let f = ((c.0 - p.0) * ax.0 + (c.1 - p.1) * ax.1 + (c.2 - p.2) * ax.2) / aa
+                    guard f >= o.rimShare else { continue }
+                    let g = min(f, 1.15)
+                    let e = (p.0 + g * ax.0, p.1 + g * ax.1, p.2 + g * ax.2)
+                    guard max(abs(c.0 - e.0), abs(c.1 - e.1), abs(c.2 - e.2)) <= o.tableTolerance else { continue }
+                    if chroma(e) > 20, chroma(c) < 0.5 * chroma(e) { continue }
+                    return true
+                }
+            }
+            return false
+        }
+        // The edge's blur: this many pixels of part table are let by, once.
+        let blur = max(2, Int((0.0004 * ppm / 0.7).rounded()))
+        image.pixels.withUnsafeMutableBufferPointer { px in
+            func read(_ u: Double, _ v: Double) -> Int? {
+                let xi = Int((s.a.x + s.d.x * u + s.n.x * v).rounded()), yi = Int((s.a.y + s.d.y * u + s.n.y * v).rounded())
+                guard xi >= 0, yi >= 0, xi < w, yi < h else { return nil }
+                return (yi * w + xi) * 3
+            }
+            var u = 0.0
+            while u <= s.length {
+                defer { u += 0.7 }
+                let j = min(n - 1, Int((u / s.spacing).rounded()))
+                guard let p = paper[j] else { continue }
+                let edge = s.offset(at: u)
+                // The table here: the side's, and what lies just outside the edge.
+                var tables = [t]
+                if let i = read(u, edge + 0.0015 * ppm) {
+                    let c = (Double(px[i]), Double(px[i + 1]), Double(px[i + 2]))
+                    if max(abs(c.0 - p.0), abs(c.1 - p.1), abs(c.2 - p.2)) >= 2 * o.minContrast, chroma(c) >= 25 || !coloured {
+                        tables.append(c)
+                    }
+                }
+                var v = edge + 0.7
+                var last = -1, soft = 0
+                var before: (Double, Double, Double)? = nil
+                while v >= edge - depth {
+                    defer { v -= 0.7 }
+                    guard let i = read(u, v) else { continue }
+                    if i == last { continue }
+                    last = i
+                    let c = (Double(px[i]), Double(px[i + 1]), Double(px[i + 2]))
+                    // Table still: its colour, or (wood has grain, and the page's shadow
+                    // lies on it) the colour of the table pixel before, a little changed,
+                    // while it keeps the table's tint and is well off the paper's colour.
+                    var goesOn = false
+                    if coloured, soft == 0, let b = before {
+                        goesOn = max(abs(c.0 - b.0), abs(c.1 - b.1), abs(c.2 - b.2)) <= 0.6 * o.tableTolerance
+                            && chroma(c) >= 0.5 * chroma(t) * min(1, (c.0 + c.1 + c.2) / max(1, t.0 + t.1 + t.2))
+                            && chroma(c) >= 20
+                            && max(abs(c.0 - p.0), abs(c.1 - p.1), abs(c.2 - p.2)) >= o.minContrast
+                    }
+                    if soft == 0, isTable(c, tables) || goesOn {
+                        before = c
+                    } else if partTable(c, p, tables), soft < blur {
+                        soft += 1
+                    } else {
+                        break
+                    }
+                    px[i] = UInt8(max(0, min(255, p.0.rounded()))); px[i + 1] = UInt8(max(0, min(255, p.1.rounded())))
+                    px[i + 2] = UInt8(max(0, min(255, p.2.rounded())))
+                    painted.append(i)
+                }
+            }
+        }
+    }
+    return painted
+}
+
 /// Paints every pixel outside the trimmed page white and returns the page's box
 /// (x0, y0, width, height), or nil when nothing is left. The box leaves out the odd tab
 /// that sticks out: its left side is where the page begins in all but a twentieth of
 /// the rows, and so on round.
-func paintOutside(_ image: inout RGB8Image, trim: PageTrim) -> (x: Int, y: Int, width: Int, height: Int)? {
+func paintOutside(_ image: inout RGB8Image, trim: PageTrim,
+                  fill: (UInt8, UInt8, UInt8) = (255, 255, 255)) -> (x: Int, y: Int, width: Int, height: Int)? {
     let w = image.width, h = image.height
     var rowMin = [Int](repeating: w, count: h), rowMax = [Int](repeating: -1, count: h)
     var colMin = [Int](repeating: h, count: w), colMax = [Int](repeating: -1, count: w)
@@ -578,7 +758,7 @@ func paintOutside(_ image: inout RGB8Image, trim: PageTrim) -> (x: Int, y: Int, 
             for x in 0..<w {
                 if trim.isOutside(Double(x), Double(y)) {
                     let i = (y * w + x) * 3
-                    px[i] = 255; px[i + 1] = 255; px[i + 2] = 255
+                    px[i] = fill.0; px[i + 1] = fill.1; px[i + 2] = fill.2
                 } else {
                     if x < rowMin[y] { rowMin[y] = x }
                     if x > rowMax[y] { rowMax[y] = x }
@@ -720,7 +900,9 @@ extension RGB8Image {
     /// A new picture, `width` by `height`, each of whose pixels is read from this one at
     /// the place `toSource` sends it to (between the four nearest pixels). White where
     /// that falls outside this picture.
-    func warped(width nw: Int, height nh: Int, toSource h: [Double]) -> RGB8Image {
+    func warped(width nw: Int, height nh: Int, toSource h: [Double],
+                fill: (UInt8, UInt8, UInt8) = (255, 255, 255)) -> RGB8Image {
+        let blank = [Double(fill.0), Double(fill.1), Double(fill.2)]
         var out = RGB8Image(width: nw, height: nh)
         let w = width, hh = height
         pixels.withUnsafeBufferPointer { src in
@@ -730,7 +912,7 @@ extension RGB8Image {
                         let p = applyHomography(h, Double(x), Double(y))
                         let o = (y * nw + x) * 3
                         guard p.x > -1, p.y > -1, p.x < Double(w), p.y < Double(hh) else {
-                            dst[o] = 255; dst[o + 1] = 255; dst[o + 2] = 255
+                            dst[o] = fill.0; dst[o + 1] = fill.1; dst[o + 2] = fill.2
                             continue
                         }
                         let fx = p.x.rounded(.down), fy = p.y.rounded(.down)
@@ -738,7 +920,7 @@ extension RGB8Image {
                         let x0 = Int(fx), y0 = Int(fy)
                         for c in 0..<3 {
                             func at(_ xi: Int, _ yi: Int) -> Double {
-                                guard xi >= 0, yi >= 0, xi < w, yi < hh else { return 255 }
+                                guard xi >= 0, yi >= 0, xi < w, yi < hh else { return blank[c] }
                                 return Double(src[(yi * w + xi) * 3 + c])
                             }
                             let v = (at(x0, y0) * (1 - ax) + at(x0 + 1, y0) * ax) * (1 - ay)
@@ -874,6 +1056,11 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
             beyond = max(beyond, (s.overhang.max() ?? 0) + 1)
         }
     }
+    // The last of the table along the paper's edge, before the light is evened.
+    // It is given the paper's colour there, so that the light is evened as over paper,
+    // and the fill's colour afterwards.
+    var rim: [Int] = []
+    if let t = trim, whiteOutside { rim = cleanRim(&image, trim: t, pixelsPerMeter: work.pixelsPerMeter, options: trimOptions) }
     if let so = shading {
         let folds = creaseS.map { (px($0, 0), px($0, 0.1)) }
         done.shading = evenShading(&image, page: quad, creases: folds, pixelsPerMeter: work.pixelsPerMeter,
@@ -881,8 +1068,18 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
     }
     guard let t = trim else { return done }
     var box: (x: Int, y: Int, width: Int, height: Int)?
+    // What lies outside the paper is given the paper's own white, so that the picture
+    // is one clean sheet to its corners: the evened white, or the paper's as it is.
+    var fill: (UInt8, UInt8, UInt8) = (255, 255, 255)
     if whiteOutside {
-        box = paintOutside(&image, trim: t)
+        if done.shading != nil, let so = shading {
+            let v = UInt8(max(0, min(255, so.paperWhite.rounded())))
+            fill = (v, v, v)
+        } else if let c = paperColour(image, trim: t) {
+            fill = c
+        }
+        for i in rim { image.pixels[i] = fill.0; image.pixels[i + 1] = fill.1; image.pixels[i + 2] = fill.2 }
+        box = paintOutside(&image, trim: t, fill: fill)
     } else {
         // Not painted: still crop to the outline's own box.
         let xs = t.outerQuad().map { $0.x }, ys = t.outerQuad().map { $0.y }
@@ -962,7 +1159,7 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
                     if let b2 = invert3(h) { back = b2 }
                 }
                 tw += max(0, padL) + max(0, padR); th += max(0, padT) + max(0, padB)
-                image = image.warped(width: tw, height: th, toSource: back)
+                image = image.warped(width: tw, height: th, toSource: back, fill: fill)
                 layout = work
                 layout.warp = h; layout.unwarp = back
                 layout.width = tw; layout.height = th
