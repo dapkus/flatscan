@@ -570,6 +570,7 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
 }
 
 func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double], creaseT: [Double] = [], creaseTurn: [Double] = [],
+                    creaseLean: [(tilt: Double, tMid: Double)] = [],
                     guides: inout [MeshGuide], eye: Vec3, sideGap: (s: Double, t: Double)?,
                     hold: (home: [Vec3], share: [Double])? = nil, bendFree: [Double]? = nil,
                     options o: SheetMeshOptions) -> MeshRelaxReport {
@@ -586,7 +587,10 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
             for i in 0..<nx {
                 let sp = mesh.s0 + Double(i) * h, tp = mesh.t0 + Double(j) * h
                 let s = sp * cr - tp * sr, t = sp * sr + tp * cr
-                for c in creaseS where abs(s - c) <= 1.0 * h { bendScale[j * nx + i] = o.creaseFreedom }
+                for (q, c) in creaseS.enumerated() {
+                    let lean = q < creaseLean.count ? creaseLean[q].tilt * (t - creaseLean[q].tMid) : 0
+                    if abs(s - c - lean) <= 1.0 * h { bendScale[j * nx + i] = o.creaseFreedom }
+                }
                 for c in creaseT where abs(t - c) <= 1.0 * h { bendScale[j * nx + i] = o.creaseFreedom }
             }
         }
@@ -1781,6 +1785,9 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     var creaseS = (1..<max(1, model.panelCount)).map { model.arc[$0] }
     var creaseReports: [CreaseWitnessReport]?
     var creaseSpoke = false
+    var creaseLook = 0
+    var creaseLines: [CreaseLine?] = []
+    var creaseLean: [(tilt: Double, tMid: Double)] = []
     let creaseTurn = (1..<max(1, model.panelCount)).map { model.foldAngleDeg(crease: $0) * Double.pi / 180 }
     let stride = max(1, points.count / 40_000)
     var i = 0
@@ -2016,19 +2023,27 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             // the guides were traced on, and raised after the print has had its say.
             // The creases, by their witnesses: each fitted as a crease with bent flanks.
             var creaseLifted = false
-            if o.crease.enabled, pass <= 1, !creaseS.isEmpty {
+            if o.crease.enabled, creaseLook < 2, !creaseS.isEmpty {
                 var found = witnessCreases(mesh: mesh, model: model, page: page, creaseS: creaseS, guides: guides, data: data,
-                                           still: still, intrinsics: k, worldToCamera: w2c, heightsOnly: pass > 0, options: o.crease)
-                if pass == 0 {
-                    log += found.log
+                                           still: still, intrinsics: k, worldToCamera: w2c, known: creaseLook > 0 ? creaseLines : nil, options: o.crease)
+                log += found.log
+                if creaseLook == 0 {
                     creaseReports = found.reports
                     creaseS = found.creaseS
-                } else if found.applied {
-                    for r in found.reports where r.heightMM != nil {
-                        log.append(String(format: "crease witnesses: crease %d, at a second look, stands %.1f to %.1f mm further off the net", r.index, r.heightMM![0], r.heightMM![1]))
-                    }
+                    creaseLines = found.lines
+                    creaseLean = found.lines.map { ($0?.tilt ?? 0, $0?.tMid ?? 0) }
+                } else {
+                    for r in found.reports { if let q = creaseReports?.firstIndex(where: { $0.index == r.index }) {
+                        creaseReports?[q].heightMM = r.heightMM; creaseReports?[q].reachMM = r.reachMM
+                    } }
                 }
-                if found.applied, found.lift.contains(where: { $0 != 0 }) {
+                // A second look is taken only when the first moved a crease.
+                creaseLook = creaseLook == 0 && found.moved ? 1 : 2
+                if found.moved {
+                    creaseSpoke = true
+                    passes = max(passes, min(o.reliefPasses, pass + 2))
+                }
+                if found.applied {
                     for q in found.lift.indices {
                         let room = max(0, o.reliefSum - abs(raisedSum[q]))
                         found.lift[q] = max(-room, min(room, found.lift[q]))
@@ -2097,13 +2112,13 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 if let f = bendFree { bendFree = zip(f, free).map { max($0, $1) } } else { bendFree = free }
                 passes = max(passes, min(o.reliefPasses, pass + 2))
             }
-            var r = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseT: creaseT, creaseTurn: creaseTurn, guides: &guides, eye: eye, sideGap: paperGap,
+            var r = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseT: creaseT, creaseTurn: creaseTurn, creaseLean: creaseLean, guides: &guides, eye: eye, sideGap: paperGap,
                                    hold: hold.isEmpty ? nil : (home, hold), bendFree: bendFree, options: second)
             var again = 0
             while r.worstStretch > o.settleStretch, again < o.settleTimes {
                 again += 1
                 second.iterations = o.settleRounds
-                let more = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseT: creaseT, creaseTurn: creaseTurn, guides: &guides, eye: eye, sideGap: paperGap,
+                let more = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseT: creaseT, creaseTurn: creaseTurn, creaseLean: creaseLean, guides: &guides, eye: eye, sideGap: paperGap,
                                           hold: hold.isEmpty ? nil : (home, hold), bendFree: bendFree, options: second)
                 r.rounds += more.rounds
                 r.endRms = more.endRms; r.grownEndRms = more.grownEndRms; r.worstStretch = more.worstStretch

@@ -179,8 +179,10 @@ func fitKinks(samples all: [KinkSample], near: [Double], lo: Double, hi: Double,
     var groups: [(lo: Int, hi: Int)] = []
     var tLo = Double.infinity, tHi = -Double.infinity
     for (_, g) in byGuide.sorted(by: { $0.key < $1.key }) {
+        // Each must run well past the creases on both sides.
+        let cover = J == 1 ? 0.65 * min(first - lo, hi - last) : 0.02
         guard g.count >= 12, let a = g.map({ $0.s }).min(), let b = g.map({ $0.s }).max(),
-              first - a >= 0.02, b - last >= 0.02 else { continue }
+              first - a >= cover, b - last >= cover else { continue }
         groups.append((pts.count, pts.count + g.count))
         pts += g
         for q in g { tLo = min(tLo, q.t); tHi = max(tHi, q.t) }
@@ -278,7 +280,9 @@ func fitKinks(samples all: [KinkSample], near: [Double], lo: Double, hi: Double,
             // No further than the next crease, or the sheet's end.
             var room = min(near[j] - lo, hi - near[j])
             for k in 0..<J where k != j { room = min(room, abs(near[k] - near[j]) * 0.9) }
-            let reaches = o.reaches.filter { $0 <= room }
+            // The flanks must end well inside what is read, or they cannot be told from
+            // the lines' own straight.
+            let reaches = o.reaches.filter { $0 <= room / 1.6 }
             guard !reaches.isEmpty else { continue }
             func search(places: [Double], tilts: [Double], powers: [Int], record: Bool) {
                 var best = shapes[j]
@@ -304,7 +308,7 @@ func fitKinks(samples all: [KinkSample], near: [Double], lo: Double, hi: Double,
             } else {
                 let steps = Int((o.band / 0.001).rounded(.down))
                 if sweep == 1 { perPlace[j] = [] }
-                search(places: (-steps...steps).map { near[j] + Double($0) * 0.001 }, tilts: [-0.09, -0.06, -0.03, 0, 0.03, 0.06, 0.09], powers: [1, 2], record: true)
+                search(places: (-steps...steps).map { near[j] + Double($0) * 0.001 }, tilts: [-0.12, -0.09, -0.06, -0.03, 0, 0.03, 0.06, 0.09, 0.12], powers: [1, 2], record: true)
                 let at = shapes[j].at, tilt = shapes[j].tilt
                 search(places: (-4...4).map { at + Double($0) * 0.00025 }, tilts: [tilt - 0.015, tilt, tilt + 0.015], powers: [1, 2, 3], record: false)
             }
@@ -673,12 +677,25 @@ func settleCrease(depth: Double, votes: [(witness: String, at: Double, sigma: Do
 
 // MARK: - On the net
 
+/// A crease's line on the flat sheet: s = at + tilt · (t − tMid).
+struct CreaseLine {
+    var at: Double
+    var tilt: Double
+    var tMid: Double
+    func s(t: Double) -> Double { at + tilt * (t - tMid) }
+}
+
 /// What the witnesses found for the creases of the quick pass, on the net as it stands.
 struct CreaseWitnessing {
     /// Height to raise each node by, meters (all zero: nothing to do).
     var lift: [Double]
     /// The creases' places across the flat sheet (the model's s), moved where a witness said so.
     var creaseS: [Double]
+    /// Where each crease was found to lie, if a witness placed it: across the sheet at
+    /// `at` where t is `tMid`, and `tilt` further for each meter along.
+    var lines: [CreaseLine?]
+    /// Whether a crease was found a different place from where the net has it.
+    var moved = false
     var reports: [CreaseWitnessReport]
     var log: [String]
     var applied: Bool { lift.contains { $0 != 0 } }
@@ -735,10 +752,11 @@ func creaseStrip(mesh: SheetMesh, page: FlatPage, at c: Double, still: RGB8Image
 /// capture's photos gave one, the height parallax adds at a world point.
 func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: [Double], guides: [MeshGuide],
                     data: [MeshDatum], still: RGB8Image?, intrinsics k: Intrinsics, worldToCamera w2c: Mat4,
-                    relief: ((Vec3) -> Double)? = nil, heightsOnly: Bool = false,
+                    relief: ((Vec3) -> Double)? = nil, known: [CreaseLine?]? = nil,
                     options o: CreaseWitnessOptions) -> CreaseWitnessing {
     let nx = mesh.nx, ny = mesh.ny, h = mesh.spacing
-    var out = CreaseWitnessing(lift: [Double](repeating: 0, count: nx * ny), creaseS: creaseS, reports: [], log: [])
+    var out = CreaseWitnessing(lift: [Double](repeating: 0, count: nx * ny), creaseS: creaseS, lines: [CreaseLine?](repeating: nil, count: creaseS.count), reports: [], log: [])
+    let heightsOnly = known != nil
     guard !creaseS.isEmpty else { return out }
     var sLo = Double.infinity, sHi = -Double.infinity, tLo = Double.infinity, tHi = -Double.infinity
     for q in page.corners { sLo = min(sLo, q.x); sHi = max(sHi, q.x); tLo = min(tLo, q.y); tHi = max(tHi, q.y) }
@@ -758,7 +776,17 @@ func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: 
         for (b, v) in bins.sorted(by: { $0.key < $1.key }) { let m = v.sorted()[v.count / 2]; text += "d \(b) \(m) \(v.count)\n" }
         try? text.write(toFile: path, atomically: true, encoding: .utf8)
     }
-    let kinks = fitKinks(samples: samples, near: creaseS, lo: sLo, hi: sHi, options: o)
+    /// How far either side of crease `j` the straight things are read: to halfway to the next crease at most.
+    func reachOf(_ j: Int) -> Double {
+        var w = min(o.window, creaseS[j] - sLo - 0.004, sHi - creaseS[j] - 0.004)
+        for k in creaseS.indices where k != j { w = min(w, abs(creaseS[k] - creaseS[j]) / 2) }
+        return w
+    }
+    let kinks: [KinkFit?] = creaseS.indices.map { j in
+        let w = reachOf(j)
+        return w >= 0.025 ? fitKinks(samples: samples, near: [creaseS[j]], lo: creaseS[j] - w, hi: creaseS[j] + w, options: o)[0] : nil
+    }
+    if !heightsOnly { out.log.append(String(format: "crease witnesses: the page's sides lie %.1f° from square to the quick pass's creases", page.rotation * 180 / Double.pi)) }
     for (rank, j) in order.enumerated() {
         let c = creaseS[j]
         let lo = rank == 0 ? sLo : 0.5 * (creaseS[order[rank - 1]] + c)
@@ -774,6 +802,36 @@ func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: 
         func believed(_ f: KinkFit, gain: Double) -> Bool {
             let a = f.heightAt(t: tLo), b = f.heightAt(t: tHi)
             return f.gain >= gain && a * b > 0 && max(abs(a), abs(b)) >= o.minHeight
+        }
+        func addLift(_ f: KinkFit, _ a: Double, _ b: Double) {
+            for jn in 0..<ny { for i in 0..<nx {
+                let q = mesh.unturned(mesh.s0 + Double(i) * h, mesh.t0 + Double(jn) * h)
+                let shape = creaseShape(q.s - f.at - f.tilt * (q.t - f.tMid), reach: f.reach, power: f.power)
+                guard shape > 0 else { continue }
+                let share = max(0, min(1, (q.t - tLo) / max(1e-9, tHi - tLo)))
+                out.lift[jn * nx + i] += (a + share * (b - a)) * shape
+            } }
+        }
+        if let known {
+            // A second look: the place is settled, and only the height is asked.
+            guard j < known.count, let line = known[j] else { continue }
+            let w = reachOf(j)
+            guard w >= 0.025, let f = fitKinks(samples: samples, near: [c], lo: c - w, hi: c + w,
+                                               fixed: [(line.at, line.tilt)], options: o)[0] else { continue }
+            let a = max(-o.mostHeight, min(o.mostHeight, f.heightAt(t: tLo))), b = max(-o.mostHeight, min(o.mostHeight, f.heightAt(t: tHi)))
+            guard believed(f, gain: 0.8 * o.kinkGain) else {
+                out.log.append(String(format: "crease witnesses: crease %d, with the net bent where it lies: the straight things show no height there (%.0f%% of their bend)", rank + 1, f.gain * 100))
+                continue
+            }
+            var report = CreaseWitnessReport(index: rank + 1, depthAtMM: ((c - sLo) * 1e4).rounded() / 10, atMM: ((c - sLo) * 1e4).rounded() / 10, votes: [], placedBy: ["kink"])
+            report.heightMM = [(a * 1e5).rounded() / 100, (b * 1e5).rounded() / 100]
+            report.reachMM = (f.reach * 1e4).rounded() / 10
+            report.applied = true
+            out.reports.append(report)
+            addLift(f, a, b)
+            out.log.append(String(format: "crease witnesses: crease %d, with the net bent where it lies, stands %.1f to %.1f mm %@ the net, its flanks bent over %.0f mm (%.0f%% of the straight things' bend): the net is moved to it",
+                                  rank + 1, abs(a) * 1000, abs(b) * 1000, f.height > 0 ? "above" : "below", f.reach * 1000, f.gain * 100))
+            continue
         }
         var kink = kinks[j]
         var photoTilt: Double?
@@ -822,6 +880,7 @@ func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: 
             }
         }
         let verdict = settleCrease(depth: c, votes: votes, options: o)
+        var moves = false
         var report = CreaseWitnessReport(index: rank + 1, depthAtMM: ((c - sLo) * 1e4).rounded() / 10,
                                          atMM: ((verdict.at - sLo) * 1e4).rounded() / 10, votes: said, placedBy: verdict.by)
         report.spreadMM = verdict.spread.map { ($0 * 1e5).rounded() / 100 }
@@ -831,10 +890,9 @@ func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: 
             if let f = kink, verdict.by.contains("kink"), abs(f.at - verdict.at) <= 0.001 {
                 fit = f
             } else {
-                // The place as settled; the other creases where their own kinks put them.
-                var fixed: [(at: Double, tilt: Double)?] = kinks.map { $0.map { ($0.at, $0.tilt) } }
-                fixed[j] = (verdict.at, kink?.tilt ?? photoTilt ?? 0)
-                if let f = fitKinks(samples: samples, near: creaseS, lo: sLo, hi: sHi, fixed: fixed, options: o)[j],
+                let w = reachOf(j)
+                if w >= 0.025, let f = fitKinks(samples: samples, near: [c], lo: c - w, hi: c + w,
+                                                fixed: [(verdict.at, kink?.tilt ?? photoTilt ?? 0)], options: o)[0],
                    believed(f, gain: 0.8 * o.kinkGain) {
                     fit = f
                 }
@@ -845,15 +903,21 @@ func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: 
             report.heightMM = [(a * 1e5).rounded() / 100, (b * 1e5).rounded() / 100]
             report.reachMM = (f.reach * 1e4).rounded() / 10
             report.applied = true
-            for jn in 0..<ny { for i in 0..<nx {
-                let q = mesh.unturned(mesh.s0 + Double(i) * h, mesh.t0 + Double(jn) * h)
-                let shape = creaseShape(q.s - f.at - f.tilt * (q.t - f.tMid), reach: f.reach, power: f.power)
-                guard shape > 0 else { continue }
-                let share = max(0, min(1, (q.t - tLo) / max(1e-9, tHi - tLo)))
-                out.lift[jn * nx + i] += (a + share * (b - a)) * shape
-            } }
+            out.lines[j] = CreaseLine(at: f.at, tilt: f.tilt, tMid: f.tMid)
+            // Found off the line the net bends on, the net is first bent where the
+            // crease lies: the height is read after, off a net that had the chance.
+            let end = abs(f.tilt) * 0.5 * (tHi - tLo)
+            if abs(f.at + f.tilt * (0.5 * (tLo + tHi) - f.tMid) - c) + end >= o.moveCrease {
+                moves = true
+                out.creaseS[j] = f.at + f.tilt * (0.5 * (tLo + tHi) - f.tMid)
+            } else {
+                addLift(f, a, b)
+            }
+        } else if !verdict.by.isEmpty {
+            out.lines[j] = CreaseLine(at: verdict.at, tilt: photoTilt ?? 0, tMid: 0.5 * (tLo + tHi))
+            if abs(verdict.at - c) + abs(photoTilt ?? 0) * 0.5 * (tHi - tLo) >= o.moveCrease { moves = true; out.creaseS[j] = verdict.at; report.applied = true }
         }
-        if !verdict.by.isEmpty, abs(verdict.at - c) >= o.moveCrease { out.creaseS[j] = verdict.at; report.applied = true }
+        out.moved = out.moved || moves
         out.reports.append(report)
         let spoke = said.map { v -> String in
             switch v.witness {
@@ -872,8 +936,12 @@ func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: 
             line += String(format: "; placed at %.1f mm by %@", (verdict.at - sLo) * 1000, verdict.by.joined(separator: " and "))
             if let sp = verdict.spread { line += String(format: " (witnesses within %.1f mm)", sp * 1000) }
             if let f = fit, let hm = report.heightMM {
-                line += String(format: "; the crease stands %.1f to %.1f mm %@ the net, its flanks bent over %.0f mm: the net is moved to it",
-                               abs(hm[0]), abs(hm[1]), f.height > 0 ? "above" : "below", f.reach * 1000)
+                if moves {
+                    line += String(format: ", %.1f° off the line the net bends on: the net is bent there instead, and the height asked again", atan(f.tilt) * 180 / Double.pi)
+                } else {
+                    line += String(format: "; the crease stands %.1f to %.1f mm %@ the net, its flanks bent over %.0f mm: the net is moved to it",
+                                   abs(hm[0]), abs(hm[1]), f.height > 0 ? "above" : "below", f.reach * 1000)
+                }
             } else {
                 line += "; the straight things show no height there"
             }
