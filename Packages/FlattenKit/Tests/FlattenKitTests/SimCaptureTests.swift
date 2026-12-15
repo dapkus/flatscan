@@ -80,7 +80,7 @@ final class SimCaptureTests: XCTestCase {
     func testTheTimelineHoldsUntilTheScansAreDone() {
         var timeline = SimTimeline(SimScript.twoPages)
         XCTAssertEqual(timeline.moment.name, "no page")
-        timeline.advance(by: 2.5 + 2.8 + 10, scansEnded: 0)
+        timeline.advance(by: 6 + 2.8 + 10, scansEnded: 0)
         XCTAssertEqual(timeline.moment.name, "page 1", "waits for the first scan")
         timeline.advance(by: 0.1, scansEnded: 1)
         XCTAssertEqual(timeline.moment.name, "page 1 scanned")

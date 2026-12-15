@@ -111,7 +111,7 @@ differs (`FrameSource.swift`: `SourceFrame`, `SourceStill`).
 
 Scripts (FlattenKit `SimCapture.swift`, `SimScript`):
 
-- `two-pages`: the camera over the empty table, then over page 1 and held
+- `two-pages`: the camera over the empty table for 6 s, then over page 1 and held
   still; once a scan has ended, held 5 s more; the page turned in place to
   page 2; held. The UI test uses this one.
 - `hand-over`: page 1 scanned, then a hand passes over it. No second scan
@@ -140,7 +140,10 @@ the truth; add a check there for what the script should do.
 What it cannot show. The depth is a clean plane with a millimetre of noise,
 far cleaner than LiDAR; the picture is drawn without blur, glare, shadow or
 lens; the page is flat; photos are 1920 × 1440, not 4032 × 3024; the
-simulator's Vision is not the phone's. It tests the flow and the rules, not
+simulator's Vision is not the phone's: there the page finder uses plain
+rectangles (its own fallback on a phone), as document segmentation in the
+simulator gave the same band down one side of the view whatever the picture
+held. It tests the flow and the rules, not
 flattening quality or what a phone's sensors do. The player is compiled only
 for Debug simulator builds (`#if DEBUG && targetEnvironment(simulator)`): a
 phone, and TestFlight, have no way to fake a scan.

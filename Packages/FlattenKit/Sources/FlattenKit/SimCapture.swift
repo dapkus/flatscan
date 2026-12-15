@@ -158,7 +158,7 @@ public struct SimScript: Equatable {
     /// there; page 1 is scanned (by itself, with "Start by itself" on); the
     /// page is turned in place; page 2 is scanned. Then it holds.
     public static let twoPages = SimScript(name: "two-pages", segments: [
-        SimSegment("no page", duration: 2.5, from: away, page: 0),
+        SimSegment("no page", duration: 6, from: away, page: 0),
         SimSegment("coming closer", duration: 2.8, from: away, to: overPage, page: 0),
         SimSegment("page 1", duration: 1.5, from: overPage, page: 0, untilScans: 1),
         SimSegment("page 1 scanned", duration: 5, from: overPage, page: 0),
@@ -285,7 +285,7 @@ public final class SimScene {
                 let k = { (x: Int, y: Int) in knots[y * (coarse + 1) + x] }
                 let v = (k(x0, y0) * (1 - ax) + k(x0 + 1, y0) * ax) * (1 - ay)
                     + (k(x0, y0 + 1) * (1 - ax) + k(x0 + 1, y0 + 1) * ax) * ay
-                shade[j * tableSide + i] = UInt8(max(0, min(255, 72 + 22 * v + 4 * rng.uniform())))
+                shade[j * tableSide + i] = UInt8(max(0, min(255, 76 + 8 * v + 3 * rng.uniform())))
             }
         }
         table = shade

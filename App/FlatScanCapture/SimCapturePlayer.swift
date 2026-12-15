@@ -331,6 +331,20 @@ final class SimCaptureFeed: ObservableObject {
     @Published var picture: UIImage?
     /// The script's moment ("page 1", "page 1 scanned", …): the UI test reads it.
     @Published var moment = ""
+    /// What the page finder last answered (corners in the sensor's picture),
+    /// for the UI test's log.
+    @Published var finder = ""
+    private static var lastFinderNote: TimeInterval = 0
+
+    /// From the page finder's queue; shown at most twice a second.
+    static func noteFinder(rectangles: Bool, found: String) {
+        let now = ProcessInfo.processInfo.systemUptime
+        DispatchQueue.main.async {
+            guard now - lastFinderNote >= 0.5 else { return }
+            lastFinderNote = now
+            shared.finder = (rectangles ? "rectangles " : "document ") + found
+        }
+    }
 }
 
 /// The simulated camera's picture, in place of ARKit's view; the placeholder
@@ -344,6 +358,7 @@ struct SimCameraView: View {
                 .resizable()
                 .accessibilityElement()
                 .accessibilityLabel("Simulated camera: \(feed.moment)")
+                .accessibilityValue(feed.finder)
                 .accessibilityIdentifier("simCamera")
         } else {
             Text("Camera (simulator)")

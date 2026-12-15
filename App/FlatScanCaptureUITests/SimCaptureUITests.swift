@@ -68,7 +68,9 @@ final class SimCaptureUITests: XCTestCase {
                 // Nothing new.
             } else {
                 seen.append(reading)
-                note(String(format: "%6.1f s  %@  |  %@  |  pages %d", now, moment, said, pages))
+                // With what the page finder last saw, for reading a failure.
+                let finder = camera.exists ? (camera.value as? String ?? "") : ""
+                note(String(format: "%6.1f s  %@  |  %@  |  pages %d  |  finder %@", now, moment, said, pages, finder))
             }
             if !shotMoments.contains(moment) {
                 shotMoments.insert(moment)
@@ -80,6 +82,12 @@ final class SimCaptureUITests: XCTestCase {
             }
             if pages >= 2, secondAt == nil { secondAt = now }
             if let secondAt, now - secondAt > 8 { break }
+            // Fail fast: the first page is due well within two minutes, the
+            // second within two more.
+            if now > 120, pages == 0 || now > 240 {
+                note("Giving up at \(Int(now)) s with \(pages) page(s)")
+                break
+            }
             pause(0.3)
         }
         shot("two-pages")
@@ -126,7 +134,7 @@ final class SimCaptureUITests: XCTestCase {
 
         // Both pages flattened: neither is "being made" any more.
         let strip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page '"))
-        let flattenEnd = Date().addingTimeInterval(400)
+        let flattenEnd = Date().addingTimeInterval((seen.last?.pages ?? 0) == 2 ? 400 : 0)
         var making = true
         while Date() < flattenEnd {
             let labels = strip.allElementsBoundByIndex.filter(\.exists).map(\.label)
@@ -137,7 +145,7 @@ final class SimCaptureUITests: XCTestCase {
             }
             pause(2)
         }
-        XCTAssertFalse(making, "The pages were still being made after 400 s")
+        XCTAssertFalse(making, "The pages were not both made (two pages, none \"being made\") within 400 s")
         shot("flattened")
 
         // The document, from Documents, and its PDF.

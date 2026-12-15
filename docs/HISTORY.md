@@ -1540,6 +1540,11 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   back). Each script is played through `ScanIdle` on Linux
   (`SimCaptureTests`); `two-pages` runs whole in CI's App screens job
   (`SimCaptureUITests`).
+- **Vision in the simulator.** The first run outlined a tall band down the
+  left of the view in every frame, page or no page, while the preview drawn
+  from the same buffers was right: document segmentation's answer there
+  says nothing. In the simulator the page finder starts with plain
+  rectangles, its fallback on a phone.
 - **Limits.** Synthetic depth is far cleaner than LiDAR, the picture has no
   blur, glare or shadow, the page is flat, and photos are 1920 × 1440. It
   tests the flow and the rules, not flattening quality.
