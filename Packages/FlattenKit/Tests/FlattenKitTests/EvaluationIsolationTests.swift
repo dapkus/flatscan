@@ -57,7 +57,10 @@ final class EvaluationIsolationTests: XCTestCase {
         let app = packageRoot.appendingPathComponent("../../App/FlatScanCapture").standardizedFileURL
         let pipeline = ["Flattener.swift", "TextReader.swift", "ScanJudge.swift",
                         "ARKitRecorder.swift", "PageFinder.swift",
-                        "CaptureFormat.swift", "PixelBufferTools.swift", "Geometry.swift"]
+                        "CaptureFormat.swift", "PixelBufferTools.swift", "Geometry.swift",
+                        "SweepGuide.swift", "SheetWatch.swift", "RecorderSupport.swift",
+                        "PageLooks.swift", "PageTurn.swift", "PageTurnGeometry.swift",
+                        "LineRecovery.swift", "TextStructure.swift", "FlattenQueue.swift"]
         if FileManager.default.fileExists(atPath: app.path) {
             files += swiftFiles(under: app).filter { pipeline.contains($0.lastPathComponent) }
             // The sheets' own code may not hold their layout: only the PDF knows it.

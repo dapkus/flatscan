@@ -1058,10 +1058,9 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                      square: options.squarePage,
                                      straighten: options.straightenEdges ? options.edgeStraighten : nil,
                                      background: options.background,
-                                     // Creases laid over the net as cusps hold paper the net did not, and
-                                     // stand further off than depth said: the page reads that much larger
-                                     // again, on top of depth's own bias.
-                                     snapMost: (sheet?.summary.creases ?? []).contains { $0.applied && $0.depthAtMM < 0 } ? 0.05 : 0.04)
+                                     snapMost: paperSnapAllowance(
+                                        reliefRms: plane?.rms ?? singlePlaneModel(points: cells.points, weights: cells.weights, like: fit.model, toward: toward)?.rms ?? 0,
+                                        cusps: (sheet?.summary.creases ?? []).contains { $0.applied && $0.depthAtMM < 0 }))
         edgeStraighten = done.straightened
         if let r = done.straightened {
             edgeLog.append(r.applied
@@ -1336,6 +1335,24 @@ func sameViewBounds(of bounds: FlatBounds, rotation: Double = 0, on model: FoldM
         add(s, bounds.tMin); add(s, bounds.tMax); add(bounds.sMin, t); add(bounds.sMax, t)
     }
     return (FlatBounds(sMin: sMin, sMax: sMax, tMin: tMin, tMax: tMax), turn)
+}
+
+/// How far each side of the measured page may be from a paper's and the picture still be
+/// stretched to that paper (the `most` of `paperSnap`).
+///
+/// Two things make a whole page read large, the same both ways. Depth's own scale: 2.5 to
+/// 3.1% on sheets lying flat. And height the net does not have: paper that stands a height
+/// h nearer the camera than the net is laid out h / d too large, d being the camera's
+/// distance, whichever side it is on. Measured against the print on folded and crumpled
+/// sheets, the net is 2 to 5 mm out at lifted ends and corners, which at 29 cm is 1 to 2%
+/// and puts the outline 2 to 5 mm past the paper on each lifted side.
+///
+/// So a sheet that lies flat (within `flat` of one plane, RMS, meters) is given 4%, and one
+/// that does not 5%. Creases laid over the net as cusps hold paper the net did not, which
+/// also reads as a larger page: 5% as well, and no more for both. `paperSnap` still asks
+/// that the two sides agree, and holds half sheets closer whatever is given here.
+func paperSnapAllowance(reliefRms: Double, cusps: Bool, flat: Double = 0.003) -> Double {
+    cusps || reliefRms >= flat ? 0.05 : 0.04
 }
 
 /// The common paper size a measured page is shaped like, if exactly one fits: long side
