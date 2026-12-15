@@ -104,6 +104,13 @@ jobs:
           print(f"{count} screenshots")
           PY
           ls "$RUNNER_TEMP/screens"
+          # The controls and text on each screen, for reading the run without the pictures.
+          for f in "$RUNNER_TEMP"/screens/default-*-tree.txt "$RUNNER_TEMP"/screens/axl-*-tree.txt; do
+            [ -f "$f" ] || continue
+            echo "::group::$(basename "$f")"
+            grep -E "Button|StaticText|Cell|NavigationBar|SegmentedControl|Switch|TextField|Sheet|Alert" "$f" | sed -E 's/0x[0-9a-f]+, //' | head -80
+            echo "::endgroup::"
+          done
       - name: Upload the screenshots
         if: always()
         uses: actions/upload-artifact@v4

@@ -95,10 +95,12 @@ final class ScreensUITests: XCTestCase {
 
         // A page, its look menu, its text.
         // The scan screen's strip, under the sheet, has a "Page 1" too: take
-        // the document's row, the one that can be pressed.
-        let pages = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page 1'"))
-        if pages.firstMatch.waitForExistence(timeout: 5) {
-            tapFirstHittable(pages, what: "the document's Page 1")
+        // the one in the document's list.
+        XCTAssertTrue(app.navigationBars["Document"].waitForExistence(timeout: 5), "The document did not open")
+        let page = app.collectionViews.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'Page 1'")).firstMatch
+        if page.waitForExistence(timeout: 5) {
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             pause(2)
             shot("page")
             let lookMenu = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Look of this page'")).firstMatch
@@ -127,9 +129,9 @@ final class ScreensUITests: XCTestCase {
             pause(1)
             shot("document-more-\(step)")
         }
-        let savePDF = app.buttons["Save PDF…"].firstMatch
-        if savePDF.exists, savePDF.isHittable {
-            savePDF.tap()
+        let savePDF = app.descendants(matching: .any).matching(labelled("Save PDF…")).firstMatch
+        if savePDF.exists {
+            savePDF.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             pause(4)
             shot("save-pdf")
             let cancel = app.buttons["Cancel"].firstMatch
@@ -179,6 +181,11 @@ final class ScreensUITests: XCTestCase {
         attachment.name = String(format: "%@-%02d-%@", sizeName, shotNumber, name)
         attachment.lifetime = .keepAlways
         add(attachment)
+        // What the screen holds, as text: CI prints it, for reading without the pictures.
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = attachment.name! + "-tree"
+        tree.lifetime = .keepAlways
+        add(tree)
     }
 
     private func pause(_ seconds: TimeInterval) {
