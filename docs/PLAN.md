@@ -387,6 +387,33 @@ show what still gets through: a sheet saved as two partial pages, a page
 saved upside down, a blurred page accepted. Warnings for these are in
 progress on the `capture-guidance` branch.
 
+*After the scan: how it was shot (2026-12-14; untried on a phone).* Fourteen
+test pages showed four ways a poor capture got a "good": hard side light on
+crumpled paper, a soft photo, a sheet that ran off the photo and came out as
+two part pages, and print left bent. The verdict now looks at how the page was
+shot as well as how it flattened (`ScanQuality.swift`), and the result screen
+lists each as a warning:
+
+- **Whole page in view.** A corner of the outline beyond the photo's border
+  (by 1% of its size): retake. A corner within 1% of the border: check.
+- **Sharp photo.** The phone's own measure of the chosen photo (edge width,
+  `capture.json`): over 3.0 pixels retake, over 2.4 check. With no measure, a
+  motion smear over 4 pixels: check. These are the capture screen's limits;
+  in between it lets the motion estimate pass a photo, the verdict does not.
+- **Light.** Hard side light: 40% of the blank paper shaded off its
+  surroundings and the strong tenth by 5% or more (the wrinkle report's
+  numbers). Flat and folded pages read 5–16% and about 1%; crumpled pages in
+  ordinary light 54–63% and 4%; in hard side light 72% and 6–7%. Glare: 4% of
+  the page in the photo blown out. Both: check.
+- **Wrinkles left.** The wrinkle report's "likely" (shaded and print bent),
+  unless the picture was ironed since: check.
+
+All limits are first guesses from flattened pages, not from the phone. Not
+done: a live warning for hard light (the live picture's shading has not been
+measured on a phone), and asking for more side views of a crumpled page (the
+other photos are only used when "Sharpen creases" is on, and the scan waits
+for them then).
+
 ### Phase 2 — Harder paper, better files (v2)
 
 - Tier 3 flattening. *Built early: a smooth curve in the fold fit, and the

@@ -239,6 +239,9 @@ public struct FlattenSummary: Codable, Equatable {
     public var ironing: IroningReport? = nil
     /// What the fine evening of the light did, when it was switched on (EvenLight.swift).
     public var evenLight: EvenLightReport? = nil
+    /// How the page was captured: the photo's sharpness, glare, and whether the whole
+    /// page is in the photo (ScanQuality.swift). Nil in files written before it existed.
+    public var capture: CaptureQualityReport? = nil
 
     /// The summary of the same pictures after `RGB8Image.rotatedClockwise()`: widths and
     /// heights change places.
@@ -1211,6 +1214,17 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         pageCorners: pageCorners, pageOutline: pageOutline, sheetMesh: sheet?.summary)
     summary.linePolish = linePolish
     summary.parallax = parallaxReport
+    // How the page was captured, for the verdict (ScanQuality.swift).
+    var quality = CaptureQualityReport()
+    quality.photoEdgeWidthPixels = still.sharpness?.edgeWidthPixels
+    quality.photoMotionBlurPixels = still.motion?.blurPixels
+    if let corners = pageCorners {
+        let border = cornersAgainstBorder(corners, photoWidth: image.width, photoHeight: image.height)
+        quality.cornersAtBorder = border.atBorder
+        quality.cornersOffPhoto = border.off
+        quality.blownShare = blownShare(of: image, corners: corners).map { ($0 * 1000).rounded() / 1000 }
+    }
+    summary.capture = quality
     if options.reportWrinkles {
         summary.wrinkles = wrinkleSignal(flattened, mmPerPixel: 1000 / layout.pixelsPerMeter,
                                          background: options.background, options: options.wrinkles)
@@ -1386,8 +1400,13 @@ extension FlattenSummary {
             return (.retake, String(format: "too close (%.0f in); hold the phone 12–16 in away", d / 0.0254))
         }
         if pageFound == false { return (.retake, "the page's edges were not found") }
+        // How it was shot (ScanQuality.swift): a blurred photo or a page that runs off
+        // the photo cannot be mended by flattening, so they come before its own doubts.
+        let concerns = captureConcerns
+        if let worst = concerns.first, worst.grade == .retake { return (.retake, worst.reason) }
         if frameCount > 1, framesUsed == 1 { return (.check, "the phone or the page moved, so one depth reading was used") }
         if let c = pageConfidence, c < 0.7 { return (.check, "the page's outline is doubtful") }
+        if let first = concerns.first { return (first.grade, first.reason) }
         if let first = warnings.first {
             let short = first.split(separator: ".").first.map(String.init) ?? first
             return (.check, short.prefix(1).lowercased() + short.dropFirst())
