@@ -83,6 +83,13 @@ public struct ShadingOptions {
     /// either side), and the share of the page's strips it must show in.
     public var seamStep = 0.03
     public var seamShare = 0.6
+    /// On a page whose depth shows no fold at all, a seam's step must be this large at
+    /// least (its middle size over the strips that show it, as a fraction). A curl
+    /// shades the paper smoothly, and print set in columns steps the paper's level a
+    /// little at each column's edge; on three curled letters with no fold those made
+    /// lines of 3.5 to 6.3 %, which were evened into bands across the print. Folds on
+    /// the test sheets step 9 to 60 %.
+    public var seamStepUnfolded = 0.08
     /// How far from the line the light is followed on each side, meters.
     public var seamReach = 0.05
     /// From one small cell to the next on the way out the paper's level changes by this
@@ -154,7 +161,8 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     var seamWays = [true, false]
     if let f = folds.first { seamWays = [abs(f.b) < abs(f.a)] }
     let seams = options.evenSeams
-        ? evenSeams(&image, sides: sides, pixelsPerMeter: pixelsPerMeter, along: seamWays, options: options).count : 0
+        ? evenSeams(&image, sides: sides, pixelsPerMeter: pixelsPerMeter, along: seamWays,
+                    least: folds.isEmpty ? options.seamStepUnfolded : 0, options: options).count : 0
     if options.findCreases {
         let found = creasesFromLight(image, page: page, sides: sides, folds: folds,
                                      pixelsPerMeter: pixelsPerMeter, options: options)
