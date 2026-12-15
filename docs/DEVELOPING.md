@@ -331,13 +331,14 @@ desktop.
   say why the photos were not used. The four extra photos cost about 150 MB of
   memory while it runs. On ordinary mail it makes no clear difference.
 
-Without the switch, the other photos are still used when they can measure: two or
-more with a tracked place, the farthest 12 mm or more from the photo flattened (a
-guided sweep, or a scan taken while the phone moves). The app decides from the
-tracked places alone, before decoding any (`FlattenOptions.wantsOtherPhotos`), so
-other scans cost nothing extra and come out exactly as before. Where they qualify,
-parallax relief runs (lengthening the paper by 0.5% at most) and creases are laid
-as cusps only where the photos measured their height.
+`FlattenOptions.reliefWhenPhotosMeasure` (off; CLI `--photo-relief`) uses the other
+photos only when they can measure: two or more with a tracked place, the farthest 12
+mm or more from the photo flattened (a guided sweep, or a scan taken while the phone
+moves), told from the tracked places before any is decoded
+(`FlattenOptions.wantsOtherPhotos`). Other scans come out exactly as without it.
+Where they qualify, parallax relief runs (lengthening the paper by 0.5% at most) and
+creases are laid as cusps only where the photos measured their height. It is not on
+in the app: see PLAN.md.
 
 Either way:
 

@@ -190,14 +190,10 @@ enum Flattener {
             default: break
             }
             if UserDefaults.standard.bool(forKey: "finePass") {
+                // The capture's other photos, for fine relief at creases from the
+                // print's shift between them. They must be the size of the first.
+                // Each is about 36 MB decoded, so four more cost about 150 MB.
                 options.parallax.enabled = true
-            }
-            // The capture's other photos, for fine relief at creases from the print's
-            // shift between them: with "Sharpen creases" on, or by default when they were
-            // taken far enough apart to measure (a guided sweep, a scan while moving).
-            // They must be the size of the first. Each is about 36 MB decoded, so four
-            // more cost about 150 MB.
-            if options.wantsOtherPhotos(stills: capture.manifest.stills, stillIndex: still.index) {
                 if capture.manifest.stills.count > 1 {
                     progress("reading the other photos")
                 }

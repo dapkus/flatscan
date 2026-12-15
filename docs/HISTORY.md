@@ -845,7 +845,7 @@ with the net.
   height at lifted ends is still wrong in the net; the outline finder is not
   at fault and was not touched. Held-out not run.
 
-## 2026-12-15: measured cusps only, and the photos by default when they can measure
+## 2026-12-15: measured cusps only, and the photos when they can measure (tried as default, kept off)
 
 The crease layer's gains came from cusps whose height the photos measured; its
 losses all came from cusps whose height the kinks alone gave (the fixed tent):
@@ -861,7 +861,7 @@ worse. So:
   letter 084054 an 80 mm wide bulge read as a 4.5 mm cusp, its text lines bent
   0.09 to 0.17 mm although the print judge let it stand.
 - **The photos run when they can measure** (`FlattenOptions.reliefWhenPhotosMeasure`,
-  on): two or more other photos with a tracked place, the farthest 12 mm or
+  CLI `--photo-relief`, off): two or more other photos with a tracked place, the farthest 12 mm or
   more from the photo flattened, by tracking (`photosCanMeasure`, before any
   photo is decoded), and still so once the photos are placed by their print
   (else nothing of them is used: 143532 is 13 mm by tracking, 10.9 mm placed,
@@ -900,11 +900,15 @@ and four that qualify by tracking but where nothing of the photos is used
 | handwriting (2) | cer 68.6 | 60.6 |
 | mail-flat (14), mail-curled (5) | | unchanged |
 
-The reading losses are Tesseract's: 233141 is the page where Tesseract read 11%
-falsely before, and the pictures are alike to the eye; 084054 read 10.9 to
-6.7 with the same geometry before main's paper snap (PR 53) and 7.1 to 11.0
-after it, with its lines straighter (bend 0.096 to 0.080). They need the
-app's reader. Page lengths (long side, mm) where anything changed: 084054
+Rescored with the eval loop's fixed reading rotation (PR 56): 084054 cer 7.1
+to 6.7, key 67 to 56 (its lines straighter, bend 0.096 to 0.080, the pictures
+alike to the eye; Tesseract's numbers on this page swing with main's paper
+snap); 233141 cer 1.6 to 13.3, key 71 to 38. 233141 is not Tesseract's
+fault: at full size, the relief draws one text line at the fold about a third
+taller than its neighbours, and the strip about it is smeared. The cusps there
+were refused by the print judge (0.14 against 0.09 mm), so it is the relief
+itself. The lines stay straight, so neither the print judge nor the length
+checks see it. **Not made the default**: a page reads worse. Page lengths (long side, mm) where anything changed: 084054
 289.4 to 288.6, 084110 285.7 to 285.0, 121717 274.7 (width 213.8 to 216.9),
 142957 288.3 to 287.7, 144808 282.2 to 282.0, 232750 288.7 to 288.2 (still
 snapped to Letter), 233141 281.7 to 281.1, 233408 284.1 to 286.2, 233435
@@ -917,7 +921,9 @@ matching 1.4 to 2.3 s, the rest the net and the crease layer); other pages
 unchanged (within 0.2 s). The app decodes three or four more 12 MP photos on
 qualifying pages only.
 
-Not done: the held-out set, reading with the app's reader and time on a phone
-(see the PR). The thirds and across sheets that gained from cusps (143444,
+What blocks: a guard on how much the relief may widen any strip of the
+picture (the cusps have one, `mostStretch`; the relief does not), then the
+app's reader on 084054 and the sweeps. Not done: the held-out set, time on a
+phone. The thirds and across sheets that gained from cusps (143444,
 142125, 143806) take their photos 1 to 10 mm apart and do not qualify; their
 folds stay as they were.
