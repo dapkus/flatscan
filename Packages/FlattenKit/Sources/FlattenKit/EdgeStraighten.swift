@@ -9,22 +9,30 @@ import Foundation
 // therefore moved onto the picture's own straight side, by a shift across that side
 // that fades to nothing a little way into the page.
 //
-// The step is for looks and is kept out of the print's way. Measured on fourteen
-// flattened pages (tools/edge_straighten), print 12 to 24 mm from the edge did not
-// stray the way the edge did, and moving it with the edge made it worse. So:
+// The edge's wander comes in two kinds. Fine wander (a nick, the trim's own jitter, a
+// few millimetres of wave) is the edge's alone: print 12 to 24 mm in does not follow it
+// (tools/edge_straighten), so its shift is gone `falloff` into the page. Broad wander (a
+// side bowed, or pulled in towards a corner, over tens of millimetres) is the unfolding
+// gone wrong over that span, and the print near the edge with it; its shift is carried
+// further in, fading as a smooth field of that breadth does, so that the page inside
+// moves with its edge as one. Print is the judge: where print runs along a side a
+// little way in (text lines, a rule, a margin), it must come out as straight as it was
+// or straighter, or the broad part is dropped, or the side left as it is. So:
 //
-//   · the shift is gone `falloff` into the page (12 mm: inside most margins);
-//   · no place on the edge is moved further than `maxMove`; what wander is left past
-//     that stays in the outline;
+//   · the fine shift is gone `falloff` into the page (12 mm) and moves the edge by at
+//     most `maxMove`; the broad shift reaches `broadFalloff` (a quarter of the page's
+//     shorter side at most) and moves it by at most `broadMaxMove` more;
 //   · a side whose edge the trim did not see, or past which paper was kept (a curled
 //     corner), is left as it is;
 //   · a page the photo does not hold whole is left as it is: where the photo ends at
 //     the outline, the outline is not the paper's edge;
 //   · where anything but bare paper shows just inside the trimmed edge (table the trim
-//     left at a notch or a torn or curled bit, a shadow, print running to the edge),
-//     the side is not moved: moving it would spread the table or shadow along the
-//     side, or move the print. A side held at a few stations only (a speck) is moved
-//     elsewhere; holding a stretch and moving the rest would bend the side there.
+//     left at a notch or a torn or curled bit, a shadow, print running to the edge), the
+//     edge there says nothing about where the paper is: the side's shift is carried
+//     across that stretch from either side of it, so what lies there moves with its
+//     neighbours and is not spread along the side. A band along the whole side (the
+//     paper's own darker rim, its shadow) is not such a thing. A side mostly held is
+//     left as it is.
 //
 // Nothing is cut and nothing is made up: the picture is resampled once, in the same
 // pass that squares it, reading each pixel from a little further in or out.
@@ -74,9 +82,11 @@ public struct EdgeStraightenOptions {
     public var rim = 0.0015
     /// ... nor are this many stations either side of such a one.
     public var holdAround = 5
-    /// A side with more than this share of its stations held is not moved at all: too
-    /// little of its edge is left to say where it lies.
-    public var holdShare = 0.5
+    /// A side with more than this share of its stations in doubt is not moved at all,
+    /// nor one with less than `keepShare` of them left once those and their neighbours
+    /// are set aside: too little of its edge is left to say where it lies.
+    public var holdShare = 0.3
+    public var keepShare = 0.4
     public init() {}
 }
 
@@ -526,9 +536,11 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
             }
         }
         var held: [Int] = []
+        var flagged = 0
         let skip = n / 40
         for j in skip..<(n - skip) {
             if hold[j] { held.append(wander.count) }
+            if i < tableInside.count, tableInside[i].count == n, tableInside[i][j] { flagged += 1 }
             let u = Double(j) * s.spacing, v = s.offsets[j]
             let p = applyHomography(h, s.a.x + s.d.x * u + s.n.x * v, s.a.y + s.d.y * u + s.n.y * v)
             switch which {
@@ -547,29 +559,18 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         // A held station says nothing about where the paper's edge lies: the side's
         // shift is carried across it from the stations either side, so that what lies
         // there moves with its neighbours as one. (Holding such a stretch still while the
-        // rest moved bent the side at each end of it.) A side mostly held is left alone.
-        let heldHere = Double(held.count) > o.holdShare * Double(wander.count)
+        // rest moved bent the side at each end of it.) A side on which much of the edge
+        // is in doubt, or too little is left to carry the shift across, is left alone.
+        let total = wander.count
         if !held.isEmpty {
             let drop = Set(held)
             wander = wander.enumerated().filter { !drop.contains($0.offset) }.map { $0.element }
         }
+        let heldHere = Double(flagged) > o.holdShare * Double(total) || Double(wander.count) < o.keepShare * Double(total)
         let sq = seen.reduce(0) { $0 + $1.depth * $1.depth }
-        let rms = (wander.reduce(0) { $0 + $1.depth * $1.depth } / Double(wander.count)).squareRoot()
-        if ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil {
-            let mm = 1000 / ppm
-            var holdRuns: [String] = []
-            var j0 = -1
-            for j in 0...n { let hj = j < n && hold[j]; if hj, j0 < 0 { j0 = j }; if !hj, j0 >= 0 { holdRuns.append("\(j0)-\(j - 1)"); j0 = -1 } }
-            let prof = stride(from: 0, to: seen.count, by: 4).map { String(format: "%.1f", seen[$0].depth * mm) }
-            FileHandle.standardError.write(("EDGE side \(i) which \(which) n \(n) found \(s.found) held \(held.count) rmsSeen \(String(format: "%.2f", (sq / Double(seen.count)).squareRoot() * mm)) holdRuns \(holdRuns.joined(separator: ",")) profile(mm,every4) \(prof.joined(separator: " "))\n").data(using: .utf8)!)
-        }
         func still() { allBefore += sq; allAfter += sq; allCount += seen.count }
-        if let path = ProcessInfo.processInfo.environment["FLATSCAN_EDGE_DUMP"] {
-            let line = "{\"which\":\(which),\"ppm\":\(ppm),\"along\":[\(seen.map { String(format: "%.1f", $0.along) }.joined(separator: ","))],\"depth\":[\(seen.map { String(format: "%.2f", $0.depth) }.joined(separator: ","))],\"held\":[\(held.map(String.init).joined(separator: ","))],\"left\":\(field.left),\"top\":\(field.top),\"right\":\(field.right),\"bottom\":\(field.bottom)}\n"
-            if let fh = FileHandle(forWritingAtPath: path) { fh.seekToEndOfFile(); fh.write(line.data(using: .utf8)!); fh.closeFile() }
-            else { FileManager.default.createFile(atPath: path, contents: line.data(using: .utf8)) }
-        }
         if heldHere || wander.count < 8 { heldSides += 1; still(); continue }
+        let rms = (wander.reduce(0) { $0 + $1.depth * $1.depth } / Double(wander.count)).squareRoot()
         if rms < o.minWander * ppm { still(); continue }
         var table = makeEdgeShiftTable(wander: wander, length: across ? width : height, pixelsPerMeter: ppm, options: o,
                                        broadLimit: broadLimit)
