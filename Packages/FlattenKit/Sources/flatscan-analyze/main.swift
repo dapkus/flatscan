@@ -42,7 +42,7 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --parallax        with --lean, best with --mesh: a prototype; use the capture's other
                         photos to find the fine relief depth blurs away (a book's gutter, a
                         sharp crease) from how the print shifts between them. Needs the
-                        phone to have moved 6 mm or more. (--parallax-opt floor=MM, default 1.5: drop corrections smaller; detail=MM, default
+                        phone to have moved 6 mm or more. (--parallax-opt floor=MM, default 1.5: drop corrections smaller; length=PCT: most the relief may lengthen the surface (default 0, no limit); detail=MM, default
                         40: keep only relief finer than this; --parallax-dump FILE)
       --wrinkles        with --lean or --score-image: say whether fine wrinkles look to be
                         left in the flattened picture, from its shading and its print (a report only)
@@ -105,7 +105,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -263,6 +263,13 @@ if let path = flags["--score-image"] {
     exit(0)
 }
 
+// Hidden: the sheet-condition measure over capture folders (SheetConditionRun.swift).
+if flags["--sheet-condition"] != nil {
+    runSheetCondition(folders: positional, window: double("--window") ?? 0.5,
+                      perFrame: flags["--each-frame"] != nil, half: flags["--half"] != nil, previewDir: flags["--preview-dir"])
+    exit(0)
+}
+
 // MARK: analysis of a capture folder
 
 guard positional.count == 1 else { fail("expected one capture folder\n\n" + usage) }
@@ -352,6 +359,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "gain": fo.parallax.gain = v
                 case "detail": fo.parallax.detail = v / 1000
                 case "only": fo.parallax.only = Int(v)
+                case "length": fo.parallax.maxLengthGain = v
                 case "floor": fo.parallax.floor = v / 1000
                 case "tilt": fo.parallax.keepTilt = v != 0
                 case "shift": fo.parallax.poseShift = v / 1000
