@@ -235,8 +235,14 @@ final class AppModel: ObservableObject {
     let arkit = ARKitRecorder()
 
     /// Whether this device has ARKit scene depth (LiDAR). Without it the app
-    /// only says that a LiDAR iPhone or iPad is needed.
+    /// only says that a LiDAR iPhone or iPad is needed. The simulator has no
+    /// camera, but shows the capture screen with a placeholder for the
+    /// picture, so the UI tests can see it.
+    #if targetEnvironment(simulator)
+    let hasLiDAR = true
+    #else
     let hasLiDAR = ARKitRecorder.isSupported
+    #endif
 
     private var active = false
 

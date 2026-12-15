@@ -311,8 +311,10 @@ beyond that only the owner's phone checks it. The plan:
   first; `ScanDistance` (PR 66) is the start.
 - Replay recorded scans (`scan.cues`, the distances on each photo) as
   regression tests.
-- Check the screens in the simulator at normal and large text sizes. A Mac
-  session is trying the simulator now.
+- [x] Check the screens in the simulator at normal and large text sizes.
+  Done 2026-12-15: CI's App screens job saves a screenshot of each screen at
+  both sizes and checks the key buttons stay one line
+  ([DEVELOPING.md](DEVELOPING.md#screens-in-the-simulator)).
 - Answer what the eleven scans of 15 December left open. Five needed a press
   to start; the cause is unknown. One scan of a wide page showed "Move back a
   little" for 4 s and never found the page. Six ended "good" at 0.8 s with one

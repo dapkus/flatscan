@@ -68,6 +68,26 @@ targets:
         FLATSCAN_S3_ACCESS_KEY_ID: ""
         FLATSCAN_S3_SECRET_ACCESS_KEY: ""
 
+  # The screen tour in the simulator (CI job app-screens). Never archived or
+  # sent to TestFlight.
+  FlatScanCaptureUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: FlatScanCaptureUITests
+    dependencies:
+      - target: FlatScanCapture
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dapkus.flatscan.capture.uitests
+        DEVELOPMENT_TEAM: 9FB79HRAAF
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        TEST_TARGET_NAME: FlatScanCapture
+
 schemes:
   FlatScanCapture:
     build:
@@ -75,5 +95,9 @@ schemes:
         FlatScanCapture: all
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - FlatScanCaptureUITests
     archive:
       config: Release

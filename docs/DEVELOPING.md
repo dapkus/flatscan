@@ -28,7 +28,8 @@ lands and move finished stories to HISTORY.md.
 - A free Apple account is enough for signing. The app expires after 7 days;
   reinstall it.
 
-The simulator will not do. It has no camera and no depth sensor.
+The simulator cannot scan: it has no camera and no depth sensor. It can show
+the screens; see [Screens in the simulator](#screens-in-the-simulator).
 
 ## Build and run the capture app
 
@@ -59,6 +60,32 @@ declared under `packages` in `App/project.yml`, and runs it on each capture.
 A change to FlattenKit's public names can break the app build.
 
 [App/README.md](../App/README.md) explains the screen and the two modes.
+
+## Screens in the simulator
+
+CI's **App screens** workflow (`.github/workflows/app-screens.yml`) runs the
+app in an iPhone simulator on every pull request that touches `App/`, and on
+demand (Actions, App screens, Run workflow). A UI test
+(`App/FlatScanCaptureUITests`) tours the screens at the default text size and
+at Accessibility XL, and takes a screenshot of each: the scan screen in Scan
+and Manual modes, Settings, Documents, a document, a page, its look menu, its
+text, the rest of the document (the Look choices and the Save section) and
+the Save PDF picker. It also checks that Done, Documents and the Scan/Manual
+switch are there, can be pressed, and are one line high.
+
+To see the screenshots: open the pull request's Checks tab (or the run under
+Actions), choose the App screens run, and download the `app-screens` artifact
+at the foot of its summary page. It is a zip of PNGs named
+`default-01-scan.png`, `axl-01-scan.png` and so on, kept 14 days.
+
+The job is not required for merging (`continue-on-error`), so a flaky
+simulator cannot hold up the train; a red mark there still means look.
+
+In the simulator the app runs no AR session and shows a grey placeholder
+where the camera picture goes (`#if targetEnvironment(simulator)`). The launch
+argument `-uiScreens`, read only in Debug simulator builds
+(`UIScreensSample.swift`), gives it a made-up two-page document with a drawn
+page and invented text. Nothing of this is built for a phone.
 
 ## The release train
 
