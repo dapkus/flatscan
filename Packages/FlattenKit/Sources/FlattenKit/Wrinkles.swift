@@ -80,9 +80,20 @@ public func wrinklesLikely(shadedShare: Double, lines: Int, bendMM: Double, medi
 public func wrinkleSignal(_ image: RGB8Image, mmPerPixel: Double,
                           background: (UInt8, UInt8, UInt8) = (255, 255, 255),
                           options o: WrinkleOptions = WrinkleOptions()) -> WrinkleReport? {
+    wrinkleSignal(image, mmPerPixel: mmPerPixel, background: background, ink: nil, options: o)
+}
+
+/// `wrinkleSignal`, with the ink map of this very picture when one was found before
+/// (by the line polish); it is used only if it is the one the lines would be read from.
+func wrinkleSignal(_ image: RGB8Image, mmPerPixel: Double, background: (UInt8, UInt8, UInt8),
+                   ink: FoundInk?, options o: WrinkleOptions) -> WrinkleReport? {
     guard var report = shadingRoughness(image, mmPerPixel: mmPerPixel, background: background, options: o) else { return nil }
     guard report.score >= o.likelyShare else { return report }
-    let lines = scoreLines(image, mmPerPixel: mmPerPixel)
+    let lineOptions = LineScoreOptions()
+    let lines = ink.flatMap { found in
+        found.fits(width: image.width, height: image.height, mmPerPixel: mmPerPixel, darkShare: lineOptions.darkShare)
+            ? scoreLines(ink: found.ink, w: image.width, h: image.height, mmPerPixel: mmPerPixel, options: lineOptions) : nil
+    } ?? scoreLines(image, mmPerPixel: mmPerPixel, options: lineOptions)
     func r3(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
     report.linesMeasured = lines.linesMeasured
     report.printBendMM = r3(lines.rms)

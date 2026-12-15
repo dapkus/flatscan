@@ -232,13 +232,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
             guard n >= minCount else { continue }
             let want = Int((Double(n) * options.percentile).rounded(.down))
             for ch in 0..<3 {
-                let base = (p * cells + c) * 3 * bins + ch * bins
-                var acc = 0, b = 0
-                while b < bins - 1 {
-                    acc += Int(hist[base + b])
-                    if acc > want { break }
-                    b += 1
-                }
+                let b = paperBin(hist, base: (p * cells + c) * 3 * bins + ch * bins, bins: bins, want: want)
                 level[p][c * 3 + ch] = Double(b) * 2 + 1
             }
             weight[p][c] = min(1, Double(n) / full)
@@ -507,13 +501,7 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
                 let want = Int(Double(n) * options.percentile)
                 var v = [0.0, 0.0, 0.0]
                 for ch in 0..<3 {
-                    let base = (k * nb + b) * 3 * levels + ch * levels
-                    var acc = 0, l = 0
-                    while l < levels - 1 {
-                        acc += Int(hist[base + l])
-                        if acc > want { break }
-                        l += 1
-                    }
+                    let l = paperBin(hist, base: (k * nb + b) * 3 * levels + ch * levels, bins: levels, want: want)
                     v[ch] = Double(l) * 4 + 2
                 }
                 paper[k][b] = (v[0], v[1], v[2])
