@@ -92,7 +92,10 @@ final class ShadingTests: XCTestCase {
         var im = page()
         // 15 mm off, as depth places a shallow crease.
         let off = 0.015 * ppm
-        let r = try XCTUnwrap(evenShading(&im, page: outline, creases: creases(at: creaseX.map { $0 - off }), pixelsPerMeter: ppm))
+        // The panels' own creases are what is tried here: not the fold lines found first.
+        var o = ShadingOptions()
+        o.evenSeams = false
+        let r = try XCTUnwrap(evenShading(&im, page: outline, creases: creases(at: creaseX.map { $0 - off }), pixelsPerMeter: ppm, options: o))
         XCTAssertEqual(r.creasesMoved, 2)
         XCTAssertEqual(r.panels, 3)
         assertEven(im)
@@ -113,6 +116,7 @@ final class ShadingTests: XCTestCase {
         var im = page()
         var o = ShadingOptions()
         o.findCreases = false
+        o.evenSeams = false
         let off = 0.015 * ppm
         _ = evenShading(&im, page: outline, creases: creases(at: creaseX.map { $0 - off }), pixelsPerMeter: ppm, options: o)
         XCTAssertGreaterThan(abs(paper(im, 225..<290, 230..<340) - 240), 20)

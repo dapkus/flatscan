@@ -75,6 +75,47 @@ final class TrimTests: XCTestCase {
         XCTAssertGreaterThan(straight.lost, 0)
     }
 
+    /// An edge that wanders outwards in bare bumps (a millimetre, 10 mm long, every
+    /// 30 mm) is trimmed straight; a bump that carries print is kept.
+    func testABareBumpyEdgeIsTrimmedStraightAndPrintOnABumpStays() throws {
+        let m = mm(10)
+        let w = mm(150) + 2 * m, h = mm(90) + 2 * m
+        let box = (m, m, w - m, h - m)
+        var im = scene(width: w, height: h, box: box, kinkX: w, kink: 0)
+        let bump = mm(1)
+        var inked: [Int] = []
+        for k in 0..<4 {
+            let x0 = box.0 + mm(15) + k * mm(30)
+            for y in (box.1 - bump)..<box.1 { for x in x0..<(x0 + mm(10)) { im.setPixel(x, y, paper) } }
+            if k == 2 {
+                // A dark mark on this bump, half a millimetre out from the straight edge.
+                for y in (box.1 - mm(0.6))..<(box.1 - mm(0.2)) { for x in (x0 + mm(3))..<(x0 + mm(7)) { im.setPixel(x, y, (30, 30, 30)) } }
+                inked = [x0 + mm(4), x0 + mm(6)]
+            }
+        }
+        let quad = [Vec2(Double(box.0), Double(box.1)), Vec2(Double(box.2), Double(box.1)),
+                    Vec2(Double(box.2), Double(box.3)), Vec2(Double(box.0), Double(box.3))]
+        func topSpread(_ o: TrimOptions) throws -> (spread: Double, markKept: Bool) {
+            let trim = try XCTUnwrap(findPageTrim(im, page: quad, pixelsPerMeter: ppm, options: o))
+            let top = trim.sides[0]
+            // Stations away from the corners and from the inked bump.
+            var vals: [Double] = []
+            for j in 0..<top.offsets.count {
+                let x = top.a.x + top.d.x * Double(j) * top.spacing
+                guard x > Double(box.0 + mm(8)), x < Double(box.2 - mm(8)) else { continue }
+                if x > Double(inked[0] - mm(6)), x < Double(inked[1] + mm(6)) { continue }
+                vals.append(top.offsets[j])
+            }
+            let kept = inked.allSatisfy { !trim.isOutside(Double($0), Double(box.1) - Double(mm(0.4))) }
+            return ((vals.max()! - vals.min()!) / ppm * 1000, kept)
+        }
+        var on = TrimOptions(); on.straighten = true
+        let wavy = try topSpread(TrimOptions()), straight = try topSpread(on)
+        XCTAssertGreaterThan(wavy.spread, 0.7, "the test edge does not wander")
+        XCTAssertLessThan(straight.spread, 0.3)
+        XCTAssertTrue(straight.markKept, "the mark on the bump was cut")
+    }
+
     func testPrintThatRunsToTheEdgeIsKept() throws {
         // Room for the outline (set outside the paper below) and the reach beyond it.
         let m = mm(13)
@@ -188,9 +229,16 @@ final class TrimTests: XCTestCase {
                                     paper: (short: 0.2159, long: 0.2794), square: false)
         XCTAssertNil(off.squared)
         XCTAssertNil(l2.warp)
-        let cornersPaper = [(5, 5), (plain.width - 6, 5), (plain.width - 6, plain.height - 6), (5, plain.height - 6)]
-            .filter { isPaper(plain.pixel($0.0, $0.1)) }.count
-        XCTAssertLessThan(cornersPaper, 4)
+        // What lies outside the skewed page is given the paper's own colour, flat: a
+        // corner of the picture has none of the paper's grain.
+        func grain(_ x: Int, _ y: Int) -> Int {
+            var lo = 255, hi = 0
+            for yy in (y - 3)...(y + 3) { for xx in (x - 3)...(x + 3) { let v = Int(plain.pixel(xx, yy).1); lo = min(lo, v); hi = max(hi, v) } }
+            return hi - lo
+        }
+        let flatCorners = [(5, 5), (plain.width - 6, 5), (plain.width - 6, plain.height - 6), (5, plain.height - 6)]
+            .filter { grain($0.0, $0.1) == 0 }.count
+        XCTAssertGreaterThan(flatCorners, 0)
     }
 
     /// A corner that curls up shows in the flattened picture as paper bowing out past the
@@ -323,5 +371,76 @@ final class TrimTests: XCTestCase {
                                    options: options, depth: { maps[$0.index] })
         XCTAssertNil(u.summary.scaledToPaper)
         XCTAssertEqual(u.layout.xScale, 1)
+    }
+}
+
+/// The last of the table along the trimmed edge, and what lies outside the paper.
+final class TrimRimTests: XCTestCase {
+    private let ppm = 150 / 0.0254
+    private func mm(_ v: Double) -> Int { Int((v * ppm / 1000).rounded()) }
+
+    /// A sheet on wood whose bottom edge sags 2 mm in the middle third, with soft edges
+    /// (two pixels part table, part paper), and a line of black print 1 mm from the top.
+    private func scene() -> (image: RGB8Image, quad: [Vec2], box: (Int, Int, Int, Int)) {
+        let m = mm(10), w = mm(120) + 2 * m, h = mm(90) + 2 * m
+        let box = (m, m, w - m, h - m)
+        var im = RGB8Image(width: w, height: h, fill: (150, 105, 60))
+        for y in 0..<h {
+            for x in 0..<w {
+                let sag = x > w / 3 && x < 2 * w / 3 ? mm(2) : 0
+                // How far inside the page, pixels (negative outside).
+                let inside = Double(min(x - box.0, box.2 - 1 - x, y - box.1, box.3 - sag - 1 - y))
+                let f = max(0, min(1, (inside + 1.5) / 3))
+                var c = (150 + (235 - 150) * f, 105 + (235 - 105) * f, 60 + (232 - 60) * f)
+                if y >= box.1 + mm(1), y < box.1 + mm(2), x > box.0 + mm(10), x < box.2 - mm(10) { c = (30, 30, 30) }
+                im.setPixel(x, y, (UInt8(c.0), UInt8(c.1), UInt8(c.2)))
+            }
+        }
+        let q = [Vec2(Double(box.0), Double(box.1)), Vec2(Double(box.2), Double(box.1)),
+                 Vec2(Double(box.2), Double(box.3)), Vec2(Double(box.0), Double(box.3))]
+        return (im, q, box)
+    }
+
+    private func tableLike(_ c: (UInt8, UInt8, UInt8)) -> Bool {
+        Int(c.0) - Int(c.2) > 25 && Int(c.0) < 225
+    }
+
+    func testNoTableIsLeftAlongTheEdgeAndPrintStays() throws {
+        let s = scene()
+        var im = s.image
+        let trim = try XCTUnwrap(findPageTrim(im, page: s.quad, pixelsPerMeter: ppm))
+        var plain = im
+        _ = paintOutside(&plain, trim: trim)
+        cleanRim(&im, trim: trim, pixelsPerMeter: ppm, options: TrimOptions())
+        _ = paintOutside(&im, trim: trim, fill: (235, 235, 232))
+        func count(_ p: RGB8Image) -> Int {
+            var n = 0
+            for y in 0..<p.height { for x in 0..<p.width where tableLike(p.pixel(x, y)) { n += 1 } }
+            return n
+        }
+        XCTAssertGreaterThan(count(plain), 20)   // the soft edge leaves a rim without it
+        XCTAssertEqual(count(im), 0)
+        // The line of print a millimetre from the edge is whole.
+        var ink = 0
+        for y in (s.box.1 + mm(1))..<(s.box.1 + mm(2)) {
+            for x in (s.box.0 + mm(10) + 1)..<(s.box.2 - mm(10)) where im.pixel(x, y).0 < 60 { ink += 1 }
+        }
+        XCTAssertEqual(ink, (mm(2) - mm(1)) * (s.box.2 - s.box.0 - 2 * mm(10) - 1))
+    }
+
+    func testOutsideThePaperTakesThePapersWhite() throws {
+        let s = scene()
+        var im = s.image
+        let margin = Double(mm(10)) / ppm
+        var layout = FlattenLayout(bounds: FlatBounds(sMin: -margin, sMax: Double(im.width) / ppm - margin,
+                                                      tMin: -margin, tMax: Double(im.height) / ppm - margin),
+                                   pixelsPerMeter: ppm, sAlongX: true, sSign: 1, tSign: 1, width: im.width, height: im.height)
+        let corners = s.quad.map { Vec2($0.x / ppm - margin, $0.y / ppm - margin) }
+        _ = finishPagePicture(&im, layout: &layout, corners: corners, creaseS: [], follow: true, trimOptions: TrimOptions(),
+                              whiteOutside: true, shading: nil, paper: nil, square: false)
+        // Under the sag the picture holds no paper: it is the paper's colour, not white or wood.
+        let c = im.pixel(im.width / 2, im.height - 2)
+        XCTAssertEqual(Double(c.0), 235, accuracy: 6)
+        XCTAssertEqual(Double(c.2), 232, accuracy: 6)
     }
 }
