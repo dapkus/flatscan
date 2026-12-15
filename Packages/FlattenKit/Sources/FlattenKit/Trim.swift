@@ -719,15 +719,18 @@ func invert3(_ h: [Double]) -> [Double]? {
 extension RGB8Image {
     /// A new picture, `width` by `height`, each of whose pixels is read from this one at
     /// the place `toSource` sends it to (between the four nearest pixels). White where
-    /// that falls outside this picture.
-    func warped(width nw: Int, height nh: Int, toSource h: [Double]) -> RGB8Image {
+    /// that falls outside this picture. With `shift`, each pixel is first moved by it
+    /// (EdgeStraighten.swift): the sides' wander is taken out in the same resample.
+    func warped(width nw: Int, height nh: Int, toSource h: [Double], shift: EdgeShiftField? = nil) -> RGB8Image {
         var out = RGB8Image(width: nw, height: nh)
         let w = width, hh = height
         pixels.withUnsafeBufferPointer { src in
             out.pixels.withUnsafeMutableBufferPointer { dst in
                 for y in 0..<nh {
                     for x in 0..<nw {
-                        let p = applyHomography(h, Double(x), Double(y))
+                        var qx = Double(x), qy = Double(y)
+                        if let f = shift { let q = f.source(qx, qy); qx = q.x; qy = q.y }
+                        let p = applyHomography(h, qx, qy)
                         let o = (y * nw + x) * 3
                         guard p.x > -1, p.y > -1, p.x < Double(w), p.y < Double(hh) else {
                             dst[o] = 255; dst[o + 1] = 255; dst[o + 2] = 255
@@ -836,6 +839,8 @@ struct PageFinish {
     /// sides, and the farthest it stands out, meters. Zero when there is none.
     var overhangSides = 0
     var overhangMost = 0.0
+    /// What the straightening of the sides did; nil when it was not asked for.
+    var straightened: EdgeStraightenReport?
     var notes: [String] = []
 }
 
@@ -845,8 +850,15 @@ struct PageFinish {
 /// `corners` are the outline's corners on the flat sheet (s, t); `creaseS` the creases.
 func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, corners: [Vec2], creaseS: [Double],
                        follow: Bool, trimOptions: TrimOptions, whiteOutside: Bool,
-                       shading: ShadingOptions?, paper: (short: Double, long: Double)?, square: Bool = true) -> PageFinish {
+                       shading: ShadingOptions?, paper: (short: Double, long: Double)?, square: Bool = true,
+                       straighten: EdgeStraightenOptions? = nil,
+                       background: (UInt8, UInt8, UInt8)? = nil) -> PageFinish {
     var done = PageFinish()
+    if straighten != nil {
+        var r = EdgeStraightenReport()
+        r.why = "the page was not squared"
+        done.straightened = r
+    }
     let work = layout
     func px(_ s: Double, _ t: Double) -> Vec2 { let p = work.pixel(s: s, t: t); return Vec2(p.x, p.y) }
     let quad = corners.map { px($0.x, $0.y) }
@@ -865,6 +877,12 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
                 done.notes.append("DBG trim side \(i) from (\(Int(s.a.x)),\(Int(s.a.y))) n (\(String(format: "%.2f,%.2f", s.n.x, s.n.y))) found \(s.found)/\(s.offsets.count) plain \(String(format: "%.2f", s.plainShare)), mm every 5: " + line.joined(separator: " "))
             }
         }
+    }
+    // Asked before the light is evened: that step changes what lies outside the page.
+    var offPhoto = false
+    if let so = straighten, let t = trim, let b = background {
+        offPhoto = outlineRunsOffPhoto(image, trim: t, background: b, pixelsPerMeter: work.pixelsPerMeter,
+                                       share: so.offPhotoShare)
     }
     var beyond = trimOptions.reachOut * work.pixelsPerMeter
     if let t = trim {
@@ -962,7 +980,22 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
                     if let b2 = invert3(h) { back = b2 }
                 }
                 tw += max(0, padL) + max(0, padR); th += max(0, padT) + max(0, padB)
-                image = image.warped(width: tw, height: th, toSource: back)
+                // The sides made straight in the same resample (EdgeStraighten.swift).
+                var shift: EdgeShiftField?
+                if let so = straighten {
+                    if offPhoto {
+                        var r = EdgeStraightenReport()
+                        r.why = "the photo ends at the page's outline: the sheet is not seen whole"
+                        done.straightened = r
+                    } else {
+                        let px = Double(max(0, padL)), py = Double(max(0, padT))
+                        let plan = planEdgeStraightening(trim: t, toPicture: h, corners: to.map { Vec2($0.x + px, $0.y + py) },
+                                                         pixelsPerMeter: work.pixelsPerMeter, options: so)
+                        shift = plan.field
+                        done.straightened = plan.report
+                    }
+                }
+                image = image.warped(width: tw, height: th, toSource: back, shift: shift)
                 layout = work
                 layout.warp = h; layout.unwarp = back
                 layout.width = tw; layout.height = th

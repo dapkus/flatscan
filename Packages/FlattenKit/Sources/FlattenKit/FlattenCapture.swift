@@ -78,6 +78,13 @@ public struct FlattenOptions {
     /// Make the flattened page a true rectangle: its four corners go to the corners of
     /// the picture (the unfolded outline is often a few degrees off square).
     public var squarePage = true
+    /// Move the trimmed edge of each side onto the picture's straight side, by a shift
+    /// that fades out 12 mm into the page (see EdgeStraighten.swift). Only when the
+    /// page is squared. Off: on fourteen flattened pages a prototype made every whole
+    /// page's outline straighter and left print and reading as they were, but this
+    /// version has not yet been run on real captures.
+    public var straightenEdges = false
+    public var edgeStraighten = EdgeStraightenOptions()
     public var shading = ShadingOptions()
     /// Straighten what wobble is left in the flattened picture by the print's own long
     /// lines (see LinePolish.swift). Only when the page's edges were found; the picture
@@ -98,6 +105,11 @@ public struct FlattenOptions {
     /// Even the light finely and set the white point, last of all (EvenLight.swift).
     /// Off unless `evenLight.enabled`.
     public var evenLight = EvenLightOptions()
+    /// Even the light on crumpled paper, following the paper only through gradual
+    /// changes so that blocks of grey print keep their tone (CreaseShadows.swift).
+    /// Off unless `creaseShadows.enabled`: measured on flattened test pages only, not
+    /// yet on scans in the app.
+    public var creaseShadows = CreaseShadowOptions()
     public var wrinkles = WrinkleOptions()
     /// Fine relief from parallax between the capture's photos (ParallaxRelief.swift). It
     /// needs the other photos handed to `flattenCapture` as `extraStills`. Off by default.
@@ -219,6 +231,10 @@ public struct FlattenSummary: Codable, Equatable {
     /// What the straightening by the print's own lines did; nil when it was not tried.
     /// After it the layout places a point to within the largest shift made, no closer.
     public var linePolish: LinePolishReport? = nil
+    /// What the straightening of the page's sides did; nil when it was not asked for.
+    /// After it the layout places a point near an edge to within the largest shift
+    /// made, no closer.
+    public var edgeStraighten: EdgeStraightenReport? = nil
     /// The page's four corners in the photo, as [x, y] in pixels of the still as stored
     /// (sensor orientation, never turned). They go clockwise as seen in the saved
     /// picture, starting from its top-left corner.
@@ -242,6 +258,8 @@ public struct FlattenSummary: Codable, Equatable {
     /// How the page was captured: the photo's sharpness, glare, and whether the whole
     /// page is in the photo (ScanQuality.swift). Nil in files written before it existed.
     public var capture: CaptureQualityReport? = nil
+    /// What the evening of crease shadows did, when it was switched on (CreaseShadows.swift).
+    public var creaseShadows: CreaseShadowReport? = nil
 
     /// The summary of the same pictures after `RGB8Image.rotatedClockwise()`: widths and
     /// heights change places.
@@ -875,8 +893,8 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                   worldToCamera: w2c, wideSearch: options.edges.wideSideSearch, log: &edgeLog)
         flatPage = fp
         edgeTime += now() - t
-        edgeLog.append(String(format: "outline unfolded: corners off square by %.2f°, opposite sides differ by %.2f%%",
-                              fp.worstAngleDeg, fp.sideMismatch * 100))
+        edgeLog.append(String(format: "outline unfolded: %.0f × %.0f mm, corners off square by %.2f°, opposite sides differ by %.2f%%",
+                              fp.lengthAlongS * 1000, fp.lengthAlongT * 1000, fp.worstAngleDeg, fp.sideMismatch * 100))
         // An outline that is not a rectangle once unfolded is doubtful: either a side is
         // wrong or the surface is.
         var conf = cp.confidence
@@ -1044,6 +1062,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     }
     var scaledToPaper: [Double]?, squared: [Double]?
     var linePolish: LinePolishReport?
+    var edgeStraighten: EdgeStraightenReport?
     if let fp = flatPage {
         let across = layout.sAlongX ? fp.lengthAlongS : fp.lengthAlongT
         let down = layout.sAlongX ? fp.lengthAlongT : fp.lengthAlongS
@@ -1054,7 +1073,15 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                      follow: options.followPaperEdge, trimOptions: options.trim,
                                      whiteOutside: options.edges.whiteOutside,
                                      shading: options.evenShading ? options.shading : nil, paper: paper,
-                                     square: options.squarePage)
+                                     square: options.squarePage,
+                                     straighten: options.straightenEdges ? options.edgeStraighten : nil,
+                                     background: options.background)
+        edgeStraighten = done.straightened
+        if let r = done.straightened {
+            edgeLog.append(r.applied
+                ? String(format: "sides straightened: %d of 4, wander %.2f mm to %.2f mm, largest shift %.2f mm", r.sides, r.wanderMM, r.leftMM, r.peakMoveMM)
+                : "sides not straightened: \(r.why)")
+        }
         if let r = done.shading {
             edgeLog.append("light evened over \(r.panels) panels (creases moved to a jump in brightness: \(r.creasesMoved), added at one: \(r.creasesAdded)); paper was at \(r.paperLevels)")
         }
@@ -1213,6 +1240,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         squared: squared,
         pageCorners: pageCorners, pageOutline: pageOutline, sheetMesh: sheet?.summary)
     summary.linePolish = linePolish
+    summary.edgeStraighten = edgeStraighten
     summary.parallax = parallaxReport
     // How the page was captured, for the verdict (ScanQuality.swift).
     var quality = CaptureQualityReport()
@@ -1230,6 +1258,12 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         if summary.pageFound == false { summary.wrinkles?.likely = false }
     }
     // Last, so that the wrinkle report still reads the light as it fell.
+    if options.creaseShadows.enabled {
+        let report = evenCreaseShadows(&flattened, pixelsPerMeter: layout.pixelsPerMeter,
+                                       ignore: [(255, 255, 255), options.background], options: options.creaseShadows)
+        summary.creaseShadows = report
+        edgeLog.append(report.plainWords)
+    }
     if options.evenLight.enabled {
         let report = evenLight(&flattened, pixelsPerMeter: layout.pixelsPerMeter,
                                ignore: [(255, 255, 255), options.background], options: options.evenLight)
