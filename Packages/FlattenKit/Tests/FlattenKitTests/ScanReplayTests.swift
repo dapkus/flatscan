@@ -29,6 +29,10 @@ final class ScanReplayTests: XCTestCase {
         case sometimes(area: Float, extent: Float, seenShare: Double)
         /// Looked on every frame and saw none.
         case none
+        /// The whole page, except during these times, when only a part of it (one
+        /// page of an open spread).
+        case switching(whole: (area: Float, extent: Float), part: (area: Float, extent: Float),
+                       partDuring: [(Double, Double)])
     }
 
     struct Shot {
@@ -112,14 +116,18 @@ final class ScanReplayTests: XCTestCase {
                     : OutlineReading(found: false, areaShare: 0, touchesEdge: false)
             case .none:
                 outline = OutlineReading(found: false, areaShare: 0, touchesEdge: false)
+            case let .switching(whole, part, during):
+                let o = during.contains { t >= $0.0 - 1e-6 && t < $0.1 - 1e-6 } ? part : whole
+                outline = OutlineReading(found: true, areaShare: o.area, touchesEdge: false, extentShare: o.extent)
             }
+            let turning = trace.motion.map { ($0.0, $0.1) }, sliding = trace.motion.map { ($0.0, $0.2) }
             let motion = MotionSample(timestamp: t,
-                                      angularDegreesPerSecond: Self.at(trace.motion, t) { $0.0 },
-                                      translationMMPerSecond: Self.at(trace.motion, t) { $0.1 })
+                                      angularDegreesPerSecond: Self.at(turning, t) { $0 },
+                                      translationMMPerSecond: Self.at(sliding, t) { $0 })
             let reading = FrameReading(
                 timestamp: t, trackingNormal: true, exposure: trace.exposure, focalVideoPixels: trace.focal,
                 motion: motion,
-                depth: DepthReading(validShare: 1, medianMeters: meters,
+                depth: ScanDepthReading(validShare: 1, medianMeters: meters,
                                     planeResidualMM: Self.at(trace.residual, t) { $0 }),
                 light: LightReading(meanLuma: 128, blownShare: 0),
                 outline: outline, nearLatched: latched)
@@ -313,6 +321,50 @@ final class ScanReplayTests: XCTestCase {
         assertPhotos(r, trace)
     }
 
+    // MARK: Cues that trade places
+
+    /// 114130 (build 76), question (d): an open cookbook spread at 32 to 34 cm. The
+    /// cues went "Move closer", "Now move a little to the side", and back, three
+    /// times, then "Hold still" and "good" at 1.72 s.
+    ///
+    /// The two come from different checks. The side cue: the spread is bent (the
+    /// depth map's residual 4.1 to 4.9 mm, over the 4 mm mark) and a sharp photo is
+    /// in hand, so a second view is wanted. "Move closer": the page check fails, and
+    /// in the scan's cue order the page comes before the side. At 33 cm the photo
+    /// has 8.8 pixels to the millimeter (under 10), so any outline spanning under
+    /// 80 % of the view asks to come closer for the first 1.5 s; after that, one
+    /// under 30 % of the view's area does. The outline the scan ended on was
+    /// 2,031 by 1,639 photo pixels: half the view across, 27 % of its area, the size
+    /// of one page of the spread, while the scan's mean was 38 %. So Vision's outline
+    /// went back and forth between the whole spread and one page, and the page
+    /// check with it. Modelled so (the outline per frame is not recorded), the
+    /// replay gives the recorded cues to the frame.
+    ///
+    /// Not changed: the app's screen already keeps any cue up for at least 0.7 s
+    /// (AppModel.cueHoldSeconds), so of these six the person saw "Move closer", the
+    /// side cue from 0.82 s and "Move closer" from 1.67 s. The flip comes from the
+    /// outline, so a steadier outline (keep the larger of the last few, or hold the
+    /// page check a moment) would fix the cause where a general hold on the words
+    /// would only hide it, and would delay "Too fast" and "Move back a little".
+    func testOpenSpreadOutlineSwitchingBetweenOneAndTwoPages() {
+        let trace = Self.s114130
+        let r = replay(trace)
+        assertCues(r, [(0, "Move closer"), (0.5, "Now move a little to the side"), (0.65, "Move closer"),
+                       (0.817, "Now move a little to the side"), (1.667, "Move closer"), (1.717, "Hold still")])
+        XCTAssertEqual(r.decision, .good)
+        XCTAssertEqual(r.endSeconds, 1.717, accuracy: 0.01)
+        XCTAssertEqual(r.summary.pagePhotoSeconds ?? -1, 0.883, accuracy: 0.02)
+        XCTAssertEqual(check(r, "page")?.firstMetSeconds ?? -1, 0.5, accuracy: 0.02)
+        XCTAssertEqual(check(r, "secondView")?.firstMetSeconds ?? -1, 1.717, accuracy: 0.02)
+        assertPhotos(r, trace)
+
+        // With the whole spread outlined throughout, the side cue alone, no flips.
+        var steady = trace
+        steady.outline = .found(area: 0.45, extent: 0.85)
+        let s = replay(steady)
+        XCTAssertEqual(s.cues.map(\.text), ["Hold still", "Now move a little to the side", "Hold still"])
+    }
+
     // MARK: The traces
 
     /// 094807: 48 frames.
@@ -467,4 +519,24 @@ final class ScanReplayTests: XCTestCase {
                  atMM: (0.5, 1.4, 0.3), forward: (0.048, 0.989, 0.138), blur: 0.81, meters: 0.2294, checks: "steady depth light"),
             Shot(t: 1.217, noteAfter: 1.267, edge: 1.31, deg: 1.10, mm: 9.97, exposure: 0.008333, focal: 2958.0,
                  atMM: (1.1, 2.1, 0.6), forward: (0.048, 0.989, 0.140), blur: 1.55, meters: 0.2295, checks: "steady depth light")])
+
+    /// 114130: 104 frames.
+    static let s114130 = Trace(
+        exposure: 0.009009, focal: 1376.2,
+        outline: .switching(whole: (area: 0.45, extent: 0.85), part: (area: 0.27, extent: 0.54),
+                            partDuring: [(0, 0.5), (0.65, 0.817), (1.667, 9)]),
+        meters: [(0.000, 0.3379), (0.017, 0.3379), (0.033, 0.3379), (0.050, 0.3379), (0.100, 0.3374), (0.200, 0.3360), (0.300, 0.3350), (0.400, 0.3337), (0.500, 0.3323), (0.600, 0.3311), (0.700, 0.3301), (0.800, 0.3283), (0.900, 0.3255), (1.000, 0.3242), (1.100, 0.3222), (1.200, 0.3218), (1.300, 0.3206), (1.400, 0.3196), (1.500, 0.3189), (1.600, 0.3186), (1.700, 0.3181), (1.717, 0.3184)],
+        residual: [(0.000, 4.9), (0.017, 4.9), (0.033, 4.9), (0.050, 4.9), (0.100, 4.8), (0.200, 4.7), (0.300, 4.7), (0.400, 4.7), (0.500, 4.5), (0.600, 4.6), (0.700, 4.5), (0.800, 4.4), (0.900, 4.6), (1.000, 4.5), (1.100, 4.2), (1.200, 4.2), (1.300, 4.4), (1.400, 4.0), (1.500, 4.1), (1.600, 4.0), (1.700, 4.1), (1.717, 4.1)],
+        motion: [(0.000, 4.1, 10.6), (0.017, 3.2, 9.6), (0.033, 3.6, 9.9), (0.050, 3.5, 9.6), (0.100, 1.0, 8.2), (0.200, 3.6, 8.5), (0.300, 1.2, 17.0), (0.400, 4.4, 21.1), (0.500, 2.2, 14.6), (0.600, 3.2, 12.5), (0.700, 1.1, 13.7), (0.800, 1.9, 16.9), (0.900, 4.0, 23.8), (1.000, 2.9, 15.2), (1.100, 4.7, 15.3), (1.200, 3.1, 11.5), (1.300, 6.2, 11.2), (1.400, 1.8, 8.0), (1.500, 1.1, 8.6), (1.600, 4.4, 6.6), (1.700, 0.6, 5.4), (1.717, 0.6, 4.9)],
+        stills: [
+            Shot(t: 0.033, noteAfter: 0.117, edge: 1.16, deg: 4.05, mm: 10.59, exposure: 0.009009, focal: 2891.1,
+                 atMM: (0.0, 0.0, 0.0), forward: (0.014, 1.000, -0.015), blur: 2.66, meters: 0.3369, checks: "light"),
+            Shot(t: 0.300, noteAfter: 0.350, edge: 1.22, deg: 3.49, mm: 26.03, exposure: 0.009009, focal: 2891.0,
+                 atMM: (0.5, -2.7, -0.2), forward: (0.021, 1.000, -0.017), blur: 3.62, meters: 0.3337, checks: "steady light"),
+            Shot(t: 0.833, noteAfter: 0.883, edge: 1.23, deg: 4.60, mm: 23.62, exposure: 0.009009, focal: 2893.3,
+                 atMM: (2.2, -9.9, -3.7), forward: (0.015, 1.000, -0.018), blur: 3.98, meters: 0.3264, checks: "page steady depth light"),
+            Shot(t: 1.300, noteAfter: 1.350, edge: 1.32, deg: 6.36, mm: 15.12, exposure: 0.009009, focal: 2895.5,
+                 atMM: (4.9, -16.3, -6.6), forward: (0.007, 1.000, -0.024), blur: 4.13, meters: 0.3203, checks: "page steady depth light"),
+            Shot(t: 1.634, noteAfter: 1.700, edge: 1.26, deg: 3.17, mm: 8.94, exposure: 0.009009, focal: 2897.7,
+                 atMM: (4.3, -18.3, -8.0), forward: (0.013, 1.000, -0.027), blur: 2.18, meters: 0.3181, checks: "page steady depth light")])
 }

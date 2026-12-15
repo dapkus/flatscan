@@ -21,9 +21,10 @@ import FlattenKit
 import Foundation
 import simd
 
-// Moved to FlattenKit (ScanRules.swift) unchanged; the names stay.
+// Moved to FlattenKit (ScanRules.swift) unchanged; the names stay (DepthReading
+// is ScanDepthReading there, as FlattenKit has a DepthReading of its own).
 typealias ScanCheck = FlattenKit.ScanCheck
-typealias DepthReading = FlattenKit.DepthReading
+typealias DepthReading = FlattenKit.ScanDepthReading
 typealias LightReading = FlattenKit.LightReading
 typealias MotionSample = FlattenKit.MotionSample
 typealias OutlineReading = FlattenKit.OutlineReading

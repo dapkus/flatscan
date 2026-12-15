@@ -1104,3 +1104,60 @@ that is not in the code ("true height" below).
   Not tried on a phone; the app does not build on Linux.
 - **Version 0.3.** The hints changed, so `MARKETING_VERSION` went from 0.2
   to 0.3.
+
+## 2026-12-15: the scan rules in FlattenKit, and the morning's scans replayed
+
+- **The move.** The scan judge's rules (which checks are met, the one cue,
+  when to take a photo, when a scan ends and how, and before a scan the live
+  cue and "Start by itself") moved unchanged from `ScanJudge.swift` and
+  `ARKitRecorder.swift` into FlattenKit's `ScanRules.swift`: `ScanRun` for one
+  scan, `ScanIdle` before one, `ScanRules` for the rules without memory. The
+  thresholds stay in the app's `ScanTuning` and are passed in
+  (`ScanTuning.rules`). The app keeps the measuring (depth, light, sharpness,
+  motion from poses) and turns the rules' answers into the snapshot and
+  `scan` record; the moved types keep their names through type aliases. Not
+  built here; CI's capture-app job compiles the app.
+- **Replays (ScanReplayTests).** Eleven dev scans of build 73 as number
+  traces: the depth map's median and plane residual and the phone's motion,
+  recomputed from each capture's depth maps and poses the app's way, sampled
+  and joined by straight lines; each photo's time, sharpness, motion and
+  place. Vision's outline, the light and the lens are not recorded per frame
+  and are filled in from the record's summaries. Every recorded cue sequence
+  and ending replays, and each photo's recorded smear, distance and checks
+  come out the same. Where PR 66 changed the rules (095100, 100213, 100957)
+  the tests say what the rules do now.
+- **(a) Starts that needed a press.** Four of the eleven dev scans (100213,
+  100250, 100333, 100957; a fifth, if there is one, is held out) record
+  `autoStarted` false. Nothing before the tap is recorded, so the cause is
+  inferred from the scan's first frames. 100213 and 100957: "Move back a
+  little" stood (too near is not "page found"); 100957 also never had
+  Vision's outline. 100333: Vision outlined the page on only 65 % of the
+  frames, and "Start by itself" needs it on every reading for 0.6 s. 100250:
+  nothing in the scan blocks it (26.7 cm, outline throughout, still). Left:
+  disarmed since 100213 (after a scan the page must leave the view for a
+  second before the next starts by itself; a booklet turned in view never
+  does), or a tap within 0.6 s. ScanRulesTests show each of these.
+- **(b) 100213.** The depth map read 25.0 to 25.3 cm for the whole scan
+  (24.99 once), and the photos agree (11.6 photo pixels to the millimeter; the
+  outline 3,278 pixels long, 282 mm). The phone was at 25 cm, not 28 to 38.
+  The cue stood from the first frame at 25.17 cm, over the 25 cm limit: it had
+  been said before the tap, and once said it clears only beyond 27 cm. The
+  phone stayed in that 25 to 27 cm band, so it stood to the end, and with it
+  the page check. Without the latch carried in from before the tap the same
+  frames end "good" at 0.8 s (five sharp photos at 25.1 cm). Not changed:
+  whether the band should be narrower, or the latch reset at the tap, is a
+  choice about how far LiDAR is trusted at 25 cm.
+- **(c) "Good" at 0.8 s with one photo.** Five dev scans (094807, 094826,
+  100250, 100304, 100824; the sixth is held out). It is the rule as written: a
+  flat page (residual under 4 mm) needs no second view, and the page photo,
+  depth (30 frames, 0.48 s) and light are in before the 0.8 s minimum. One
+  photo because the second is on a clock 0.8 s after the first was asked for,
+  at the start, and the scan ends on that very frame (the end is checked
+  first). Bent pages (100333, 100429, 100942) asked for the side, moved 1 to
+  2 mm (6 are needed), and ended "good" at 2.0 s when the second view's
+  patience ran out. Not changed.
+- **`scan.trace`.** Captures did not record enough to replay a scan exactly:
+  nothing before the tap, no outline, light or focus per frame. Each scan now
+  writes what the rules were fed, frame by frame, with the last three seconds
+  before it (docs/CAPTURE_FORMAT.md); `ScanTrace.reading` turns a row back
+  into a reading. Recorded only: no version bump, nothing the person sees.

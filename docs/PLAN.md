@@ -289,16 +289,23 @@ light, and a single overhead light.
 The app, about 14,000 lines, has no tests of its own. CI only compiles it;
 beyond that only the owner's phone checks it. The plan:
 
-- Move app logic into FlattenKit, where it can be tested. The scan judge
-  first; `ScanDistance` (PR 66) is the start.
-- Replay recorded scans (`scan.cues`, the distances on each photo) as
-  regression tests.
+- Done: the scan judge's rules are in FlattenKit (`ScanRules.swift`:
+  `ScanRun`, `ScanIdle`), and the eleven dev scans of 15 December replay
+  through them (`ScanReplayTests`, `ScanRulesTests`). Next candidates for the
+  same treatment: the guided sweep's run (`SweepRun`), the page finder's
+  smoothing, the document model.
+- Scans now record `scan.trace`, every reading the rules were fed, with the
+  three seconds before the tap. Once new captures carry it, replay them
+  exactly (decode the trace, feed `ScanTrace.reading` rows) instead of from
+  hand-made traces.
 - Check the screens in the simulator at normal and large text sizes. A Mac
   session is trying the simulator now.
-- Answer what the eleven scans of 15 December left open. Five needed a press
-  to start; the cause is unknown. One scan of a wide page showed "Move back a
-  little" for 4 s and never found the page. Six ended "good" at 0.8 s with one
-  photo, which is thin for parallax.
+- Open, from the 15 December answers (HISTORY.md): the 25 to 27 cm band where
+  "Move back a little", once said, keeps standing (100213 held at 25.2 cm for
+  4 s, five sharp photos); whether to reset it at the tap or narrow it is the
+  owner's call. Flat pages end "good" at 0.8 s with one photo, by the rule as
+  written; more photos would need the clock photo before the end. Why 100250
+  needed a press waits on a capture with `scan.trace`.
 
 ## Open problems
 

@@ -14,7 +14,7 @@ final class ScanRulesTests: XCTestCase {
         return FrameReading(
             timestamp: t, trackingNormal: true, exposure: 0.009, focalVideoPixels: 1395,
             motion: MotionSample(timestamp: t, angularDegreesPerSecond: degPerS, translationMMPerSecond: mmPerS),
-            depth: DepthReading(validShare: 1, medianMeters: meters, planeResidualMM: 1),
+            depth: ScanDepthReading(validShare: 1, medianMeters: meters, planeResidualMM: 1),
             light: LightReading(meanLuma: 128, blownShare: 0),
             outline: outline ? OutlineReading(found: true, areaShare: 0.4, touchesEdge: false, extentShare: 0.7)
                 : OutlineReading(found: false, areaShare: 0, touchesEdge: false),
@@ -124,9 +124,9 @@ final class ScanRulesTests: XCTestCase {
         var idle = ScanIdle(tuning: tuning)
         idle.setAutoStart(true)
         var latched = false
-        // 2 cm/s from 29 cm to 26 cm (steady enough to count as still), then held.
-        let out = idleRun(&idle, count: 40, meters: { i in max(0.26, 0.29 - Float(i) * 0.002) }, latched: &latched)
-        let stop = 15 * 0.1
+        // 3 cm/s from 30 cm to 26 cm, then held (the motion reads steady).
+        let out = idleRun(&idle, count: 40, meters: { i in max(0.26, 0.30 - Float(i) * 0.003) }, latched: &latched)
+        let stop = 13 * 0.1
         XCTAssertNotNil(out.start)
         XCTAssertGreaterThan(out.start ?? 0, stop)
         XCTAssertLessThanOrEqual(out.start ?? .infinity, stop + 0.5 + 1e-9)

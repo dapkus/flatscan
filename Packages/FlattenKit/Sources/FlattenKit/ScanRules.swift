@@ -82,7 +82,7 @@ public struct ScanRuleTuning: Equatable, Sendable {
 
 // MARK: - Readings
 
-public struct DepthReading: Equatable, Sendable {
+public struct ScanDepthReading: Equatable, Sendable {
     /// Share of the sampled middle of the map that is valid and high-confidence.
     public var validShare: Float
     public var medianMeters: Float?
@@ -175,7 +175,7 @@ public struct FrameReading {
     /// fx of the video frame, in its pixels.
     public var focalVideoPixels: Float
     public var motion: MotionSample?
-    public var depth: DepthReading?
+    public var depth: ScanDepthReading?
     public var light: LightReading?
     /// Nil when the page finder is off or has no recent answer.
     public var outline: OutlineReading? = nil
@@ -195,7 +195,7 @@ public struct FrameReading {
     public var nearLatched: Bool = false
 
     public init(timestamp: TimeInterval, trackingNormal: Bool, exposure: TimeInterval, focalVideoPixels: Float,
-                motion: MotionSample?, depth: DepthReading?, light: LightReading?,
+                motion: MotionSample?, depth: ScanDepthReading?, light: LightReading?,
                 outline: OutlineReading? = nil, stillScale: Float = 2.1, softFocus: Bool = false,
                 liveEdgeWidth: Float? = nil, resolutionCueSeconds: Double = 0, nearLatched: Bool = false) {
         self.timestamp = timestamp
@@ -1303,9 +1303,9 @@ extension ScanTrace {
         }
         func float(_ name: String) -> Float? { value(name).map { Float($0) } }
         let time = (value("t") ?? 0) + start
-        var depth: DepthReading?
+        var depth: ScanDepthReading?
         if let valid = float("validShare") {
-            depth = DepthReading(validShare: valid, medianMeters: float("meters"), planeResidualMM: float("residualMM"))
+            depth = ScanDepthReading(validShare: valid, medianMeters: float("meters"), planeResidualMM: float("residualMM"))
         }
         var motion: MotionSample?
         if let degrees = float("degPerS"), let mm = float("mmPerS") {
