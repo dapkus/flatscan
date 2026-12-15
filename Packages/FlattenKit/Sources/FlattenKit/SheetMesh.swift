@@ -209,7 +209,7 @@ public struct SheetMeshOptions {
     public var sideReliefSettle = 0.6
     /// The sides' height is taken this share of what they say, and no more than `sideReliefMost`, meters.
     public var sideReliefGain = 1.0
-    public var sideReliefMost = 0.005
+    public var sideReliefMost = 0.025
     /// All that print and sides together may raise the net at one place, meters: depth
     /// does not miss more than this, and a larger figure is the print itself being odd.
     public var reliefSum = 0.012
