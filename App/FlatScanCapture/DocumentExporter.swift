@@ -70,12 +70,12 @@ enum DocumentExporter {
         let base = fileName(document.name)
 
         // The pages that have a flattened picture, with their place.
-        var ready: [(number: Int, folder: URL)] = []
+        var ready: [(number: Int, folder: URL, look: ScanLook)] = []
         var leftOut: [Int] = []
         for (index, page) in document.pages.enumerated() {
             let capture = DocumentStore.captureFolder(page.capture)
             if fm.fileExists(atPath: capture.appendingPathComponent(FlattenFiles.flattened).path) {
-                ready.append((index + 1, capture))
+                ready.append((index + 1, capture, document.pageLook(page)))
             } else {
                 leftOut.append(index + 1)
             }
@@ -92,11 +92,21 @@ enum DocumentExporter {
             return result
         }
 
+        // Each page's picture in its look. A look that cannot be made leaves
+        // the page as flattened, and says so.
+        var withoutLook: [Int] = []
+        func picture(_ entry: (number: Int, folder: URL, look: ScanLook)) -> URL {
+            let flattened = entry.folder.appendingPathComponent(FlattenFiles.flattened)
+            guard entry.look != .original else { return flattened }
+            if let shown = LookStore.pictureURL(captureFolder: entry.folder, look: entry.look) { return shown }
+            withoutLook.append(entry.number)
+            return flattened
+        }
         switch kind {
         case .pdf:
             let target = folder.appendingPathComponent(base + ".pdf")
             let pages = ready.map { entry in
-                (picture: entry.folder.appendingPathComponent(FlattenFiles.flattened),
+                (picture: picture(entry),
                  reading: TextReader.load(captureFolder: entry.folder))
             }
             if SearchablePDF.writeDocument(pages: pages, to: target) > 0 {
@@ -110,7 +120,7 @@ enum DocumentExporter {
                     ? base + ".jpg" : String(format: "%@-%02d.jpg", base, entry.number)
                 let target = folder.appendingPathComponent(name)
                 let turns = TextReader.load(captureFolder: entry.folder)?.totals.turnsClockwise ?? 0
-                let source = entry.folder.appendingPathComponent(FlattenFiles.flattened)
+                let source = picture(entry)
                 let done = autoreleasepool { writeJPEG(from: source, turnsClockwise: turns, to: target) }
                 if done { result.urls.append(target) }
             }
@@ -143,6 +153,12 @@ enum DocumentExporter {
             } else {
                 result.note = "The text could not be saved."
             }
+        }
+        if !withoutLook.isEmpty {
+            let list = withoutLook.map(String.init).joined(separator: ", ")
+            let words = withoutLook.count == 1 ? "Page \(list) was saved without its look."
+                                               : "Pages \(list) were saved without their looks."
+            result.note = [result.note, words].compactMap { $0 }.joined(separator: " ")
         }
         return result
     }
