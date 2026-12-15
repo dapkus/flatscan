@@ -25,6 +25,17 @@ enum CaptureFormat {
     static let depthEncoding = "uint16_0.05mm"
     /// Stored units per meter in that encoding.
     static let depthUnitsPerMeter: Float32 = 20000
+
+    /// The word capture.json uses for a thermal state.
+    static func thermalStateName(_ state: ProcessInfo.ThermalState) -> String {
+        switch state {
+        case .nominal: return "nominal"
+        case .fair: return "fair"
+        case .serious: return "serious"
+        case .critical: return "critical"
+        @unknown default: return "unknown"
+        }
+    }
     static let manifestFileName = "capture.json"
 
     /// LiDAR is unreliable when the page is nearer than this.
@@ -40,13 +51,14 @@ enum CaptureFormat {
     static func previewFileName(_ index: Int) -> String { String(format: "preview_%04d.jpg", index) }
     static func imageFileName(_ index: Int) -> String { String(format: "image_%04d.jpg", index) }
 
-    /// `<label>-<source>-<yyyyMMdd-HHmmss>` (local time).
-    static func folderName(label: String, source: CaptureSource, date: Date) -> String {
+    /// `<label>-<source>-<yyyyMMdd-HHmmss>` (local time). With no label (every
+    /// scan but a Test sheets one) the first part is `scan`.
+    static func folderName(label: String?, source: CaptureSource, date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        return "\(label)-\(source.rawValue)-\(formatter.string(from: date))"
+        return "\(label ?? "scan")-\(source.rawValue)-\(formatter.string(from: date))"
     }
 
     /// `2026-12-11T21:50:00Z`
@@ -472,7 +484,11 @@ struct CaptureStatsRecord: Codable {
 struct CaptureManifest: Codable {
     var formatVersion: Int
     var source: CaptureSource
-    var label: String
+    /// Nil (left out of the file) unless Test sheets named the scan. The app no
+    /// longer asks what the page looks like: the Mac session labels each scan
+    /// from its photos, in the captures INDEX. Older captures have "flat",
+    /// "trifold", … here, from a picker that was often left at "flat".
+    var label: String?
     var notes: String
     var createdAt: String
     var deviceModel: String
@@ -498,6 +514,12 @@ struct CaptureManifest: Codable {
     var appBuild: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
     var sharpenCreases: Bool? = UserDefaults.standard.bool(forKey: "finePass")
 
+    /// The phone's thermal state when the capture began: "nominal", "fair",
+    /// "serious" or "critical". Recorded only, to tell later whether the depth
+    /// sensor's scale error moves with a warm phone; the flattener does not
+    /// read it.
+    var thermalState: String? = CaptureFormat.thermalStateName(ProcessInfo.processInfo.thermalState)
+
     /// ARKit captures. `bestStillIndex` repeats `scan.bestStillIndex` at the
     /// top level, where the flattener looks for it, when the scan ended itself.
     var scan: ScanRecord? = nil
@@ -510,8 +532,9 @@ struct CaptureManifest: Codable {
     /// LightRecord). Recorded only; the flattener does not read it.
     var light: LightRecord? = nil
 
-    /// What the person said the lighting was (Manual mode's Light picker).
-    /// For evaluation only: the flattener never reads it. Nil when not said.
+    /// What the person said the lighting was, from the Light picker of app
+    /// versions before 0.4. Still read; the app no longer writes it. For
+    /// evaluation only: the flattener never reads it.
     var lightLabel: String? = nil
 
     /// ARKit captures that asked for a guided sweep (see SweepRecord).
@@ -578,10 +601,9 @@ final class CaptureWriter {
 
     init(root: URL,
          source: CaptureSource,
-         label: String,
+         label: String?,
          notes: String,
          paper: String? = nil,
-         lightLabel: String? = nil,
          deviceModel: String,
          systemVersion: String,
          settings: CaptureSettingsRecord?,
@@ -629,7 +651,6 @@ final class CaptureWriter {
             warnings: nil,
             depthEncoding: CaptureFormat.depthEncoding,
             paper: paper)
-        self.manifest.lightLabel = lightLabel
     }
 
     /// - Parameters:

@@ -985,6 +985,21 @@ Not done: the held-out set, time on a phone. The thirds and across sheets that g
 142125, 143806) take their photos 1 to 10 mm apart and do not qualify; their
 folds stay as they were.
 
+## 2026-12-15: cross folds not confirmed, dead code removed
+
+- **Cross folds (`CrossFold.swift`, `--cross`): not confirmed, removed.**
+  Judged today on the Mac with the app's reader, flag on against off. Dev set:
+  1 better, 0 worse, 59 unchanged. Held-out set: 1 better, 1 worse, 31
+  unchanged. One gain against one loss on held-out is not a gain, so the
+  experiment is gone: the module, its tests, `--cross`, the `crossfree`,
+  `crossgain`, `crossangle` and `crossstart` keys of `--mesh-opt`, and its
+  hooks in `SheetMesh.swift` (`mesh.cross`, `crossFoldsDeg`, the net's
+  free-bend places). Default output is byte for byte the same.
+- **Removed, nothing used them.** `BlurredCreaseFit.deficit(at:blur:)` (no
+  caller) and `FoldFitOptions.creaseLines` with the given-creases branch of the
+  fold fit (nothing has set it since `CreaseLight` went). Default output is
+  byte for byte the same.
+
 ## 2026-12-15: lifted ends, and why fixing them alone does not help placement
 
 Asked: get the net's height right at lifted ends and corners so that placement
@@ -1072,6 +1087,115 @@ that is not in the code ("true height" below).
   existing switches, since their true shape was not rebuilt. The full dev set
   and the held-out set were not run: nothing changes by default.
 
+## 2026-12-15: where the page's scale error comes from
+
+Flat Letter sheets come out 2.5 to 3.1% too large both ways before the stretch
+to paper size. The earlier entry said it differs from scan to scan and cannot
+be calibrated. This round looked for the cause in the captures themselves (173
+of them, all one phone, iPhone16,1, one system version), with Python outside
+the kit. The printed points of sheets A and C were used for measuring only.
+
+**What it is not.**
+
+- *Not the app's handling of intrinsics.* Every capture uses the same video
+  format (1920 by 1440) and 4032 by 3024 photos. The photo's focal length is
+  the video frame's times 2.1 to five digits, and the photo is the video frame
+  itself, larger: matched features give a scale of 1.0000 (0.9998 to 1.0001 on
+  five captures) with no change toward the corners. No crop, no zoom, no
+  second format. The principal point stays within a few pixels.
+- *Not the change of depth storage* (Float32 to 16-bit, 12/12): captures of
+  the same letter read the same before and after it.
+- *Not depth smoothing*: raw depth everywhere but four early wall captures.
+- *Not focus breathing left out.* ARKit's focal length already moves with
+  focus: 3015 - 251 x lens position (pixels at photo size; 192 photos, 4 px
+  spread), about 2805 x (1 + 12 mm / distance): 2862 at 48 cm, 2921 at 28 cm,
+  2995 at 20 cm. At far focus that is the lens's nominal 6.765 mm over 2.44
+  micron pixels (2772). Two captures in which the lens hunted while the phone
+  moved (183516, and 142141, a held-out capture used for this lens check only)
+  let the change be tested against the picture: frame to frame, the picture's
+  magnification follows ARKit's focal length with a factor of 0.9 +/- 0.05
+  (0.89, 0.99, 0.82, 0.87 by two ways of taking the distance). So the reported
+  focal length follows the lens. An error in it of the size and sign needed
+  (the true value 2.7% above ARKit's at every focus) fits neither end.
+- *Not lens distortion*: the printed points fit a plain pinhole to 3 px RMS in
+  4032 (0.1%).
+- *Not a fixed offset in depth* (a timing offset, or depth counted from the
+  wrong point): that would fall off with distance. On sheet A the local scale
+  (neighbouring printed corners 9.5 mm apart, lifted with depth) is 1.020 at
+  269 mm, 1.023 at 277, 1.027 to 1.029 at 280, 1.021 to 1.028 at 297 to 302,
+  1.025 to 1.027 at 325 to 335. Level or rising a little, not falling. The
+  page's tilt from depth also agrees with gravity's (slope 0.997 +/- 0.014
+  over 86 captures; a fixed offset or a focal error would give 0.973), though
+  that alone is not firm.
+
+**What is left: the depth reading itself.** Pixel size times depth over focal
+length is too large, the pixels and the focal length hold up, so depth reads
+the page about 2.5% too far at 25 to 35 cm (7 mm at 28 cm). One sign of it
+needs no target: on the four flat test sheets the table beside the sheet reads
+1.6 to 3.5 mm *nearer* than the paper lying on it.
+
+**It does not go by session; it goes by the sheet.** With the present
+outlines, the short side against 215.9 mm:
+
+| what | when | distance mm | short side |
+|---|---|---|---|
+| one folded marketing letter, coated stock (7 scans) | 12/11 evening, 12/12 morning | 258 to 477 | 1.001 to 1.011 |
+| handwritten page of a spiral notebook (2) | 12/14 noon | 263 to 266 | 0.990, 0.997 |
+| bills, notices, statements on office paper (10) | 12/12 afternoon, 12/13 morning | 289 to 363 | 1.023 to 1.044 |
+| test sheets A to D, flat (4) | 12/14 afternoon | 270 to 277 | 1.022 to 1.027 |
+| test sheets, folded (20) | 12/14 afternoon and night | 271 to 323 | 1.009 to 1.042 |
+
+The "12/11 mail reads 1.00" of the earlier entry is one sheet, the same
+letter, and it reads 1.00 again the next morning in daylight after the storage
+change, at any distance from 26 to 48 cm. Its long side over its short is
+1.296 where it lies flattest (Letter: 1.294), so it is a Letter sheet and not
+a smaller one that depth enlarges. The notebook page reads true two hours
+before the test sheets read 2.5% large, same day, same phone. Nothing recorded
+separates the two groups except the paper: lens numbers, distance, tilt, app
+build and format do not. Every sheet that reads large is plain white office
+paper lying alone on a table; the two that read true are coated stock and a
+page on its pad. Why the depth sensor would read a thin white sheet far is not
+shown here (the sensor is a pulsed infrared ranger whose map ARKit fills in
+with a model; a guess is the sheet's brightness or what shows through it).
+The size of that notebook page and of the letter were not measured with a
+ruler: that check is owed, and it would turn "by the sheet" from likely to
+sure.
+
+**Nothing the phone records gives the true distance well enough to correct
+it.**
+
+- *Focus.* The lens position says how far the sharp plane is, but the same
+  lens position goes with depths 8 to 12% apart from one sitting to the next
+  (focal length 9 to 17 px under the fit on 12/11 and two other dim sittings).
+- *The phone's own motion.* Depth from two photos and ARKit's poses does not
+  depend on the depth sensor. Against it the sensor reads 1.025 in the median
+  over 18 photo pairs of 12/14, which agrees with the printed points; but the
+  pairs run from 0.98 to 1.08, and one flat capture (145344) gives 1.06 to
+  1.12 on ten pairs where the paper says 1.02. Baselines were 10 to 29 mm (no
+  sweep reached 50); ARKit's poses over one or two seconds are not good to 1%.
+  Fitting the focal length from the same pairs gives 0.96 to 1.08.
+- *Tilt against gravity* tells a fixed offset from a scale but not a scale
+  from the truth.
+
+So the earlier conclusion stands, with a different reason: the stretch to
+paper size is what removes it, because the error belongs to the paper in
+front of the sensor and not to the phone or the day.
+
+**Changed.**
+
+- `AnalysisOptions.depthScale` (`flatscan-analyze --depth-scale X`): every
+  depth reading is multiplied as it is read. Default 1, and no value is built
+  in; the app does not set it. It is for trials.
+- The app records the phone's thermal state with each capture
+  (`thermalState` in capture.json), the one cheap thing left untested.
+
+**What would settle it** (scans, not code): a ruler on the marketing letter
+and the notebook page; one scan with a sheet of office paper and a coated or
+card sheet side by side, flat; the same office sheet alone on the table, on a
+pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
+45 cm. If office paper reads the same 2.5% everywhere, a correction for
+"plain white sheet" could be weighed; none is proposed now.
+
 ## 2026-12-15: a scan that started on the way in and ended too close
 
 - **What happened (095100).** "Move closer" stood (it asks from beyond 28 cm,
@@ -1104,6 +1228,35 @@ that is not in the code ("true height" below).
   Not tried on a phone; the app does not build on Linux.
 - **Version 0.3.** The hints changed, so `MARKETING_VERSION` went from 0.2
   to 0.3.
+
+## 2026-12-15: no labels asked in the app
+
+- **Why.** This morning every scan was labelled "flat" in the app, and most
+  were not: the label picker was left as it stood. The user decided: "Rather
+  than collect the labels on the doc manually in the app, I'd rather have the
+  Mac agent fill in the labels by looking at the images. I think it will be
+  more accurate that way." From now on a separate session on the Mac labels
+  each uploaded scan from its photos, in the captures repo's INDEX.
+- **What went.** The label picker (flat, trifold, halffold, curled,
+  wrinkled, other) in Settings → This scan, and Manual mode's Light picker.
+  The Manual summary row under the picker now shows only how the scan is
+  taken: paper, burst or time limit, sweep.
+- **What stayed.** Paper size (the flattener uses it to hold the page's
+  sides), the note (renamed to say it is for what a photo cannot show, e.g.
+  "single overhead light"), "Start by itself", burst, stills, sweep and the
+  other Manual controls, which change how a scan is taken. The app's own
+  `sheetCondition` verdict is measured, not asked, and stays. Test sheets
+  still name the next scan by its step (`sheetB_thirds`), since that is the
+  instruction the tester followed and it keeps the checklist's ticks; the
+  step's label and notes now apply to that one scan and are cleared after.
+- **capture.json.** `label` and `lightLabel` are still read but no longer
+  written (absent rather than a default like "flat", so a default is not
+  mistaken for a fact). A capture with no label is filed as
+  `scan-<source>-<time>`. FlattenKit already read a missing `label` as "";
+  the flattener reads neither field, and the eval tools take labels from
+  the INDEX, not from the app.
+- **Version 0.4.** What the person sees changed, so `MARKETING_VERSION` went
+  from 0.3 to 0.4. Not tried on a phone; the app does not build on Linux.
 
 ## 2026-12-15: the scan rules in FlattenKit, and the morning's scans replayed
 

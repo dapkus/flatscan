@@ -43,6 +43,11 @@ Kept word for word from where they were set.
   EVAL_LOOP.md: "The tool knows the test sheets. The app and FlattenKit must
   not: nothing here is linked into them, and `EvaluationIsolationTests` must
   keep passing."
+- **Labels come from the images** (set 2026-12-15): labels come from the
+  images, filled in by the Mac session into the captures INDEX; the app does
+  not ask. The app writes no `label` or `lightLabel` (a Test sheets scan
+  keeps its step as `label`); the person may type a note for what a photo
+  cannot show. The flattener reads none of these.
 - **Privacy** (SPEC.md): "All processing happens on the device. No analytics
   that include document content. Network use is limited to the storage service
   the user chooses." "Developer mode is the exception, by design: it sends raw
@@ -202,9 +207,10 @@ Behind a switch, and off:
 |---|---|---|
 | Parallax relief from the capture's other photos | App: "Sharpen creases from all photos (experimental, slower)"; CLI `--parallax` | No clear difference on ordinary mail; the other photos are taken at steady moments, so there is little baseline. Needs at least two other placed photos and 6 mm of motion |
 | Parallax and measured cusps only where the photos can measure (two or more, the farthest 12 mm away) | CLI `--photo-relief` (`reliefWhenPhotosMeasure`) | Crumpled sweeps placed better (1.53 to 1.34 mm) and no group's placement worse, but on sweep 233141 the relief draws a line of text a third taller at a fold and it reads worse; with the strip guard that line is right, but crumpled sweep 233435 is placed worse (1.40 to 1.49 mm) and sweep 233408 reads worse by Tesseract |
+| A multiplier on every depth reading | CLI `--depth-scale X` (`AnalysisOptions.depthScale`) | For trials only; no value is built in. The error it would correct belongs to the sheet, not the phone |
 | Readings beside a lifted edge raise the net only | CLI `--mesh-opt edgeband=20,edgelow=0.3` | The outline no longer lies past the paper, but placement is no better and a little worse on crumpled and folded sheets. Right ends alone cannot help: the low ends were offsetting the folds' lost length. To be judged only together with a fix for the folds; that pair is being built as one option |
 | Crease witnesses and the cusp layer where the photos cannot measure | CLI `--crease-witnesses` | Thirds and folded placement improve; reading gets worse on some pages. Cusps are now laid only where measured by photos: heights from kinks alone (`--crease-opt kink=1`) and cusps the photos alone show (`photoonly=1`) are for experiments |
-| Cross folds | CLI `--cross` | No gain on real scans; a crumpled page went astray |
+| Cross folds | Removed (was CLI `--cross`) | No gain on real scans; a crumpled page went astray; 1 better, 1 worse on held-out |
 | Crease length (`--flank 15`, `--mesh-opt creasestrings=1`) | CLI | On real folded sheets it left the shortfall, grew a page already too large, and handwriting read worse |
 | Straight-piece trim | CLI `--trim-straight` | Hardly straightens the outline; moved pages the wrong way |
 | Structured text (tables, headings, paragraphs) | Text tab: Layout, Markdown | Opt-in; thresholds not tuned against Vision; no pages in two columns |
@@ -344,8 +350,13 @@ measured.
    apart).
 4. **Page size.** Not yet trustworthy to the spec's 2%. Three causes, measured
    (HISTORY.md, 2026-12-15, "why folded sheets come out too long"): depth's
-   scale, 2.5 to 3.1% large on flat sheets and not the same from scan to scan,
-   which only the stretch to paper size removes; folds losing length (problem
+   scale, 2.5 to 3.1% large on flat sheets, which only the stretch to paper
+   size removes (the depth sensor reads plain office paper about 2.5% too far
+   and a coated letter and a notebook page true; it goes by the sheet, not by
+   the day, the lens or the app, and nothing the phone records corrects it:
+   HISTORY.md, 2026-12-15, "where the page's scale error comes from". Owed: a
+   ruler on those two sheets, and office paper beside coated paper in one
+   scan); folds losing length (problem
    1); and the outline lying 2 to 10 mm past the paper at lifted ends, because
    the net is 2 to 5 mm too low there (depth beside a lifted edge mixes paper
    and table). A sheet that does not lie flat is now allowed 5% to its paper.
