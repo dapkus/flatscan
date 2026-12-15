@@ -159,18 +159,29 @@ struct LibraryView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            HStack {
-                Button {
-                    shareSelected()
-                } label: {
-                    Label("Share PDFs", systemImage: "square.and.arrow.up")
+            let share = Button {
+                shareSelected()
+            } label: {
+                Label("Share PDFs", systemImage: "square.and.arrow.up")
+            }
+            let delete = Button(role: .destructive) {
+                confirmingDeleteSelected = true
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            // Side by side when they fit; stacked at large text sizes rather
+            // than cut to "…".
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    share
+                    Spacer()
+                    delete
                 }
-                Spacer()
-                Button(role: .destructive) {
-                    confirmingDeleteSelected = true
-                } label: {
-                    Label("Delete", systemImage: "trash")
+                VStack(alignment: .leading, spacing: 6) {
+                    share
+                    delete
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.bordered)
             .disabled(selection.isEmpty || working)

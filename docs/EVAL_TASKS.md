@@ -4,7 +4,7 @@ One list, kept current. Do it whenever you like, on the latest build; nothing he
 
 Report in a sentence each. A screenshot or screen recording helps when something looks wrong.
 
-Last updated: 2026-12-15 (version 0.4). Version 0.4 has everything listed here, PNG export and the one-line Done button included. Settings names the version and build at its foot; name them in a report. From version 0.4 the app no longer asks what the page looks like (no label or Light picker): just scan. The Mac session labels each uploaded scan from its photos.
+Last updated: 2026-12-15 (version 0.5). Version 0.5 has everything listed here, PNG export, the one-line Done button and the large-text layout included. Settings names the version and build at its foot; name them in a report. From version 0.4 the app no longer asks what the page looks like (no label or Light picker): just scan. The Mac session labels each uploaded scan from its photos.
 
 ## A. Scans we need (these feed the test set)
 
@@ -38,14 +38,15 @@ Use Manual mode, 28–30 cm, sharing on.
 17. **Page looks.** Open a document with a letter, a receipt (a faded one if you have it), a page with pencil or a light stamp, a page with a highlighted line, and a page with a photo or colour chart. Under Look, try Clean, Grey and B&W in turn. Is any faint mark (pencil, stamp, faded print, highlighter) weaker or gone compared with Original? Is the paper white with no grey patches or blotches? In B&W, is the text crisp and black, does the highlighted text still read, and does the photo stay a grey picture rather than black blobs? Then set one page alone to another look (the look button under the page): do its thumbnail, the PDF and the JPEGs follow it? Set Original again: is the page exactly as before? Nothing should pop up while you scan.
 18. **Move closer, then the scan.** With "Start by itself" on, start beyond 35 cm so it says "Move closer", and come in at an ordinary pace. Does the scan start only once you have stopped, and does it never end with "Move back a little" still showing? If you go too close on purpose and stay there, does it run to the time limit and say the phone was too close? On a wide page (an opened booklet), do "Move closer" and "Move back a little" still take turns?
 19. **Open a document from Documents.** With a document of about 12 pages, some still being made, tap Documents and then the document's row. Does the Document screen open at once, with a spinner on pages still being made? Back, then Select: can you still tick documents, and does tapping a row while selecting only tick it?
+20. **Largest text.** In the phone's Settings, Accessibility, Display & Text Size, Larger Text, turn on Larger Accessibility Sizes and drag to the largest. Open FlatScan. On the scan screen, can you read and tap everything: Documents (a folder sign and the count), the shutter, Done (a tick), the gear, and the instruction at the top, without it covering the Details button? Open the gear: does Settings open full height, and is every row readable to the foot, with the version line? Open a page and its Text tab: are Rescan, Delete, Copy, Share and PDF whole, not cut to "…"? Set the text size back afterwards.
 
 ## C. Does it feel right? (your judgment; no right answer)
 
-20. **Scan cues.** "Move back a little", "Move closer", "Focusing…": helpful, or nagging? Does any cue stay up when the page is plainly fine?
-21. **Speed.** Does a scan end as soon as you expect? Is there any wait you notice between pages?
-22. **Looks.** Pick three finished pages. Does each look like a flat clean sheet? What bothers you first?
+21. **Scan cues.** "Move back a little", "Move closer", "Focusing…": helpful, or nagging? Does any cue stay up when the page is plainly fine?
+22. **Speed.** Does a scan end as soon as you expect? Is there any wait you notice between pages?
+23. **Looks.** Pick three finished pages. Does each look like a flat clean sheet? What bothers you first?
 
 ## D. One-off measurements
 
-23. Measure the printed 150 mm bar on your sheets with the ruler (the 200 mm bar read 190.8).
-24. Enter the bar readings on the Test sheets screen.
+24. Measure the printed 150 mm bar on your sheets with the ruler (the 200 mm bar read 190.8).
+25. Enter the bar readings on the Test sheets screen.

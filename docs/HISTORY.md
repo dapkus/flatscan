@@ -1296,3 +1296,39 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
 - **Not a fault.** The page strip went because the blue Done on the scan
   screen ends the open document on purpose before showing it; Documents
   does not end it. Restores intended behaviour, so no version bump.
+
+## 2026-12-15: the screens at the largest text sizes
+
+- **What was wrong.** The simulator tour at Accessibility XL showed controls
+  cut to "…": "Docume…" and a bare "…" for Done beside the shutter,
+  "Captures…" in Manual mode, Copy / Share / PDF as "C…", "S…", "P…" and
+  "Res-/can", "Del-/ete" on a page. The instruction lay over the Details
+  button and the top third of the page. Page numbers on thumbnails grew
+  past the thumbnail. Settings opened at half height with most rows cut, and
+  its Storage row was cut; at the default size the storage figures were
+  shrunk to fit one line.
+- **Fix.** At the accessibility text sizes Documents and Captures show a
+  symbol and the count, and Done a tick; their spoken labels are the words.
+  Rows that do not fit on one line are stacked instead (the page's footer,
+  Settings' rows, the Select bar in Documents); Copy / Share / PDF fall back
+  to their symbols. The instruction sits under the Details button and stops
+  growing past the largest standard size; the "to check" caption and the
+  thumbnail numbers do too. Settings opens full height at those sizes. On
+  the Text tab the notes take less room there and the summary line wraps.
+  At the default size only the Storage row changes: full-size figures, the
+  button under them when both do not fit.
+- **Left as is.** Scan mode's "Documents" and Manual mode's "Captures" are
+  different lists: documents made of pages, and the raw test captures of
+  the test harness. Segmented controls (Flattened / Plain / Photo / Text,
+  the Look choices) keep the system's fixed size; holding one shows it
+  large. The page's title (the capture's folder name) is cut by the system
+  bar. The look menu is the system's and scrolls.
+- **Tour.** It now checks that Documents, Captures and Done carry their
+  whole words, are on screen and clear of the shutter and each other, and
+  at the default size are drawn at full width; that the instruction does
+  not touch Details and is under a quarter of the screen high; that Settings
+  opens full height at large text, its storage figures and buttons are whole
+  and on screen; that Rescan, Delete, Copy, Share and PDF are whole. It
+  scrolls to the foot of Settings and keeps a screenshot of the version line.
+- **Version 0.5.** Not only a restored behaviour: the person sees symbols
+  in place of words, a taller Settings and a re-laid Storage row.

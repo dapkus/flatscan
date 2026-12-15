@@ -70,8 +70,17 @@ demand (Actions, App screens, Run workflow). A UI test
 at Accessibility XL, and takes a screenshot of each: the scan screen in Scan
 and Manual modes, Settings, Documents, a document, a page, its look menu, its
 text, the rest of the document (the Look choices and the Save section) and
-the Save PDF picker. It also checks that Done, Documents and the Scan/Manual
-switch are there, can be pressed, and are one line high.
+the Save PDF picker, and scrolls to the foot of Settings. It also checks
+that Done, Documents and the Scan/Manual switch are there, can be pressed,
+and are one line high; that the bottom row's controls, Settings' rows and
+the page's buttons are whole (not shrunk or cut to "…"), on screen and clear
+of each other; and that the instruction does not cover the Details button.
+
+At the accessibility text sizes the app lays some rows out another way
+(`dynamicTypeSize.isAccessibilitySize`, or `ViewThatFits` to stack a row
+that does not fit): Documents, Captures and Done beside the shutter become
+symbols with the words as their spoken labels, and Settings opens full
+height. Keep that in mind when adding a control to a row.
 
 To see the screenshots: open the pull request's Checks tab (or the run under
 Actions), choose the App screens run, and download the `app-screens` artifact

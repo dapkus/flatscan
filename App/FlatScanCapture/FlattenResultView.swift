@@ -53,6 +53,7 @@ struct FlattenResultView: View {
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var picture: FlattenPicture = .flattened
     @State private var display = FlattenDisplay()
     @State private var loading = true
@@ -128,7 +129,9 @@ struct FlattenResultView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal)
                 }
-                .frame(maxHeight: 190)
+                // At the accessibility text sizes the notes took most of the
+                // Text tab, leaving three lines of text; there they get less.
+                .frame(maxHeight: picture == .text && typeSize.isAccessibilitySize ? 100 : 190)
             }
             .navigationTitle(name)
             .navigationBarTitleDisplayMode(.inline)
@@ -184,22 +187,13 @@ struct FlattenResultView: View {
                 }
                 .pickerStyle(.segmented)
                 if let text {
-                HStack(spacing: 16) {
-                    Button {
-                        UIPasteboard.general.string = text
-                    } label: {
-                        Label("Copy", systemImage: "doc.on.doc")
-                    }
-                    ShareLink(item: text) {
-                        Label("Share", systemImage: "square.and.arrow.up")
-                    }
-                    Button {
-                        sharePDF()
-                    } label: {
-                        Label(makingPDF ? "Making…" : "PDF", systemImage: "doc.richtext")
-                    }
-                    .disabled(makingPDF)
-                    Spacer()
+                // Words and symbols when they fit; at large text sizes the
+                // symbols alone (each keeps its name for VoiceOver), rather
+                // than words cut to "…".
+                ViewThatFits(in: .horizontal) {
+                    textActions(text)
+                    textActions(text)
+                        .labelStyle(.iconOnly)
                 }
                 .font(.callout)
                 }
@@ -207,11 +201,14 @@ struct FlattenResultView: View {
                             reading.totals.words, reading.totals.lines, reading.totals.seconds))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    // Wrapped, never cut ("read i…").
+                    .fixedSize(horizontal: false, vertical: true)
                 if reading.isDoubtful {
                     Label("The reader was unsure of much of this. Check it against the picture.",
                           systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if pdfFailed {
                     Text("The PDF could not be made.")
@@ -242,6 +239,27 @@ struct FlattenResultView: View {
         }
         .padding(.horizontal)
         .task(id: textKey) { await makeShownText() }
+    }
+
+    /// Copy, Share and PDF for the shown text.
+    private func textActions(_ text: String) -> some View {
+        HStack(spacing: 16) {
+            Button {
+                UIPasteboard.general.string = text
+            } label: {
+                Label("Copy", systemImage: "doc.on.doc")
+            }
+            ShareLink(item: text) {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
+            Button {
+                sharePDF()
+            } label: {
+                Label(makingPDF ? "Making…" : "PDF", systemImage: "doc.richtext")
+            }
+            .disabled(makingPDF)
+            Spacer()
+        }
     }
 
     /// Which reading and form the shown text must be made from.
