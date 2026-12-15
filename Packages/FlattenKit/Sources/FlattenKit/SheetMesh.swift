@@ -213,8 +213,8 @@ public struct SheetMeshOptions {
     /// All that print and sides together may raise the net at one place, meters: depth
     /// does not miss more than this, and a larger figure is the print itself being odd.
     public var reliefSum = 0.012
-    /// Folds across the quick pass's creases (CrossFold.swift): the net starts from the
-    /// quick pass's surface hinged at them, and bends freely along them.
+    /// Folds across the quick pass's creases (CrossFold.swift): the net bends freely
+    /// along them (and, with `cross.startHinged`, starts from the quick pass's surface hinged there).
     public var cross = CrossFoldOptions()
     /// A string of the net that crosses a crease the quick pass found is as long as the
     /// straight line between its ends on the folded paper, not as the paper between
@@ -1823,8 +1823,9 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             for q in cross.knots.indices where abs(angles[q]) >= o.cross.freeAngleDeg { creaseT.append(cross.flatT(knot: q)) }
             log.append("mesh: the depth stands off the quick pass's surface as paper folded across its creases too: "
                        + cross.knots.indices.map { q in String(format: "%.0f° at %.0f mm (", angles[q], (cross.knots[q] - box.tMin + inset) * 1000) + cross.base.indices.map { String(format: "%.0f°", cross.foldAngle(strip: $0, knot: q)) }.joined(separator: " ") + ")" }.joined(separator: ", ")
-                       + String(format: " (in %d strip%@; this explains %.2f mm of the depth's distance from that surface and leaves %.2f mm): the net starts from the surface hinged there",
-                                cross.base.count, cross.base.count == 1 ? "" : "s", cross.gain * 1000, cross.left * 1000))
+                       + String(format: " (in %d strip%@; this explains %.2f mm of the depth's distance from that surface and leaves %.2f mm): %@",
+                                cross.base.count, cross.base.count == 1 ? "" : "s", cross.gain * 1000, cross.left * 1000,
+                                o.cross.startHinged ? "the net starts from the surface hinged there" : "the net may bend freely there"))
         }
     }
     let start0 = data
