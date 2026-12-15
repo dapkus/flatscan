@@ -1,21 +1,66 @@
 name: TestFlight
 
-# Run by hand: Actions tab, TestFlight, Run workflow.
+# The release train. Every 30 minutes it looks at main; if main has moved
+# since the last build sent (tag testflight/N), it tests main, sends a build
+# and tags it. Nothing new, nothing built. Changes merged while a build is
+# under way ride the next one, so nobody waits for a build to merge.
+# To send one now: Actions tab, TestFlight, Run workflow (any branch; "force"
+# sends even when nothing changed).
 # Needs these repository secrets:
 #   ASC_KEY_ID      App Store Connect API key ID
 #   ASC_ISSUER_ID   App Store Connect issuer ID
 #   ASC_KEY_P8      contents of the AuthKey_XXXX.p8 file
 # The team ID and bundle ID come from App/project.yml.
 on:
+  schedule:
+    - cron: "7,37 * * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: Send a build even if nothing changed since the last one
+        type: boolean
+        default: false
+
+# One build at a time; a later run waits its turn, never cancels this one.
+concurrency:
+  group: testflight
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ship: ${{ steps.decide.outputs.ship }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Has this commit changed since the last build sent?
+        id: decide
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          last=$(git tag --list 'testflight/*' --sort=-version:refname | head -1)
+          if [ "$FORCE" = "true" ] || [ -z "$last" ]; then
+            echo "ship=true" >> "$GITHUB_OUTPUT"; echo "Sending: forced, or no build tagged yet."
+          elif [ "$(git rev-parse "$last^{commit}")" = "$(git rev-parse HEAD)" ]; then
+            echo "ship=false" >> "$GITHUB_OUTPUT"; echo "Nothing new since $last."
+          else
+            echo "ship=true" >> "$GITHUB_OUTPUT"
+            echo "Since $last:"; git log --oneline "$last..HEAD" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
   upload:
+    needs: check
+    if: needs.check.outputs.ship == 'true'
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 60
+    permissions:
+      contents: write   # to push the testflight/N tag
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -57,6 +102,10 @@ jobs:
           echo "Using $newest"
           sudo xcode-select -s "$newest"
           xcodebuild -version
+      # Each pull request was tested alone; this tests them together.
+      - name: swift test
+        working-directory: Packages/FlattenKit
+        run: swift test -c release -Xswiftc -enable-testing
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project
@@ -110,3 +159,7 @@ jobs:
       - name: Remove API key
         if: always()
         run: rm -rf "$RUNNER_TEMP/keys"
+      - name: Tag the build sent
+        run: |
+          git tag "testflight/${{ github.run_number }}"
+          git push origin "testflight/${{ github.run_number }}"
