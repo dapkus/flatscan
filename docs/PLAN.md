@@ -796,7 +796,7 @@ pieces cut back was found again as overhang and the picture padded for it
 hardly change the outline (it moves the edge in, away from the picture's side),
 so the option stays off.
 
-**Edge straightening, on.** Unguarded (as merged in PR 14), it took the outline
+**Edge straightening, on.** Unguarded (as merged), it took the outline
 from 0.5 to 2.9 mm down to 0.1 to 1.4 mm on 49 pages and changed no reading or
 placement beyond noise. But where the trim had left table or shadow just inside
 the edge (a notch at a fold, a curled bit) the shift spread it along the side:
