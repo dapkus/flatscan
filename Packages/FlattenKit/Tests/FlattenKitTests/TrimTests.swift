@@ -323,7 +323,7 @@ final class TrimTests: XCTestCase {
         let trim = try XCTUnwrap(findPageTrim(image, page: page, pixelsPerMeter: ppm))
         XCTAssertTrue(trim.sides.allSatisfy { $0.overhang.isEmpty }, "the glare was kept as paper")
         // Switched off, the glare is followed (the test would not see a fix otherwise).
-        var o = TrimOptions(); o.overhangNeedsNoStep = false
+        var o = TrimOptions(); o.overhangKnowsAPrintedRim = false
         let before = try XCTUnwrap(findPageTrim(image, page: page, pixelsPerMeter: ppm, options: o))
         XCTAssertFalse(before.sides.allSatisfy { $0.overhang.isEmpty })
     }

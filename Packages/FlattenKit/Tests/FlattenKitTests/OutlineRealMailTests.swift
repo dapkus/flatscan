@@ -43,13 +43,13 @@ final class OutlineRealMailTests: XCTestCase {
     /// has the cleaner rim, but the band is part of the sheet.
     func testTheSheetCarriesOnAcrossABandOfColour() throws {
         let sheet = { (x: Int, y: Int) in x >= 100 && x < 290 && y >= 80 && y < 270 }
-        let rect = picture { x, y in
+        let rect = picture { (x: Int, y: Int) -> RGB in
             guard sheet(x, y) else { return self.desk }
             if x < 124 { return (30, 50, 120) }                                  // the band
             if y >= 120 && y < 123 && x >= 140 && x < 270 { return (40, 40, 40) }   // a line of print
             return (236, 236, 232)
         }
-        let hm = heights { x, y in sheet(x, y) ? 0.001 : 0 }
+        let hm = heights { (x: Int, y: Int) -> Double in sheet(x, y) ? 0.001 : 0 }
         let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.page, "no outline: \(s.log)")
         XCTAssertLessThan(miss(page.cornersPixel, box(100, 80, 290, 270)), 4, "the band was left out: \(s.log)")
@@ -66,8 +66,14 @@ final class OutlineRealMailTests: XCTestCase {
     func testAThingStandingBesideTheSheetIsNotTakenIn() throws {
         let sheet = { (x: Int, y: Int) in x >= 124 && x < 290 && y >= 80 && y < 270 }
         let card = { (x: Int, y: Int) in x >= 100 && x < 124 && y >= 80 && y < 270 }
-        let rect = picture { x, y in card(x, y) ? (30, 50, 120) : (sheet(x, y) ? (236, 236, 232) : self.desk) }
-        let hm = heights { x, y in card(x, y) ? 0.012 : (sheet(x, y) ? 0.001 : 0) }
+        let rect = picture { (x: Int, y: Int) -> RGB in
+            if card(x, y) { return (30, 50, 120) }
+            return sheet(x, y) ? (236, 236, 232) : self.desk
+        }
+        let hm = heights { (x: Int, y: Int) -> Double in
+            if card(x, y) { return 0.012 }
+            return sheet(x, y) ? 0.001 : 0
+        }
         let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.page, "no outline: \(s.log)")
         XCTAssertLessThan(miss(page.cornersPixel, box(124, 80, 290, 270)), 4, "the card was taken in: \(s.log)")
@@ -78,11 +84,16 @@ final class OutlineRealMailTests: XCTestCase {
     func testALightSheetOnALargerDarkThingIsThePage() throws {
         let envelope = { (x: Int, y: Int) in x >= 60 && x < 330 && y >= 110 && y < 230 }
         let note = { (x: Int, y: Int) in x >= 140 && x < 275 && y >= 148 && y < 214 }
-        let rect = picture { x, y in
-            if note(x, y) { return (x / 9 + y / 7) % 5 == 0 ? (200, 120, 110) : (228, 205, 196) }
-            return envelope(x, y) ? (35, 62, 48) : self.desk
+        let rect = picture { (x: Int, y: Int) -> RGB in
+            if note(x, y) {
+                let printed = (x / 9 + y / 7) % 5 == 0
+                let ink: RGB = (200, 120, 110), paper: RGB = (228, 205, 196)
+                return printed ? ink : paper
+            }
+            let green: RGB = (35, 62, 48)
+            return envelope(x, y) ? green : self.desk
         }
-        let hm = heights { x, y in envelope(x, y) ? 0.004 : 0 }
+        let hm = heights { (x: Int, y: Int) -> Double in envelope(x, y) ? 0.004 : 0 }
         let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.page, "no outline: \(s.log)")
         XCTAssertLessThan(miss(page.cornersPixel, box(140, 148, 275, 214)), 4, "not the note: \(s.log)")
@@ -98,8 +109,11 @@ final class OutlineRealMailTests: XCTestCase {
     func testABlockOfPrintOnAPageIsNotThePage() throws {
         let sheet = { (x: Int, y: Int) in x >= 60 && x < 330 && y >= 70 && y < 290 }
         let block = { (x: Int, y: Int) in x >= 140 && x < 275 && y >= 148 && y < 214 }
-        let rect = picture { x, y in block(x, y) ? (35, 62, 48) : (sheet(x, y) ? (236, 236, 232) : self.desk) }
-        let hm = heights { x, y in sheet(x, y) ? 0.001 : 0 }
+        let rect = picture { (x: Int, y: Int) -> RGB in
+            if block(x, y) { return (35, 62, 48) }
+            return sheet(x, y) ? (236, 236, 232) : self.desk
+        }
+        let hm = heights { (x: Int, y: Int) -> Double in sheet(x, y) ? 0.001 : 0 }
         let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.page, "no outline: \(s.log)")
         XCTAssertLessThan(miss(page.cornersPixel, box(60, 70, 330, 290)), 4, "not the page: \(s.log)")
@@ -110,13 +124,14 @@ final class OutlineRealMailTests: XCTestCase {
     func testASmallSheetOnATableWithAGrainIsFound() throws {
         let card = { (x: Int, y: Int) in x >= 160 && x < 260 && y >= 145 && y < 215 }
         let c = cos(20 * Double.pi / 180), sn = sin(20 * Double.pi / 180)
-        let rect = picture { x, y in
+        let rect = picture { (x: Int, y: Int) -> RGB in
             if card(x, y) { return (236, 236, 232) }
             // Stripes a few millimetres wide across the grain.
-            let across = Int((Double(x) * sn + Double(y) * c + 1000) / 5)
-            return across % 3 == 0 ? (118, 84, 52) : self.desk
+            let d: Double = Double(x) * sn + Double(y) * c + 1000
+            let dark: RGB = (118, 84, 52)
+            return Int(d / 5) % 3 == 0 ? dark : self.desk
         }
-        let hm = heights { x, y in card(x, y) ? 0.001 : 0 }
+        let hm = heights { (x: Int, y: Int) -> Double in card(x, y) ? 0.001 : 0 }
         let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.page, "no outline: \(s.log)")
         XCTAssertLessThan(miss(page.cornersPixel, box(160, 145, 260, 215)), 4, "not the card: \(s.log)")

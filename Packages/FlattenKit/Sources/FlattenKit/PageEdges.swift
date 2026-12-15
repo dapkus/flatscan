@@ -38,7 +38,11 @@ public struct PageEdgeOptions {
     /// Scale of the picture the edges are looked for in, pixels per millimetre of paper.
     public var pixelsPerMM = 1.0
     /// Shortest and longest side a page may have, meters.
-    public var minSide = 0.05
+    public var minSide = 0.07
+    /// Smaller sheets (a banknote, a card) are looked for too, down to this side, meters.
+    /// Their outlines are kept apart from the others', so that none of those is crowded
+    /// out of the search by them.
+    public var smallSide = 0.05
     public var maxSide = 0.45
     /// The page is accepted when its confidence (0…1) reaches this.
     public var minConfidence = 0.5
@@ -870,12 +874,15 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             let straight = Double(l.cumStraight[b + 1] - l.cumStraight[a]), path = Double(l.cum[b + 1] - l.cum[a])
             return max(straight, kinkWeight * path) / Double(hi - lo + 1)
         }
-        let minPx = options.minSide * rect.pixelsPerMeter, maxPx = options.maxSide * rect.pixelsPerMeter
+        let fullPx = options.minSide * rect.pixelsPerMeter, maxPx = options.maxSide * rect.pixelsPerMeter
+        let minPx = min(options.minSide, options.smallSide) * rect.pixelsPerMeter
         // The four coverages are kept as plain numbers, so that a quad holds nothing on
         // the heap: there may be hundreds of thousands of them to sort.
         struct Quad {
             var a0: Int; var a1: Int; var b0: Int; var b1: Int; var quick: Double
             var c0: Double, c1: Double, c2: Double, c3: Double
+            /// A side shorter than `minSide`: a small sheet's outline.
+            var small = false
             var cov: [Double] { [c0, c1, c2, c3] }
         }
         var quads: [Quad] = []
@@ -921,8 +928,9 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                             if cov3 < least { least = cov3 }
                             let quick = 0.5 * (cov0 + cov1 + covB0 + cov3) / 4 + 0.5 * least
                             guard quick > 0.25 else { continue }
+                            let small = lenB0 < fullPx || lenA0 < fullPx || lenA1 < fullPx || lenB1 < fullPx
                             found.append(Quad(a0: ia0, a1: ia1, b0: ib0, b1: ib1, quick: quick,
-                                              c0: cov0, c1: cov1, c2: covB0, c3: cov3))
+                                              c0: cov0, c1: cov1, c2: covB0, c3: cov3, small: small))
                         }
                     }
                     out[pair] = found
@@ -935,24 +943,31 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // The 3000 best, best first, as a stable sort of them all would leave them: the
         // 3000th best value is found first, and only the quads above it (and as many of
         // those equal to it as are needed, the earliest first) are sorted.
-        let keep = 3000
-        if quads.count > keep {
-            var values = quads.map(\.quick)
-            values.sort(by: >)
-            let cut = values[keep - 1]
-            var equalLeft = keep - values.prefix(keep).filter { $0 > cut }.count
-            var kept: [Quad] = []
-            kept.reserveCapacity(keep)
-            for q in quads {
-                if q.quick > cut {
-                    kept.append(q)
-                } else if q.quick == cut && equalLeft > 0 {
-                    kept.append(q); equalLeft -= 1
+        func best(_ quads: [Quad], keep: Int) -> [Quad] {
+            var quads = quads
+            if quads.count > keep {
+                var values = quads.map(\.quick)
+                values.sort(by: >)
+                let cut = values[keep - 1]
+                var equalLeft = keep - values.prefix(keep).filter { $0 > cut }.count
+                var kept: [Quad] = []
+                kept.reserveCapacity(keep)
+                for q in quads {
+                    if q.quick > cut {
+                        kept.append(q)
+                    } else if q.quick == cut && equalLeft > 0 {
+                        kept.append(q); equalLeft -= 1
+                    }
                 }
+                quads = kept
             }
-            quads = kept
+            quads.sort { $0.quick > $1.quick }
+            return quads
         }
-        quads.sort { $0.quick > $1.quick }
+        // Small sheets' outlines are many (every box of print is one): the best of them
+        // are kept beside the others, not in place of any.
+        quads = best(quads.filter { !$0.small }, keep: 3000) + best(quads.filter { $0.small }, keep: 1500)
+        guard !quads.isEmpty else { result.log.append("no four lines make a page-sized outline"); return nil }
 
         // Full score of the most promising.
         struct Scored { var quad: Quad; var score: Double; var corners: [Vec2]; var area: Double; var depthOK: Int

@@ -521,7 +521,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 }
             }
         }
-        // For experiments: --page-opt carry=0,directions=0,minside=70,overhangstep=0,inner=0
+        // For experiments: --page-opt carry=0,directions=0,smallside=70,overhangrim=0,inner=0
         if let list = flags["--page-opt"] {
             for item in list.split(separator: ",") {
                 let kv = item.split(separator: "=")
@@ -529,9 +529,9 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 switch String(kv[0]) {
                 case "carry": fo.edges.carriesOnPastABand = v != 0
                 case "directions": fo.edges.triesOtherDirections = v != 0
-                case "minside": fo.edges.minSide = v / 1000
+                case "smallside": fo.edges.smallSide = v / 1000
                 case "inner": fo.edges.sheetOnALargerThing = v != 0
-                case "overhangstep": fo.trim.overhangNeedsNoStep = v != 0
+                case "overhangrim": fo.trim.overhangKnowsAPrintedRim = v != 0
                 default: fail("--page-opt: no option '\(kv[0])'")
                 }
             }
