@@ -81,13 +81,16 @@ public struct TrimOptions {
     /// A sheet's edge is straight between its folds; the flattened picture may set the
     /// panels' edges a little apart at a fold, but each is straight. So the edge found is
     /// fitted with straight pieces (at most `straightPieces`, each `straightPiece` long at
-    /// least, meters), and the trim keeps to them. A piece is moved in, by
+    /// least, meters), and the trim keeps to them. A piece may be moved in, by
     /// `straightInset` at most (meters), so that the edge found lies outside it nearly
-    /// everywhere: bare paper is cut rather than table left in.
+    /// everywhere; off, since that moves the page's corners and so its size.
     public var straighten = true
     public var straightPieces = 3
     public var straightPiece = 0.025
-    public var straightInset = 0.001
+    public var straightInset = 0.0
+    /// A side whose edge lies further than this from its pieces, on average (meters), is
+    /// not straight (a crumpled slip): it is left as found.
+    public var straightWander = 0.0005
     /// Bare paper reaching past its straight piece, by this at most, is cut back to it
     /// (meters). Never where it carries print, and never where the edge found lies
     /// inside the piece (a notch): there the edge found stands.
@@ -323,7 +326,7 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
                 }
                 if o.straighten {
                     offs = straightEdge(offs, profiles: profiles, v: v, innerSpan: innerSpan, spacing: spacing,
-                                        ppm: ppm, options: o)
+                                        reach: out, ppm: ppm, options: o)
                 }
                 let bridged = offs
                 let inset = o.inset * ppm
@@ -500,15 +503,20 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
 /// back to it when it is bare and stands out `straightCut` or less. Otherwise (print,
 /// a notch, a tab) the edge found stands.
 func straightEdge(_ offs: [Double], profiles: [[(Double, Double, Double)]?], v: (Int) -> Double, innerSpan: Int,
-                  spacing: Double, ppm: Double, options o: TrimOptions) -> [Double] {
+                  spacing: Double, reach: Double, ppm: Double, options o: TrimOptions) -> [Double] {
     let n = offs.count
+    // Paper that runs on to the end of the reach outwards (a curled corner) is not part of
+    // a straight side: it is neither fitted nor cut here (see `followOverhang`).
+    let beyond = offs.map { $0 >= reach - 0.0005 * ppm }
+    let runOn = beyond.filter { $0 }.count
+    guard runOn * 20 < n else { return offs }
     let minRun = max(4, Int((o.straightPiece * ppm / spacing).rounded()))
     guard n >= 2 * 4, o.straightPieces >= 1 else { return offs }
     let cap = 0.0015 * ppm
     let floorR = 0.0001 * ppm
     /// A line a + b·j over stations lo..<hi, and the capped sum of distances to it.
     func fit(_ lo: Int, _ hi: Int) -> (a: Double, b: Double, cost: Double) {
-        var w = [Double](repeating: 1, count: hi - lo)
+        var w = (lo..<hi).map { beyond[$0] ? 0.0 : 1.0 }
         var a = 0.0, b = 0.0
         for _ in 0..<8 {
             var sw = 0.0, sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0
@@ -521,11 +529,11 @@ func straightEdge(_ offs: [Double], profiles: [[(Double, Double, Double)]?], v: 
             if abs(det) < 1e-9 { a = sy / sw; b = 0 } else { b = (sw * sxy - sx * sy) / det; a = (sy - b * sx) / sw }
             for j in lo..<hi {
                 let r = abs(offs[j] - a - b * Double(j - lo))
-                w[j - lo] = r < cap ? 1 / max(r, floorR) : 0.01 / r
+                w[j - lo] = beyond[j] ? 0 : (r < cap ? 1 / max(r, floorR) : 0.01 / r)
             }
         }
         var cost = 0.0
-        for j in lo..<hi { cost += min(cap, abs(offs[j] - a - b * Double(j - lo))) }
+        for j in lo..<hi where !beyond[j] { cost += min(cap, abs(offs[j] - a - b * Double(j - lo))) }
         return (a, b, cost)
     }
     // Places a piece may start or end: every 5 mm, and the side's two ends.
@@ -559,6 +567,9 @@ func straightEdge(_ offs: [Double], profiles: [[(Double, Double, Double)]?], v: 
     var m = 0
     for q in 1..<M where best[q][K - 1] + Double(q) * penalty < best[m][K - 1] + Double(m) * penalty { m = q }
     guard best[m][K - 1].isFinite else { return offs }
+    // A side that is not straight in a few pieces (a crumpled slip) is left as found.
+    let kept = beyond.filter { !$0 }.count
+    guard kept > 0, best[m][K - 1] / Double(kept) <= o.straightWander * ppm else { return offs }
     var cuts = [K - 1]
     var q = m, j = K - 1
     while q > 0 { j = from[q][j]; cuts.insert(j, at: 0); q -= 1 }
@@ -569,9 +580,9 @@ func straightEdge(_ offs: [Double], profiles: [[(Double, Double, Double)]?], v: 
         let lo = knots[cuts[p]], hi = knots[cuts[p + 1]]
         let f = fit(lo, hi)
         // In, so that nine in ten of the piece's stations lie on or outside it.
-        var r = (lo..<hi).map { offs[$0] - f.a - f.b * Double($0 - lo) }
+        var r = (lo..<hi).filter { !beyond[$0] }.map { offs[$0] - f.a - f.b * Double($0 - lo) }
         r.sort()
-        let shift = max(-most, min(0, r[r.count / 10]))
+        let shift = r.isEmpty ? 0 : max(-most, min(0, r[r.count / 10]))
         for j in lo..<hi { line[j] = f.a + f.b * Double(j - lo) + shift }
     }
     // Station by station.
@@ -592,7 +603,7 @@ func straightEdge(_ offs: [Double], profiles: [[(Double, Double, Double)]?], v: 
     var out = offs
     for j in 0..<n {
         let d = offs[j] - line[j]
-        if d >= 0, d <= cut, !(j - 1...j + 1).contains(where: inked) { out[j] = line[j] }
+        if !beyond[j], d >= 0, d <= cut, !(j - 1...j + 1).contains(where: inked) { out[j] = line[j] }
     }
     return out
 }
