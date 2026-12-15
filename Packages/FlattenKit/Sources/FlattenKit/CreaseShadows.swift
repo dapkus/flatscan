@@ -109,7 +109,7 @@ public struct CreaseShadowReport: Codable, Equatable {
 struct PaperGrid {
     var gw: Int, gh: Int, cell: Int
     var v: [[Double]]          // three channels, gw × gh; -1 where not known
-    func lum(_ i: Int) -> Double { 0.299 * v[0][i] + 0.587 * v[1][i] + 0.114 * v[2][i] }
+    func lum(_ i: Int) -> Double { luma(v[0][i], v[1][i], v[2][i]) }
 }
 
 /// A running maximum (or minimum) over a square of the given radius; cells not known
@@ -180,7 +180,7 @@ func sheetColour(_ grid: PaperGrid, paper: [Bool], light: [Double]?, share: Doub
 }
 
 func paperChroma(_ p: [Double]) -> Double {
-    let l = 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]
+    let l = luma(p[0], p[1], p[2])
     guard l > 0 else { return 0 }
     return p.map { abs($0 / l - 1) }.max() ?? 0
 }
@@ -351,7 +351,7 @@ public func evenCreaseShadows(_ image: inout RGB8Image, pixelsPerMeter: Double,
     let known = (0..<count).map { grid.v[0][$0] >= 0 }
     let knownCount = known.filter { $0 }.count
     guard knownCount >= 16 else { return done("too little of the picture is page") }
-    func lumOf(_ b: [[Double]], _ i: Int) -> Double { 0.299 * b[0][i] + 0.587 * b[1][i] + 0.114 * b[2][i] }
+    func lumOf(_ b: [[Double]], _ i: Int) -> Double { luma(b[0][i], b[1][i], b[2][i]) }
 
     // 3. Close: print narrower than the kernel is filled from the paper beside it.
     let r = max(1, Int((options.kernel / 2 * pixelsPerMeter / Double(cell)).rounded(.up)))
@@ -413,7 +413,7 @@ public func evenCreaseShadows(_ image: inout RGB8Image, pixelsPerMeter: Double,
     guard let sheet = sheetColour(grid, paper: paper, light: backLum, share: options.whiteShare) else {
         return done("too little bare paper to go by")
     }
-    let sheetLum = 0.299 * sheet[0] + 0.587 * sheet[1] + 0.114 * sheet[2]
+    let sheetLum = luma(sheet[0], sheet[1], sheet[2])
     guard sheetLum > 0 else { return done("the paper reads black") }
     let lo = 1 / (1 + options.maxColourChange), hi = 1 + options.maxColourChange
     let gains = sheet.map { min(hi, max(lo, $0 > 0 ? sheetLum / $0 : hi)) }
@@ -447,7 +447,7 @@ public func evenCreaseShadows(_ image: inout RGB8Image, pixelsPerMeter: Double,
                 corner(y1 * gw + x0, (1 - tx) * ty); corner(y1 * gw + x1, tx * ty)
                 guard sum > 0 else { continue }
                 v0 /= sum; v1 /= sum; v2 /= sum
-                let bl = 0.299 * v0 + 0.587 * v1 + 0.114 * v2
+                let bl = luma(v0, v1, v2)
                 guard bl > 1 else { continue }
                 let g = min(maxG, max(minG, target / bl))
                 let i = (y * w + x) * 3
