@@ -73,12 +73,19 @@ Work lands on `main` by pull request and goes out by itself:
 
 Build numbers skip: every look counts, built or not.
 
+The version (`MARKETING_VERSION` in `App/project.yml`) is set by hand. Bump
+the second number in any pull request that changes what the person sees or
+what a scan comes out as: a new screen or control, a changed hint, a flattening
+step turned on. Fixes that only restore intended behaviour, speed-ups with
+identical output, tools and docs do not bump it. The build number still counts
+by itself. Settings shows both at its foot: "Version 0.2 (74)".
+
 One-time settings on GitHub: Settings, General, "Allow auto-merge" is on; a
 rule on `main` requires a pull request and the checks `flattenkit-linux`,
 `flattenkit-macos` and `capture-app`. As of 2026-12-15 neither is set, and the
 default branch is still a session branch, so the Auto-merge workflow does
 nothing (it checks first). The train itself runs: a scheduled run checks out
-`main` whatever the default branch is, and builds up to 56 have been sent.
+`main` whatever the default branch is, and builds up to 75 have been sent.
 
 ## Send a build to TestFlight
 
@@ -152,7 +159,10 @@ early. What the screen shows:
   flattened and uploaded; Retake only skips its result screen. The choice is
   written to `scan.afterTimeLimit`.
 - **"Start by itself when the page is still"** (off unless switched on): a
-  whole, still page in view for 0.6 s starts the scan without a tap. The same
+  whole, still page in view for 0.6 s starts the scan without a tap, once
+  the phone has stopped coming closer (the distance fell no more than 8 mm
+  in the last 0.5 s), so the hand following "Move closer" does not carry on
+  inside 25 cm mid-scan. The same
   page is not scanned twice; take it out of view for a second to arm it
   again. The shutter always works.
 
@@ -218,7 +228,12 @@ photo lists "focus" under `missing` and says so.
 and the phone more than 28 cm away, the instruction is "Move closer": for
 4 s before a scan and 1.5 s into one, then it gives way. Both distance cues
 hold on a little past their limits so they do not flicker: "Move back a
-little" clears at 27 cm, "Move closer" at 10.5 pixels to the millimeter. The
+little" clears at 27 cm, "Move closer" at 10.5 pixels to the millimeter.
+The words on the screen go from one of the two straight to the other only
+once the new one has stood 0.4 s. "Move closer" for a page small by area is
+not said when the page already spans 80 % of the view one way. While "Move
+back a little" stands a scan does not end "good"; one that stays too near
+ends at the time limit with `near` under `missing`. The
 aim is a page that fills the view, no nearer than 25 cm: about 300 dpi at
 25 cm, 250 at 30, 215 at 35. Each photo records its distance and pixels to
 the millimeter. `scan` records the
@@ -250,12 +265,12 @@ before: one capture, its result sheet, and it joins no document.
   once. A scan sent back with Retake joins nothing, but is still flattened
   and uploaded.
 - **The strip** under the camera shows the pages. A spinner means the page is
-  not flattened yet; an orange triangle means the verdict was "check" or
-  "retake", the scan ran out of time, or flattening failed. Tap a page for
+  not flattened yet; a dot means it should be checked: red for a clear
+  fault, else amber. Opening the page says why. Tap a page for
   the result screen, with Rescan (the next scan replaces that page), Delete
   and Move earlier/later under it.
-- **Done** shows the document: name, pages, Save PDF / JPEGs / text
-  through the system's Files picker, Share PDF. Closing that screen ends
+- **Done** shows the document: name, pages, Look, Save PDF / JPEGs / PNGs /
+  text / Markdown through the system's Files picker, Share PDF. Closing that screen ends
   the document. "Add page" (the last row of the pages, and + in the bar)
   reopens it and scans onto the end. Hold a page, or swipe it, for "Add
   page before / after", Retake, Move and Delete; hold and drag to reorder
@@ -268,8 +283,9 @@ before: one capture, its result sheet, and it joins no document.
   Clean (paper to white, ink and colour kept), Grey, B&W (for text). It sets
   every page. Under an open page, the look button sets that page alone; the
   document's footer names pages with a look of their own, and choosing a
-  look for the document resets them. Thumbnails, the page view, the PDF and
-  the JPEGs show the look. Nothing about looks is asked while scanning; a new
+  look for the document resets them. Thumbnails, the page view, the PDF, the
+  JPEGs and the PNGs show the look; grey looks are written as one grey
+  channel. Nothing about looks is asked while scanning; a new
   page takes the document's look.
 
 How it is built:
@@ -280,7 +296,7 @@ How it is built:
 | `DocumentStore.swift` | Disk: `Application Support/Documents/<id>/document.json` and `thumb-<capture>.jpg` |
 | `DocumentSession.swift` | What the screens observe; every change is saved at once |
 | `FlattenQueue.swift` | One flattening at a time |
-| `DocumentExporter.swift` | PDF, JPEGs, text into the temporary folder |
+| `DocumentExporter.swift` | PDF, JPEGs, PNGs, text and Markdown into the temporary folder |
 | `PageLooks.swift` | Looks: names, the cached picture of a page in a look, thumbnails in a look |
 | `PageStripView.swift`, `DocumentView.swift`, `LibraryView.swift` | The screens |
 

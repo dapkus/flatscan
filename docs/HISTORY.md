@@ -741,6 +741,26 @@ four captures to 0.2 degrees.
 
 - **2026-12-15: Done button label.** On the scan screen the blue Done button wrapped as "Don" / "e" on a phone; its label (and the Documents / Captures links) now stay on one line and shrink to 70% before wrapping. Not yet checked on a phone (EVAL_TASKS item 13).
 
+## 2026-12-15: version numbers
+
+The version had stood at 0.1 since the first build; only the build number
+moved. It is now 0.2 and is bumped by hand in `App/project.yml` whenever a
+pull request changes what the person sees or what a scan comes out as
+(docs/DEVELOPING.md has the rule). Settings shows "Version 0.2 (74)" at its
+foot, so a report can name the version it was made with.
+
+## 2026-12-15: speed, and a docs refresh
+
+- **Speed (PRs 57, 58).** Resampling, the net's solver, stacking,
+  trim, and the light and seam evening run in bands of rows on every core.
+  Each value goes through the same operations in the same order, so the
+  picture is the same byte for byte. On the Mac a page went from 2.9 s to
+  1.31 s.
+- **Docs refresh.** README, App README, FlattenKit README, SPEC, PLAN,
+  DEVELOPING, EVAL_LOOP and EVAL_TASKS checked against the code after PRs 53
+  to 64. PLAN now holds what is running, the next tasks in order, and a plan
+  for testing the app.
+
 ## Removed ideas
 
 - **2026-12-15: "Iron out wrinkles" (UVDoc).** The experimental switch, `Ironing.swift`,
@@ -1160,3 +1180,36 @@ card sheet side by side, flat; the same office sheet alone on the table, on a
 pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
 45 cm. If office paper reads the same 2.5% everywhere, a correction for
 "plain white sheet" could be weighed; none is proposed now.
+
+## 2026-12-15: a scan that started on the way in and ended too close
+
+- **What happened (095100).** "Move closer" stood (it asks from beyond 28 cm,
+  30 cm by the outline's area). The hand came in; "Start by itself" started
+  the scan at the first acceptable frame, 25.7 cm, while the hand was still
+  moving, and it carried on: the later photos were at 23.9 and 24.0 cm,
+  inside the 25 cm near limit. "Move back a little" stood for the rest of
+  the scan, yet it ended "good": the first photo was the page photo, and the
+  near cue only held the page check, which the photo in hand already met.
+- **Fix.** While "Move back a little" stands a scan does not end "good"
+  (`ScanDistance.mayEndGood`); the cue now shows over "Hold still" too. A
+  scan that stays near ends at the time limit or by hand, with `near` under
+  `missing` and "The phone was too close to the page." "Start by itself"
+  waits while the phone is still approaching: the page's distance fell by
+  more than 8 mm in the last 0.5 s (`ApproachWatch`, `settleFallMeters`,
+  `settleWindowSeconds`). That only holds back the start; the 0.6 s hold is
+  not restarted, so a phone that stops starts within half a second.
+- **Same change, from the morning's scans (wide pages).** On an opened
+  booklet "Move closer" and "Move back a little" took turns. "Move closer"
+  for a page small by area is no longer said when the page already spans
+  80 % of the view one way (coming closer would cut it off), and the shown
+  hint flips from one of the two to the other only after the new one has
+  stood 0.4 s (`OppositeCueHold`, `cueFlipSeconds`; the checks are not held).
+  The quiet band (25 to 28 cm) is unchanged.
+- **Left for later.** A scan of a wide page showed "Move back a little" for
+  the whole 4 s with the page never found (depth read nearer than the phone
+  was held); whether to start or end a scan when the page fills the view
+  but depth says near needs the captures. Six scans ended "good" at 0.8 s
+  with one photo and no second view: thin for parallax, not changed here.
+  Not tried on a phone; the app does not build on Linux.
+- **Version 0.3.** The hints changed, so `MARKETING_VERSION` went from 0.2
+  to 0.3.
