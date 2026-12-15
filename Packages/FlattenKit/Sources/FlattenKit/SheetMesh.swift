@@ -1997,7 +1997,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 data[q].p = was[q] - rel.frame.n * d
                 n += 1; most = max(most, abs(d))
             }
-            log.append(String(format: "creases: within the cusps' reach the photos' sheet of corrections is taken back out of %d depth points (%.1f mm at most): the fold's relief there is the cusp's alone", n, most * 1000))
+            if most > 0 { log.append(String(format: "creases: within the cusps' reach the photos' sheet of corrections is taken back out of %d depth points (%.1f mm at most): the fold's relief there is the cusp's alone", n, most * 1000)) }
         }
         var passes = max(1, o.traces), pass = -1
         while pass + 1 < passes {
@@ -2066,8 +2066,21 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             var creaseLifted = false
             if o.crease.enabled, o.crease.layer {
                 if cuspLook == 0 {
-                    let found = findCusps(mesh: mesh, bounds: netPage.bounds, guides: guides, options: o.crease)
+                    var found = findCusps(mesh: mesh, bounds: netPage.bounds, guides: guides, options: o.crease)
                     log += found.log
+                    if let rel = relief, rel.namesHeights {
+                        // And those only the photos show.
+                        let more = findCuspsByParallax(mesh: mesh, bounds: netPage.bounds, patches: rel.patches, known: found.creases, options: o.crease)
+                        log += more.log
+                        for c in more.creases {
+                            found.creases.append(c)
+                            var report = CreaseWitnessReport(index: found.creases.count, depthAtMM: -1,
+                                                             atMM: (((abs(c.alongT) > abs(c.alongS) ? c.sp - netPage.bounds.sMin : c.tp - netPage.bounds.tMin)) * 1e4).rounded() / 10,
+                                                             votes: [], placedBy: ["parallax"])
+                            report.applied = true
+                            found.reports.append(report)
+                        }
+                    }
                     if !found.creases.isEmpty {
                         mesh.creases = found.creases
                         mesh.measureCreases()

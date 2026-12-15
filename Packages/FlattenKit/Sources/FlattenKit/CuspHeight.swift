@@ -78,6 +78,117 @@ extension SheetMesh {
     }
 }
 
+/// A patch of print set on the net: its place under it, and its height off the net.
+struct PatchFoot {
+    var sp: Double
+    var tp: Double
+    var e: Double
+    var sigma: Double
+    var width: Double
+}
+
+func patchFeet(mesh: SheetMesh, patches: [ReliefPatch]) -> [PatchFoot] {
+    patches.map { q in
+        let f = mesh.footOnNet(q.at)
+        return PatchFoot(sp: f.sp, tp: f.tp, e: f.e, sigma: max(0.0002, q.sigma), width: q.width)
+    }
+}
+
+func cuspReadings(feet: [PatchFoot], crease c: SheetCrease, window: Double) -> [CuspReading] {
+    var out: [CuspReading] = []
+    for f in feet {
+        let g = c.frame(f.sp, f.tp)
+        guard abs(g.x) <= window, g.v >= c.lo, g.v <= c.hi else { continue }
+        out.append(CuspReading(x: g.x, v: g.v, e: f.e, sigma: f.sigma, width: f.width))
+    }
+    return out
+}
+
+/// Looks over the whole sheet for cusps in the photos' own heights: lines from side to
+/// side of the page across which the patches of print stand off the net as paper at a
+/// crease does. This needs no kink of a straight thing, only print either side of the
+/// crease; `known` are the cusps the kinks already gave, which are not looked for again.
+/// `mesh` is the net with no creases laid.
+func findCuspsByParallax(mesh: SheetMesh, bounds b: FlatBounds, patches: [ReliefPatch], known: [SheetCrease],
+                         options o: CreaseWitnessOptions) -> (creases: [SheetCrease], log: [String]) {
+    var out: [SheetCrease] = []
+    var log: [String] = []
+    let feet = patchFeet(mesh: mesh, patches: patches)
+    guard feet.count >= 100 else { return (out, log) }
+    for acrossS in [true, false] {
+        let lo = acrossS ? b.sMin : b.tMin, hi = acrossS ? b.sMax : b.tMax
+        let tLo = acrossS ? b.tMin : b.sMin, tHi = acrossS ? b.tMax : b.sMax
+        guard hi - lo >= 0.08, tHi - tLo >= 0.08 else { continue }
+        let mid = 0.5 * (tLo + tHi), half = 0.5 * (tHi - tLo)
+        func line(_ at: Double, _ tilt: Double) -> SheetCrease {
+            let len = (1 + tilt * tilt).squareRoot()
+            // A little short of the page's sides, where a patch may be half off the paper.
+            return acrossS
+                ? SheetCrease(sp: at, tp: mid, alongS: tilt, alongT: 1, height: 0, lo: -(half - 0.006) * len, hi: (half - 0.006) * len, reach: 0.027, power: 1)
+                : SheetCrease(sp: mid, tp: at, alongS: 1, alongT: tilt, height: 0, lo: -(half - 0.006) * len, hi: (half - 0.006) * len, reach: 0.027, power: 1)
+        }
+        func read(_ at: Double, _ tilt: Double, quick: Bool) -> (fit: CuspHeight, z: Double, line: SheetCrease)? {
+            let w = min(o.window, at - lo - 0.004, hi - at - 0.004)
+            guard w >= 0.025 else { return nil }
+            let c = line(at, tilt)
+            let r = cuspReadings(feet: feet, crease: c, window: w)
+            guard let f = readCuspHeight(r, lo: c.lo, hi: c.hi, reaches: o.reaches, window: w, evenHeight: max(o.evenHeight, 1.0), quick: quick),
+                  f.sigma > 0 else { return nil }
+            return (f, abs(f.height) / f.sigma, c)
+        }
+        // Every 5 mm, at a few slants, with few shapes.
+        var seen: [(at: Double, tilt: Double, z: Double, h: Double)] = []
+        var at = lo + 0.02
+        while at <= hi - 0.02 {
+            var best: (tilt: Double, z: Double, h: Double)?
+            for k in -2...2 {
+                let tilt = Double(k) * o.tiltMost / 2
+                guard let f = read(at, tilt, quick: true) else { continue }
+                if best == nil || f.z > best!.z { best = (tilt, f.z, f.fit.height) }
+            }
+            if let q = best { seen.append((at, q.tilt, q.z, q.h)) }
+            at += 0.005
+        }
+        seen.sort { $0.z > $1.z }
+        var kept: [(at: Double, tilt: Double)] = []
+        for q in seen where q.z >= o.cuspPhotoZ && abs(q.h) >= o.cuspMinHeight {
+            guard !kept.contains(where: { abs($0.at - q.at) < 0.03 }) else { continue }
+            // Not where the kinks already have one.
+            let c = line(q.at, q.tilt)
+            guard !known.contains(where: { abs($0.alongS * c.alongS + $0.alongT * c.alongT) > 0.7 && abs(c.frame($0.sp, $0.tp).x) < 0.03 }) else { continue }
+            kept.append((q.at, q.tilt))
+        }
+        for q in kept.sorted(by: { $0.at < $1.at }) {
+            // The place and the slant again, finely, then every shape.
+            var best: (at: Double, tilt: Double, z: Double)?
+            for da in -4...4 { for dk in -3...3 {
+                let at = q.at + Double(da) * 0.00125, tilt = max(-o.tiltMost, min(o.tiltMost, q.tilt + Double(dk) * o.tiltMost / 8))
+                guard let f = read(at, tilt, quick: true) else { continue }
+                if best == nil || f.z > best!.z { best = (at, tilt, f.z) }
+            } }
+            guard let p = best, let f = read(p.at, p.tilt, quick: false) else { continue }
+            let a = f.fit.height + f.fit.slope * f.line.lo, e = f.fit.height + f.fit.slope * f.line.hi
+            let said = String(format: "%.1f mm along the page's %@ side, %.1f° from square, %+.1f to %+.1f mm off the net, known to %.2f mm, %d and %d patches, %.0f%% of their scatter",
+                              (p.at - lo) * 1000, acrossS ? "long" : "short", atan(p.tilt) * 180 / Double.pi, a * 1000, e * 1000, f.fit.sigma * 1000, f.fit.nearOther, f.fit.near, f.fit.gain * 100)
+            guard f.z >= o.cuspPhotoZ, a * e > 0, max(abs(a), abs(e)) >= o.cuspMinHeight, f.fit.gain >= o.cuspPhotoGain,
+                  f.fit.near >= 2 * o.cuspPatches, f.fit.nearOther >= 2 * o.cuspPatches, abs(p.tilt) < o.tiltMost - 1e-9 else {
+                if o.explain { log.append("creases: (the photos' heights, looked at " + said + ": not believed)") }
+                continue
+            }
+            var c = f.line
+            c.slope = max(-o.mostHeight, min(o.mostHeight, e)) - max(-o.mostHeight, min(o.mostHeight, a))
+            c.slope /= (c.hi - c.lo)
+            c.height = max(-o.mostHeight, min(o.mostHeight, a)) - c.slope * c.lo
+            c.reach = f.fit.reach; c.reachOther = f.fit.reachOther; c.power = f.fit.power
+            out.append(c)
+            log.append("creases: between the photos the print stands off the net as paper at a crease does, on a line " + said
+                       + String(format: ", bent over %.0f and %.0f mm either side (shape %d): no straight thing showed it; it is laid over the net as a cusp, which holds %.1f mm more paper than a flat net",
+                                c.reachOther * 1000, c.reach * 1000, c.power, c.extra(v: 0) * 1000))
+        }
+    }
+    return (out, log)
+}
+
 /// The patches about one crease, within `window` either side of it.
 func cuspReadings(mesh: SheetMesh, crease c: SheetCrease, patches: [ReliefPatch], window: Double) -> [CuspReading] {
     var out: [CuspReading] = []
@@ -97,7 +208,7 @@ func cuspReadings(mesh: SheetMesh, crease c: SheetCrease, patches: [ReliefPatch]
 /// several millimetres wide and reads the mean height over its width, so the shape is
 /// fitted through that blur: the cusp's point is taller than any patch saw.
 func readCuspHeight(_ r: [CuspReading], lo: Double, hi: Double, reaches: [Double], window: Double,
-                    evenHeight: Double = 1.0) -> CuspHeight? {
+                    evenHeight: Double = 1.0, quick: Bool = false) -> CuspHeight? {
     let n = r.count
     guard n >= 30, hi > lo else { return nil }
     let half = 0.5 * (hi - lo), mid = 0.5 * (hi + lo)
@@ -143,7 +254,7 @@ func readCuspHeight(_ r: [CuspReading], lo: Double, hi: Double, reaches: [Double
     // Twice: the second time with the patches that stand far off the first fit counted less.
     for round in 0..<2 {
         best = nil
-        for reach in usable { for other in usable { for power in 0...3 {
+        for reach in usable { for other in usable where !quick || other == reach { for power in quick ? [1, 2] : [0, 1, 2, 3] {
             guard let s = solve(reach, other, power, cusp: true) else { continue }
             if best == nil || s.sse < best!.sse { best = (s.sse, s.th, s.own, reach, other, power) }
         } } }

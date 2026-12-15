@@ -97,6 +97,15 @@ public struct CreaseWitnessOptions {
     /// from them when each flank has at least this many patches of print in its reach;
     /// it is kept when it stands this many times its uncertainty, and this high, meters.
     public var cuspPatches = 6
+    /// With the layer on, compare the capture's photos for the cusps' heights even when
+    /// parallax relief itself is off.
+    public var heightsFromPhotos = true
+    /// A cusp that only the photos show (no straight thing is kinked at it) must stand
+    /// this many times its uncertainty and explain this share of the patches' scatter.
+    public var cuspPhotoZ = 10.0
+    public var cuspPhotoGain = 0.3
+    /// Say in the log what was looked at and why it was not believed; for experiments.
+    public var explain = false
     public var cuspParallaxZ = 4.0
     public var cuspParallaxLeast = 0.0007
     /// How far apart places are tried when the sheet is searched for cusps, meters.

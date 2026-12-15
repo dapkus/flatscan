@@ -341,17 +341,28 @@ struct CuspSearch {
 /// Is this fit of the kinks a cusp to be believed? The flat page's guard: a page with no
 /// crease has straight sides, and whatever is read into their wobble fails one of these.
 func cuspBelieved(_ f: KinkFit, family fam: CuspFamily, least: Double, gain: Double, print: Bool = true, options o: CreaseWitnessOptions) -> Bool {
+    cuspDoubt(f, family: fam, least: least, gain: gain, print: print, options: o) == nil
+}
+
+/// Why a fit of the kinks is not believed to be a cusp; nil when it is.
+func cuspDoubt(_ f: KinkFit, family fam: CuspFamily, least: Double, gain: Double, print: Bool = true, options o: CreaseWitnessOptions) -> String? {
     let a = f.heightAt(t: fam.tLo), b = f.heightAt(t: fam.tHi)
-    guard f.gain >= gain, a * b > 0, max(abs(a), abs(b)) >= least else { return false }
-    guard f.heightSigma > 0, abs(f.height) >= o.cuspZ * f.heightSigma else { return false }
+    guard f.gain >= gain else { return String(format: "explains %.0f%% of the bend", f.gain * 100) }
+    guard a * b > 0 else { return "up at one end and down at the other" }
+    guard max(abs(a), abs(b)) >= least else { return String(format: "only %.1f mm", max(abs(a), abs(b)) * 1000) }
+    guard f.heightSigma > 0, abs(f.height) >= o.cuspZ * f.heightSigma else { return String(format: "%.1f times its uncertainty", abs(f.height) / max(1e-9, f.heightSigma)) }
     // Both of the paper's sides, each alone, the same way up.
     let sides = f.each.filter { fam.sides.contains($0.guide) }
-    guard sides.count >= 2 else { return false }
-    for q in sides where !(q.height * f.height > 0 && abs(q.height) >= o.cuspEachSide * abs(f.height)) { return false }
+    guard sides.count >= 2 else { return "fewer than two sides read" }
+    for q in sides where !(q.height * f.height > 0 && abs(q.height) >= o.cuspEachSide * abs(f.height)) {
+        return String(format: "a side alone shows %+.1f mm of %+.1f", q.height * 1000, f.height * 1000)
+    }
     // And something printed between them: the sides alone curl and lift at a page's edge
     // with no crease there at all.
-    guard !print || f.each.contains(where: { !fam.sides.contains($0.guide) && $0.height * f.height > 0 && abs($0.height) >= o.cuspEachSide * abs(f.height) }) else { return false }
-    return true
+    guard !print || f.each.contains(where: { !fam.sides.contains($0.guide) && $0.height * f.height > 0 && abs($0.height) >= o.cuspEachSide * abs(f.height) }) else {
+        return "no print between the sides shows it (" + f.each.filter { !fam.sides.contains($0.guide) }.map { String(format: "%+.1f", $0.height * 1000) }.joined(separator: ", ") + ")"
+    }
+    return nil
 }
 
 /// Looks over the whole sheet for creases that stand off the net as cusps: places where
@@ -374,8 +385,18 @@ func findCusps(mesh: SheetMesh, bounds: FlatBounds, guides: [MeshGuide], options
         while c <= fam.hi - 0.03 {
             defer { c += o.cuspEvery }
             let w = min(o.window, c - fam.lo - 0.004, fam.hi - c - 0.004)
-            guard w >= 0.025, let f = fitKinks(samples: fam.samples, near: [c], lo: c - w, hi: c + w, options: look)[0] else { continue }
-            guard cuspBelieved(f, family: fam, least: o.cuspMinHeight, gain: o.kinkGain, options: o) else { continue }
+            guard w >= 0.025, let f = fitKinks(samples: fam.samples, near: [c], lo: c - w, hi: c + w, options: look)[0] else {
+                if o.explain { out.log.append(String(format: "creases: (looked %@ at %.0f mm: nothing to read)", acrossS ? "along the long side" : "along the short side", (c - fam.lo) * 1000)) }
+                continue
+            }
+            let doubt = cuspDoubt(f, family: fam, least: o.cuspMinHeight, gain: o.kinkGain, options: o)
+            if o.explain {
+                out.log.append(String(format: "creases: (looked %@ at %.0f mm: best at %.1f mm, %.1f°, %+.1f mm, reach %.0f/%.0f shape %d, gain %.0f%%, z %.1f; each %@: %@)",
+                                      acrossS ? "along the long side" : "along the short side", (c - fam.lo) * 1000, (f.at - fam.lo) * 1000, atan(f.tilt) * 180 / Double.pi, f.height * 1000,
+                                      f.reach * 1000, (f.reachHi ?? f.reach) * 1000, f.power, f.gain * 100, abs(f.height) / max(1e-9, f.heightSigma),
+                                      f.each.map { String(format: "%@%+.1f", fam.sides.contains($0.guide) ? "s" : "p", $0.height * 1000) }.joined(separator: " "), doubt ?? "believed"))
+            }
+            guard doubt == nil else { continue }
             found.append(f)
         }
         // One for each place: the strongest first, and none within 25 mm of one kept.
@@ -401,7 +422,14 @@ func findCusps(mesh: SheetMesh, bounds: FlatBounds, guides: [MeshGuide], options
             for (n, f) in all.enumerated() {
                 // The same way up as when it was looked at alone, and not on the last slant tried.
                 if let f = f, cuspBelieved(f, family: fam, least: o.cuspMinHeight, gain: o.kinkGain, print: false, options: o),
-                   f.height * ways[n] > 0, abs(f.tilt) < opt.tiltMost - 1e-9 { good.append(f) } else { dropped.insert(n) }
+                   f.height * ways[n] > 0, abs(f.tilt) < opt.tiltMost - 1e-9 { good.append(f) } else {
+                    dropped.insert(n)
+                    if o.explain {
+                        out.log.append("creases: (all together, round \(round), the one near " + String(format: "%.0f mm", (near[n] - fam.lo) * 1000) + " is dropped: "
+                                       + (f.map { g in cuspDoubt(g, family: fam, least: o.cuspMinHeight, gain: o.kinkGain, print: false, options: o)
+                                           ?? (g.height * ways[n] > 0 ? String(format: "on the last slant tried (%.1f°)", atan(g.tilt) * 180 / Double.pi) : "the other way up") } ?? "nothing to read") + ")")
+                    }
+                }
             }
             ways = ways.enumerated().filter { !dropped.contains($0.offset) }.map { $0.element }
             fits = good
@@ -443,7 +471,8 @@ func findCusps(mesh: SheetMesh, bounds: FlatBounds, guides: [MeshGuide], options
             out.log.append(String(format: "creases: the paper's sides%@ are kinked on a line %.1f mm along the page's %@ side, %.1f° from square to it, as over paper that stands %.1f to %.1f mm %@ the net, bent over %.0f and %.0f mm either side (shape %d; %.0f%% of their bend, %.0f times its uncertainty; %d of %d): depth does not show it; it is laid over the net as a cusp, which holds %.1f mm more paper than the net under it",
                                   f.guides > 2 ? " and print" : "", (at - fam.lo) * 1000, acrossS ? "long" : "short", atan(f.tilt) * 180 / Double.pi,
                                   abs(a) * 1000, abs(b) * 1000, f.height > 0 ? "above" : "below", f.reach * 1000, (f.reachHi ?? f.reach) * 1000, f.power, f.gain * 100,
-                                  abs(f.height) / max(1e-9, f.heightSigma), n + 1, fits.count, crease.extra(v: 0) * 1000))
+                                  abs(f.height) / max(1e-9, f.heightSigma), n + 1, fits.count, crease.extra(v: 0) * 1000)
+                           + "; each alone: " + f.each.map { String(format: "%@%.1f", fam.sides.contains($0.guide) ? "side " : "print ", $0.height * 1000) }.joined(separator: ", "))
         }
     }
     return out
