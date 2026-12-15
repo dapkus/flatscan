@@ -732,6 +732,13 @@ four captures to 0.2 degrees.
   option, and a test with a twisted panel that shows the fault.
 
 
+## 2026-12-15: PNG export
+
+- "Save PNGs…" beside "Save JPEGs…" on the document screen: one lossless PNG per page,
+  same names, same page look, text-reading turn applied to the pixels. Grey looks are
+  written as one grey channel; pixel size and resolution as in the page's picture. One
+  page is decoded and written at a time. Not yet checked on a phone (EVAL_TASKS item 8).
+
 ## Removed ideas
 
 - **2026-12-15: "Iron out wrinkles" (UVDoc).** The experimental switch, `Ironing.swift`,
