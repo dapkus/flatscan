@@ -59,6 +59,11 @@ public struct EdgeStraightenReport: Codable, Equatable {
     /// The largest shift made, mm. After the step the layout places a point near the
     /// edge to within this, no closer.
     public var peakMoveMM = 0.0
+    /// The same over every side whose edge was seen clearly and has no paper kept past
+    /// it, moved or not, mm: how far the page's outline strays from straight, before and
+    /// after the step.
+    public var outlineMM = 0.0
+    public var outlineLeftMM = 0.0
     public var why = ""
 }
 
@@ -228,6 +233,7 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         return (nil, report)
     }
     var before = 0.0, after = 0.0, count = 0, peak = 0.0
+    var allBefore = 0.0, allAfter = 0.0, allCount = 0
     var unseen = 0, kept = 0
     for (i, s) in trim.sides.enumerated() {
         let n = s.offsets.count
@@ -258,10 +264,12 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
             }
         }
         guard wander.count >= 8 else { unseen += 1; continue }
-        let rms = (wander.reduce(0) { $0 + $1.depth * $1.depth } / Double(wander.count)).squareRoot()
-        if rms < o.minWander * ppm { continue }
+        let sq = wander.reduce(0) { $0 + $1.depth * $1.depth }
+        let rms = (sq / Double(wander.count)).squareRoot()
+        func still() { allBefore += sq; allAfter += sq; allCount += wander.count }
+        if rms < o.minWander * ppm { still(); continue }
         let table = makeEdgeShiftTable(wander: wander, length: across ? width : height, pixelsPerMeter: ppm, options: o)
-        guard table.cols > 0 else { continue }
+        guard table.cols > 0 else { still(); continue }
         for w in wander {
             let moved = table.shift(along: w.along, depth: 0)
             before += w.depth * w.depth
@@ -269,6 +277,8 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
             peak = max(peak, abs(moved))
             count += 1
         }
+        allBefore += sq; allCount += wander.count
+        for w in wander { let r = w.depth - table.shift(along: w.along, depth: 0); allAfter += r * r }
         switch which {
         case 0: field.topTable = table
         case 1: field.rightTable = table
@@ -276,6 +286,10 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         default: field.leftTable = table
         }
         report.sides += 1
+    }
+    if allCount > 0 {
+        report.outlineMM = (allBefore / Double(allCount)).squareRoot() * 1000 / ppm
+        report.outlineLeftMM = (allAfter / Double(allCount)).squareRoot() * 1000 / ppm
     }
     guard report.sides > 0, count > 0 else {
         if kept > 0 || unseen > 0 {

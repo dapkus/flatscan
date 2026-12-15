@@ -128,6 +128,14 @@ public struct TrimSide: Equatable {
     public var overhang: [Double] = []
     /// Stations at which the overhang was still paper where the picture ends.
     public var overhangCut = 0
+    /// The edge as found, before it was laid on straight pieces (`TrimOptions.straighten`);
+    /// empty when it was not. The page's corners, and so its size and the squaring of
+    /// the picture, are taken from this: the straight pieces only decide what is
+    /// painted, never where the page's print goes.
+    public var asFound: [Double] = []
+
+    /// The offsets the page's corners are taken from.
+    var cornerOffsets: [Double] { asFound.count == offsets.count ? asFound : offsets }
 
     func offset(at u: Double) -> Double {
         guard !offsets.isEmpty else { return 0 }
@@ -168,7 +176,7 @@ public struct PageTrim: Equatable {
         // Side i runs from corner i to corner i + 1; corner i is where sides i − 1 and i meet.
         var lines: [(p: Vec2, d: Vec2)] = []
         for s in sides {
-            let m = max(0, s.offsets.max() ?? 0)
+            let m = max(0, s.offsets.max() ?? 0, s.cornerOffsets.max() ?? 0)
             lines.append((Vec2(s.a.x + s.n.x * m, s.a.y + s.n.y * m), s.d))
         }
         var out: [Vec2] = []
@@ -291,6 +299,7 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
             // Smooth: a median over neighbouring stations that saw an edge.
             let found = seen
             var offs = [Double](repeating: 0, count: stations)
+            var side: TrimSide? = nil
             if Double(found) >= o.minValidShare * Double(stations) {
                 let half = max(1, o.smoothStations / 2)
                 var med = [Double?](repeating: nil, count: stations)
@@ -332,16 +341,26 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
                         offs[q] = stations - 1 - l <= o.bridgeStations ? ml : max(0, ml)
                     }
                 }
+                var asFound: [Double] = []
                 if o.straighten {
+                    asFound = offs
                     offs = straightEdge(offs, profiles: profiles, v: v, innerSpan: innerSpan, spacing: spacing,
                                         reach: out, inner: inn, table: sideTable, ppm: ppm, options: o)
+                    if offs == asFound { asFound = [] }
                 }
-                let bridged = offs
                 let inset = o.inset * ppm
-                for j in 0..<stations where med[j] != nil || bridged[j] != 0 { offs[j] = max(-inn, min(out, offs[j] - inset)) }
+                func setIn(_ e: inout [Double]) {
+                    let bridged = e
+                    for j in 0..<stations where med[j] != nil || bridged[j] != 0 { e[j] = max(-inn, min(out, e[j] - inset)) }
+                }
+                setIn(&offs)
+                if !asFound.isEmpty { setIn(&asFound) }
+                side = TrimSide(a: a, d: d, n: n, length: len, spacing: spacing, offsets: offs, found: found, plainShare: plain,
+                                table: sideTable.map { [$0.0, $0.1, $0.2] } ?? [])
+                side!.asFound = asFound
             }
-            sides.append(TrimSide(a: a, d: d, n: n, length: len, spacing: spacing, offsets: offs, found: found, plainShare: plain,
-                                  table: sideTable.map { [$0.0, $0.1, $0.2] } ?? []))
+            sides.append(side ?? TrimSide(a: a, d: d, n: n, length: len, spacing: spacing, offsets: offs, found: found, plainShare: plain,
+                                          table: sideTable.map { [$0.0, $0.1, $0.2] } ?? []))
         }
     }
     var trim = PageTrim(sides: sides)
@@ -1144,8 +1163,10 @@ extension PageTrim {
         guard sides.count == 4 else { return nil }
         var lines: [(p: Vec2, d: Vec2)] = []
         for s in sides {
-            let n = s.offsets.count
-            var slope = 0.0, level = s.offsets.first ?? 0
+            // The edge as found: straight pieces laid on it must not move the corners.
+            let offsets = s.cornerOffsets
+            let n = offsets.count
+            var slope = 0.0, level = offsets.first ?? 0
             if n >= 12 {
                 // Leave out the ends, where the next side's edge is read.
                 let lo = n / 20, hi = n - 1 - n / 20
@@ -1156,8 +1177,8 @@ extension PageTrim {
                 var straight: [Int] = []
                 if s.overhang.count == n {
                     // The bulge's foot, where it tapers back to the side, belongs to it.
-                    var bulge = (0..<n).map { s.overhang[$0] > s.offsets[$0] }
-                    let e = (0..<n).map { max(s.overhang[$0], s.offsets[$0]) }
+                    var bulge = (0..<n).map { s.overhang[$0] > offsets[$0] }
+                    let e = (0..<n).map { max(s.overhang[$0], offsets[$0]) }
                     let fall = 0.05 * s.spacing
                     for j in 1..<n where bulge[j - 1] && !bulge[j] && e[j - 1] - e[j] > fall { bulge[j] = true }
                     for j in stride(from: n - 2, through: 0, by: -1) where bulge[j + 1] && !bulge[j] && e[j + 1] - e[j] > fall { bulge[j] = true }
@@ -1168,19 +1189,19 @@ extension PageTrim {
                     var slopes: [Double] = []
                     for q in 0..<(straight.count - g) {
                         let j0 = straight[q], j1 = straight[q + g]
-                        slopes.append((s.offsets[j1] - s.offsets[j0]) / (Double(j1 - j0) * s.spacing))
+                        slopes.append((offsets[j1] - offsets[j0]) / (Double(j1 - j0) * s.spacing))
                     }
                     slopes.sort()
                     slope = slopes[slopes.count / 2]
-                    var rest = straight.map { s.offsets[$0] - slope * Double($0) * s.spacing }
+                    var rest = straight.map { offsets[$0] - slope * Double($0) * s.spacing }
                     rest.sort()
                     level = rest[rest.count / 2]
                 } else {
                     var slopes: [Double] = []
-                    for j in lo...(hi - gap) { slopes.append((s.offsets[j + gap] - s.offsets[j]) / (Double(gap) * s.spacing)) }
+                    for j in lo...(hi - gap) { slopes.append((offsets[j + gap] - offsets[j]) / (Double(gap) * s.spacing)) }
                     slopes.sort()
                     slope = slopes[slopes.count / 2]
-                    var rest = (lo...hi).map { s.offsets[$0] - slope * Double($0) * s.spacing }
+                    var rest = (lo...hi).map { offsets[$0] - slope * Double($0) * s.spacing }
                     rest.sort()
                     level = rest[min(rest.count - 1, Int(Double(rest.count - 1) * 0.9))]
                 }
