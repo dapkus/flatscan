@@ -54,13 +54,15 @@ V2_WINDOWS = [("flat", "141400", "141700"), ("across", "142100", "142800"),
               # Build 50 sweep scans (Manual, "move a little to the side"): B and C interleaved in
               # time, so these two windows also name their sheet.
               ("thirds-sweep", "232500", "233600", "B"), ("crumpled-sweep", "232500", "233600", "C")]
-# Real mail, by the last six digits of the case name. These have reference transcripts.
+# Real mail and signs, by the last six digits of the case name. These have reference transcripts.
+# on-object: paper on a 3D object (a sign taped over a cone), seen in the wild.
 MAIL = {
     "mail-flat": "083115 083127 083143 083404 154558 154622 094301 201103 201151 201227 201356 201413 154406 154514 094807 094826",
     "mail-curled": "083612 083624 083754 083800 083806",
     "mail-zigzag": "084054 084110 201726",
     "receipts": "083208 084030",
     "handwriting": "121717 121740",
+    "on-object": "095100",
 }
 # Real mail kept out of dev, for a final check only. Same form as MAIL.
 MAIL_HELDOUT = {}
