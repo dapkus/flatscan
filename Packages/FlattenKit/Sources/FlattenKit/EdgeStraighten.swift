@@ -44,6 +44,15 @@ public struct EdgeStraightenOptions {
     public var minFoundShare = 0.75
     /// A side that wanders less than this, RMS, is left: there is nothing to gain, meters.
     public var minWander = 0.00025
+    /// The edge's broad wander: smoothed over this (meters, a bell curve's width), moved
+    /// by at most `broadMaxMove` on top of the fine wander's `maxMove`, and carried this
+    /// far in (at most a quarter of the page's shorter side). Zero turns it off.
+    public var broadSmooth = 0.012
+    public var broadMaxMove = 0.004
+    public var broadFalloff = 0.05
+    /// The broad part is the wander about the side's own best line (its place and lean,
+    /// which the squaring set, then fade within `falloff`), not about the picture's side.
+    public var broadAboutLine = false
     /// The shifts are kept on a grid this fine, meters.
     public var cell = 0.001
     /// The page is left alone when, along any side, more than this share of what lies
@@ -164,14 +173,15 @@ func smoothedRow(_ v: [Double], sigma: Double) -> [Double] {
 /// picture: places along the side and how deep inside the side the edge is there
 /// (negative: outside), pixels. `length` is the side's length in pixels.
 func makeEdgeShiftTable(wander: [(along: Double, depth: Double)], length: Double, pixelsPerMeter ppm: Double,
-                        options o: EdgeStraightenOptions) -> EdgeShiftTable {
+                        options o: EdgeStraightenOptions, broadLimit: Double = .infinity) -> EdgeShiftTable {
     var table = EdgeShiftTable()
     let pairs = wander.sorted { $0.along < $1.along }
     guard pairs.count >= 2, length > 1, ppm > 0 else { return table }
     let cell = max(1, o.cell * ppm)
     let cols = Int((length / cell).rounded(.up)) + 1
     let reach = max(cell, o.falloff * ppm)
-    let rows = Int((reach / cell).rounded(.up)) + 2
+    let broadReach = o.broadMaxMove > 0 ? max(reach, min(o.broadFalloff * ppm, broadLimit)) : reach
+    let rows = Int((broadReach / cell).rounded(.up)) + 2
     let most = max(0, o.maxMove * ppm)
     // The edge's place at each column, between the stations either side; the ends hold.
     var profile = [Double](repeating: 0, count: cols)
@@ -186,17 +196,48 @@ func makeEdgeShiftTable(wander: [(along: Double, depth: Double)], length: Double
         } else if x > a.along, b.along > a.along {
             v = a.depth + (b.depth - a.depth) * (x - a.along) / (b.along - a.along)
         }
-        profile[c] = max(-most, min(most, v))
+        profile[c] = v
     }
+    // The edge's broad wander (a side bowed over tens of millimetres) is the paper's
+    // own shape gone wrong over that span, and the print near it with it; it is carried
+    // further in, fading as a smooth (harmonic) shift of that breadth does. What is left
+    // (the side's straight line, where the squaring put it, and the fine wander, the
+    // edge's own) fades within `falloff`, as before.
+    let broadMost = max(0, o.broadMaxMove * ppm)
+    var broad = [Double](repeating: 0, count: cols)
+    if broadMost > 0, o.broadSmooth > 0, cols > 2 {
+        let lo = max(0, min(cols - 1, Int((pairs[0].along / cell).rounded(.up))))
+        let hi = max(lo, min(cols - 1, Int((pairs[pairs.count - 1].along / cell).rounded(.down))))
+        var line = (a: 0.0, b: 0.0)
+        if hi > lo, o.broadAboutLine {
+            let m = Double(hi - lo + 1)
+            let mx = Double(lo + hi) / 2, my = profile[lo...hi].reduce(0, +) / m
+            var sxx = 0.0, sxy = 0.0
+            for c in lo...hi { sxx += (Double(c) - mx) * (Double(c) - mx); sxy += (Double(c) - mx) * (profile[c] - my) }
+            let b = sxx > 0 ? sxy / sxx : 0
+            line = (my - b * mx, b)
+        }
+        let bow = (0..<cols).map { profile[$0] - (line.a + line.b * Double(min(hi, max(lo, $0)))) }
+        broad = smoothedRow(bow, sigma: o.broadSmooth * ppm / cell).map { max(-broadMost, min(broadMost, $0)) }
+    }
+    let fine = (0..<cols).map { max(-most, min(most, profile[$0] - broad[$0])) }
     var values = [Double](repeating: 0, count: rows * cols)
     for r in 0..<(rows - 1) {
         let depth = Double(r) * cell
         let t = max(0, 1 - depth / reach)
         let weight = t * t * (3 - 2 * t)
-        guard weight > 0 else { continue }
-        let sigma = (o.smooth * ppm * o.smooth * ppm + o.spread * depth * o.spread * depth).squareRoot() / cell
-        let row = smoothedRow(profile, sigma: sigma)
-        for c in 0..<cols { values[r * cols + c] = row[c] * weight }
+        if weight > 0 {
+            let sigma = (o.smooth * ppm * o.smooth * ppm + o.spread * depth * o.spread * depth).squareRoot() / cell
+            let row = smoothedRow(fine, sigma: sigma)
+            for c in 0..<cols { values[r * cols + c] = row[c] * weight }
+        }
+        if broadMost > 0, depth < broadReach {
+            let tb = max(0, 1 - depth / broadReach)
+            let wb = tb * tb * (3 - 2 * tb)
+            let sigma = (o.spread * depth) / cell
+            let row = smoothedRow(broad, sigma: sigma)
+            for c in 0..<cols { values[r * cols + c] += row[c] * wb }
+        }
     }
     // Never fold the picture: where a pixel is read from must move inwards with depth.
     for r in 1..<(rows - 1) {
@@ -322,6 +363,11 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         report.why = "the page is too small"
         return (nil, report)
     }
+    let broadLimit = min(width, height) / 4
+    if o.broadMaxMove > 0 {
+        let b = max(o.falloff * ppm, min(o.broadFalloff * ppm, broadLimit))
+        field.reach = max(field.reach, (Double(Int((b / cell).rounded(.up))) + 1) * cell)
+    }
     var before = 0.0, after = 0.0, count = 0, peak = 0.0
     var allBefore = 0.0, allAfter = 0.0, allCount = 0
     var unseen = 0, kept = 0, heldSides = 0
@@ -396,7 +442,8 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         }
         if heldHere || wander.count < 8 { heldSides += 1; still(); continue }
         if rms < o.minWander * ppm { still(); continue }
-        let table = makeEdgeShiftTable(wander: wander, length: across ? width : height, pixelsPerMeter: ppm, options: o)
+        let table = makeEdgeShiftTable(wander: wander, length: across ? width : height, pixelsPerMeter: ppm, options: o,
+                                       broadLimit: broadLimit)
         guard table.cols > 0 else { still(); continue }
         for w in seen {
             let moved = table.shift(along: w.along, depth: 0)

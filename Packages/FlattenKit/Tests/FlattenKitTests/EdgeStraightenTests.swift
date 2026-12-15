@@ -67,7 +67,10 @@ final class EdgeStraightenTests: XCTestCase {
     func testAWavySideIsMadeStraightAndPrintFurtherInIsNotMoved() throws {
         let page = wavyPage()
         let (plain, _) = finish(page, straighten: nil)
-        let (straight, done) = finish(page, straighten: EdgeStraightenOptions())
+        // The fine wander alone: nothing further in than its reach moves.
+        var fineOnly = EdgeStraightenOptions()
+        fineOnly.broadMaxMove = 0
+        let (straight, done) = finish(page, straighten: fineOnly)
         XCTAssertEqual(straight.width, plain.width)
         XCTAssertEqual(straight.height, plain.height)
         let r = try XCTUnwrap(done.straightened)
@@ -97,6 +100,127 @@ final class EdgeStraightenTests: XCTestCase {
                 XCTAssertGreaterThan(Int(straight.pixel(x, y).0), 200, "(\(x), \(y)) is \(straight.pixel(x, y))")
             }
         }
+        // With the broad wander carried in too (the default), the ruled line 30 mm down,
+        // straight to begin with, stays straight and where it was: this wave is too fine
+        // to reach it.
+        let (full, fullDone) = finish(page, straighten: EdgeStraightenOptions())
+        XCTAssertTrue(try XCTUnwrap(fullDone.straightened).applied)
+        XCTAssertLessThan(whiteAlongTop(full), before / 4)
+        func lineRow(_ im: RGB8Image, _ x: Int) -> Double {
+            var sum = 0.0, wsum = 0.0
+            for y in inset..<(im.height / 2) {
+                let d = max(0, 200 - Double(im.pixel(x, y).0))
+                sum += d * Double(y); wsum += d
+            }
+            return wsum > 0 ? sum / wsum : -1
+        }
+        for x in stride(from: Int(0.03 * ppm), to: Int(0.25 * ppm), by: 37) {
+            XCTAssertEqual(lineRow(full, x), lineRow(plain, x), accuracy: 0.5, "ruled line at x \(x)")
+        }
+    }
+
+    /// An edge bowed by a few millimetres over the whole side is the paper's shape gone
+    /// wrong over that span: the shift is carried well into the page and fades as a
+    /// smooth field does, and the most it moves is the two limits together.
+    func testABroadBowIsCarriedIntoThePage() {
+        let o = EdgeStraightenOptions()
+        let mm = ppm / 1000
+        let length = 0.216 * ppm
+        var wander: [(along: Double, depth: Double)] = []
+        for j in 0...216 {
+            let u = Double(j) * 0.001
+            wander.append((u * ppm, 0.003 * sin(Double.pi * u / 0.216) * ppm))
+        }
+        let table = makeEdgeShiftTable(wander: wander, length: length, pixelsPerMeter: ppm, options: o)
+        // The edge comes (almost) all the way: 3 mm is within the limits.
+        XCTAssertEqual(table.shift(along: 108 * mm, depth: 0), 3 * mm, accuracy: 0.15 * mm)
+        // 20 mm in, a print line along the side is still moved by a good part of it,
+        // smoothly; past the broad reach by nothing.
+        let at20 = table.shift(along: 108 * mm, depth: 20 * mm)
+        XCTAssertGreaterThan(at20, 0.8 * mm)
+        XCTAssertLessThan(at20, 2.5 * mm)
+        XCTAssertEqual(table.shift(along: 108 * mm, depth: 60 * mm), 0)
+        var fine = o
+        fine.broadMaxMove = 0
+        let old = makeEdgeShiftTable(wander: wander, length: length, pixelsPerMeter: ppm, options: fine)
+        XCTAssertEqual(old.shift(along: 108 * mm, depth: 0), 2.5 * mm, accuracy: 0.05 * mm)
+        XCTAssertEqual(old.shift(along: 108 * mm, depth: 20 * mm), 0)
+        // A bow of 9 mm: no more than both limits together.
+        let deep = wander.map { ($0.along, $0.depth * 3) }
+        let capped = makeEdgeShiftTable(wander: deep, length: length, pixelsPerMeter: ppm, options: o)
+        XCTAssertLessThanOrEqual(capped.shift(along: 108 * mm, depth: 0), (2.5 + 4) * mm + 1e-6)
+        // Never folds, all the way in.
+        for t in [table, capped] {
+            for a in stride(from: 0.0, through: 216.0, by: 4) {
+                var last = -Double.infinity
+                for d in stride(from: 0.0, through: 60.0, by: 0.25) {
+                    let from = d * mm + t.shift(along: a * mm, depth: d * mm)
+                    XCTAssertGreaterThan(from, last, "folds at \(a) mm along, \(d) mm in")
+                    last = from
+                }
+            }
+        }
+    }
+
+    /// One speck of table or print at the edge no longer freezes the whole side: the
+    /// side is moved, and across the held stretch the shift is carried from either side
+    /// of it rather than held at nothing (which would bend the side there).
+    func testASpeckIsCarriedAcrossNotHeld() throws {
+        let m = Int((0.012 * ppm).rounded())
+        let w = Int((0.2 * ppm).rounded()) + 2 * m, h = Int((0.15 * ppm).rounded()) + 2 * m
+        let quad = [Vec2(Double(m), Double(m)), Vec2(Double(w - m), Double(m)),
+                    Vec2(Double(w - m), Double(h - m)), Vec2(Double(m), Double(h - m))]
+        let im = RGB8Image(width: w, height: h, fill: paper)
+        var o = TrimOptions(); o.minValidShare = 2
+        var trim = try XCTUnwrap(findPageTrim(im, page: quad, pixelsPerMeter: ppm, options: o))
+        let n = trim.sides[0].offsets.count
+        // The top side bows 2 mm into the page.
+        trim.sides[0].offsets = (0..<n).map { -0.002 * ppm * sin(Double.pi * Double($0) / Double(n - 1)) }
+        trim.sides[0].found = n
+        var inside = trim.sides.map { [Bool](repeating: false, count: $0.offsets.count) }
+        inside[0][n / 2] = true
+        let identity = [1.0, 0, 0, 0, 1, 0, 0, 0, 1]
+        let plan = planEdgeStraightening(trim: trim, toPicture: identity, corners: quad, pixelsPerMeter: ppm,
+                                         tableInside: inside, options: EdgeStraightenOptions())
+        XCTAssertTrue(plan.report.applied, plan.report.why)
+        XCTAssertEqual(plan.report.heldStations, 2 * EdgeStraightenOptions().holdAround + 1)
+        let field = try XCTUnwrap(plan.field)
+        let mm = ppm / 1000
+        // Mid-side, under the speck: moved as its neighbours are.
+        let mid = field.topTable.shift(along: 100 * mm, depth: 0)
+        let beside = field.topTable.shift(along: 90 * mm, depth: 0)
+        XCTAssertGreaterThan(mid, 1.6 * mm)
+        XCTAssertEqual(mid, beside, accuracy: 0.15 * mm)
+        XCTAssertGreaterThan(plan.report.sideStraightMM[0], 1.0)
+        XCTAssertLessThan(plan.report.sideStraightLeftMM[0], 0.3)
+    }
+
+    /// A darker band along the whole side just inside the edge (the paper's own rim, or
+    /// its shadow on the table) moves with the edge as one and holds nothing; the same
+    /// darkness at one place only still holds that place.
+    func testABandAlongTheWholeSideHoldsNothing() throws {
+        let m = Int((0.012 * ppm).rounded())
+        let w = Int((0.2 * ppm).rounded()) + 2 * m, h = Int((0.15 * ppm).rounded()) + 2 * m
+        var im = RGB8Image(width: w, height: h, fill: wood)
+        let band = Int((0.001 * ppm).rounded())
+        let blot = (Int((0.1 * ppm).rounded()) + m)..<(Int((0.11 * ppm).rounded()) + m)
+        for y in m..<(h - m) {
+            for x in m..<(w - m) {
+                let shade = y < m + band || (blot.contains(x) && y > h - m - 3 * band)
+                im.setPixel(x, y, shade ? (150, 150, 148) : paper)
+            }
+        }
+        let quad = [Vec2(Double(m), Double(m)), Vec2(Double(w - m), Double(m)),
+                    Vec2(Double(w - m), Double(h - m)), Vec2(Double(m), Double(h - m))]
+        var o = TrimOptions(); o.minValidShare = 2
+        let trim = try XCTUnwrap(findPageTrim(im, page: quad, pixelsPerMeter: ppm, options: o))
+        let so = EdgeStraightenOptions()
+        let strict = notPaperInsideEdge(im, trim: trim, look: so.tableLook * ppm, pixelsPerMeter: ppm)
+        let banded = notPaperInsideEdge(im, trim: trim, look: so.tableLook * ppm, rim: so.rim * ppm, pixelsPerMeter: ppm)
+        XCTAssertGreaterThan(strict[0].filter { $0 }.count, strict[0].count / 2)
+        XCTAssertEqual(banded[0].filter { $0 }.count, 0)
+        // The blot 3 mm deep on the bottom side is held either way.
+        XCTAssertGreaterThan(banded[2].filter { $0 }.count, 6)
     }
 
     func testAPageThePhotoDoesNotHoldWholeIsLeftAlone() throws {
@@ -165,7 +289,8 @@ final class EdgeStraightenTests: XCTestCase {
     }
 
     func testTheShiftIsLimitedFadesOutAndNeverFolds() {
-        let o = EdgeStraightenOptions()
+        var o = EdgeStraightenOptions()
+        o.broadMaxMove = 0
         // An edge that bows 6 mm into the page over 100 mm of a 250 mm side.
         let length = 0.25 * ppm
         var wander: [(along: Double, depth: Double)] = []
@@ -217,12 +342,12 @@ final class EdgeStraightenTests: XCTestCase {
         let on = try flattenCapture(manifest: cap.manifest, still: try XCTUnwrap(cap.still), stillIndex: 0,
                                     options: options, depth: { maps[$0.index] })
         let r = try XCTUnwrap(on.summary.edgeStraighten)
-        XCTAssertLessThanOrEqual(r.peakMoveMM, 2.5 + 1e-6)
+        XCTAssertLessThanOrEqual(r.peakMoveMM, 2.5 + 4 + 1e-6)
         XCTAssertEqual([on.summary.widthPixels, on.summary.heightPixels].sorted(), [850, 1100])
         XCTAssertEqual(on.flattened.width, off.flattened.width)
         XCTAssertEqual(on.flattened.height, off.flattened.height)
         XCTAssertEqual(on.layout, off.layout)
-        let inset = Int((0.016 * 100 / 0.0254).rounded())
+        let inset = Int((0.056 * 100 / 0.0254).rounded())
         var differ = 0
         for y in inset..<(off.flattened.height - inset) {
             for x in inset..<(off.flattened.width - inset) where off.flattened.pixel(x, y) != on.flattened.pixel(x, y) { differ += 1 }

@@ -65,6 +65,11 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --no-seams        with --lean: do not even the light across fold seams (SeamLight.swift)
       --edge-measure    with --no-straighten-edges: still report how far the trimmed sides
                         wander from straight (the straightening's plan, nothing moved)
+      --edge-broad-move MM, --edge-broad-reach MM, --edge-broad-smooth MM
+                        the straightening's broad part: most it moves, how far in it reaches,
+                        how broad (EdgeStraightenOptions; --edge-broad-move 0 turns it off)
+      --edge-broad-about-line
+                        the broad part is the side's wander about its own best line
       --crease-shadows  with --lean or --score-image (then with --out): even the light on a
                         crumpled page, following the paper only through gradual changes, so
                         that blocks of grey print keep their tone (an experiment: see
@@ -398,7 +403,12 @@ if flags["--lean"] != nil || wantTarget || wantLines {
             // Measure the sides' wander only: the plan is made, nothing is moved.
             fo.straightenEdges = true
             fo.edgeStraighten.maxMove = 0
+            fo.edgeStraighten.broadMaxMove = 0
         }
+        if let v = double("--edge-broad-move") { fo.edgeStraighten.broadMaxMove = max(0, v) / 1000 }
+        if let v = double("--edge-broad-reach") { fo.edgeStraighten.broadFalloff = max(0, v) / 1000 }
+        if let v = double("--edge-broad-smooth") { fo.edgeStraighten.broadSmooth = max(0, v) / 1000 }
+        if flags["--edge-broad-about-line"] != nil { fo.edgeStraighten.broadAboutLine = true }
         if flags["--even-light"] != nil { fo.evenLight.enabled = true }
         if flags["--crease-shadows"] != nil { fo.creaseShadows.enabled = true }
         var extraStills: [ExtraStill] = []
