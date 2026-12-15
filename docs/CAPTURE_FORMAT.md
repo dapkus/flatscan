@@ -213,6 +213,43 @@ The app also writes these. Readers may use them but must not need them.
   `share` < 0.44 or `off` < 0.0026). Recorded only: nothing acts on it.
   Absent when no frame could be measured. `flatscan-analyze --sheet-condition
   <folders>` computes the same from a capture's first half second.
+- Top level (ARKit): `sweep`, written only when the scan asked for a guided
+  sweep (Manual mode's Sweep switch, or a Scan-mode rescan of a page whose
+  `sheetCondition` verdict was "bent" or "crumpled" or whose flattening came out
+  poor). Once the scan's sharp page photo was in hand (Scan mode: when the scan
+  was good; Manual mode: once a sharp photo was in hand and 0.8 s had passed)
+  the person slid the phone the way an arrow showed, and photos were kept from
+  places on the page's plane at least 15 mm from each other, each sharp by the
+  scan's own rule (`sharpness`, else motion), 3 to 5 in all with the page photo.
+  It ends when they span 50 mm, at five photos, after 4 s, after 2 s without
+  5 mm of movement, or after 1 s without motion tracking; the scan then ends as
+  it would have (`scan.endedBy` stays "good" or "fixedBurst"). Core fields:
+  `asked` (true), `baselineMM` (largest distance between two kept photos on the
+  page's plane), `direction` (the way asked for, a unit vector `[x, y]` in page
+  coordinates: x along the page's long side, y along its short side; the sign
+  carries nothing and is chosen with x >= 0; absent when the sweep never began),
+  `stillCount` (photos of the sweep, the page photo included; 0 if it never
+  began) and `reached` (they span 50 mm with at least 3). Extras: `reason`
+  ("acrossCrease": the depth map's one clear crease or bend, slid across it;
+  "crossingFolds": relief with no one direction, slid diagonally; "crumpled":
+  the sheet looked crumpled, diagonally; "longSide": nothing clear, along the
+  long side), `turned` (Manual mode's "Turn arrow": a quarter turn from the
+  choice), `pageAxes` ("outline": the page outline's sides set x and y;
+  "camera": no outline, the picture's long axis stood for the long side),
+  `anchorStillIndex` (the page photo), `stillIndices` (every photo of the
+  sweep), `endedBy` ("reached", "full", "time", "still", "tracking", "user",
+  "interrupted", "notStarted"), `why` (for "notStarted": "noPhoto", "tracking",
+  "scanNotGood"), `seconds`, `movedMM` (farthest the phone went from the page
+  photo), `movedDirection` (the way the kept photos run, as `direction`),
+  `rejectedStills` (taken but not kept: blurred, or too near another; their
+  images are not written), `reliefMM` and `coherence` (the depth map's RMS
+  height from one plane, and how far its slopes agreed in direction, 0-1).
+  Each kept sweep photo carries `sweepOffsetMM`, `[x, y]` from the page photo on
+  the page's plane in the same coordinates; sweep photos are not shown to the
+  scan's judge, so `bestStillIndex` stays a photo of the scan itself. During a
+  sweep depth frames are kept at about ten a second. The flattener does not use
+  any of this yet. Old captures lack it.
+- Still: `exposureOffset` is now written (it was measured but left out before).
 
 ## Size
 

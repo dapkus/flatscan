@@ -10,9 +10,9 @@ Last updated: 2026-12-15 (latest build at the time: 50; the next moves settings 
 
 Use Manual mode, 28–30 cm, sharing on.
 
-1. **Sweep scans.** Burst 3–4 s, all stills. Hold still half a second, then slide the phone 5 cm over about two seconds. **Slide across the folds, not along them** (a letter folded in thirds: slide the way you would read down the page). Folds both ways, or crumpled: slide diagonally.
+1. **Sweep scans.** Manual mode, Sweep on (gear → This scan), follow the arrow. Hold still until the arrow comes up, then slide the phone slowly the way it points, about 5 cm over two seconds, until the bar is full (it stops by itself after 4 s at most).
    - Crumpled sheets A and C, twice each. Sheet B once. One real crumpled receipt.
-   - One folded sheet twice more: once sliding along the fold, once across it, so we can measure the difference.
+   - One folded sheet twice more: once as the arrow says, once with "Turn arrow" pressed (the arrow turns a quarter turn, along the fold), so we can measure the difference.
    - A few folded sheets flipped over (peaks down instead of up).
 2. **Light.** Sheet B folded, sheet C crumpled, and one colour item (below), each under: window light from one side; the room with recessed ceiling lights; one desk lamp; a dim room. Twelve scans. Then one more: sheet B folded directly under a single overhead light (no side light), the hardest case for finding a crease. Use the Light picker in Manual mode (it replaces typing the light in the note).
 3. **Colour.** Two or three things already printed in colour: a magazine page, a flyer, a coloured envelope or pastel form. Scan each flat and well lit, then folded or crumpled. The flat scan is the answer key.

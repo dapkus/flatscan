@@ -463,6 +463,7 @@ struct ContentView: View {
             parts.append(model.manualEndWhenGood
                          ? String(format: "until good, %g s", model.manualMaxSeconds)
                          : String(format: "%g s", model.burstSeconds))
+            if model.manualSweep { parts.append(model.sweepTurned ? "Sweep, arrow turned" : "Sweep") }
         case .avfoundation:
             parts.append("\(model.photoCount) photos")
         }
@@ -909,7 +910,7 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                         Spacer()
                         Button("Turn arrow") { model.sweepTurned.toggle() }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.borderless)
                             .accessibilityHint("Turns the sweep's arrow a quarter turn, to slide along the folds instead of across")
                     }
                     .disabled(model.isCapturing)
