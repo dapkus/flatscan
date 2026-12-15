@@ -99,11 +99,28 @@ jobs:
                   # "default-01-scan_0_<UUID>.png" -> "default-01-scan.png"
                   stem, ext = os.path.splitext(name)
                   stem = re.sub(r"_\d+_[0-9A-Fa-f-]{36}$", "", stem)
-                  shutil.copy(src, os.path.join(out, stem + (ext or ".png")))
+                  # upload-artifact refuses " : < > | * ? \\ / and line breaks,
+                  # as in XCTest's own "Debug description for `"Cancel" Button`".
+                  clean = lambda text: re.sub(r'[":<>|*?\\/\r\n`]', "_", text)
+                  stem, ext = clean(stem).strip() or "attachment", clean(ext or ".png")
+                  target = os.path.join(out, stem + ext)
+                  n = 2
+                  while os.path.exists(target):
+                      target = os.path.join(out, f"{stem}-{n}{ext}")
+                      n += 1
+                  shutil.copy(src, target)
                   count += 1
           print(f"{count} screenshots")
           PY
           ls "$RUNNER_TEMP/screens"
+          # The controls and text on each screen, with their frames, for
+          # reading the run without the pictures.
+          for f in "$RUNNER_TEMP"/screens/*-tree*; do
+            [ -f "$f" ] || continue
+            echo "::group::$(basename "$f")"
+            grep -E "Button|StaticText|Cell|NavigationBar|SegmentedControl|Switch|TextField|Sheet|Alert|Other.*scanCue" "$f" | sed -E 's/0x[0-9a-f]+, //' | head -80
+            echo "::endgroup::"
+          done
       - name: Upload the screenshots
         if: always()
         uses: actions/upload-artifact@v4

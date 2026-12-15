@@ -6,6 +6,9 @@ struct ContentView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var documents: DocumentSession
     @Environment(\.scenePhase) private var scenePhase
+    /// At the accessibility text sizes some rows are laid out another way,
+    /// so that no control is cut to "…".
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showingCaptures = false
     @State private var showingLibrary = false
     /// A page of the open document, opened from the strip.
@@ -150,7 +153,9 @@ struct ContentView: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        // Half height shows only the first rows at the accessibility text
+        // sizes, so there it opens full height.
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
         // Opened from here only, so presented from the sheet.
         .sheet(isPresented: $showingS3Settings) {
@@ -220,12 +225,11 @@ struct ContentView: View {
             // The one switch for sharing, here beside the upload status it
             // governs. The Test sheets screen shows the same switch.
             Toggle("Share my scans for testing", isOn: $shareScans)
-            HStack {
+            WordsAndButton {
                 Text("Upload captures to S3: \(model.s3Summary)")
-                Spacer()
+            } button: {
                 Button("Set up…") { showingS3Settings = true }
             }
-            .buttonStyle(.borderless)
         }
     }
 
@@ -255,16 +259,15 @@ struct ContentView: View {
     }
 
     /// "FlatScan holds 1.2 GB · 14 GB free" with the button that frees some.
+    /// The figures are at the size of the other rows; they were shrunk to
+    /// fit one line.
     private func storageRow(inSettings: Bool) -> some View {
-        HStack {
+        WordsAndButton {
             Text(model.storageSummary)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Spacer()
+        } button: {
             Button("Free up space…") { askToFreeUp(inSettings: inSettings) }
         }
-        .buttonStyle(.borderless)
     }
 
     private func askToFreeUp(inSettings: Bool = false) {
@@ -312,12 +315,11 @@ struct ContentView: View {
 
     /// Opens the sheets to print and the list of test scans to make.
     private var testSheetsRow: some View {
-        HStack {
+        WordsAndButton {
             Text("Test sheets")
-            Spacer()
+        } button: {
             Button("Print and scan…") { showingTestSheets = true }
         }
-        .buttonStyle(.borderless)
     }
 
     private var noLiDARScreen: some View {
@@ -369,20 +371,18 @@ struct ContentView: View {
                 .overlay(alignment: .center) {
                     if scanFeedback, let ending = model.scanEnding { endingCard(ending) }
                 }
-                .overlay(alignment: .topLeading) { statusOverlay }
-                // The instruction sits at the top, clear of the folded Details
-                // button; with Details open it moves to the bottom.
-                .overlay(alignment: model.showDetails ? .bottom : .top) {
-                    if model.isCapturing, let sweep = model.scan.sweep {
-                        // The sweep's one line, in either mode, in place of the instruction.
-                        sweepInstruction(sweep)
-                            .padding(.top, model.showDetails ? 0 : 40)
-                            .padding(.bottom, model.showDetails ? 8 : 0)
-                    } else if scanFeedback, model.scanEnding == nil {
-                        instruction
-                            .padding(.top, model.showDetails ? 0 : 40)
-                            .padding(.bottom, model.showDetails ? 8 : 0)
+                // The instruction sits at the top, under the folded Details
+                // button and never over it, at any text size; with Details
+                // open it moves to the bottom.
+                .overlay(alignment: .top) {
+                    VStack(spacing: 0) {
+                        statusOverlay
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if !model.showDetails { cueBanner }
                     }
+                }
+                .overlay(alignment: .bottom) {
+                    if model.showDetails { cueBanner.padding(.bottom, 8) }
                 }
                 .overlay(alignment: .bottom) {
                     if scanFeedback || (model.isCapturing && model.scan.sweep != nil) {
@@ -463,6 +463,24 @@ struct ContentView: View {
         }
     }
 
+    /// "Documents (3)". At the accessibility text sizes the words do not fit
+    /// beside the shutter (they were cut to "Docume…"), so a symbol and the
+    /// count stand for them; the button's spoken label stays the words.
+    @ViewBuilder
+    private func libraryLabel(_ title: String, count: Int, symbol: String) -> some View {
+        if typeSize.isAccessibilitySize {
+            HStack(spacing: 4) {
+                Image(systemName: symbol)
+                Text("\(count)")
+            }
+            .lineLimit(1)
+            .fixedSize()
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        } else {
+            Text("\(title) (\(count))").lineLimit(1).minimumScaleFactor(0.7)
+        }
+    }
+
     /// "Letter · 2 s · Sweep": how Manual mode takes the next scan. What the
     /// page looks like is not asked: the Mac session labels scans from their
     /// photos.
@@ -520,6 +538,17 @@ struct ContentView: View {
         }
     }
 
+    /// The instruction, or the sweep's line in its place.
+    @ViewBuilder
+    private var cueBanner: some View {
+        if model.isCapturing, let sweep = model.scan.sweep {
+            // The sweep's one line, in either mode, in place of the instruction.
+            sweepInstruction(sweep)
+        } else if scanFeedback, model.scanEnding == nil {
+            instruction
+        }
+    }
+
     /// The one instruction: large, plain, and there before the tap.
     private var instruction: some View {
         let text = model.shownCue ?? (model.isCapturing ? "Hold still" : "Point at the page")
@@ -544,8 +573,11 @@ struct ContentView: View {
         .background(Color.black.opacity(0.7))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .padding(.horizontal, 12)
+        // Large already; past this size it covered much of the page.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.updatesFrequently)
+        .accessibilityIdentifier("scanCue")
     }
 
     /// The guided sweep: one line, and a thin bar that fills as the slide goes.
@@ -566,8 +598,11 @@ struct ContentView: View {
         .background(Color.black.opacity(0.7))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .padding(.horizontal, 12)
+        // Large already; past this size it covered much of the page.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.updatesFrequently)
+        .accessibilityIdentifier("scanCue")
     }
 
     /// How the scan ended, over its frozen last frame.
@@ -953,6 +988,8 @@ struct ContentView: View {
         }
         .font(.caption)
         .lineLimit(1)
+        // One short line in the narrow space beside the shutter.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     /// Manual mode's version of the same caption, under Captures: the
@@ -989,6 +1026,8 @@ struct ContentView: View {
         }
         .font(.caption)
         .lineLimit(1)
+        // One short line in the narrow space beside the shutter.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private var shutterRow: some View {
@@ -999,15 +1038,17 @@ struct ContentView: View {
                 if scanFeedback {
                     VStack(alignment: .leading, spacing: 2) {
                         Button { showingLibrary = true } label: {
-                            Text("Documents (\(documents.documents.count))").lineLimit(1).minimumScaleFactor(0.7)
+                            libraryLabel("Documents", count: documents.documents.count, symbol: "folder")
                         }
+                        .accessibilityLabel("Documents (\(documents.documents.count))")
                         scanProgressMark
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 2) {
                         Button { showingCaptures = true } label: {
-                            Text("Captures (\(model.captures.count))").lineLimit(1).minimumScaleFactor(0.7)
+                            libraryLabel("Captures", count: model.captures.count, symbol: "tray.full")
                         }
+                        .accessibilityLabel("Captures (\(model.captures.count))")
                         manualProgressMark
                     }
                 }
@@ -1076,11 +1117,19 @@ struct ContentView: View {
                 Spacer(minLength: 0)
                 if scanFeedback, let current = documents.current, !current.pages.isEmpty {
                     Button { finishDocument() } label: {
-                        // One line always: it shrinks at large text sizes
-                        // rather than wrapping ("Don" / "e").
-                        Text("Done")
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+                        if typeSize.isAccessibilitySize {
+                            // The word does not fit beside the shutter at
+                            // these sizes: it was cut to "…". A tick says it.
+                            Image(systemName: "checkmark")
+                                .font(.body.weight(.bold))
+                                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                        } else {
+                            // One line always: it shrinks a little at large
+                            // text sizes rather than wrapping ("Don" / "e").
+                            Text("Done")
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
                     }
                         .buttonStyle(.borderedProminent)
                         .layoutPriority(1)
@@ -1099,6 +1148,29 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
+    }
+}
+
+/// A settings row: its words with the button beside them, or under them
+/// when the two do not fit on one line (large text). Neither is shrunk or cut.
+private struct WordsAndButton<Words: View, Trailing: View>: View {
+    @ViewBuilder let words: Words
+    @ViewBuilder let button: Trailing
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                words
+                Spacer()
+                button
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                words
+                    .fixedSize(horizontal: false, vertical: true)
+                button
+            }
+        }
+        .buttonStyle(.borderless)
     }
 }
 
