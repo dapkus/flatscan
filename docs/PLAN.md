@@ -311,7 +311,15 @@ beyond that only the owner's phone checks it. The plan:
   4 s, five sharp photos); whether to reset it at the tap or narrow it is the
   owner's call. Flat pages end "good" at 0.8 s with one photo, by the rule as
   written; more photos would need the clock photo before the end. Why 100250
-  needed a press waits on a capture with `scan.trace`.
+  needed a press waits on a capture with `scan.trace` (likely the same
+  disarm as 114626). Vision's outline flipping between a whole spread and
+  one page still flips the scan's page cue (114130); the 4 mm flat/bent line
+  has no margin (114248).
+- Version 0.5 (question (g)): "Start by itself" re-arms after a page turned
+  under the phone, forgives short outline breaks, starts after 3 s still
+  with a page outlined, and says "Tap to scan" while it cannot start; crossed
+  outlines are dropped; `scan.wait` records each wait. Check on the phone
+  (a book, page after page, "Start by itself" on) and read `scan.wait`.
 
 ## Open problems
 

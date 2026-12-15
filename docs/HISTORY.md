@@ -1313,4 +1313,69 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   nothing before the tap, no outline, light or focus per frame. Each scan now
   writes what the rules were fed, frame by frame, with the last three seconds
   before it (docs/CAPTURE_FORMAT.md); `ScanTrace.reading` turns a row back
-  into a reading. Recorded only: no version bump, nothing the person sees.
+  into a reading. Recorded only, nothing the person sees.
+- **(d) 114130 (build 76): "Move closer" and "Now move a little to the
+  side" three times.** The page check flips because Vision's outline flips:
+  some frames it outlines the whole spread, others one page of it (the last
+  outline covered 27 % of the view, half its width). At 33 cm a spread gets
+  8.8 photo pixels to the millimeter, under the 10 asked for, so a one-page
+  outline (narrower than 80 % of the view) says "Move closer" for the
+  first 1.5 s, and after that one under 30 % of the view does. The spread is
+  bent (4.1 to 4.9 mm from one plane), so with the page met the next thing
+  asked is the side. The page cue outranks the side, so each flip of the
+  outline flips the words. The app already holds each shown cue 0.7 s, so on
+  screen it was "Move closer", the side from 0.8 s, "Move closer" again from
+  1.7 s, then "Hold still". Replayed in ScanReplayTests. Not changed in the
+  scan: holding every cue longer would slow the true ones too; a steadier
+  outline (below) is the cause to fix.
+- **(e) 114211 (held out; its scan log only).** A spread small in the frame
+  at 37 cm (8.0 pixels to the millimeter), bent (19 mm from one plane), the
+  phone moving most of the time (1.9 s of the 4 s, 25 cm of path): "Too
+  fast" four times, "Move closer" for the first 1.5 s (the pixel floor), the
+  side, then "Point at the page" as the outline was lost near the end; the
+  time limit with the page check unmet on the photos. The phone's motion,
+  not a rule, decided it.
+- **(f) 114248: "Hold still" and the side four times.** The plane residual
+  (the median of the last 15 frames) hovered at 3.9 to 4.1 mm, on the 4 mm
+  line between flat and bent, so "bent" (and with it the second view) came
+  and went frame by frame; it ended "good" at 0.95 s on a frame where it read
+  3.96. Not changed: a margin either side of 4 mm is a choice of its own.
+- **(g) A spread that never started by itself (114626, held out; from the
+  screen recording and its log numbers only).** For about 50 s the screen
+  said "Hold still to scan" with breaks to "Move back to show the whole
+  page", "Move closer", "Show the whole page" and "Focusing…", and the
+  outline jumped between the whole spread, one page and a crossed shape; the
+  person pressed at last, and every check passed at once. What "Start by
+  itself" waits on: the page outlined, the page check, still, depth (which
+  needs normal tracking and 60 % valid depth), not still coming closer, and
+  armed. The last is the one the screen never showed: after a scan it stays
+  off until the page has been out of view for a whole second, and a book
+  whose page is turned under the phone never leaves the view. 114626 came a
+  minute after 114521 on the same book, and 114248, started by hand, came
+  after 114211 in the same way. The flickering outline was a second gate:
+  any one reading without the page check met started the 0.6 s hold over.
+  The crossed shape is Vision's: its four corners now and then come out of
+  order (two sides crossing) or run together, and they were drawn and
+  believed (the shoelace area of a crossed shape is wrong, so "Move
+  closer"). Changed, version 0.5:
+  - After a scan, "Start by itself" re-arms also when the depth in the middle
+    of the view moves 2 cm for 0.2 s (a hand, a page being turned), and at
+    the latest after 10 s.
+  - "Hold still to scan" only while a start by itself can come; while
+    disarmed, or with depth unmet, it says "Tap to scan".
+  - A break in the page check shorter than 0.4 s, with the phone still, no
+    longer starts the hold over; and with the phone still and a page outlined
+    for 3 s, the scan starts on the next reading with the page check met.
+  - `PageQuad.isUsable` (FlattenKit): four corners that cross, run together,
+    fold onto a side or bend inward are no page; the page finder drops them
+    (the last outline stands until it lapses), and never smooths two outlines
+    into one.
+  - `scan.wait` records the wait before each scan: how long from the page
+    first outlined, and how long each condition was unmet
+    (docs/CAPTURE_FORMAT.md), so the next stall can be read from the log.
+- **(h) No page, and "Move closer".** On a tiled floor the cue said "Move
+  closer" for 8 s: with Vision seeing no page, the depth's distance cues
+  still spoke (the floor was beyond 55 cm). Before a scan, with Vision
+  looking and no page found, it now says "Point at the page" (or "Show the
+  whole page" when something flat fills the view at a sane distance); the
+  distance cues wait for a page.

@@ -67,6 +67,22 @@ public struct ScanRuleTuning: Equatable, Sendable {
     public var outlineCloserBeyondMeters: Float = 0.30
     public var sheetPlaneResidualMM: Float = 12
     public var autoStartSeconds: Double = 0.6
+    /// "Start by itself": a break in the page check shorter than this, with
+    /// the phone still, does not start the hold over (Vision's outline can
+    /// flicker between the whole page, part of it and nothing).
+    public var autoStartGraceSeconds: Double = 0.4
+    /// "Start by itself": with the phone still and the page outlined this
+    /// long, start even if the page check never held for autoStartSeconds,
+    /// so long as it was met within autoStartRecentSeconds.
+    public var autoStartFallbackSeconds: Double = 3.0
+    public var autoStartRecentSeconds: Double = 1.0
+    /// After a scan, "Start by itself" waits for a new page: the page out of
+    /// view for a second, or the depth in the middle of the view changed by
+    /// this much (a hand, a page being turned) for rearmDisturbSeconds, or,
+    /// at the latest, rearmAfterSeconds.
+    public var rearmDepthChangeMeters: Float = 0.02
+    public var rearmDisturbSeconds: Double = 0.2
+    public var rearmAfterSeconds: Double = 10
     public var settleWindowSeconds: Double = 0.5
     public var settleFallMeters: Float = 0.008
     public var cueFlipSeconds: Double = 0.4
@@ -355,10 +371,12 @@ public enum ScanRules {
             }
             return (true, nil)
         }
-        if reading.outline != nil, scanSeconds == nil, depthMet {
+        if reading.outline != nil, scanSeconds == nil {
             // Vision is looking and sees no sheet, yet something flat fills
             // the view: an empty table, or a page too close to show its edges.
-            return (false, "Show the whole page")
+            // Otherwise no distance cue: closer or farther means nothing until
+            // there is a page.
+            return (false, depthMet ? "Show the whole page" : "Point at the page")
         }
         return (depthMet, cue)
     }
@@ -448,11 +466,24 @@ public enum ScanRules {
 public struct ScanIdle {
     public let tuning: ScanRuleTuning
     public private(set) var autoStartEnabled = false
-    /// False from the end of a scan until the page has been out of view for a
-    /// second, so that one page is not scanned over and over.
+    /// False from the end of a scan until a new page may be in view (see
+    /// `considerRearm`), so that one page is not scanned over and over.
     public private(set) var autoArmed = true
+    /// Since when the page check has held, breaks shorter than
+    /// autoStartGraceSeconds forgiven.
     private var idleSteadySince: TimeInterval?
+    /// The last reading with the page check met and the phone still.
+    private var lastReadyAt: TimeInterval?
+    /// Since when the phone has been still with the page outlined (breaks
+    /// in the outline shorter than autoStartGraceSeconds forgiven).
+    private var patientSince: TimeInterval?
+    private var lastOutlinedAt: TimeInterval?
     private var pageLostSince: TimeInterval?
+    /// After a scan: when it ended (the first reading after), the depth then,
+    /// and since when the depth has stood apart from it.
+    private var disarmedAt: TimeInterval?
+    private var disarmedMeters: Float?
+    private var disturbedSince: TimeInterval?
     /// Since when "Move closer" has stood for the page's size in pixels.
     private var coarseSince: TimeInterval?
     /// The page's distance over the last moment, so "Start by itself" waits
@@ -462,6 +493,10 @@ public struct ScanIdle {
     private var cueHold: OppositeCueHold
     /// The last few seconds of readings, for the next scan's trace.
     public private(set) var recent = ScanTrace.Recorder(limit: ScanTrace.idleRows)
+    /// The wait before the next scan, for its record (`scan.wait`).
+    public private(set) var wait = ScanWait()
+    private var lastWaitTime: TimeInterval?
+    private var waitFrozen = false
 
     public init(tuning: ScanRuleTuning) {
         self.tuning = tuning
@@ -473,22 +508,32 @@ public struct ScanIdle {
     public mutating func setAutoStart(_ value: Bool) {
         autoStartEnabled = value
         autoArmed = true
-        idleSteadySince = nil
+        resetHold()
         pageLostSince = nil
+        disarmedAt = nil
     }
 
     /// The receiver of the start could not start a scan.
     public mutating func rearm() {
         autoArmed = true
-        idleSteadySince = nil
+        resetHold()
+        disarmedAt = nil
+        waitFrozen = false
+        wait.started = nil
     }
 
     /// A scan ended. The same page is not scanned again by itself.
     public mutating func scanEnded() {
         autoArmed = false
-        idleSteadySince = nil
+        resetHold()
         pageLostSince = nil
+        disarmedAt = nil
+        disarmedMeters = nil
+        disturbedSince = nil
         recent.removeAll()
+        wait = ScanWait()
+        lastWaitTime = nil
+        waitFrozen = false
     }
 
     /// A scan is running: what was held for the live reading starts afresh.
@@ -496,6 +541,13 @@ public struct ScanIdle {
         coarseSince = nil
         approachWatch.reset()
         cueHold.reset()
+    }
+
+    private mutating func resetHold() {
+        idleSteadySince = nil
+        lastReadyAt = nil
+        patientSince = nil
+        lastOutlinedAt = nil
     }
 
     /// One reading between scans. `pageSeen`: Vision sees the page's outline.
@@ -518,52 +570,177 @@ public struct ScanIdle {
             coarseSince = nil
             reading.resolutionCueSeconds = 0
         }
-        var screen = ScanRules.idleScreen(reading, autoStart: autoStartEnabled, tuning: tuning)
-        screen.cue = cueHold.update(screen.cue, time: time)
         approachWatch.add(time: time, meters: reading.depth?.medianMeters)
+        considerRearm(reading, pageSeen: pageSeen, at: time)
+        // "to scan" promises a start by itself: said only while one can come.
+        var screen = ScanRules.idleScreen(reading, autoStart: autoStartEnabled, tuning: tuning)
+        if autoStartEnabled, screen.cue == "Hold still to scan",
+           !autoArmed || !screen.met.contains(.depth) {
+            screen.cue = "Tap to scan"
+        }
+        screen.cue = cueHold.update(screen.cue, time: time)
         let start = considerAutoStart(screen, pageSeen: pageSeen, approaching: approachWatch.approaching,
                                       at: time)
-        recent.add(reading, cue: screen.cue, armed: autoStartEnabled ? autoArmed || start : nil)
-        return (screen, start)
+        noteWait(screen, pageSeen: pageSeen, at: time, started: start)
+        recent.add(reading, cue: screen.cue, armed: autoStartEnabled ? autoArmed || start != nil : nil)
+        return (screen, start != nil)
     }
 
-    /// Starts a scan by itself when that is on and Vision has seen the page,
-    /// whole and still, for long enough, and the phone is no longer coming
-    /// closer (`approaching`: see ApproachWatch).
-    private mutating func considerAutoStart(_ snapshot: ScanScreen, pageSeen: Bool, approaching: Bool,
-                                            at time: TimeInterval) -> Bool {
-        guard autoStartEnabled else {
-            idleSteadySince = nil
-            return false
-        }
+    /// After a scan, "Start by itself" waits for another page: the page out
+    /// of view for a second, or the middle of the view nearer or farther by
+    /// rearmDepthChangeMeters for a moment (a hand turning the page), or at
+    /// the latest rearmAfterSeconds.
+    private mutating func considerRearm(_ reading: FrameReading, pageSeen: Bool, at time: TimeInterval) {
+        guard autoStartEnabled, !autoArmed else { return }
         if !pageSeen {
-            idleSteadySince = nil
             // Gone for a second: the next page may start by itself.
             if let lost = pageLostSince, time >= lost {
                 if time - lost >= 1.0 { autoArmed = true }
             } else {
                 pageLostSince = time
             }
-            return false
+        } else {
+            pageLostSince = nil
         }
-        pageLostSince = nil
-        let ready: Set<ScanCheck> = [.page, .steady, .depth]
-        guard autoArmed, snapshot.met.isSuperset(of: ready) else {
+        guard let since = disarmedAt, time >= since else {
+            disarmedAt = time
+            disarmedMeters = reading.depth?.medianMeters
+            return
+        }
+        let meters = reading.depth?.medianMeters
+        if disarmedMeters == nil { disarmedMeters = meters }
+        let moved: Bool
+        if let meters, let before = disarmedMeters {
+            moved = abs(meters - before) >= tuning.rearmDepthChangeMeters
+        } else {
+            moved = false
+        }
+        if moved {
+            if let from = disturbedSince, time >= from {
+                if time - from >= tuning.rearmDisturbSeconds { autoArmed = true }
+            } else {
+                disturbedSince = time
+            }
+        } else {
+            disturbedSince = nil
+        }
+        if time - since >= tuning.rearmAfterSeconds { autoArmed = true }
+        if autoArmed {
+            resetHold()
+            disarmedAt = nil
+            disturbedSince = nil
+        }
+    }
+
+    /// Starts a scan by itself when that is on and Vision has seen the page,
+    /// whole and still, for long enough, and the phone is no longer coming
+    /// closer (`approaching`: see ApproachWatch). Short breaks in the page
+    /// check (an outline flickering between candidates) do not start the
+    /// hold over; and with the phone held still and the page outlined for
+    /// autoStartFallbackSeconds, a page check met within the last moment is
+    /// enough. Returns how it started, or nil.
+    private mutating func considerAutoStart(_ snapshot: ScanScreen, pageSeen: Bool, approaching: Bool,
+                                            at time: TimeInterval) -> String? {
+        guard autoStartEnabled, autoArmed else {
+            resetHold()
+            return nil
+        }
+        let steady = snapshot.met.contains(.steady)
+        let ready = pageSeen && snapshot.met.isSuperset(of: [.page, .steady, .depth])
+        if lastReadyAt.map({ time < $0 }) == true || lastOutlinedAt.map({ time < $0 }) == true {
+            resetHold()
+        }
+        // The hold: broken by the phone moving, or by the page check failing
+        // for longer than the grace.
+        if ready {
+            if idleSteadySince == nil { idleSteadySince = time }
+            lastReadyAt = time
+        } else if !steady || lastReadyAt.map({ time - $0 > tuning.autoStartGraceSeconds }) ?? true {
             idleSteadySince = nil
-            return false
         }
-        guard let since = idleSteadySince, time >= since else {
-            idleSteadySince = time
-            return false
+        // The patient clock: the phone still and the page outlined.
+        if steady && pageSeen {
+            if patientSince == nil { patientSince = time }
+            lastOutlinedAt = time
+        } else if !steady || lastOutlinedAt.map({ time - $0 > tuning.autoStartGraceSeconds }) ?? true {
+            patientSince = nil
         }
         // Still coming closer: not yet. The hold is not restarted, so the scan
         // starts as soon as the distance settles (within settleWindowSeconds).
-        if time - since >= tuning.autoStartSeconds, !approaching {
+        guard ready, !approaching else { return nil }
+        if let since = idleSteadySince, time - since >= tuning.autoStartSeconds {
             autoArmed = false
-            idleSteadySince = nil
-            return true
+            resetHold()
+            return "auto"
         }
-        return false
+        if let since = patientSince, time - since >= tuning.autoStartFallbackSeconds {
+            autoArmed = false
+            resetHold()
+            return "fallback"
+        }
+        return nil
+    }
+
+    /// Adds this reading to the record of the wait: from when the page was
+    /// first outlined after the last scan, the time each start condition was
+    /// unmet, until a scan starts.
+    private mutating func noteWait(_ screen: ScanScreen, pageSeen: Bool, at time: TimeInterval, started: String?) {
+        guard !waitFrozen else { return }
+        if wait.firstSeen == nil {
+            guard pageSeen else { return }
+            wait.firstSeen = time
+            lastWaitTime = time
+        }
+        let step = lastWaitTime.map { time > $0 ? min(time - $0, 0.5) : 0 } ?? 0
+        lastWaitTime = time
+        wait.seconds = max(0, time - (wait.firstSeen ?? time))
+        var unmet: [String] = []
+        if !pageSeen { unmet.append("outline") }
+        for check in [ScanCheck.page, .steady, .depth] where !screen.met.contains(check) {
+            unmet.append(check.rawValue)
+        }
+        if autoStartEnabled, !autoArmed, started == nil { unmet.append("armed") }
+        if autoStartEnabled, approachWatch.approaching { unmet.append("approaching") }
+        for name in unmet {
+            wait.unmetSeconds[name, default: 0] += step
+        }
+        if !unmet.isEmpty, unmet != wait.lastUnmet {
+            wait.breaks += 1
+        }
+        wait.lastUnmet = unmet
+        wait.autoStartOn = autoStartEnabled
+        if let started {
+            wait.started = started
+            waitFrozen = true
+        }
+    }
+}
+
+/// The wait before a scan, from the readings between scans: recorded in
+/// capture.json (`scan.wait`) so a slow start can be read afterwards.
+public struct ScanWait: Codable, Equatable, Sendable {
+    /// Seconds from the page first outlined (after the last scan) to the
+    /// start, or to the tap.
+    public var seconds: Double = 0
+    /// For each start condition, the seconds of the wait it was unmet:
+    /// "outline" (Vision saw no page), "page", "steady", "depth" (the
+    /// checks), "armed" (a scan just ended; waiting for another page),
+    /// "approaching" (the phone still coming closer).
+    public var unmetSeconds: [String: Double] = [:]
+    /// How many times the set of unmet conditions changed to a new non-empty
+    /// set: a rough count of the hold being broken.
+    public var breaks = 0
+    /// "auto" (held long enough), "fallback" (held still with the page
+    /// outlined long enough), or nil: started by a tap.
+    public var started: String?
+    public var autoStartOn = false
+    var firstSeen: TimeInterval?
+    var lastUnmet: [String] = []
+
+    public init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case seconds, unmetSeconds, breaks, started, autoStartOn
     }
 }
 
@@ -636,6 +813,7 @@ public final class ScanRun {
     private var trace = ScanTrace.Recorder(limit: ScanTrace.maxRows)
     private var idleTrace = ScanTrace.Recorder(limit: ScanTrace.idleRows)
     private var autoStartOn = false
+    private var wait: ScanWait?
     private var stillRows: [Int] = []
 
     public init(options: ScanOptions, tuning: ScanRuleTuning) {
@@ -660,9 +838,11 @@ public final class ScanRun {
 
     /// The readings taken before the scan began (ScanIdle.recent), and whether
     /// "Start by itself" was on, for the trace.
-    public func setIdleTrace(_ recent: ScanTrace.Recorder, autoStartOn: Bool) {
+    public func setIdleTrace(_ recent: ScanTrace.Recorder, autoStartOn: Bool, wait: ScanWait? = nil) {
         idleTrace = recent
         self.autoStartOn = autoStartOn
+        // Only a wait that began: with no page outlined before, there is none.
+        self.wait = wait?.firstSeen == nil ? nil : wait
     }
 
     // MARK: Per frame
@@ -1107,6 +1287,7 @@ public final class ScanRun {
             summary.trace = ScanTrace(start: startTime, idle: idleTrace, scan: trace, stillRows: stillRows,
                                       autoStartOn: autoStartOn ? true : nil)
         }
+        summary.wait = wait
         return summary
     }
 }
@@ -1153,6 +1334,8 @@ public struct ScanSummary {
     public var pageLongPixels: Double?
     public var pageShortPixels: Double?
     public var trace: ScanTrace?
+    /// The wait before the scan (ScanIdle.wait), when the recorder gave it.
+    public var wait: ScanWait?
 
     init(durationSeconds: Double, endedBy: String, checks: [Check], missing: [String], cues: [ScanCue],
          bestStillIndex: Int?, planeResidualMM: Double?, nonFlat: Bool?) {

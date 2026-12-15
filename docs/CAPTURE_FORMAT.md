@@ -215,7 +215,19 @@ The app also writes these. Readers may use them but must not need them.
   `text`); `rows` every frame of the scan (at most 1,200); `stillRows`, for
   each photo in the order the rules heard of it, the row of the last frame
   before; `autoStartOn` true when "Start by itself" was on. Values are rounded
-  (distance to 0.1 mm, shares to 0.001). About 30 KB for a 4 s scan.
+  (distance to 0.1 mm, shares to 0.001). About 30 KB for a 4 s scan. The
+  `armed` column: 0 while waiting, after the last scan, for another page (out
+  of view for a second, the depth moved by 2 cm, or 10 s; from version 0.5).
+- `scan.wait` (ARKit, from version 0.5): the wait before the scan, from the
+  page first outlined (after the last scan) to the start or the tap.
+  `seconds` is that time; `unmetSeconds` the seconds of it each start
+  condition was unmet: `outline` (Vision saw no page), `page`, `steady`,
+  `depth` (the checks), `armed` (a scan had just ended; waiting for another
+  page), `approaching` (the phone still coming closer); `breaks` how many
+  times a new set of conditions went unmet; `started` "auto" (the page check
+  held 0.6 s, short breaks forgiven), "fallback" (the phone still with a page
+  outlined for 3 s) or absent (a tap); `autoStartOn`. Absent when no page was
+  outlined before the scan.
 - Top level: `bestStillIndex`, the sharpest photo (`scan.bestStillIndex`),
   written when the scan ended itself. The app flattens from it; without it, from the
   first photo.

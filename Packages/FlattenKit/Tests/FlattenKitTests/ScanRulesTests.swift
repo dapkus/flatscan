@@ -88,7 +88,7 @@ final class ScanRulesTests: XCTestCase {
         var latched = false
         let stays = idleRun(&idle, count: 50, meters: { _ in 0.27 }, latched: &latched)
         XCTAssertNil(stays.start, "disarmed while the page stays in view")
-        XCTAssertEqual(stays.cues, ["Hold still to scan"], "the cue still promises a start")
+        XCTAssertEqual(stays.cues, ["Tap to scan"], "no start is promised (question (g))")
 
         // Out of view for 0.5 s: not enough.
         let brief = idleRun(&idle, from: 5, count: 30, meters: { _ in 0.27 },
@@ -102,20 +102,184 @@ final class ScanRulesTests: XCTestCase {
         XCTAssertTrue(start >= 8 + 1.1 + 0.6 - 1e-6 && start <= 8 + 1.1 + 0.7 + 1e-6, "\(start)")
     }
 
-    /// Question (a), 100333's shape: Vision outlined the page on 65 % of the scan's
-    /// frames. "Start by itself" needs the outline on every reading for 0.6 s; one
-    /// miss in every three readings means it never fires.
-    func testFlickeringOutlineNeverStarts() {
+    /// Question (g): a book's page turned under a phone held over it. The spread
+    /// never leaves the view, so before this the next page never started by itself
+    /// and the screen said "Hold still to scan" until the person pressed. Now the
+    /// hand and the turning page, which change the depth in the middle of the view
+    /// by centimetres, re-arm it; and failing that, ten seconds do.
+    func testPageTurnedUnderThePhoneStartsByItself() {
+        var idle = ScanIdle(tuning: tuning)
+        idle.setAutoStart(true)
+        idle.scanEnded()
+        var latched = false
+        // Held over the scanned spread 2 s, the page turned (the middle of the view
+        // 3 cm nearer for half a second), then held over the next spread.
+        let out = idleRun(&idle, count: 60, meters: { i in (20..<25).contains(i) ? 0.30 : 0.33 },
+                          latched: &latched)
+        XCTAssertEqual(out.start ?? -1, 2.5 + 0.6, accuracy: 0.11)
+        XCTAssertEqual(out.cues.first, "Tap to scan")
+        XCTAssertEqual(out.cues.last, "Hold still to scan")
+        XCTAssertEqual(idle.wait.started, "auto")
+        XCTAssertGreaterThan(idle.wait.unmetSeconds["armed"] ?? 0, 2)
+
+        // A wobble of a few millimetres is not a page turned; ten seconds are enough.
+        var still = ScanIdle(tuning: tuning)
+        still.setAutoStart(true)
+        still.scanEnded()
+        let held = idleRun(&still, count: 130, meters: { i in 0.33 + Float(i % 3) * 0.003 }, latched: &latched)
+        XCTAssertEqual(held.start ?? -1, 10 + 0.6, accuracy: 0.11)
+    }
+
+    /// Question (a), 100333's shape, and (g): the outline flickering between the
+    /// whole page, part of it (too small: "Move closer") and nothing (a crossed
+    /// quad, dropped). A break of a reading or two, with the phone still, no longer
+    /// starts the hold over; before, a miss in every three readings meant it never
+    /// fired.
+    func testFlickeringOutlineStillStarts() {
         var idle = ScanIdle(tuning: tuning)
         idle.setAutoStart(true)
         var latched = false
         let out = idleRun(&idle, count: 50, meters: { _ in 0.28 }, outline: { $0 % 3 != 2 }, latched: &latched)
-        XCTAssertNil(out.start)
-        // Missing one reading in eight is enough to allow it.
-        var idle2 = ScanIdle(tuning: tuning)
-        idle2.setAutoStart(true)
-        XCTAssertNotNil(idleRun(&idle2, count: 50, meters: { _ in 0.28 }, outline: { $0 % 8 != 7 },
-                                latched: &latched).start)
+        XCTAssertEqual(out.start ?? -1, 0.6, accuracy: 0.11)
+
+        // Whole, whole, part (a page of the spread), nothing, over and over.
+        var flick = ScanIdle(tuning: tuning)
+        flick.setAutoStart(true)
+        var start: Double?
+        for i in 0..<100 {
+            let t = Double(i) * 0.1
+            var r = reading(t, meters: 0.34, latched: &latched)
+            switch i % 4 {
+            case 2: r.outline = OutlineReading(found: true, areaShare: 0.2, touchesEdge: false, extentShare: 0.5)
+            case 3: r.outline = OutlineReading(found: false, areaShare: 0, touchesEdge: false)
+            default: r.outline = OutlineReading(found: true, areaShare: 0.6, touchesEdge: false, extentShare: 0.95)
+            }
+            if flick.update(r, pageSeen: r.outline?.found == true).start { start = t; break }
+        }
+        // Held from 0; the first whole-page reading from 0.6 on.
+        XCTAssertEqual(start ?? -1, 0.8, accuracy: 1e-6)
+    }
+
+    /// Question (g), bounded: an outline that holds the whole page only a moment at
+    /// a time (0.3 s whole, 0.6 s one page of the spread) never holds 0.6 s
+    /// unbroken. With the phone still and a page outlined throughout, the scan
+    /// starts after three seconds anyway, on a reading with the page check met;
+    /// and the wait is recorded.
+    func testLongFlickerStartsAfterThreeSecondsStill() {
+        var idle = ScanIdle(tuning: tuning)
+        idle.setAutoStart(true)
+        var latched = false
+        var start: Double?
+        var cues: [String] = []
+        for i in 0..<100 {
+            let t = Double(i) * 0.1
+            var r = reading(t, meters: 0.34, latched: &latched)
+            r.outline = i % 9 < 3
+                ? OutlineReading(found: true, areaShare: 0.6, touchesEdge: false, extentShare: 0.95)
+                : OutlineReading(found: true, areaShare: 0.2, touchesEdge: false, extentShare: 0.5)
+            let out = idle.update(r, pageSeen: true)
+            if let cue = out.screen.cue, cues.last != cue { cues.append(cue) }
+            if out.start { start = t; break }
+        }
+        XCTAssertEqual(start ?? -1, 3.6, accuracy: 1e-6, "the first whole-page reading after 3 s")
+        XCTAssertEqual(cues.first, "Hold still to scan")
+        XCTAssertTrue(cues.contains("Move closer"))
+        XCTAssertEqual(idle.wait.started, "fallback")
+        XCTAssertEqual(idle.wait.seconds, 3.6, accuracy: 1e-6)
+        XCTAssertEqual(idle.wait.unmetSeconds["page"] ?? 0, 2.4, accuracy: 0.11)
+        XCTAssertNil(idle.wait.unmetSeconds["steady"])
+
+        // The phone moving now and then resets the three seconds.
+        var moving = ScanIdle(tuning: tuning)
+        moving.setAutoStart(true)
+        for i in 0..<100 {
+            let t = Double(i) * 0.1
+            var r = reading(t, meters: 0.34, latched: &latched, degPerS: i % 20 == 19 ? 30 : 0.8)
+            r.outline = i % 9 < 3
+                ? OutlineReading(found: true, areaShare: 0.6, touchesEdge: false, extentShare: 0.95)
+                : OutlineReading(found: true, areaShare: 0.2, touchesEdge: false, extentShare: 0.5)
+            XCTAssertFalse(moving.update(r, pageSeen: true).start, "\(t)")
+        }
+    }
+
+    /// Question (g): "Hold still to scan" only while a start can come. With depth
+    /// unmet (tracking limited), nothing starts, so the cue asks for a tap.
+    func testHoldStillToScanOnlyWhenAStartCanCome() {
+        var idle = ScanIdle(tuning: tuning)
+        idle.setAutoStart(true)
+        var latched = false
+        var cues: Set<String> = []
+        for i in 0..<30 {
+            var r = reading(Double(i) * 0.1, meters: 0.3, latched: &latched)
+            r.trackingNormal = false
+            let out = idle.update(r, pageSeen: true)
+            XCTAssertFalse(out.start)
+            cues.insert(out.screen.cue ?? "")
+        }
+        XCTAssertEqual(cues, ["Tap to scan"])
+        XCTAssertEqual(idle.wait.unmetSeconds["depth"] ?? 0, 2.9, accuracy: 1e-6)
+    }
+
+    /// Question (h): no page found (a tiled floor at 70 cm): "Point at the page",
+    /// not "Move closer". A distance cue only once Vision has outlined a page.
+    func testNoPageNoDistanceCue() {
+        var idle = ScanIdle(tuning: tuning)
+        idle.setAutoStart(true)
+        var latched = false
+        let far = idleRun(&idle, count: 30, meters: { _ in 0.7 }, outline: { _ in false }, latched: &latched)
+        XCTAssertEqual(far.cues, ["Point at the page"])
+        var near = ScanIdle(tuning: tuning)
+        latched = false
+        let close = idleRun(&near, count: 10, meters: { _ in 0.2 }, outline: { _ in false }, latched: &latched)
+        XCTAssertEqual(close.cues, ["Point at the page"])
+        // A flat surface at a sane distance still says to show the whole page.
+        var flat = ScanIdle(tuning: tuning)
+        latched = false
+        XCTAssertEqual(idleRun(&flat, count: 10, meters: { _ in 0.35 }, outline: { _ in false },
+                               latched: &latched).cues, ["Show the whole page"])
+        // And with a page outlined, far is "Move closer".
+        var page = ScanIdle(tuning: tuning)
+        latched = false
+        XCTAssertEqual(idleRun(&page, count: 10, meters: { _ in 0.7 }, latched: &latched).cues, ["Move closer"])
+    }
+
+    /// Question (g): Vision's corners for a page, before they are drawn or believed.
+    func testCrossedOrCollapsedQuadIsNoPage() {
+        let page = [CGPoint(x: 0.2, y: 0.1), CGPoint(x: 0.8, y: 0.15), CGPoint(x: 0.85, y: 0.9),
+                    CGPoint(x: 0.15, y: 0.85)]
+        XCTAssertTrue(PageQuad.isUsable(page))
+        XCTAssertTrue(PageQuad.isUsable(page.reversed()), "either way round")
+        // Two corners swapped: the sides cross (a bow tie, drawn with a diagonal).
+        XCTAssertFalse(PageQuad.isUsable([page[0], page[1], page[3], page[2]]))
+        // Two corners run together, or one fallen onto a side.
+        XCTAssertFalse(PageQuad.isUsable([page[0], page[1], page[1], page[3]]))
+        XCTAssertFalse(PageQuad.isUsable([page[0], CGPoint(x: 0.5, y: 0.125), page[1], page[3]]))
+        // Concave (a corner pushed inside).
+        XCTAssertFalse(PageQuad.isUsable([page[0], CGPoint(x: 0.5, y: 0.5), page[2], page[3]]))
+        // Tiny, or not four corners, or not finite.
+        XCTAssertFalse(PageQuad.isUsable(page.map { CGPoint(x: $0.x * 0.05, y: $0.y * 0.05) }))
+        XCTAssertFalse(PageQuad.isUsable(Array(page.prefix(3))))
+        XCTAssertFalse(PageQuad.isUsable([page[0], page[1], page[2], CGPoint(x: CGFloat.nan, y: 0)]))
+        XCTAssertEqual(abs(PageQuad.area(page)), 0.4625, accuracy: 1e-9)
+    }
+
+    /// The wait is handed to the scan and written in its summary; a tap leaves
+    /// `started` empty.
+    func testWaitIsRecordedForATap() {
+        var idle = ScanIdle(tuning: tuning)
+        var latched = false
+        _ = idleRun(&idle, count: 5, meters: { _ in 0.7 }, outline: { _ in false }, latched: &latched)
+        _ = idleRun(&idle, from: 0.5, count: 15, meters: { _ in 0.27 }, latched: &latched)
+        let run = ScanRun(options: ScanOptions(), tuning: tuning)
+        run.setIdleTrace(idle.recent, autoStartOn: idle.autoStartEnabled, wait: idle.wait)
+        _ = run.update(reading(2.0, meters: 0.27, latched: &latched), position: .zero)
+        let wait = run.summary(endedBy: "kept").wait
+        XCTAssertNotNil(wait)
+        XCTAssertNil(wait?.started)
+        XCTAssertEqual(wait?.seconds ?? -1, 1.4, accuracy: 1e-6)
+        XCTAssertEqual(wait?.unmetSeconds, [:])
+        let json = try? JSONEncoder().encode(wait)
+        XCTAssertEqual(json.flatMap { try? JSONDecoder().decode(ScanWait.self, from: $0) }, wait)
     }
 
     /// A phone moving in after "Move closer" (095100's shape) does not start until

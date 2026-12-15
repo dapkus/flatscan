@@ -12,6 +12,7 @@
 
 import CoreGraphics
 import CoreVideo
+import FlattenKit
 import Foundation
 import Vision
 
@@ -91,6 +92,10 @@ final class PageFinder {
                 // Try the plainer detector from now on.
                 self.useRectangles = true
             case .none:
+                self.lastAnswer = timestamp
+            case .quad(let corners) where !PageQuad.isUsable(corners):
+                // Crossed sides or corners run together: no page. Vision has
+                // answered, but the last outline stands until it lapses.
                 self.lastAnswer = timestamp
             case .quad(let corners):
                 self.lastAnswer = timestamp
@@ -184,18 +189,14 @@ final class PageFinder {
                 }
             }
         }
-        // Shoelace formula; the view is the unit square, so this is its share.
-        var twice: CGFloat = 0
-        for index in points.indices {
-            let a = points[index]
-            let b = points[(index + 1) % points.count]
-            twice += a.x * b.y - b.x * a.y
-        }
+        // Smoothing must not make a crossed shape of two good ones.
+        if !PageQuad.isUsable(points) { points = corners }
         let margin = CGFloat(ScanTuning.outlineEdgeMargin)
         let touches = points.contains {
             $0.x < margin || $0.y < margin || $0.x > 1 - margin || $0.y > 1 - margin
         }
-        return PageOutline(corners: points, areaShare: Double(abs(twice) / 2), touchesEdge: touches)
+        // The view is the unit square, so the area is its share.
+        return PageOutline(corners: points, areaShare: Double(abs(PageQuad.area(points))), touchesEdge: touches)
     }
 }
 

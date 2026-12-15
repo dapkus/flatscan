@@ -143,7 +143,9 @@ early. What the screen shows:
   alone.
 - **One instruction**, large, at the top, there before the tap: "Point at the
   page", "Move closer", "Move back a little", "Move back to show the whole
-  page", "Hold still, then tap", "Hold still", "Focusing…", "Too fast — hold
+  page", "Show the whole page", "Hold still to scan" (with "Start by itself"
+  on, and only while a start by itself can come; else "Tap to scan"), "Hold
+  still, then tap", "Hold still", "Focusing…", "Too fast — hold
   still", "Now move a little to the
   side", "More light", "Tilt to lose the glare". One at a time, each held at
   least 0.7 s. VoiceOver speaks each change. For the first three scans a hint
