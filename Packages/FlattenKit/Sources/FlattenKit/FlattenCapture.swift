@@ -105,6 +105,11 @@ public struct FlattenOptions {
     /// Even the light finely and set the white point, last of all (EvenLight.swift).
     /// Off unless `evenLight.enabled`.
     public var evenLight = EvenLightOptions()
+    /// Even the light on crumpled paper, following the paper only through gradual
+    /// changes so that blocks of grey print keep their tone (CreaseShadows.swift).
+    /// Off unless `creaseShadows.enabled`: measured on flattened test pages only, not
+    /// yet on scans in the app.
+    public var creaseShadows = CreaseShadowOptions()
     public var wrinkles = WrinkleOptions()
     /// Fine relief from parallax between the capture's photos (ParallaxRelief.swift). It
     /// needs the other photos handed to `flattenCapture` as `extraStills`. Off by default.
@@ -253,6 +258,8 @@ public struct FlattenSummary: Codable, Equatable {
     /// How the page was captured: the photo's sharpness, glare, and whether the whole
     /// page is in the photo (ScanQuality.swift). Nil in files written before it existed.
     public var capture: CaptureQualityReport? = nil
+    /// What the evening of crease shadows did, when it was switched on (CreaseShadows.swift).
+    public var creaseShadows: CreaseShadowReport? = nil
 
     /// The summary of the same pictures after `RGB8Image.rotatedClockwise()`: widths and
     /// heights change places.
@@ -1252,6 +1259,12 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         if summary.pageFound == false { summary.wrinkles?.likely = false }
     }
     // Last, so that the wrinkle report still reads the light as it fell.
+    if options.creaseShadows.enabled {
+        let report = evenCreaseShadows(&flattened, pixelsPerMeter: layout.pixelsPerMeter,
+                                       ignore: [(255, 255, 255), options.background], options: options.creaseShadows)
+        summary.creaseShadows = report
+        edgeLog.append(report.plainWords)
+    }
     if options.evenLight.enabled {
         let report = evenLight(&flattened, pixelsPerMeter: layout.pixelsPerMeter,
                                ignore: [(255, 255, 255), options.background], options: options.evenLight)
