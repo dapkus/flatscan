@@ -476,7 +476,17 @@ struct ContentView: View {
 
     @ViewBuilder
     private var preview: some View {
+        #if targetEnvironment(simulator)
+        // No camera in the simulator: a plain stand-in, so the screen can be seen.
+        ZStack {
+            Color(white: 0.18)
+            Text("Camera (simulator)")
+                .font(.footnote)
+                .foregroundStyle(.white.opacity(0.6))
+        }
+        #else
         ARPreviewView(session: model.arkit.session, holder: model.previewHolder)
+        #endif
     }
 
     /// The page's edge, drawn on the page. White while the scan is live, green

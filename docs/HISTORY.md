@@ -1104,3 +1104,24 @@ that is not in the code ("true height" below).
   Not tried on a phone; the app does not build on Linux.
 - **Version 0.3.** The hints changed, so `MARKETING_VERSION` went from 0.2
   to 0.3.
+
+## 2026-12-15: the screens in the simulator
+
+- **Why.** "Done" wrapped as "Don" / "e" on a phone at a large text size and
+  nothing caught it. The app has no UI tests, and the owner's Mac cannot run
+  the simulator (old Xcode), so CI does it.
+- **What.** A CI workflow, App screens, runs a UI test target
+  (`App/FlatScanCaptureUITests`) in an iPhone simulator on pull requests that
+  touch `App/`. It tours the scan screen (Scan and Manual), Settings,
+  Documents, a document, a page, its look menu, its text, the Look choices,
+  the Save section and the Save PDF picker, at the default text size and at
+  Accessibility XL, and keeps a screenshot of each as the run's
+  `app-screens` artifact (14 days). It checks that Done, Documents and the
+  Scan/Manual switch exist, can be pressed and are one line high.
+- **How the app runs there.** In the simulator only, no AR session is started
+  and a grey placeholder stands where the camera picture goes. The launch
+  argument `-uiScreens`, read only in Debug simulator builds, writes a
+  made-up two-page document (a drawn white page with grey bars, invented
+  text). Phones are unchanged, so no version bump.
+- **Not required for merging** (`continue-on-error`): a flaky simulator must
+  not stop the train.
