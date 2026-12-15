@@ -244,8 +244,14 @@ The app also writes these. Readers may use them but must not need them.
   `rejectedStills` (taken but not kept: blurred, or too near another; their
   images are not written), `reliefMM` and `coherence` (the depth map's RMS
   height from one plane, and how far its slopes agreed in direction, 0-1).
+  Sweep photos are taken while the phone moves (never only at steady moments;
+  `steadyOnlyStills` does not apply to them), asked for by spacing and kept by
+  sharpness. When the slide ends short (time, no movement, a tap) and the phone
+  has gone at least 6 mm past the farthest kept photo, one closing photo is
+  taken there and kept if sharp, so the far end of the slide is among them.
   Each kept sweep photo carries `sweepOffsetMM`, `[x, y]` from the page photo on
-  the page's plane in the same coordinates; sweep photos are not shown to the
+  the page's plane in the same coordinates, and `sweepDistanceMM`, its distance
+  from the page photo; sweep photos are not shown to the
   scan's judge, so `bestStillIndex` stays a photo of the scan itself. During a
   sweep depth frames are kept at about ten a second. The flattener does not use
   any of this yet. Old captures lack it.

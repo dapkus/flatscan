@@ -21,6 +21,8 @@ struct SweepCue: Equatable {
     var viewRadians: Double
     /// The thin bar, 0...1.
     var progress: Double
+    /// The one line to show.
+    var text: String = SweepGuide.cueText
     /// Where to draw the arrow: the page's middle in the view, 0...1 each way, if seen.
     var center: CGPoint?
 }
@@ -39,6 +41,9 @@ struct SweepDepthSample {
 enum SweepGuide {
     /// The one line shown while the phone is to slide.
     static let cueText = "Slide slowly this way"
+    /// Said instead once the slide has gone on a moment and its photos are still
+    /// almost in one place.
+    static let furtherText = "Slide a little further"
 
     /// Scan mode: whether a rescan of this page asks for the sweep. `sheetVerdict`
     /// is the page's recorded sheetCondition verdict, if any.
@@ -85,6 +90,8 @@ final class SweepRun {
     private(set) var seconds: Double = 0
     private(set) var movedMM: Double = 0
     private(set) var endedBy: String?
+    /// The photo in flight is the closing one, asked for as the slide ended.
+    var closing = false
 
     /// `anchorTransform`: the page photo's pose. `cameraTransform`: the camera now
     /// (ARKit's). `depth`: the scan's latest depth map. `imageCorners`: the page's
@@ -149,7 +156,7 @@ final class SweepRun {
     /// One video frame. Returns why to end now, if so; whether to ask for a photo;
     /// and the bar's progress.
     func update(time: TimeInterval, transform: simd_float4x4, trackingNormal: Bool,
-                endRequested: Bool) -> (end: String?, wantStill: Bool, progress: Double) {
+                endRequested: Bool) -> (end: String?, wantStill: Bool, progress: Double, text: String) {
         seconds = max(0, time - startTime)
         let live = position(transform)
         if trackingNormal {
@@ -175,16 +182,27 @@ final class SweepRun {
         }
         let want = end == nil && trackingNormal && picker.wantsStill(at: live)
             && (lastRequest < 0 || time - lastRequest >= 0.12)
-        return (end, want, progress)
+        // Photos almost in one place a moment in: ask for more slide, plainly.
+        let short = seconds >= tuning.furtherAfterSeconds && picker.baselineMM < tuning.shortBaselineMM
+        return (end, want, progress, short ? SweepGuide.furtherText : SweepGuide.cueText)
     }
 
     /// A photo taken during the sweep arrived. True when it is kept.
-    /// `offsetMM`: where it was taken, `[x, y]` on the page's plane from the page photo.
-    func offer(transform: simd_float4x4, sharp: Bool) -> (kept: Bool, offsetMM: [Double]) {
+    /// `offsetMM`: where it was taken, `[x, y]` on the page's plane from the page
+    /// photo; `distanceMM`: how far that is. The closing photo is kept by the far-end
+    /// rule, any other by the spacing rule.
+    func offer(transform: simd_float4x4, sharp: Bool) -> (kept: Bool, offsetMM: [Double], distanceMM: Double) {
         let p = position(transform)
-        let kept = picker.offer(p, sharp: sharp)
+        let kept = closing ? picker.offerFarEnd(p, sharp: sharp) : picker.offer(p, sharp: sharp)
+        closing = false
         if !kept { rejected += 1 }
-        return (kept, [p.x, p.y])
+        return (kept, [p.x, p.y], picker.fromAnchorMM(p))
+    }
+
+    /// The slide is ending with the phone here: whether a closing photo would add
+    /// its far end.
+    func wantsClosingStill(_ transform: simd_float4x4) -> Bool {
+        picker.wantsFarEnd(at: position(transform))
     }
 
     func kept(index: Int) {

@@ -203,6 +203,8 @@ struct StillRecord: Codable {
     /// ARKit, a photo of a guided sweep: where the camera was, on the page's plane,
     /// from the page photo, mm: `[x, y]` along the page's long and short sides.
     var sweepOffsetMM: [Double]?
+    /// The same as a distance, mm: how far from the page photo this one was taken.
+    var sweepDistanceMM: Double?
 
     init(index: Int,
          timestamp: Double,
@@ -253,6 +255,7 @@ struct StillRecord: Codable {
         try c.encodeIfPresent(pixelsPerMM, forKey: .pixelsPerMM)
         try c.encodeIfPresent(exposureOffset, forKey: .exposureOffset)
         try c.encodeIfPresent(sweepOffsetMM, forKey: .sweepOffsetMM)
+        try c.encodeIfPresent(sweepDistanceMM, forKey: .sweepDistanceMM)
     }
 }
 

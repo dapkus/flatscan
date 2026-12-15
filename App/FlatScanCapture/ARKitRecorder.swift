@@ -415,6 +415,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             // A photo of the sweep is kept only if sharp and far enough from the
             // others; one that is not is dropped, not written.
             var sweepOffset: [Double]?
+            var sweepDistance: Double?
             var sweepMotion: StillMotionRecord?
             var keep = true
             if forSweep, let sweep = burst.sweep {
@@ -436,6 +437,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                 let offered = sweep.offer(transform: payload.transform, sharp: sharp)
                 keep = offered.kept
                 sweepOffset = offered.offsetMM
+                sweepDistance = offered.distanceMM
             }
 
             if keep {
@@ -469,6 +471,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                     sweep.kept(index: index)
                     record.motion = sweepMotion
                     record.sweepOffsetMM = sweepOffset?.map { ($0 * 10).rounded() / 10 }
+                    record.sweepDistanceMM = sweepDistance.map { ($0 * 10).rounded() / 10 }
                     if let start = burst.startTime { record.scanSeconds = payload.timestamp - start }
                 } else if let judge = burst.judge {
                     photoWidth = stillWidth
@@ -546,7 +549,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         let step = sweep.update(time: frame.timestamp, transform: frame.camera.transform,
                                 trackingNormal: trackingNormal, endRequested: burst.endRequestedByUser)
         if let end = step.end {
-            endSweep(burst, end)
+            endSweep(burst, end, closingFrom: trackingNormal ? frame.camera.transform : nil)
             return
         }
         if step.wantStill, !burst.stillInFlight {
@@ -557,7 +560,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         let page = pageFinder.current(at: frame.timestamp)
         var snapshot = burst.sweepBaseSnapshot
         snapshot.scanning = true
-        snapshot.cue = SweepGuide.cueText
+        snapshot.cue = step.text
         snapshot.cueSymbol = nil
         snapshot.holding = false
         snapshot.outline = page.outline
@@ -566,14 +569,25 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             center = CGPoint(x: corners.map(\.x).reduce(0, +) / 4, y: corners.map(\.y).reduce(0, +) / 4)
         }
         snapshot.sweep = SweepCue(viewRadians: sweep.arrowViewRadians,
-                                  progress: (step.progress * 50).rounded() / 50, center: center)
+                                  progress: (step.progress * 50).rounded() / 50, center: center,
+                                  text: step.text)
         publishScan(snapshot, at: frame.timestamp)
     }
 
     /// Ends a running sweep, and with it the scan, keeping every photo it kept.
-    private func endSweep(_ burst: Burst, _ reason: String) {
+    /// `closingFrom`: the camera's pose as the slide ends, when tracking is sound.
+    /// If the slide stopped short and the phone has gone well past the farthest kept
+    /// photo, one closing photo is taken there first, so that the far end of the
+    /// slide is among the photos.
+    private func endSweep(_ burst: Burst, _ reason: String, closingFrom pose: simd_float4x4? = nil) {
         guard let sweep = burst.sweep, burst.recording else { return }
         sweep.end(reason)
+        if let pose, !burst.stillInFlight, reason != "reached", reason != "full",
+           sweep.wantsClosingStill(pose) {
+            sweep.closing = true
+            burst.stillIsForSweep = true
+            requestStill(for: burst, at: burst.lastStillRequest)
+        }
         burst.recording = false
         burst.endedBy = burst.sweepScanEndedBy
         burst.finalStillRequested = true

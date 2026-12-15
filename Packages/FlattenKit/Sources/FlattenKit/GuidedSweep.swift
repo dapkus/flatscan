@@ -33,6 +33,17 @@ public struct SweepTuning: Equatable {
 
     /// Photos: none kept nearer than this to another kept one (on the page's plane).
     public var minSpacingMM = 15.0
+    /// When the slide ends short of the baseline, one closing photo is asked for if
+    /// the phone has gone at least this much past the farthest kept photo (from the
+    /// page photo), and it is kept if at least this far from every other: the far
+    /// end of the slide is always among the photos.
+    public var farEndGainMM = 6.0
+    /// Below this baseline the sweep showed next to no parallax; the screen asks
+    /// for a little more slide while there is time.
+    public var shortBaselineMM = 15.0
+    /// From this far into the sweep, a baseline still under `shortBaselineMM` asks
+    /// for more.
+    public var furtherAfterSeconds = 1.2
     /// A photo is asked for once the phone is this far from every kept one; a little
     /// more than the spacing, as the phone goes on moving while the photo comes.
     public var requestSpacingMM = 18.0
@@ -388,6 +399,33 @@ public struct SweepStillPicker: Equatable {
     @discardableResult
     public mutating func offer(_ p: Vec2, sharp: Bool) -> Bool {
         guard sharp, !full, !reached, nearestMM(p) >= tuning.minSpacingMM else { return false }
+        positions.append(p)
+        return true
+    }
+
+    /// The farthest kept photo's distance from the page photo, mm.
+    public var farthestMM: Double {
+        guard let first = positions.first else { return 0 }
+        return positions.map { Self.distance(first, $0) }.max() ?? 0
+    }
+
+    /// Distance of a place from the page photo, mm.
+    public func fromAnchorMM(_ p: Vec2) -> Double {
+        guard let first = positions.first else { return 0 }
+        return Self.distance(first, p)
+    }
+
+    /// The slide is ending with the phone here: whether a closing photo would add
+    /// the far end of the slide (farther from the page photo than any kept one).
+    public func wantsFarEnd(at p: Vec2) -> Bool {
+        !full && !reached && fromAnchorMM(p) >= farthestMM + tuning.farEndGainMM
+            && nearestMM(p) >= tuning.farEndGainMM
+    }
+
+    /// The closing photo arrived: kept if sharp, not full, and it adds the far end.
+    @discardableResult
+    public mutating func offerFarEnd(_ p: Vec2, sharp: Bool) -> Bool {
+        guard sharp, !full, fromAnchorMM(p) > farthestMM, nearestMM(p) >= tuning.farEndGainMM else { return false }
         positions.append(p)
         return true
     }

@@ -241,4 +241,20 @@ final class GuidedSweepTests: XCTestCase {
         XCTAssertNil(c.sweep?.direction)
         XCTAssertEqual(c.sweep?.endedBy, "notStarted")
     }
+    func testFarEndOfAShortSlideIsKept() {
+        var picker = SweepStillPicker()
+        picker.offer(Vec2(20, 0), sharp: true)
+        // The phone stopped at 31 mm: too near the last photo for the spacing rule,
+        // but it is the far end.
+        XCTAssertFalse(picker.wantsStill(at: Vec2(31, 0)))
+        XCTAssertTrue(picker.wantsFarEnd(at: Vec2(31, 0)))
+        XCTAssertFalse(picker.wantsFarEnd(at: Vec2(24, 0)), "not far enough past the last photo")
+        XCTAssertFalse(picker.offerFarEnd(Vec2(31, 0), sharp: false))
+        XCTAssertTrue(picker.offerFarEnd(Vec2(31, 0), sharp: true))
+        XCTAssertEqual(picker.farthestMM, 31, accuracy: 1e-9)
+        XCTAssertEqual(picker.baselineMM, 31, accuracy: 1e-9)
+        XCTAssertFalse(picker.reached)
+        // A place nearer the page photo than the farthest adds nothing.
+        XCTAssertFalse(picker.offerFarEnd(Vec2(-10, 0), sharp: true))
+    }
 }

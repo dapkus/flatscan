@@ -541,7 +541,7 @@ struct ContentView: View {
     /// The guided sweep: one line, and a thin bar that fills as the slide goes.
     private func sweepInstruction(_ sweep: SweepCue) -> some View {
         VStack(spacing: 8) {
-            Text(SweepGuide.cueText)
+            Text(sweep.text)
                 .font(.title2.weight(.bold))
                 .multilineTextAlignment(.center)
             ProgressView(value: min(1, max(0, sweep.progress)))
