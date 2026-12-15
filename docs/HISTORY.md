@@ -1332,3 +1332,49 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   scrolls to the foot of Settings and keeps a screenshot of the version line.
 - **Version 0.5.** Not only a restored behaviour: the person sees symbols
   in place of words, a taller Settings and a re-laid Storage row.
+
+## 2026-12-15: one paper tone? An audit of the paper-brightness estimates
+
+- **The claim.** PLAN said three estimates of the paper's brightness exist and
+  should be one. Read against the code, there are nine readings of bare paper
+  or ink, not three copies of one; each answers its own question, mostly on
+  its own picture. In the app's flattening (`FlattenOptions.app`):
+  `evenSeams` (fold lines along the picture's axes: 12 strips × 1.5 mm bins,
+  64 levels, 80th percentile; then 4 mm × 2 mm cells per side, 85th, closed
+  over five cells); `creasesFromLight` (8 strips × 1.5 mm bins along the
+  creases' normal, 80th); the light field in `evenShading` (8 mm cells per
+  panel, 80th per channel, surface up to quadratic, smoothed remainder);
+  `inkMap` twice (the net's print guides on its own draft picture, across
+  shade; the line polish on the finished picture: luminance below a share of
+  the 4 mm mean, not a percentile); the wrinkle check's 1 mm blocks (80th of
+  luminance, report only); and small ones beside the edge (`cleanRim`,
+  straighten's table check at 75th). Outside flattening: the Clean look
+  (`PageLook`, app only, after flattening: 1.5 mm cells, 90th, closed over
+  3 mm), glare (90th per block of the photo) and crease witnesses (75th,
+  off). `paperColour` (Trim, 80th) is the fill only when the light was not
+  evened.
+- **Time** (probe build, 32 dev captures across every group, `--lean --mesh
+  --dpi 300 --max-pixels 10000000`, shared 4-core Linux box, mean 7.8 s a
+  capture): the estimates proper take 0.21 s (seams 0.10, creases 0.06,
+  light field 0.05); applying the light 0.47 s; ink maps 0.32 s (polish
+  0.16, the net's 0.08, the wrinkle check's 0.09); the wrinkle blocks 0.25 s;
+  edge readings 0.03 s. About a tenth of the whole, of which only the repeated
+  ink maps were a copy.
+- **Shared (same bytes).** The wrinkle check's `scoreLines` built the very
+  ink map `inkMap` builds, one core, line for line: it now calls it, and
+  takes the polish's map of the finished picture when the window and cell it
+  would use are the same (12 of the 18 captures where it read lines; the
+  others are stretched to paper size enough to change the window). The
+  polish, after keeping a pass, traced the other direction from a new ink
+  map of the picture it had just mapped. One reading of a level from a
+  histogram (`paperBin`) replaces five copies in Shading, SeamLight and Trim.
+  Saved: about 0.15 s on a page whose wrinkle check reads lines, and one ink
+  map per kept polish pass; on the shared box the wall time moved within its
+  noise. Proof: main against the branch on the 32 captures, sha256 of
+  `flattened.ppm` and `plain.ppm` identical on all, `flatten.json` the same
+  but for seconds.
+- **Left, because joining it changes the picture.** The light evening and the
+  Clean look both divide by the paper's light, with different cells,
+  percentiles and whites; creases by light and seams read one profile with
+  different strips and sampling; the share taken as paper runs from 0.75 to
+  0.9. Experiments in PLAN (Next, 7).

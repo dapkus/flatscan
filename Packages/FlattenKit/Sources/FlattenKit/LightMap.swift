@@ -48,3 +48,20 @@ public struct LightMap {
             + (lum[y1 * width + x0] * (1 - tx) + lum[y1 * width + x1] * tx) * ty
     }
 }
+
+/// Bare paper's level from a histogram: the first bin of `hist[base ..< base + bins]` by
+/// which more than `want` counts have been passed (the last bin if none). With `want` a
+/// high share of the count (0.8 to 0.85), print, which is darker, falls below it. The
+/// one reading of a level shared by the light evening (`evenShading`,
+/// `creasesFromLight`), the seams (SeamLight.swift) and the trim's fill (`paperColour`);
+/// each still chooses its own cells, bins and share (see docs/PLAN.md, cleanup).
+@inline(__always)
+func paperBin<T: BinaryInteger>(_ hist: [T], base: Int, bins: Int, want: Int) -> Int {
+    var acc = 0, b = 0
+    while b < bins - 1 {
+        acc += Int(hist[base + b])
+        if acc > want { break }
+        b += 1
+    }
+    return b
+}

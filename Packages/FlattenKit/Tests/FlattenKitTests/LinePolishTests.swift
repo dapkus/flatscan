@@ -164,4 +164,20 @@ final class LinePolishTests: XCTestCase {
         XCTAssertEqual(b.rms, 1, accuracy: 0.15)
         XCTAssertGreaterThan(b.points, a.points * 9 / 10)
     }
+
+    func testTheInkKeptIsThatOfThePictureAsLeftAndScoresTheSame() {
+        // Found once and handed on (to the wrinkle check): it must be the very map the
+        // picture as the polish left it gives, and the lines read from it the same.
+        for shift in [bump, { (_: Double, _: Double) in 0.0 }] {
+            var im = picture(shift: shift)
+            let (report, kept) = polishLinesKeepingInk(&im, mmPerPixel: 1 / ppm, creases: crease)
+            guard let ink = kept else { return XCTFail("no ink kept") }
+            XCTAssertEqual(ink.ink, inkMap(im, mmPerPixel: 1 / ppm, darkShare: LineScoreOptions().darkShare),
+                           "applied: \(report.applied)")
+            XCTAssertTrue(ink.fits(width: im.width, height: im.height, mmPerPixel: 1 / ppm, darkShare: LineScoreOptions().darkShare))
+            XCTAssertFalse(ink.fits(width: im.width, height: im.height, mmPerPixel: 0.5 / ppm, darkShare: LineScoreOptions().darkShare))
+            XCTAssertEqual(scoreLines(ink: ink.ink, w: im.width, h: im.height, mmPerPixel: 1 / ppm),
+                           scoreLines(im, mmPerPixel: 1 / ppm))
+        }
+    }
 }

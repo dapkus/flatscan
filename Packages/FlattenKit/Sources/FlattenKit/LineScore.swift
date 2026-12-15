@@ -230,22 +230,16 @@ func marginEnds(_ p: [Vec2]) -> [Int]? {
 
 /// How straight and how parallel the lines of print in a picture are.
 public func scoreLines(_ image: RGB8Image, mmPerPixel: Double, options: LineScoreOptions = LineScoreOptions()) -> LineScore {
+    guard mmPerPixel > 0, image.width > 16, image.height > 16 else { return LineScore() }
+    return scoreLines(ink: inkMap(image, mmPerPixel: mmPerPixel, darkShare: options.darkShare),
+                      w: image.width, h: image.height, mmPerPixel: mmPerPixel, options: options)
+}
+
+/// `scoreLines` on an ink map already found (`inkMap` with `options.darkShare`) for a
+/// picture `w` × `h`.
+func scoreLines(ink: [Bool], w: Int, h: Int, mmPerPixel: Double, options: LineScoreOptions = LineScoreOptions()) -> LineScore {
     var score = LineScore()
-    guard mmPerPixel > 0, image.width > 16, image.height > 16 else { return score }
-    let light = LightMap(image)
-    let w = light.width, h = light.height
-    let ppm = 1 / mmPerPixel
-    let window = max(3, Int((4 * ppm).rounded()))
-    let cell = max(1, Int(ppm / 2))
-    let gw = (w + cell - 1) / cell, gh = (h + cell - 1) / cell
-    var local = [Double](repeating: 0, count: gw * gh)
-    for gy in 0..<gh { for gx in 0..<gw {
-        local[gy * gw + gx] = light.mean(x: min(w - 1, gx * cell + cell / 2), y: min(h - 1, gy * cell + cell / 2), radius: window)
-    } }
-    var ink = [Bool](repeating: false, count: w * h)
-    for y in 0..<h { for x in 0..<w where light.lum[y * w + x] < options.darkShare * local[(y / cell) * gw + x / cell] {
-        ink[y * w + x] = true
-    } }
+    guard mmPerPixel > 0, w > 16, h > 16, ink.count == w * h else { return score }
     var turned = [Bool](repeating: false, count: w * h)      // x and y exchanged
     for y in 0..<h { for x in 0..<w where ink[y * w + x] { turned[x * h + y] = true } }
 

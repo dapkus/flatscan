@@ -360,6 +360,12 @@ final class ScreensUITests: XCTestCase {
         attachment.name = String(format: "%@-%02d-%@", sizeName, shotNumber, name)
         attachment.lifetime = .keepAlways
         add(attachment)
+        // What the screen holds, as text: CI prints it, for reading a run
+        // without the pictures.
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = attachment.name! + "-tree"
+        tree.lifetime = .keepAlways
+        add(tree)
     }
 
     private func pause(_ seconds: TimeInterval) {
