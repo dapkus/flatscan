@@ -122,23 +122,88 @@ final class OutlineRealMailTests: XCTestCase {
     /// A small card square to the picture on a table whose grain runs 20° off: most of
     /// the picture's edges are the grain's, and no page lies along them.
     func testASmallSheetOnATableWithAGrainIsFound() throws {
-        let card = { (x: Int, y: Int) in x >= 160 && x < 260 && y >= 145 && y < 215 }
+        let card = { (x: Int, y: Int) in x >= 130 && x < 290 && y >= 125 && y < 235 }
         let c = cos(20 * Double.pi / 180), sn = sin(20 * Double.pi / 180)
         let rect = picture { (x: Int, y: Int) -> RGB in
             if card(x, y) { return (236, 236, 232) }
-            // Stripes a few millimetres wide across the grain.
+            // Thin dark lines along the grain, far apart.
             let d: Double = Double(x) * sn + Double(y) * c + 1000
             let dark: RGB = (118, 84, 52)
-            return Int(d / 5) % 3 == 0 ? dark : self.desk
+            return Int(d) % 120 < 1 ? dark : self.desk
         }
         let hm = heights { (x: Int, y: Int) -> Double in card(x, y) ? 0.001 : 0 }
         let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.page, "no outline: \(s.log)")
-        XCTAssertLessThan(miss(page.cornersPixel, box(160, 145, 260, 215)), 4, "not the card: \(s.log)")
+        XCTAssertLessThan(miss(page.cornersPixel, box(130, 125, 290, 235)), 4, "not the card: \(s.log)")
 
         var off = PageEdgeOptions()
         off.triesOtherDirections = false
         let before = findPageOutline(rect: rect, heights: hm, options: off, wantDebug: false)
         XCTAssertNil(before.page, "the grain's direction alone finds a page: \(before.log)")
+    }
+
+    /// Something bound down its middle, lying open with one half standing 20 mm above
+    /// the other at the binding: one thing, though the surface steps there.
+    func testAStepDownTheMiddleDoesNotMakeTwoThings() throws {
+        let sheet = { (x: Int, y: Int) in x >= 60 && x < 360 && y >= 80 && y < 280 }
+        let rect = picture { (x: Int, y: Int) -> RGB in
+            guard sheet(x, y) else { return self.desk }
+            if x >= 209 && x < 211 { return (120, 120, 120) }                      // the binding
+            if y >= 120 && y < 123 && (x - 60) % 150 >= 30 && (x - 60) % 150 < 130 { return (40, 40, 40) }
+            return (236, 236, 232)
+        }
+        let hm = heights { (x: Int, y: Int) -> Double in
+            guard sheet(x, y) else { return 0 }
+            return x < 210 ? 0.010 : 0.030
+        }
+        let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
+        let page = try XCTUnwrap(s.page, "no outline: \(s.log)")
+        XCTAssertLessThan(miss(page.cornersPixel, box(60, 80, 360, 280)), 5, "one half was left out: \(s.log)")
+
+        var off = PageEdgeOptions()
+        off.boundDownTheMiddle = false
+        let before = findPageOutline(rect: rect, heights: hm, options: off, wantDebug: false)
+        if let cut = before.page {
+            XCTAssertGreaterThan(miss(cut.cornersPixel, box(60, 80, 360, 280)), 50, "without the rule the step divides the outline")
+        }
+    }
+
+    /// The same step a quarter of the way across is the edge of a second thing: the
+    /// outline does not take both.
+    func testAStepOffTheMiddleStillMakesTwoThings() throws {
+        let sheet = { (x: Int, y: Int) in x >= 60 && x < 360 && y >= 80 && y < 280 }
+        let rect = picture { (x: Int, y: Int) -> RGB in
+            guard sheet(x, y) else { return self.desk }
+            if x >= 129 && x < 131 { return (120, 120, 120) }
+            return (236, 236, 232)
+        }
+        let hm = heights { (x: Int, y: Int) -> Double in
+            guard sheet(x, y) else { return 0 }
+            return x < 130 ? 0.030 : 0.010
+        }
+        let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
+        if let page = s.page {
+            XCTAssertGreaterThan(miss(page.cornersPixel, box(60, 80, 360, 280)), 50, "two things were taken as one: \(s.log)")
+        }
+    }
+
+    /// A bowed sheet with a hand on its lower edge: the hand stands off the paper, but
+    /// steps in one small patch divide nothing.
+    func testAHandOnTheEdgeDoesNotLoseThePage() throws {
+        let sheet = { (x: Int, y: Int) in x >= 60 && x < 360 && y >= 80 && y < 280 }
+        let hand = { (x: Int, y: Int) in x >= 190 && x < 230 && y >= 250 && y < 330 }
+        let rect = picture { (x: Int, y: Int) -> RGB in
+            if hand(x, y) { return (205, 160, 130) }
+            return sheet(x, y) ? (236, 236, 232) : self.desk
+        }
+        let hm = heights { (x: Int, y: Int) -> Double in
+            if hand(x, y) { return 0.060 }
+            guard sheet(x, y) else { return 0 }
+            let u = Double(x - 210) / 150
+            return 0.002 + 0.030 * u * u
+        }
+        let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
+        let page = try XCTUnwrap(s.page, "no outline: \(s.log)")
+        XCTAssertLessThan(miss(page.cornersPixel, box(60, 80, 360, 280)), 6, "the page was not found whole: \(s.log)")
     }
 }

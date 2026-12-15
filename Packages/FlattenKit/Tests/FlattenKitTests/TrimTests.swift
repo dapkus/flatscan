@@ -310,12 +310,12 @@ final class TrimTests: XCTestCase {
     /// picture steps at the card's edge, so the card ends there.
     func testATableInAnotherLightIsNotPaperRunningOn() throws {
         let ppm = 6000.0
-        let table: (UInt8, UInt8, UInt8) = (40, 44, 50), glare: (UInt8, UInt8, UInt8) = (90, 100, 115)
+        let table: (UInt8, UInt8, UInt8) = (40, 44, 50), glare: (UInt8, UInt8, UInt8) = (135, 140, 148)
         var image = RGB8Image(width: 1080, height: 960)
         for y in 0..<960 {
             for x in 0..<1080 {
-                var c = x >= 840 && y < 560 ? glare : table
-                if x >= 240 && x < 840 && y >= 240 && y < 720 { c = x < 500 ? (225, 228, 235) : (165, 100, 50) }
+                var c = x >= 840 && y < 400 ? glare : table
+                if x >= 240 && x < 840 && y >= 240 && y < 720 { c = (225, 228, 235) }
                 image.setPixel(x, y, c)
             }
         }
@@ -323,7 +323,7 @@ final class TrimTests: XCTestCase {
         let trim = try XCTUnwrap(findPageTrim(image, page: page, pixelsPerMeter: ppm))
         XCTAssertTrue(trim.sides.allSatisfy { $0.overhang.isEmpty }, "the glare was kept as paper")
         // Switched off, the glare is followed (the test would not see a fix otherwise).
-        var o = TrimOptions(); o.overhangKnowsAPrintedRim = false
+        var o = TrimOptions(); o.overhangEndsAtADarkerStep = false
         let before = try XCTUnwrap(findPageTrim(image, page: page, pixelsPerMeter: ppm, options: o))
         XCTAssertFalse(before.sides.allSatisfy { $0.overhang.isEmpty })
     }

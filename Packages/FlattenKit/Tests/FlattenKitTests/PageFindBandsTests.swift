@@ -71,7 +71,7 @@ final class PageFindBandsTests: XCTestCase {
                             // The copy kept below has none of the rules added since; they are
                             // left off here, so that what is compared is the same search.
                             var o = PageEdgeOptions()
-                            o.carriesOnPastABand = false; o.triesOtherDirections = false; o.sheetOnALargerThing = false; o.smallSide = o.minSide
+                            o.carriesOnPastABand = false; o.triesOtherDirections = false; o.sheetOnALargerThing = false; o.boundDownTheMiddle = false; o.stepsInOnePatch = false; o.smallSide = o.minSide
                             if seed == 8 { o.candidatesPerSide = 40 }
                             let a = findPageOutline(rect: rect, heights: hm, options: o, wantDebug: false, prior: prior)
                             let b = findPageOutlineAsBefore(rect: rect, heights: hm, options: o, wantDebug: false, prior: prior)

@@ -81,6 +81,11 @@ public struct PageEdgeOptions {
     /// middle of the view, is an edge all round, and what lies between them is one
     /// plain colour darker than it (a note on an envelope, a sheet on a folder).
     public var sheetOnALargerThing = true
+    /// Steps in height along one line down the middle of an outline (the gutter of an open
+    /// book, the fold of a card) do not make it two things.
+    public var boundDownTheMiddle = true
+    /// Steps in height that all lie in one small patch of an outline do not make it two things.
+    public var stepsInOnePatch = true
     public init() {}
 }
 
@@ -1186,6 +1191,12 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         for s in scoredAt { if let s = s { scored.append(s) } }
         guard !scored.isEmpty else { result.log.append("no outline has four right angles"); return nil }
         scored.sort { $0.score > $1.score }
+        // Small outlines (a side under `minSide`) are kept apart: on a table of other
+        // things many a small patch has four sides, so one is taken only as a sheet lying
+        // on a larger thing (see `sheetOnALargerThing`), never in its own right.
+        let smallOnes = scored.filter { $0.quad.small }
+        scored = scored.filter { !$0.quad.small }
+        guard !scored.isEmpty else { result.log.append("no outline has four right angles"); return nil }
         // One sheet has no cliffs in it. An outline with a long step in height inside it
         // takes in more than one thing (a page and the sheet behind its edge, say). A small
         // patch standing off the rest (a lifted scrap or corner, a pen, a glitch in the
@@ -1194,7 +1205,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // a fifth of the outline, that does not run along much of any side (along more of
         // one when the patch is mostly the paper's own shade: a corner lifted off the desk).
         func cliffCells(_ q: Scored) -> Int { cliffCells(corners: q.corners, paper: q.paperColour) }
-        func cliffCells(corners: [Vec2], paper: (Float, Float, Float)? = nil) -> Int {
+        func cliffCells(corners: [Vec2], paper: (Float, Float, Float)? = nil, tell: Bool = false) -> Int {
             guard let hm = heights else { return 0 }
             let inset = 6 * scale
             var sides: [(Double, Double, Double)] = []
@@ -1214,6 +1225,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             let i0 = max(0, Int(x0 / c)), i1 = min(hm.nx - 2, Int(x1 / c)), j0 = max(0, Int(y0 / c)), j1 = min(hm.ny - 2, Int(y1 / c))
             guard i0 <= i1, j0 <= j1 else { return 0 }
             var count = 0
+            var steps: [(x: Double, y: Double)] = []
             var cells: [(x: Double, y: Double, h: Float)] = []
             for j in j0...j1 {
                 for i in i0...i1 {
@@ -1223,7 +1235,52 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     guard inside else { continue }
                     let h = hm.smooth[j * hm.nx + i]
                     cells.append((x, y, h))
-                    if abs(hm.smooth[j * hm.nx + i + 1] - h) > 0.006 || abs(hm.smooth[(j + 1) * hm.nx + i] - h) > 0.006 { count += 1 }
+                    if abs(hm.smooth[j * hm.nx + i + 1] - h) > 0.006 || abs(hm.smooth[(j + 1) * hm.nx + i] - h) > 0.006 {
+                        count += 1
+                        steps.append((x, y))
+                    }
+                }
+            }
+            // Something bound or folded down its middle (an open book, a booklet, a card) has
+            // a step or a steep valley there, and is still one thing. So steps that lie along
+            // one straight line across the outline, square to two of its sides, from one of
+            // them to the other and about half way between the other two, are not counted.
+            // Steps that all lie in one small patch (a hand on the page's edge, a pen) divide
+            // nothing: a second thing would have a step running along much of the outline.
+            // (The rule further down asks the same of what stands off the sheet's middle
+            // height, which only works for a sheet lying about flat.)
+            if options.stepsInOnePatch, count >= 10 {
+                var small = true
+                for k in 0..<2 {
+                    let a = sides[k], b = sides[k + 2]
+                    let width = -(a.2 - inset) - (b.2 - inset)
+                    let across = steps.map { $0.x * a.0 + $0.y * a.1 }
+                    if width <= 0 || across.max()! - across.min()! > 0.25 * width { small = false }
+                }
+                if verbose, tell { result.log.append("     DBG steps \(count) in one patch: \(small)") }
+                if small { return 0 }
+            }
+            if options.boundDownTheMiddle, count >= 10 {
+                for k in 0..<2 {
+                    let a = sides[k], b = sides[k + 2]
+                    // How far across, from side k (0) to the side facing it (1).
+                    let width = -(a.0 * b.0 + a.1 * b.1) > 0.9 ? -(a.2 - inset) - (b.2 - inset) : 0
+                    guard width > 60 * scale else { continue }
+                    let across = steps.map { ($0.x * a.0 + $0.y * a.1 - (a.2 - inset)) }
+                    let mid = across.sorted()[across.count / 2]
+                    if verbose, tell { result.log.append(String(format: "     DBG steps %d, across side %d: middle at %.2f of %.0f", count, k, mid / width, width)) }
+                    guard mid > 0.35 * width, mid < 0.65 * width else { continue }
+                    let band = 15 * scale
+                    var along: [Double] = []
+                    var outside = 0
+                    for (i, p) in steps.enumerated() {
+                        if abs(across[i] - mid) <= band { along.append(-a.1 * p.x + a.0 * p.y) } else { outside += 1 }
+                    }
+                    if verbose, tell { result.log.append(String(format: "     DBG   %d off the line; along it %.2f of the side", outside, ((along.max() ?? 0) - (along.min() ?? 0)) / max(1, width))) }
+                    guard outside < 10, let lo = along.min(), let hi = along.max() else { continue }
+                    let c0 = corners[k], c1 = corners[(k + 1) % 4]
+                    let length = ((c1.x - c0.x) * (c1.x - c0.x) + (c1.y - c0.y) * (c1.y - c0.y)).squareRoot()
+                    if hi - lo >= 0.6 * length { return outside }
                 }
             }
             guard count >= 10, cells.count >= 40 else { return count }
@@ -1267,6 +1324,10 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             if cliffCells(s) < 10 { at = i; break }
             if skipped == 0 { result.log.append("  the best outline has a step in height inside it: more than one thing. Trying the next.") }
             skipped += 1
+            if verbose {
+                result.log.append("     DBG skipped: " + describe(s))
+                _ = cliffCells(corners: s.corners, paper: s.paperColour, tell: true)
+            }
             if skipped > 12 { break }
         }
         guard let first = at else {
@@ -1642,7 +1703,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         if options.sheetOnALargerThing {
             var inner: Scored?
             var why: [String] = []
-            for s in scored {
+            for s in (scored + smallOnes).sorted(by: { $0.score > $1.score }) {
                 guard s.score >= pick.score - 0.2 else { break }
                 guard upright(s), s.area < pick.area * 0.75, s.area > pick.area * 0.1, s.score > (inner?.score ?? -1) else { continue }
                 guard s.corners.allSatisfy({ depthInside($0, pick.corners) >= 6 * scale }),

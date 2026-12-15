@@ -67,14 +67,13 @@ public struct TrimOptions {
     public var overhangInk = 0.006
     /// Overhang that does not reach a corner may stand out this far at most, meters.
     public var overhangLoose = 0.008
-    /// A side printed to its rim (a photograph to the edge of a card) is darker than the
-    /// page's paper, so "as bright as the paper just inside this side" lets a dark table
-    /// in another light pass for paper. On a side whose rim is under `overhangRimShare`
-    /// of the brightest side's, paper past the edge must be as bright as that side's
-    /// paper, and is followed only from stations where the picture does not step at
-    /// the trimmed edge by `minContrast` or more: where it steps, the page ends.
-    public var overhangKnowsAPrintedRim = true
-    public var overhangRimShare = 0.75
+    /// Paper that runs on past the edge looks the same just past it as just inside it.
+    /// A station where the picture is under `overhangDarkerShare` as bright just past the
+    /// trimmed edge as just inside it is the page's end, and no overhang is followed
+    /// from it (a dark table in another light than where its colour was read would
+    /// otherwise pass for paper next to a page's light rim).
+    public var overhangEndsAtADarkerStep = true
+    public var overhangDarkerShare = 0.8
     /// The trimmed edge is a line through stations; the paper's own edge wanders a
     /// little about it, and its last pixels are part table. From the trimmed edge
     /// inwards, what is still table (or part table) is given the paper's colour, as far
@@ -404,24 +403,6 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
             let i = (yi * w + xi) * 3
             return (Double(px[i]), Double(px[i + 1]), Double(px[i + 2]))
         }
-        // The paper's brightness on the side where it is brightest (see `overhangKnowsAPrintedRim`).
-        var brightest = 0.0
-        if o.overhangKnowsAPrintedRim {
-            for s in trim.sides where s.n.x != 0 || s.n.y != 0 {
-                var lums: [Double] = []
-                for j in 0..<s.cornerOffsets.count {
-                    var sum = 0.0, m = 0.0
-                    for e in -1...1 {
-                        let u = Double(j) * s.spacing + Double(e) * s.spacing / 3, v = -0.003 * ppm
-                        if let c = read(s.a.x + s.d.x * u + s.n.x * v, s.a.y + s.d.y * u + s.n.y * v) { sum += c.0 + c.1 + c.2; m += 1 }
-                    }
-                    if m == 3 { lums.append(sum / 3) }
-                }
-                guard lums.count >= 8 else { continue }
-                lums.sort()
-                brightest = max(brightest, lums[lums.count * 3 / 4])
-            }
-        }
         for si in 0..<4 {
             let s = trim.sides[si]
             // From the edge as found: paper the straight pieces cut back is not overhang.
@@ -447,8 +428,7 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
             guard lums.count >= 8 else { continue }
             lums.sort(); tints.sort()
             let rimL = lums[lums.count * 3 / 4]
-            let printedRim = o.overhangKnowsAPrintedRim && rimL < o.overhangRimShare * brightest
-            let pageL = printedRim ? brightest : rimL
+            let pageL = rimL
             // Paper past the edge must look like the page: as bright for the most part,
             // and no more coloured (a second surface under the page, wood say, is not it).
             let pageTint = tints[tints.count / 2]
@@ -475,19 +455,26 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
             guard looked >= 8, Double(shows) >= o.overhangTableShare * Double(looked) else { continue }
             var ext = [Double?](repeating: nil, count: n)
             var cut = [Bool](repeating: false, count: n)
-            // Stations where the picture steps at the trimmed edge: the page ends there.
+            // Paper that runs on looks the same just past the edge as just inside it. Where
+            // the picture turns clearly darker across the edge, the page ends there: what
+            // lies beyond is something else (a table in another light than where its
+            // colour was read, say), however like paper its brightness.
             var stepAtEdge = [Bool](repeating: false, count: n)
-            if printedRim {
-                func mean(_ j: Int, from a: Double, to b: Double) -> (Double, Double, Double)? {
-                    var r = 0.0, g = 0.0, bl = 0.0, m = 0.0
+            if o.overhangEndsAtADarkerStep {
+                // The brighter quarter of what lies within 6 mm: print on paper (words, a
+                // few millimetres of dark) leaves it the paper's brightness.
+                func bright(_ j: Int, from a: Double, to b: Double) -> Double? {
+                    var l: [Double] = []
                     var v = a
-                    while v <= b { if let c = at(j, v) { r += c.0; g += c.1; bl += c.2; m += 1 }; v += step }
-                    return m > 0 ? (r / m, g / m, bl / m) : nil
+                    while v <= b { if let c = at(j, v) { l.append(c.0 + c.1 + c.2) }; v += step }
+                    guard l.count >= 4 else { return nil }
+                    l.sort()
+                    return l[l.count * 3 / 4]
                 }
-                let a = 0.0005 * ppm, b = 0.0015 * ppm
+                let a = 0.0005 * ppm, b = 0.0065 * ppm
                 for j in 0..<n {
-                    if let inside = mean(j, from: edge[j] - b, to: edge[j] - a), let outside = mean(j, from: edge[j] + a, to: edge[j] + b),
-                       dist(inside, outside) >= o.minContrast { stepAtEdge[j] = true }
+                    if let inside = bright(j, from: edge[j] - b, to: edge[j] - a), let outside = bright(j, from: edge[j] + a, to: edge[j] + b),
+                       outside < o.overhangDarkerShare * inside { stepAtEdge[j] = true }
                 }
             }
             for j in 0..<n where !stepAtEdge[j] {
@@ -551,6 +538,15 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
                     }
                     j = e
                 }
+            }
+            if ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil {
+                var text = "DBGOH side \(si) rimL \(Int(rimL)) table \(Int(tl)) kept \(any):"
+                for j in stride(from: 0, to: n, by: 4) {
+                    let i = at(j, edge[j] - 0.0015 * ppm), u = at(j, edge[j] + 0.0015 * ppm), f = at(j, edge[j] + 0.01 * ppm)
+                    func l(_ c: (Double, Double, Double)?) -> Int { c.map { Int($0.0 + $0.1 + $0.2) } ?? -1 }
+                    text += " \(l(i))/\(l(u))/\(l(f))\(stepAtEdge[j] ? "s" : "")\(smooth[j] > edge[j] ? "+" : "")"
+                }
+                FileHandle.standardError.write((text + "\n").data(using: .utf8)!)
             }
             if any {
                 trim.sides[si].overhang = smooth
