@@ -34,6 +34,19 @@ A draft made from one variant's picture leans toward that variant: its
 slips become "truth". Draft from the raw photo or from a flat capture of the
 same page, not from the variant under test.
 
+## One line of the file per line of print
+
+This holds for a transcript typed by hand too. The scorers look for each
+line of the file, unbroken, somewhere in the reading. The reading goes line
+by line, and across a spread or beside a side panel it runs on into
+whatever sits next to the line. So a paragraph typed as one long line never
+matches whole, and its error rate says nothing about the reading. On a
+cookbook spread (15 Dec), paragraph lines gave 37 to 43 % misread; the same
+words, one printed line per line, gave 0.5 %. Keep words broken at a line's
+end as printed, hyphen and all, and give each column's line its own line of
+the file. Text the file leaves out (the other page of a spread, say) costs
+nothing, so transcribing one page of a spread is fine.
+
 ## Instructions for the judge
 
 You are transcribing a page of a paper document from tiles: overlapping

@@ -92,9 +92,7 @@ struct ShiftField {
 func inkMap(_ image: RGB8Image, mmPerPixel: Double, darkShare: Double, acrossShade: Bool = false) -> [Bool] {
     let light = LightMap(image)
     let w = light.width, h = light.height
-    let ppm = 1 / mmPerPixel
-    let window = max(3, Int((4 * ppm).rounded()))
-    let cell = max(1, Int(ppm / 2))
+    let (window, cell) = inkWindows(mmPerPixel: mmPerPixel)
     let gw = (w + cell - 1) / cell, gh = (h + cell - 1) / cell
     var local = [Double](repeating: 0, count: gw * gh)
     // Each cell, and then each pixel, alone: the rows run in bands at once (Flatten.swift).
@@ -123,6 +121,30 @@ func inkMap(_ image: RGB8Image, mmPerPixel: Double, darkShare: Double, acrossSha
         }
     }
     return ink
+}
+
+/// The two sizes, in pixels, through which `inkMap` reads `mmPerPixel`: the half-width
+/// of the light's window (4 mm) and the cell it is sampled on (half a millimetre). Two
+/// scales with the same pair give the same ink map.
+func inkWindows(mmPerPixel: Double) -> (window: Int, cell: Int) {
+    let ppm = 1 / mmPerPixel
+    return (max(3, Int((4 * ppm).rounded())), max(1, Int(ppm / 2)))
+}
+
+/// An ink map (`inkMap`, not across shade) and what it was found with, so that a later
+/// step reading the same picture need not find it again.
+struct FoundInk {
+    var ink: [Bool]
+    var width: Int, height: Int
+    var window: Int, cell: Int
+    var darkShare: Double
+
+    /// Whether this is the map `inkMap` would give for a picture `w` × `h` at this
+    /// scale and share (the picture itself being the same is the caller's to know).
+    func fits(width w: Int, height h: Int, mmPerPixel: Double, darkShare d: Double) -> Bool {
+        let k = inkWindows(mmPerPixel: mmPerPixel)
+        return w == width && h == height && k.window == window && k.cell == cell && d == darkShare
+    }
 }
 
 /// Lines of print of one direction in a picture.
@@ -327,8 +349,15 @@ func shifted(_ image: RGB8Image, by field: ShiftField, mmPerPixel: Double) -> RG
 @discardableResult
 public func polishLines(_ image: inout RGB8Image, mmPerPixel: Double, creases: [(Vec2, Vec2)] = [],
                         options: LinePolishOptions = LinePolishOptions()) -> LinePolishReport {
+    polishLinesKeepingInk(&image, mmPerPixel: mmPerPixel, creases: creases, options: options).report
+}
+
+/// `polishLines`, also giving the ink map of the picture as it is left (nil when none was
+/// found), for the wrinkle check that reads the same picture afterwards.
+func polishLinesKeepingInk(_ image: inout RGB8Image, mmPerPixel: Double, creases: [(Vec2, Vec2)] = [],
+                           options: LinePolishOptions = LinePolishOptions()) -> (report: LinePolishReport, ink: FoundInk?) {
     var report = LinePolishReport()
-    guard mmPerPixel > 0, image.width > 16, image.height > 16 else { return report }
+    guard mmPerPixel > 0, image.width > 16, image.height > 16 else { return (report, nil) }
     let lineOptions = options.lines
     let segs = creases.map { (a: Vec2($0.0.x * mmPerPixel, $0.0.y * mmPerPixel), b: Vec2($0.1.x * mmPerPixel, $0.1.y * mmPerPixel)) }
     func distance(_ x: Double, _ y: Double) -> Double {
@@ -348,6 +377,9 @@ public func polishLines(_ image: inout RGB8Image, mmPerPixel: Double, creases: [
     // reads the ink and nothing else.
     let ink = inkMap(image, mmPerPixel: mmPerPixel, darkShare: lineOptions.darkShare)
     let w = image.width, h = image.height
+    let windows = inkWindows(mmPerPixel: mmPerPixel)
+    var left = FoundInk(ink: ink, width: w, height: h, window: windows.window, cell: windows.cell,
+                        darkShare: lineOptions.darkShare)
     var both: [[TextLine]] = [[], []]
     both.withUnsafeMutableBufferPointer { out in
         DispatchQueue.concurrentPerform(iterations: 2) { k in
@@ -373,14 +405,18 @@ public func polishLines(_ image: inout RGB8Image, mmPerPixel: Double, creases: [
         }
         pass.peakShiftMM = field.peak
         let moved = shifted(image, by: field, mmPerPixel: mmPerPixel)
-        let again = tracePrint(moved, mmPerPixel: mmPerPixel, alongX: alongX, options: lineOptions)
+        // The moved picture's ink, found once: if it is kept, the other direction is
+        // traced again from the same ink.
+        let movedInk = inkMap(moved, mmPerPixel: mmPerPixel, darkShare: lineOptions.darkShare)
+        let again = tracePrint(ink: movedInk, w: w, h: h, mmPerPixel: mmPerPixel, alongX: alongX, options: lineOptions)
         let bend = bendRMS(again)
         // Fewer lines found afterwards means print was torn, whatever the bend says.
         if bend <= options.keepBelow * pass.bendBefore, length(again) >= 0.95 * length(lines) {
             image = moved
+            left.ink = movedInk
             pass.bendAfter = bend; pass.applied = true
             traced[alongX] = again
-            if alongX == order[0] { traced[!alongX] = tracePrint(image, mmPerPixel: mmPerPixel, alongX: !alongX, options: lineOptions) }
+            if alongX == order[0] { traced[!alongX] = tracePrint(ink: movedInk, w: w, h: h, mmPerPixel: mmPerPixel, alongX: !alongX, options: lineOptions) }
             report.passes.append(pass)
         } else {
             if round == 0 {
@@ -390,5 +426,5 @@ public func polishLines(_ image: inout RGB8Image, mmPerPixel: Double, creases: [
             break
         }
     } }
-    return report
+    return (report, left)
 }

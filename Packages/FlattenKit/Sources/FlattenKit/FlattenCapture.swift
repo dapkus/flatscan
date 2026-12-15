@@ -1145,6 +1145,9 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     }
     var scaledToPaper: [Double]?, squared: [Double]?
     var linePolish: LinePolishReport?
+    // The ink map of the picture as the polish left it; the wrinkle check reads the same
+    // picture (nothing changes it in between) and need not find it again.
+    var polishInk: FoundInk?
     var edgeStraighten: EdgeStraightenReport?
     if let fp = flatPage {
         let across = layout.sAlongX ? fp.lengthAlongS : fp.lengthAlongT
@@ -1196,8 +1199,9 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                 let a = layout.pixel(s: model.vertexArc[v], t: mid - 0.05), b = layout.pixel(s: model.vertexArc[v], t: mid + 0.05)
                 return (Vec2(a.x, a.y), Vec2(b.x, b.y))
             }
-            let report = polishLines(&flattened, mmPerPixel: scale, creases: creases, options: options.linePolish)
+            let (report, ink) = polishLinesKeepingInk(&flattened, mmPerPixel: scale, creases: creases, options: options.linePolish)
             linePolish = report
+            polishInk = ink
             for p in report.passes {
                 let which = p.linesRunAlongX ? "across the picture" : "down the picture"
                 edgeLog.append(p.applied
@@ -1340,7 +1344,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     summary.capture = quality
     if options.reportWrinkles {
         summary.wrinkles = wrinkleSignal(flattened, mmPerPixel: 1000 / layout.pixelsPerMeter,
-                                         background: options.background, options: options.wrinkles)
+                                         background: options.background, ink: polishInk, options: options.wrinkles)
         if summary.pageFound == false { summary.wrinkles?.likely = false }
     }
     return FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,

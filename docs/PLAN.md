@@ -25,8 +25,10 @@ makes the page look flatter and cleaner **without** reading worse. Reading is
 measured with the OCR yardstick (answer keys, character error, key recall)
 and by eye on side-by-side crops of the hard spots; looks by millimetre
 error, line straightness, paper evenness and the same side-by-sides. A step
-must never erase faint ink, cut content, or invent or smear detail. The
-untouched photo is always kept beside the scan.
+must never erase faint ink or cut content. It should avoid inventing or
+smearing detail: a step that can make things up is judged by measurement
+like any other, and counts what it made up against itself. The untouched
+photo is always kept beside the scan.
 
 ## Standing rules
 
@@ -291,8 +293,38 @@ request.
 5. **The step across a lengthwise fold.**
 6. **Use the slow sweep's photos in flattening.** The guided sweep records
    them; nothing reads them yet.
-7. **Cleanup.** One estimate of paper brightness (three exist). Split the
-   largest files: `SheetMesh.swift` 2,547 lines, `PageEdges.swift` 1,955,
+7. **Cleanup.** Paper brightness: the audit of 15 December (HISTORY) found
+   nine readings of bare paper or ink, not three copies of one. Each answers
+   its own question on its own picture; the two that were the same
+   computation are now shared (an ink map found once for the polish and the
+   wrinkle check; one percentile reading). What is left differs in method, so
+   joining it would change the picture. Three experiments, none run:
+   - *Light evening and the Clean look* both divide by the paper's light: in
+     the app a look other than Original evens a picture already evened.
+     `evenShading`: 8 mm cells, 80th percentile per channel, per panel a
+     surface up to quadratic with print thrown out, its smoothed remainder
+     put back; paper to 240. `PageLook` Clean: 1.5 mm cells, 90th
+     percentile, closed over 3 mm, shadows grown cell by cell; paper to 255
+     at its middle level, then a tone curve. Shading is better grounded for
+     the light (it knows the panels and creases, and a fitted surface cannot
+     follow print); Clean for fine shadow under 8 mm. Experiment: Clean on
+     pictures made with `--no-shading` against Clean on the default, scored
+     for paper evenness and app reading; if equal, the look needs no field of
+     its own, or the flattening none finer than its panels.
+   - *Creases by light and seams* (`creasesFromLight`, `findSeams`) read the
+     same profile (1.5 mm bins, 64 levels, 80th percentile) with 8 strips
+     and every pixel below 0.6 million against 12 strips and every second
+     pixel, along any direction against the picture's two. Experiment: one
+     profile (12 strips, every second pixel) for both; count creases moved
+     and added and seams evened per capture, then placement and reading on
+     the dev set.
+   - *The share taken as paper*: 0.8 (light, seams found, wrinkles, trim
+     fill), 0.85 (seam evening), 0.9 (Clean, glare), 0.75 (straighten's
+     table check, crease witnesses, off). A small cell in text holds more
+     ink, so a higher share there is not wrong. Only worth a sweep alongside
+     the first experiment.
+
+   Split the largest files: `SheetMesh.swift` 2,547 lines, `PageEdges.swift` 1,955,
    `FlattenCapture.swift` 1,541, `Trim.swift` 1,514; in the app
    `ScanJudge.swift` 1,427, `ContentView.swift` 1,351. The `analyze()` report
    mode is still called from about 25 places in the tests, so it cannot simply

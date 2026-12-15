@@ -47,6 +47,9 @@ struct PageThumb: View {
         .overlay(alignment: .bottomLeading) {
             Text("\(number)")
                 .font(.caption2.monospacedDigit())
+                // Sized for the thumbnail: past this it grew larger than the
+                // picture. The page's number is in its spoken label.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .padding(.horizontal, 4)
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 3))
                 .padding(2)
@@ -274,48 +277,77 @@ struct PageSheet: View {
         let number = index + 1
         let shown = PageTarget(documentID: target.documentID, pageID: page.id)
         let look = documents.document(target.documentID)?.pageLook(page) ?? .original
-        return VStack(spacing: 6) {
-            HStack {
-                Text("Page \(number) of \(pages.count): \(page.stateWords)")
-                    .foregroundStyle(.secondary)
-                Spacer()
-                // This page's look; the document's is set on the document's screen.
-                Menu {
-                    Picker("Look of this page", selection: Binding(
-                        get: { look },
-                        set: { documents.setLook($0, for: shown) })) {
-                        ForEach(ScanLook.allCases) { choice in
-                            Text(choice.title).tag(choice)
-                        }
-                    }
-                } label: {
-                    Label(look.title, systemImage: "circle.lefthalf.filled")
+        let status = Text("Page \(number) of \(pages.count): \(page.stateWords)")
+            .foregroundStyle(.secondary)
+        // This page's look; the document's is set on the document's screen.
+        let lookMenu = Menu {
+            Picker("Look of this page", selection: Binding(
+                get: { look },
+                set: { documents.setLook($0, for: shown) })) {
+                ForEach(ScanLook.allCases) { choice in
+                    Text(choice.title).tag(choice)
                 }
-                .disabled(page.state != .done)
-                .accessibilityLabel("Look of this page: \(look.title)")
-                .accessibilityHint("Changes how this page is shown and saved. The scan itself is kept.")
+            }
+        } label: {
+            Label(look.title, systemImage: "circle.lefthalf.filled")
+        }
+        .disabled(page.state != .done)
+        .accessibilityLabel("Look of this page: \(look.title)")
+        .accessibilityHint("Changes how this page is shown and saved. The scan itself is kept.")
+        let rescanButton = Button("Rescan") { rescan(shown) }
+            .accessibilityHint("The next scan replaces this page")
+        let previous = Button {
+            withAnimation { pageID = pages[index - 1].id }
+        } label: {
+            Image(systemName: "chevron.left")
+        }
+        .disabled(index == 0)
+        .accessibilityLabel("Previous page")
+        let next = Button {
+            withAnimation { pageID = pages[index + 1].id }
+        } label: {
+            Image(systemName: "chevron.right")
+        }
+        .disabled(index == pages.count - 1)
+        .accessibilityLabel("Next page")
+        let delete = Button("Delete", role: .destructive) { confirmingDelete = true }
+        // Each row on one line when it fits; at large text sizes it is
+        // stacked rather than cut to "…".
+        return VStack(spacing: 6) {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    status
+                    Spacer()
+                    lookMenu
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    status
+                        .fixedSize(horizontal: false, vertical: true)
+                    lookMenu
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .font(.footnote)
-            HStack {
-                Button("Rescan") { rescan(shown) }
-                .accessibilityHint("The next scan replaces this page")
-                Spacer()
-                Button {
-                    withAnimation { pageID = pages[index - 1].id }
-                } label: {
-                    Image(systemName: "chevron.left")
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    rescanButton
+                    Spacer()
+                    previous
+                    next
+                    Spacer()
+                    delete
                 }
-                .disabled(index == 0)
-                .accessibilityLabel("Previous page")
-                Button {
-                    withAnimation { pageID = pages[index + 1].id }
-                } label: {
-                    Image(systemName: "chevron.right")
+                VStack(spacing: 6) {
+                    HStack {
+                        rescanButton
+                        Spacer()
+                        delete
+                    }
+                    HStack(spacing: 24) {
+                        previous
+                        next
+                    }
                 }
-                .disabled(index == pages.count - 1)
-                .accessibilityLabel("Next page")
-                Spacer()
-                Button("Delete", role: .destructive) { confirmingDelete = true }
             }
             .buttonStyle(.bordered)
         }
