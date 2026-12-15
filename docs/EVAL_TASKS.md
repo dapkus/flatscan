@@ -4,7 +4,7 @@ One list, kept current. Do it whenever you like, on the latest build; nothing he
 
 Report in a sentence each. A screenshot or screen recording helps when something looks wrong.
 
-Last updated: 2026-12-15 (latest build at the time: 50; the next moves settings into a sheet behind a gear, stops "Hold still to scan" when no page is in view, and stops the result popping up over the camera).
+Last updated: 2026-12-15 (latest build at the time: 61). Build 61 has everything listed here: the guided sweep (in since build 59), page looks, the settings sheet behind a gear, no result popping up over the camera. A later build drops the "Iron out wrinkles" switch and Manual mode's "Mode" picker; neither is asked about here.
 
 ## A. Scans we need (these feed the test set)
 
