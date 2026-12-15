@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""
+flatscan-ingest — Move FlatScan* directories from iCloud CloudDocs to captures/
+
+Triggered by launchd WatchPaths on the CloudDocs directory; designed to be
+idempotent so spurious fires are harmless.
+
+Destination layout: captures/<FlatScan-PD>/<relative-path-within-source>
+  e.g. FlatScan PD/flat-arkit-20261211-182020.zip
+       → captures/FlatScan-PD/flat-arkit-20261211-182020.zip
+
+Safety rules (never bend these):
+  1. Never copy a file with 0 allocated blocks (dataless).
+  2. Verify sha256 + exact byte count before unlinking source.
+  3. Dedupe: same filename + sha256 already in dest → skip, unlink source.
+  4. Collision: same filename, different sha256 → rename newcomer, keep both.
+  5. Any error → leave source untouched, log loudly, exit non-zero.
+"""
+
+import hashlib
+import logging
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ICLOUD_ROOT = Path.home() / "Library/Mobile Documents/com~apple~CloudDocs"
+CAPTURES_ROOT = Path("/Volumes/ExternalData/projects/flatscan/captures")
+LOG_FILE = Path("/Volumes/ExternalData/projects/flatscan/ingest.log")
+
+BRCTL_TIMEOUT_SECS = 90
+BRCTL_POLL_INTERVAL = 1
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    handlers=[
+        logging.StreamHandler(sys.stdout),
+        logging.FileHandler(str(LOG_FILE)),
+    ],
+)
+log = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def get_blocks(path: Path) -> int:
+    out = subprocess.check_output(["stat", "-f", "%b", str(path)], stderr=subprocess.DEVNULL)
+    return int(out.decode().strip())
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(1 << 20)  # 1 MiB
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def sanitize_dir_name(name: str) -> str:
+    """'FlatScan PD 2' → 'FlatScan-PD-2'"""
+    return re.sub(r"\s+", "-", name)
+
+
+def materialize(path: Path) -> bool:
+    """Trigger iCloud download and poll until blocks > 0. Returns False on timeout."""
+    if get_blocks(path) > 0:
+        return True
+
+    log.info(f"  materialize: triggering brctl download for {path.name}")
+    result = subprocess.run(["brctl", "download", str(path)])
+    if result.returncode != 0:
+        log.error(f"  brctl download failed rc={result.returncode} for {path}")
+        return False
+
+    deadline = time.monotonic() + BRCTL_TIMEOUT_SECS
+    while time.monotonic() < deadline:
+        time.sleep(BRCTL_POLL_INTERVAL)
+        try:
+            blocks = get_blocks(path)
+        except subprocess.CalledProcessError:
+            continue
+        if blocks > 0:
+            log.info(f"  materialized: blocks={blocks}")
+            return True
+
+    log.error(f"  TIMEOUT: {path.name} still 0 blocks after {BRCTL_TIMEOUT_SECS}s")
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Core ingest logic
+# ---------------------------------------------------------------------------
+
+def ingest_file(src: Path, dest_dir: Path) -> bool:
+    """
+    Copy src to dest_dir with full safety checks.
+    Returns True on success or clean skip; False on any hard failure.
+    Source is unlinked only after verified copy (or confirmed dup).
+    """
+    # --- Hard refuse dataless files ---
+    try:
+        blocks = get_blocks(src)
+    except subprocess.CalledProcessError as e:
+        log.error(f"HARD REFUSE: cannot stat {src}: {e}")
+        return False
+
+    if blocks == 0:
+        log.warning(f"  {src.name}: dataless, attempting materialization")
+        if not materialize(src):
+            log.error(f"HARD REFUSE: {src.name} is dataless and materialization failed — skipping")
+            return False
+        blocks = get_blocks(src)
+        if blocks == 0:
+            log.error(f"HARD REFUSE: {src.name} still 0 blocks after brctl — will NOT copy")
+            return False
+
+    src_size = src.stat().st_size
+
+    # --- Determine destination path ---
+    dest = dest_dir / src.name
+
+    if dest.exists():
+        dest_size = dest.stat().st_size
+        # Compute sha256 of both
+        src_sha = sha256_file(src)
+        dest_sha = sha256_file(dest)
+
+        if src_sha == dest_sha and dest_size == src_size:
+            # Exact duplicate already in destination
+            log.info(f"  SKIP dup: {src.name} (sha={src_sha[:12]}…)")
+            src.unlink()
+            return True
+        else:
+            # Collision: same filename, different content — rename newcomer
+            suffix = 1
+            while True:
+                candidate = dest_dir / f"{src.stem}.collision{suffix}{src.suffix}"
+                if not candidate.exists():
+                    break
+                suffix += 1
+            log.warning(f"  COLLISION: {src.name} → {candidate.name} (src_sha={src_sha[:12]}… dest_sha={dest_sha[:12]}…)")
+            dest = candidate
+
+    # --- Copy ---
+    log.info(f"  copy: {src.name} → {dest.name} ({src_size:,} bytes)")
+    try:
+        shutil.copy2(str(src), str(dest))
+    except OSError as e:
+        log.error(f"  COPY FAILED: {src.name}: {e} — source untouched")
+        return False
+
+    # --- Verify size ---
+    dest_size = dest.stat().st_size
+    if dest_size != src_size:
+        log.error(
+            f"  VERIFY FAIL size: {src.name} src={src_size} dest={dest_size} "
+            f"— removing bad dest, source untouched"
+        )
+        dest.unlink(missing_ok=True)
+        return False
+
+    # --- Verify sha256 ---
+    src_sha = sha256_file(src)
+    dest_sha = sha256_file(dest)
+    if src_sha != dest_sha:
+        log.error(
+            f"  VERIFY FAIL sha256: {src.name} src={src_sha[:16]}… dest={dest_sha[:16]}… "
+            f"— removing bad dest, source untouched"
+        )
+        dest.unlink(missing_ok=True)
+        return False
+
+    # --- Verified — safe to remove source ---
+    src.unlink()
+    log.info(f"  OK: {src.name} ({dest_size:,} bytes, sha={src_sha[:12]}…)")
+    return True
+
+
+def ingest_directory(src_dir: Path) -> int:
+    """
+    Move all files from src_dir (recursively) into captures/<sanitized-name>/.
+    Returns count of failures (0 = clean).
+    After all files moved, removes src_dir if it is completely empty.
+    """
+    dest_root = CAPTURES_ROOT / sanitize_dir_name(src_dir.name)
+    log.info(f"Processing: {src_dir} → {dest_root}")
+
+    # Collect all files recursively
+    all_files = sorted(f for f in src_dir.rglob("*") if f.is_file())
+    if not all_files:
+        log.info(f"  {src_dir.name}: no files")
+        return 0
+
+    failures = 0
+    for src_file in all_files:
+        # Preserve relative path within src_dir so nested dirs are reflected
+        rel = src_file.relative_to(src_dir)
+        dest_dir = dest_root / rel.parent
+        dest_dir.mkdir(parents=True, exist_ok=True)
+
+        ok = ingest_file(src_file, dest_dir)
+        if not ok:
+            failures += 1
+
+    # Remove source dir if empty (best-effort — it may still have subdirs)
+    try:
+        # Walk bottom-up and remove empty subdirs, then the root
+        for dirpath, dirnames, filenames in os.walk(str(src_dir), topdown=False):
+            if not filenames and not dirnames:
+                try:
+                    os.rmdir(dirpath)
+                    log.info(f"  removed empty dir: {dirpath}")
+                except OSError:
+                    pass
+    except Exception as e:
+        log.debug(f"  cleanup walk error: {e}")
+
+    return failures
+
+
+def main() -> int:
+    log.info("=== flatscan-ingest start ===")
+
+    if not ICLOUD_ROOT.is_dir():
+        log.error(f"iCloud root not found: {ICLOUD_ROOT}")
+        return 1
+
+    CAPTURES_ROOT.mkdir(parents=True, exist_ok=True)
+
+    # Collect: FlatScan* dirs at CloudDocs level
+    top_level = sorted(
+        d for d in ICLOUD_ROOT.iterdir()
+        if d.is_dir() and d.name.startswith("FlatScan")
+    )
+
+    if not top_level:
+        log.info("No FlatScan* directories found — nothing to do")
+        return 0
+
+    total_failures = 0
+    for src_dir in top_level:
+        total_failures += ingest_directory(src_dir)
+
+        # Also handle any new subdirectories inside each FlatScan dir
+        subdirs = sorted(d for d in src_dir.iterdir() if d.is_dir()) if src_dir.exists() else []
+        for sub in subdirs:
+            total_failures += ingest_directory(sub)
+
+    if total_failures:
+        log.error(f"=== flatscan-ingest done: {total_failures} failure(s) ===")
+        return 1
+
+    log.info("=== flatscan-ingest done: all clean ===")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -387,6 +387,33 @@ show what still gets through: a sheet saved as two partial pages, a page
 saved upside down, a blurred page accepted. Warnings for these are in
 progress on the `capture-guidance` branch.
 
+*After the scan: how it was shot (2026-12-14; untried on a phone).* Fourteen
+test pages showed four ways a poor capture got a "good": hard side light on
+crumpled paper, a soft photo, a sheet that ran off the photo and came out as
+two part pages, and print left bent. The verdict now looks at how the page was
+shot as well as how it flattened (`ScanQuality.swift`), and the result screen
+lists each as a warning:
+
+- **Whole page in view.** A corner of the outline beyond the photo's border
+  (by 1% of its size): retake. A corner within 1% of the border: check.
+- **Sharp photo.** The phone's own measure of the chosen photo (edge width,
+  `capture.json`): over 3.0 pixels retake, over 2.4 check. With no measure, a
+  motion smear over 4 pixels: check. These are the capture screen's limits;
+  in between it lets the motion estimate pass a photo, the verdict does not.
+- **Light.** Hard side light: 40% of the blank paper shaded off its
+  surroundings and the strong tenth by 5% or more (the wrinkle report's
+  numbers). Flat and folded pages read 5–16% and about 1%; crumpled pages in
+  ordinary light 54–63% and 4%; in hard side light 72% and 6–7%. Glare: 4% of
+  the page in the photo blown out. Both: check.
+- **Wrinkles left.** The wrinkle report's "likely" (shaded and print bent),
+  unless the picture was ironed since: check.
+
+All limits are first guesses from flattened pages, not from the phone. Not
+done: a live warning for hard light (the live picture's shading has not been
+measured on a phone), and asking for more side views of a crumpled page (the
+other photos are only used when "Sharpen creases" is on, and the scan waits
+for them then).
+
 ### Phase 2 — Harder paper, better files (v2)
 
 - Tier 3 flattening. *Built early: a smooth curve in the fold fit, and the
@@ -823,3 +850,14 @@ rule on held-out captures and keep the better.
 Leads from published work, not yet tried: text-line straightness as a cue
 for flat creases; a mesh relaxed to keep distances, for curl and wrinkles;
 Prompt Depth Anything to sharpen the depth map offline.
+
+## Decisions, 2026-12-14 (the owner's)
+
+- **Processing runs after the scan, in the background.** Many seconds a page is fine. Flat and folded pages should still finish in a few seconds; a hard page may take 15–20.
+- **A poor result is flagged quietly.** A small mark on that page's thumbnail; tap it to see why and rescan. The app does not stop a batch to ask.
+- **The slow sweep is asked for only on a rescan.** The first scan of any page is always quick. If the result is poor and the user rescans, the app may then ask for a slow slide of the phone.
+- **Export waits.** Sharing shows "Finishing N pages…" and then proceeds with the finished versions; it does not export a rough version first.
+- **Retake is the safety net.** After its best effort the app says plainly when a page is still poor; the user keeps it or scans again. The untouched photo is always kept.
+- **There is a limit, and the app should say so.** Paper the camera cannot see cannot be flattened. Past that point the cue is to smooth the page by hand and scan again. A wider arc round the page is a possible later step, not a present goal.
+- **Flattening in the cloud** may be discussed later; nothing built now should stand in its way.
+- **Code is not reviewed by the owner.** Tests, the evaluation loop, and a second reader stand in; changes that could harm a page go in switched off until real scans prove them. Questions of trade-off and function still go to the owner.
