@@ -14,7 +14,7 @@ Use Manual mode, 28–30 cm, sharing on.
    - Crumpled sheets A and C, twice each. Sheet B once. One real crumpled receipt.
    - One folded sheet twice more: once sliding along the fold, once across it, so we can measure the difference.
    - A few folded sheets flipped over (peaks down instead of up).
-2. **Light.** Sheet B folded, sheet C crumpled, and one colour item (below), each under: window light from one side; the room with recessed ceiling lights; one desk lamp; a dim room. Twelve scans. Then one more: sheet B folded directly under a single overhead light (no side light), the hardest case for finding a crease. Put the light in the note field.
+2. **Light.** Sheet B folded, sheet C crumpled, and one colour item (below), each under: window light from one side; the room with recessed ceiling lights; one desk lamp; a dim room. Twelve scans. Then one more: sheet B folded directly under a single overhead light (no side light), the hardest case for finding a crease. Use the Light picker in Manual mode (it replaces typing the light in the note).
 3. **Colour.** Two or three things already printed in colour: a magazine page, a flyer, a coloured envelope or pastel form. Scan each flat and well lit, then folded or crumpled. The flat scan is the answer key.
 
 ## B. Does it work? (answer yes or no, and what you saw)

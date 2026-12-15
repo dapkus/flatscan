@@ -737,6 +737,21 @@ struct ContentView: View {
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
 
+                // Manual mode only. A label for evaluation; the flattener never reads it.
+                if model.scanMode == .manual {
+                    HStack {
+                        Text("Light")
+                        Spacer()
+                        Picker("Light", selection: $model.lightLabel) {
+                            ForEach(AppModel.lights, id: \.self) { light in
+                                Text(light).tag(light)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                    .disabled(model.isCapturing)
+                }
+
                 testSheetsRow
             }
 

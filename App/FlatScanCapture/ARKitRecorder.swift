@@ -115,6 +115,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         var endRequestedByUser = false
         var endedBy: String?
         var videoWidth = 0
+        /// ARKit's light estimate on each recorded frame (delegate queue only).
+        var lightIntensities: [Double] = []
+        var lightTemperatures: [Double] = []
 
         init(id: Int, writer: CaptureWriter, duration: TimeInterval, stillsMode: StillsMode,
              completion: @escaping (CaptureResult) -> Void) {
@@ -137,6 +140,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         var trackingState: String
         var exposureDuration: TimeInterval
         var iso: Double?
+        var exposureOffset: Double?
         var lensPosition: Double?
         var sharpness: SharpnessReading?
     }
@@ -207,7 +211,8 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         configuration.frameSemantics = smoothedOnMain ? [.sceneDepth, .smoothedSceneDepth] : [.sceneDepth]
         configuration.planeDetection = []
         configuration.environmentTexturing = .none
-        configuration.isLightEstimationEnabled = false
+        // Light is recorded with each scan (LightRecord); nothing reads it yet.
+        configuration.isLightEstimationEnabled = true
         // The default, said out loud: a page at 25 cm needs the lens to focus.
         configuration.isAutoFocusEnabled = true
         let device = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera
@@ -285,6 +290,10 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         if let sheet = sheetWatch.record() {
             burst.writer.setSheetCondition(sheet)
         }
+        if let light = LightRecord.summarize(intensities: burst.lightIntensities,
+                                             temperatures: burst.lightTemperatures) {
+            burst.writer.setLight(light)
+        }
         if let judge = burst.judge {
             // Every scan is kept, good or not, with what the checks saw.
             let record = judge.makeRecord(endedBy: burst.endedBy ?? "interrupted")
@@ -336,6 +345,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                     trackingState: Self.trackingName(camera.trackingState).state,
                     exposureDuration: camera.exposureDuration,
                     iso: Self.isoSpeed(frame.exifData),
+                    exposureOffset: Double(camera.exposureOffset),
                     lensPosition: lensPosition,
                     sharpness: nil)
             }
@@ -375,6 +385,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             record.trackingState = payload.trackingState
             record.exposureDuration = payload.exposureDuration
             record.iso = payload.iso
+            record.exposureOffset = payload.exposureOffset
             record.lensPosition = payload.lensPosition
             if let sharpness = payload.sharpness {
                 record.sharpness = StillSharpnessRecord(
@@ -609,6 +620,10 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             trackingState: tracking.state)
         record.trackingStateReason = tracking.reason
         record.exposureDuration = camera.exposureDuration
+        if let estimate = frame.lightEstimate {
+            burst.lightIntensities.append(Double(estimate.ambientIntensity))
+            burst.lightTemperatures.append(Double(estimate.ambientColorTemperature))
+        }
 
         if let previewBuffer, sheetWatch.wantsFrame(at: frame.timestamp) {
             sheetWatch.submit(preview: previewBuffer, depth: depth.data, confidence: confidence,
