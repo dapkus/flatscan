@@ -19,8 +19,18 @@ struct LibraryView: View {
     @State private var toShare: ExportFiles?
     /// Document folders that cannot be read, shown greyed and never deleted here.
     @State private var unreadable: [String] = []
+    /// The document opened from the list. Set by the row's own tap, so that
+    /// opening never waits on the list's selection.
+    @State private var path: [String] = []
 
     private var selecting: Bool { editMode.isEditing }
+
+    /// The list's selection, only while selecting. Bound all the time, the
+    /// list took a tap on a row as a selection: the row stayed grey and the
+    /// document did not open.
+    private var selectionBinding: Binding<Set<String>>? {
+        selecting ? $selection : nil
+    }
 
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -30,7 +40,7 @@ struct LibraryView: View {
     }()
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if documents.documents.isEmpty && unreadable.isEmpty {
                     Text("No documents yet. Scan a page in Scan mode and it starts one.")
@@ -38,11 +48,30 @@ struct LibraryView: View {
                         .foregroundStyle(.secondary)
                         .padding()
                 } else {
-                    List(selection: $selection) {
+                    List(selection: selectionBinding) {
                         ForEach(documents.documents) { document in
-                            NavigationLink(value: document.id) {
-                                row(document)
+                            Group {
+                                if selecting {
+                                    row(document)
+                                } else {
+                                    Button {
+                                        path.append(document.id)
+                                    } label: {
+                                        HStack {
+                                            row(document)
+                                            Spacer(minLength: 0)
+                                            Image(systemName: "chevron.right")
+                                                .font(.footnote.weight(.semibold))
+                                                .foregroundStyle(.tertiary)
+                                                .accessibilityHidden(true)
+                                        }
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityHint("Opens the document")
+                                }
                             }
+                            .tag(document.id)
                             .swipeActions {
                                 Button("Delete", role: .destructive) { deleting = document }
                             }

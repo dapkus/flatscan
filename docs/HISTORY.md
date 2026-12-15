@@ -1278,3 +1278,21 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   text). Phones are unchanged, so no version bump.
 - **Not required for merging** (`continue-on-error`): a flaky simulator must
   not stop the train.
+
+## 2026-12-15: a document opens from Documents again
+
+- **What was wrong.** Tapping a document's row in Documents turned the row
+  grey and opened nothing. Seen on the phone with a 12-page document, and in
+  the simulator tour with the two-page sample (the tour did not check that
+  the document opened, so it passed). The list's selection, added for Select
+  (PR 4), was bound all the time, so the list took a tap on a row as a
+  selection and the row's link never fired. Not a load problem: the
+  document's screen does no heavy work before it shows, and thumbnails
+  already load one by one with a spinner on pages still being made.
+- **Fix.** The selection is bound only while selecting. Outside Select, the
+  row is a button that pushes the document itself. The tour now fails when
+  the Document screen, the page's Text tab, the way back or the save picker
+  does not appear.
+- **Not a fault.** The page strip went because the blue Done on the scan
+  screen ends the open document on purpose before showing it; Documents
+  does not end it. Restores intended behaviour, so no version bump.

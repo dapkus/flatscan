@@ -90,8 +90,17 @@ final class ScreensUITests: XCTestCase {
             return
         }
         row.tap()
-        pause(1.5)
+        // The document's screen must open: a row that only turns grey once
+        // passed here unnoticed, and nothing after it was reached.
+        let documentBar = app.navigationBars["Document"]
+        let opened = documentBar.waitForExistence(timeout: 5)
+        pause(1)
         shot("document")
+        guard opened else {
+            XCTFail("Tapping the document's row in Documents did not open the Document screen (\(sizeName) text)")
+            app.terminate()
+            return
+        }
 
         // A page, its look menu, its text.
         // The scan screen's strip, under the sheet, has a "Page 1" too: take
@@ -115,8 +124,12 @@ final class ScreensUITests: XCTestCase {
             tapFirstHittable(app.buttons.matching(labelled("Text")), what: "the Text tab")
             pause(1.5)
             shot("page-text")
+            XCTAssertTrue(app.buttons.matching(labelled("Text")).allElementsBoundByIndex.contains { $0.isSelected },
+                          "The Text tab did not open (\(sizeName) text)")
             tapFirstHittable(app.navigationBars.buttons.matching(labelled("Done")), what: "the page's Done")
             pause(1.5)
+            XCTAssertTrue(documentBar.waitForExistence(timeout: 5),
+                          "The page's Done did not go back to the Document screen (\(sizeName) text)")
         } else {
             XCTFail("No Page 1 in the document")
         }
@@ -133,7 +146,11 @@ final class ScreensUITests: XCTestCase {
             pause(4)
             shot("save-pdf")
             let cancel = app.buttons["Cancel"].firstMatch
-            if cancel.waitForExistence(timeout: 3) { cancel.tap() }
+            if cancel.waitForExistence(timeout: 3) {
+                cancel.tap()
+            } else {
+                XCTFail("Save PDF… did not open the save picker (\(sizeName) text)")
+            }
             pause(1)
         } else {
             XCTFail("Save PDF… is not on screen")
