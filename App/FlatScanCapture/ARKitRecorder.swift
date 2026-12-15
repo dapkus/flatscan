@@ -18,6 +18,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     static let previewWidth = 640
     /// A further still is requested whenever this long has passed in a burst.
     private static let stillInterval: TimeInterval = 0.5
+    /// During a sweep, depth is recorded from one video frame in this many (about
+    /// ten a second), so that four seconds of sliding do not add 40 MB.
+    private static let sweepFrameStride = 6
     private static let previewQuality: CGFloat = 0.6
     /// JPEG quality of the photos. 0.9 keeps fine print's edges; a photo is
     /// then roughly half as large again as at 0.8 (about 5 MB, not 3.6).
@@ -118,6 +121,24 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         /// ARKit's light estimate on each recorded frame (delegate queue only).
         var lightIntensities: [Double] = []
         var lightTemperatures: [Double] = []
+        /// The guided sweep (SweepGuide.swift): asked for, turned by hand, the one
+        /// running, and its record once it ended or could not begin.
+        var sweepAsked = false
+        var sweepTurned = false
+        var sweep: SweepRun?
+        var sweepRecord: SweepRecord?
+        /// How the scan itself ended when its sweep began; written when the sweep ends.
+        var sweepScanEndedBy = "good"
+        /// The judge's last snapshot when the sweep began, shown under the arrow.
+        var sweepBaseSnapshot = ScanSnapshot()
+        /// The photo in flight was asked for by the sweep.
+        var stillIsForSweep = false
+        /// Video frames seen during the sweep; depth is kept from one in `sweepFrameStride`.
+        var sweepFrames = 0
+        /// Each kept photo's pose (ARKit's), by index.
+        var stillPoses: [Int: simd_float4x4] = [:]
+        /// The latest depth map, kept only when a sweep is asked for.
+        var lastDepth: SweepDepthSample?
 
         init(id: Int, writer: CaptureWriter, duration: TimeInterval, stillsMode: StillsMode,
              completion: @escaping (CaptureResult) -> Void) {
@@ -258,12 +279,17 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             self.nextBurstID += 1
             let burst = Burst(id: self.nextBurstID, writer: writer, duration: duration,
                               stillsMode: stillsMode, completion: completion)
-            if let scan { burst.judge = ScanJudge(options: scan) }
+            if let scan {
+                burst.judge = ScanJudge(options: scan)
+                burst.sweepAsked = scan.sweep
+                burst.sweepTurned = scan.sweepTurned
+            }
             self.burst = burst
             self.sheetWatch.reset()
 
             // If frames stop arriving, do not leave the UI waiting forever.
-            self.queue.asyncAfter(deadline: .now() + duration + 4) {
+            let sweepRoom = burst.sweepAsked ? SweepRun.maxSeconds + 2 : 0
+            self.queue.asyncAfter(deadline: .now() + duration + 4 + sweepRoom) {
                 guard !burst.finished else { return }
                 burst.writer.addWarning("burst timed out waiting for frames or stills")
                 self.finish(burst)
@@ -293,6 +319,12 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         if let light = LightRecord.summarize(intensities: burst.lightIntensities,
                                              temperatures: burst.lightTemperatures) {
             burst.writer.setLight(light)
+        }
+        if burst.sweepAsked {
+            // A photo that came after the sweep ended may have joined it: the run's
+            // own record is the latest word.
+            let record = burst.sweep?.record() ?? burst.sweepRecord ?? SweepGuide.notStartedRecord("scanNotGood")
+            burst.writer.setSweep(record)
         }
         if let judge = burst.judge {
             // Every scan is kept, good or not, with what the checks saw.
@@ -368,66 +400,109 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     private func stillArrived(_ burst: Burst, payload: StillPayload?, errorText: String?) {
         guard !burst.finished else { return }
         burst.stillInFlight = false
+        let forSweep = burst.stillIsForSweep
+        burst.stillIsForSweep = false
 
         if let payload {
-            let index = burst.nextStillIndex
-            burst.nextStillIndex += 1
             let buffer = payload.pixelBuffer
-            var record = StillRecord(
-                index: index,
-                timestamp: payload.timestamp,
-                imageWidth: CVPixelBufferGetWidth(buffer),
-                imageHeight: CVPixelBufferGetHeight(buffer),
-                intrinsics: Geometry.rowMajor(payload.intrinsics),
-                intrinsicsReferenceWidth: Int(payload.imageResolution.width.rounded()),
-                intrinsicsReferenceHeight: Int(payload.imageResolution.height.rounded()),
-                cameraToWorld: Geometry.cameraToWorldRowMajor(arkitTransform: payload.transform))
-            record.trackingState = payload.trackingState
-            record.exposureDuration = payload.exposureDuration
-            record.iso = payload.iso
-            record.exposureOffset = payload.exposureOffset
-            record.lensPosition = payload.lensPosition
-            if let sharpness = payload.sharpness {
-                record.sharpness = StillSharpnessRecord(
-                    method: ScanMeasure.sharpnessMethod,
-                    edgeWidthPixels: Double(sharpness.edgeWidthPixels),
-                    across: sharpness.across.map { Double($0) },
-                    down: sharpness.down.map { Double($0) },
-                    edges: sharpness.edges)
+            // The intrinsics belong to `imageResolution`; the buffer is normally
+            // that size, but scale the focal length if not.
+            let stillWidth = CVPixelBufferGetWidth(buffer)
+            var focal = payload.intrinsics.columns.0.x
+            if payload.imageResolution.width > 0 {
+                focal *= Float(stillWidth) / Float(payload.imageResolution.width)
             }
-            if let judge = burst.judge {
-                // The intrinsics belong to `imageResolution`; the buffer is
-                // normally that size, but scale the focal length if not.
-                let stillWidth = CVPixelBufferGetWidth(buffer)
-                photoWidth = stillWidth
-                var focal = payload.intrinsics.columns.0.x
-                if payload.imageResolution.width > 0 {
-                    focal *= Float(stillWidth) / Float(payload.imageResolution.width)
+            // A photo of the sweep is kept only if sharp and far enough from the
+            // others; one that is not is dropped, not written.
+            var sweepOffset: [Double]?
+            var sweepMotion: StillMotionRecord?
+            var keep = true
+            if forSweep, let sweep = burst.sweep {
+                let motion = motionTracker.around(payload.timestamp)
+                var blur: Float?
+                if let motion {
+                    let pixels = MotionTracker.blurPixels(motion, exposure: payload.exposureDuration,
+                                                          focalVideoPixels: focal, stillScale: 1,
+                                                          distanceMeters: burst.judge?.distanceMeters ?? ScanTuning.defaultDistanceMeters)
+                    if pixels.isFinite {
+                        blur = pixels
+                        sweepMotion = StillMotionRecord(angularDegreesPerSecond: Double(motion.angularDegreesPerSecond),
+                                                        translationMMPerSecond: Double(motion.translationMMPerSecond),
+                                                        blurPixels: Double(pixels))
+                    }
                 }
-                let note = judge.noteStill(index: index,
-                                           timestamp: payload.timestamp,
-                                           transform: payload.transform,
-                                           exposure: payload.exposureDuration,
-                                           focalStillPixels: focal,
-                                           stillWidth: stillWidth,
-                                           videoWidth: burst.videoWidth,
-                                           stillHeight: CVPixelBufferGetHeight(buffer),
-                                           sharpness: payload.sharpness,
-                                           motion: motionTracker.around(payload.timestamp))
-                record.motion = note.motion
-                record.scanSeconds = note.seconds
-                record.checksMet = note.checks
-                record.distanceMeters = note.distanceMeters
-                record.pixelsPerMM = note.pixelsPerMM
+                let sharp = payload.trackingState == "normal"
+                    && SweepGuide.isSharp(edgeWidth: payload.sharpness?.edgeWidthPixels, blur: blur)
+                let offered = sweep.offer(transform: payload.transform, sharp: sharp)
+                keep = offered.kept
+                sweepOffset = offered.offsetMM
             }
-            let quality = Self.stillQuality
-            burst.writer.addStill(record) {
-                PixelBufferTools.jpegData(buffer, quality: quality)
+
+            if keep {
+                let index = burst.nextStillIndex
+                burst.nextStillIndex += 1
+                var record = StillRecord(
+                    index: index,
+                    timestamp: payload.timestamp,
+                    imageWidth: stillWidth,
+                    imageHeight: CVPixelBufferGetHeight(buffer),
+                    intrinsics: Geometry.rowMajor(payload.intrinsics),
+                    intrinsicsReferenceWidth: Int(payload.imageResolution.width.rounded()),
+                    intrinsicsReferenceHeight: Int(payload.imageResolution.height.rounded()),
+                    cameraToWorld: Geometry.cameraToWorldRowMajor(arkitTransform: payload.transform))
+                record.trackingState = payload.trackingState
+                record.exposureDuration = payload.exposureDuration
+                record.iso = payload.iso
+                record.exposureOffset = payload.exposureOffset
+                record.lensPosition = payload.lensPosition
+                if let sharpness = payload.sharpness {
+                    record.sharpness = StillSharpnessRecord(
+                        method: ScanMeasure.sharpnessMethod,
+                        edgeWidthPixels: Double(sharpness.edgeWidthPixels),
+                        across: sharpness.across.map { Double($0) },
+                        down: sharpness.down.map { Double($0) },
+                        edges: sharpness.edges)
+                }
+                if forSweep, let sweep = burst.sweep {
+                    // Not shown to the judge: the page photo stays the one the
+                    // page is made from.
+                    sweep.kept(index: index)
+                    record.motion = sweepMotion
+                    record.sweepOffsetMM = sweepOffset?.map { ($0 * 10).rounded() / 10 }
+                    if let start = burst.startTime { record.scanSeconds = payload.timestamp - start }
+                } else if let judge = burst.judge {
+                    photoWidth = stillWidth
+                    let note = judge.noteStill(index: index,
+                                               timestamp: payload.timestamp,
+                                               transform: payload.transform,
+                                               exposure: payload.exposureDuration,
+                                               focalStillPixels: focal,
+                                               stillWidth: stillWidth,
+                                               videoWidth: burst.videoWidth,
+                                               stillHeight: CVPixelBufferGetHeight(buffer),
+                                               sharpness: payload.sharpness,
+                                               motion: motionTracker.around(payload.timestamp))
+                    record.motion = note.motion
+                    record.scanSeconds = note.seconds
+                    record.checksMet = note.checks
+                    record.distanceMeters = note.distanceMeters
+                    record.pixelsPerMM = note.pixelsPerMM
+                }
+                burst.stillPoses[index] = payload.transform
+                let quality = Self.stillQuality
+                burst.writer.addStill(record) {
+                    PixelBufferTools.jpegData(buffer, quality: quality)
+                }
             }
         } else {
             burst.writer.addWarning("high-resolution still failed: \(errorText ?? "no frame")")
         }
 
+        // The sweep may have what it wanted with this photo.
+        if burst.recording, let sweep = burst.sweep, let done = sweep.done {
+            endSweep(burst, done)
+            return
+        }
         guard !burst.recording else { return }
         if burst.finalStillRequested || burst.stillsMode == .first {
             finish(burst)
@@ -435,6 +510,77 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             burst.finalStillRequested = true
             requestStill(for: burst, at: burst.lastStillRequest)
         }
+    }
+
+    // MARK: Guided sweep
+
+    /// The scan is about to end as `endedBy` ("good", or "fixedBurst"). If it asked
+    /// for a sweep and one can begin, it begins and the scan goes on recording.
+    /// Returns whether it began. Delegate queue.
+    private func beginSweepIfAsked(_ burst: Burst, frame: ARFrame, endedBy: String) -> Bool {
+        guard burst.sweepAsked, burst.sweep == nil, burst.sweepRecord == nil else { return false }
+        guard let judge = burst.judge, judge.hasSharpPhoto, let anchor = judge.bestStillIndex,
+              let anchorPose = burst.stillPoses[anchor] else {
+            burst.sweepRecord = SweepGuide.notStartedRecord("noPhoto")
+            return false
+        }
+        guard case .normal = frame.camera.trackingState else {
+            burst.sweepRecord = SweepGuide.notStartedRecord("tracking")
+            return false
+        }
+        let run = SweepRun(startTime: frame.timestamp, anchorIndex: anchor, anchorTransform: anchorPose,
+                           cameraTransform: frame.camera.transform, depth: burst.lastDepth,
+                           imageCorners: judge.pageImageCorners, verdict: sheetWatch.record()?.verdict,
+                           turned: burst.sweepTurned)
+        burst.sweep = run
+        burst.sweepScanEndedBy = endedBy
+        burst.sweepBaseSnapshot = lastScanSnapshot ?? ScanSnapshot()
+        // No closing photo of a fixed burst: the sweep takes its own.
+        burst.finalStillRequested = true
+        updateSweep(burst, run, frame: frame, trackingNormal: true)
+        return true
+    }
+
+    /// One video frame of a running sweep. Delegate queue.
+    private func updateSweep(_ burst: Burst, _ sweep: SweepRun, frame: ARFrame, trackingNormal: Bool) {
+        let step = sweep.update(time: frame.timestamp, transform: frame.camera.transform,
+                                trackingNormal: trackingNormal, endRequested: burst.endRequestedByUser)
+        if let end = step.end {
+            endSweep(burst, end)
+            return
+        }
+        if step.wantStill, !burst.stillInFlight {
+            sweep.lastRequest = frame.timestamp
+            burst.stillIsForSweep = true
+            requestStill(for: burst, at: frame.timestamp)
+        }
+        let page = pageFinder.current(at: frame.timestamp)
+        var snapshot = burst.sweepBaseSnapshot
+        snapshot.scanning = true
+        snapshot.cue = SweepGuide.cueText
+        snapshot.cueSymbol = nil
+        snapshot.holding = false
+        snapshot.outline = page.outline
+        var center: CGPoint?
+        if let corners = page.outline?.corners, corners.count == 4 {
+            center = CGPoint(x: corners.map(\.x).reduce(0, +) / 4, y: corners.map(\.y).reduce(0, +) / 4)
+        }
+        snapshot.sweep = SweepCue(viewRadians: sweep.arrowViewRadians,
+                                  progress: (step.progress * 50).rounded() / 50, center: center)
+        publishScan(snapshot, at: frame.timestamp)
+    }
+
+    /// Ends a running sweep, and with it the scan, keeping every photo it kept.
+    private func endSweep(_ burst: Burst, _ reason: String) {
+        guard let sweep = burst.sweep, burst.recording else { return }
+        sweep.end(reason)
+        burst.recording = false
+        burst.endedBy = burst.sweepScanEndedBy
+        burst.finalStillRequested = true
+        if !burst.stillInFlight {
+            finish(burst)
+        }
+        // Otherwise stillArrived() finishes.
     }
 
     // MARK: ARSessionDelegate
@@ -520,7 +666,20 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         }
 
         if let depthData {
-            record(frame: frame, depthData: depthData, tracking: tracking, into: burst)
+            var keepDepth = true
+            if burst.sweep != nil {
+                burst.sweepFrames += 1
+                keepDepth = burst.sweepFrames % Self.sweepFrameStride == 1
+            }
+            if keepDepth {
+                record(frame: frame, depthData: depthData, tracking: tracking, into: burst)
+            }
+        }
+
+        // The sweep has the scan from here until it ends.
+        if let sweep = burst.sweep {
+            updateSweep(burst, sweep, frame: frame, trackingNormal: tracking.state == "normal")
+            return
         }
 
         if let judge = burst.judge {
@@ -545,6 +704,10 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                     }
                 }
                 if let end {
+                    // A good scan that asked for a sweep goes on into it.
+                    if end == "good", beginSweepIfAsked(burst, frame: frame, endedBy: end) {
+                        return
+                    }
                     burst.recording = false
                     burst.endedBy = end
                     // No closing photo: the scan has the ones it wanted.
@@ -567,7 +730,17 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         }
 
         let elapsed = frame.timestamp - start
+        // A fixed burst that asked for a sweep: it begins as soon as a sharp photo
+        // is in hand and the scan's short minimum has passed.
+        if burst.sweepAsked, burst.sweepRecord == nil, elapsed >= ScanTuning.minSeconds,
+           burst.judge?.hasSharpPhoto == true,
+           beginSweepIfAsked(burst, frame: frame, endedBy: "fixedBurst") {
+            return
+        }
         if elapsed >= burst.duration {
+            if beginSweepIfAsked(burst, frame: frame, endedBy: "fixedBurst") {
+                return
+            }
             burst.recording = false
             burst.endedBy = "fixedBurst"
             if burst.nextDepthIndex == 0 {
@@ -620,6 +793,13 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             trackingState: tracking.state)
         record.trackingStateReason = tracking.reason
         record.exposureDuration = camera.exposureDuration
+        if burst.sweepAsked {
+            burst.lastDepth = SweepDepthSample(depth: depth.data, confidence: confidence,
+                                               width: depth.width, height: depth.height,
+                                               intrinsics: record.intrinsics,
+                                               referenceWidth: record.intrinsicsReferenceWidth,
+                                               referenceHeight: record.intrinsicsReferenceHeight)
+        }
         if let estimate = frame.lightEstimate {
             burst.lightIntensities.append(Double(estimate.ambientIntensity))
             burst.lightTemperatures.append(Double(estimate.ambientColorTemperature))

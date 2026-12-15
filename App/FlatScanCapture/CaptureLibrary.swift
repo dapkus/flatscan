@@ -129,6 +129,19 @@ enum CaptureLibrary {
         try? out.write(to: url, options: .atomic)
     }
 
+    /// The capture's recorded sheetCondition verdict ("flat", "bent", "crumpled"),
+    /// or nil when it has none. Blocking; reads capture.json.
+    static func sheetVerdict(in folder: URL) -> String? {
+        struct Only: Decodable {
+            struct Sheet: Decodable { var verdict: String? }
+            var sheetCondition: Sheet?
+        }
+        let url = folder.appendingPathComponent(CaptureFormat.manifestFileName)
+        guard let data = try? Data(contentsOf: url),
+              let only = try? JSONDecoder().decode(Only.self, from: data) else { return nil }
+        return only.sheetCondition?.verdict
+    }
+
     static func delete(_ info: CaptureInfo) {
         try? FileManager.default.removeItem(at: info.url)
     }

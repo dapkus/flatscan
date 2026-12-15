@@ -221,4 +221,24 @@ final class GuidedSweepTests: XCTestCase {
         XCTAssertEqual(PageMarkReason.photoFaults.count, 8)
         for s in PageMarkReason.photoFaults { XCTAssertTrue(s.hasSuffix("."), s) }
     }
+    func testManifestReadsTheSweepAndOldManifestsStillRead() throws {
+        let old = #"{"formatVersion": 2, "source": "arkit", "depthEncoding": "uint16_0.05mm", "depthFrames": [], "stills": []}"#
+        let a = try CaptureManifest.decode(from: Data(old.utf8))
+        XCTAssertNil(a.sweep)
+        let new = #"{"formatVersion": 2, "source": "arkit", "depthEncoding": "uint16_0.05mm", "depthFrames": [], "stills": [],"#
+            + #" "sweep": {"asked": true, "baselineMM": 54.2, "direction": [0.7071, 0.7071], "stillCount": 4,"#
+            + #" "reached": true, "reason": "crumpled", "anchorStillIndex": 1, "stillIndices": [1, 2, 3, 4],"#
+            + #" "endedBy": "reached", "rejectedStills": 2, "unknownKey": 3}}"#
+        let b = try CaptureManifest.decode(from: Data(new.utf8))
+        XCTAssertEqual(b.sweep?.baselineMM, 54.2)
+        XCTAssertEqual(b.sweep?.stillIndices, [1, 2, 3, 4])
+        XCTAssertEqual(b.sweep?.reason, "crumpled")
+        XCTAssertEqual(b.sweep?.reached, true)
+        // A sweep that never began has no direction.
+        let none = #"{"formatVersion": 2, "source": "arkit", "depthFrames": [], "stills": [],"#
+            + #" "sweep": {"asked": true, "baselineMM": 0, "stillCount": 0, "reached": false, "endedBy": "notStarted"}}"#
+        let c = try CaptureManifest.decode(from: Data(none.utf8))
+        XCTAssertNil(c.sweep?.direction)
+        XCTAssertEqual(c.sweep?.endedBy, "notStarted")
+    }
 }

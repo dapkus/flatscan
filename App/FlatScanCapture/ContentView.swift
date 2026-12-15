@@ -296,6 +296,10 @@ struct ContentView: View {
                 .overlay {
                     if scanFeedback, model.showOutline { pageOutline }
                 }
+                .overlay {
+                    // The guided sweep's arrow, over the page.
+                    if model.isCapturing, let sweep = model.scan.sweep { SweepArrow(cue: sweep) }
+                }
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .background(Color.black)
@@ -313,14 +317,19 @@ struct ContentView: View {
                 // The instruction sits at the top, clear of the folded Details
                 // button; with Details open it moves to the bottom.
                 .overlay(alignment: model.showDetails ? .bottom : .top) {
-                    if scanFeedback, model.scanEnding == nil {
+                    if model.isCapturing, let sweep = model.scan.sweep {
+                        // The sweep's one line, in either mode, in place of the instruction.
+                        sweepInstruction(sweep)
+                            .padding(.top, model.showDetails ? 0 : 40)
+                            .padding(.bottom, model.showDetails ? 8 : 0)
+                    } else if scanFeedback, model.scanEnding == nil {
                         instruction
                             .padding(.top, model.showDetails ? 0 : 40)
                             .padding(.bottom, model.showDetails ? 8 : 0)
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    if scanFeedback {
+                    if scanFeedback || (model.isCapturing && model.scan.sweep != nil) {
                         EmptyView()
                     } else if model.scanEndsItself {
                         scanGuide
@@ -414,6 +423,28 @@ struct ContentView: View {
                     .font(.footnote)
                     .multilineTextAlignment(.center)
             }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color.black.opacity(0.7))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    /// The guided sweep: one line, and a thin bar that fills as the slide goes.
+    private func sweepInstruction(_ sweep: SweepCue) -> some View {
+        VStack(spacing: 8) {
+            Text(SweepGuide.cueText)
+                .font(.title2.weight(.bold))
+                .multilineTextAlignment(.center)
+            ProgressView(value: min(1, max(0, sweep.progress)))
+                .progressViewStyle(.linear)
+                .tint(.green)
+                .frame(width: 180)
+                .animation(.linear(duration: 0.12), value: sweep.progress)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
@@ -821,6 +852,20 @@ struct ContentView: View {
                     .pickerStyle(.segmented)
                 }
                 .disabled(model.isCapturing || model.manualEndWhenGood)
+                // A guided sweep after the photo, for test captures of any sheet.
+                Toggle("Sweep (slide the phone after the photo)", isOn: $model.manualSweep)
+                    .disabled(model.isCapturing)
+                if model.manualSweep {
+                    HStack {
+                        Text(model.sweepTurned ? "Arrow: turned a quarter turn" : "Arrow: as the app chooses")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Turn arrow") { model.sweepTurned.toggle() }
+                            .buttonStyle(.bordered)
+                            .accessibilityHint("Turns the sweep's arrow a quarter turn, to slide along the folds instead of across")
+                    }
+                    .disabled(model.isCapturing)
+                }
                 Toggle("Smoothed depth (default: raw)", isOn: Binding(
                     get: { model.smoothedDepth },
                     set: { model.setSmoothedDepth($0) }))
@@ -953,6 +998,26 @@ extension ContentView {
         if case .some(.problem) = model.scanEnding { return Color.orange }
         if ringProgress >= 1 { return Color.green }
         return model.scan.holding ? Color.primary : Color.primary.opacity(0.4)
+    }
+}
+
+/// The guided sweep's arrow: which way to slide the phone, drawn over the page.
+private struct SweepArrow: View {
+    let cue: SweepCue
+
+    var body: some View {
+        GeometryReader { geo in
+            let center = cue.center ?? CGPoint(x: 0.5, y: 0.5)
+            Image(systemName: "arrow.right")
+                .font(.system(size: 72, weight: .heavy))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.7), radius: 3)
+                .rotationEffect(.radians(cue.viewRadians))
+                .position(x: center.x * geo.size.width, y: center.y * geo.size.height)
+                .animation(.easeOut(duration: 0.15), value: cue.center)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

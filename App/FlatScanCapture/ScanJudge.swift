@@ -239,6 +239,8 @@ struct ScanSnapshot: Equatable {
     /// The page's outline in the camera view, if Vision sees one. Set by the
     /// recorder, not the judge.
     var outline: PageOutline?
+    /// While a guided sweep runs: the arrow and the bar. Set by the recorder.
+    var sweep: SweepCue? = nil
 }
 
 /// The page's outline as the screen draws it. Corners are in the camera view,
@@ -727,6 +729,10 @@ struct ScanOptions {
     var secondViewAlways = false
     /// The scan started by itself, without a tap.
     var autoStarted = false
+    /// After the page photo, ask for a guided sweep (see SweepGuide.swift), and
+    /// whether its arrow is turned a quarter turn by hand.
+    var sweep = false
+    var sweepTurned = false
 }
 
 /// One scan's state. Recorder queue only.
@@ -781,13 +787,7 @@ final class ScanJudge {
         var pageInView = false
 
         /// Sharp by measurement when there is one, else by the motion estimate.
-        var sharp: Bool {
-            if let edgeWidth {
-                if edgeWidth <= ScanTuning.sharpEdgeWidthPixels { return true }
-                if edgeWidth > ScanTuning.softEdgeWidthPixels { return false }
-            }
-            return (blur ?? .infinity) <= ScanTuning.sharpBlurPixels
-        }
+        var sharp: Bool { ScanJudge.isSharp(edgeWidth: edgeWidth, blur: blur) }
     }
     private var stills: [StillNote] = []
     private var lastPosition: SIMD3<Float>?
@@ -806,6 +806,22 @@ final class ScanJudge {
     init(options: ScanOptions) {
         self.options = options
     }
+
+    /// Whether a photo counts as sharp: by its measured edge width when that is
+    /// clear, else by the smear its motion would leave.
+    static func isSharp(edgeWidth: Float?, blur: Float?) -> Bool {
+        if let edgeWidth {
+            if edgeWidth <= ScanTuning.sharpEdgeWidthPixels { return true }
+            if edgeWidth > ScanTuning.softEdgeWidthPixels { return false }
+        }
+        return (blur ?? .infinity) <= ScanTuning.sharpBlurPixels
+    }
+
+    /// For the guided sweep: the sharpest photo so far, whether there is a sharp
+    /// one, and the distance to the page.
+    var bestStillIndex: Int? { best?.index }
+    var hasSharpPhoto: Bool { hasSharpStill }
+    var distanceMeters: Float { distance }
 
     // MARK: Per frame
 
