@@ -107,6 +107,15 @@ struct ContentView: View {
         .onChange(of: choosingCopyFolder) { _, _ in noteSheets() }
     }
 
+    /// "Version 0.2 (74)": the version from App/project.yml, then the build
+    /// number TestFlight gave it. Shown at the foot of Settings.
+    static var versionLine: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "Version \(version) (\(build))"
+    }
+
     /// Settings, in a sheet over the running camera. "This scan" first: in
     /// Manual mode those values are set for every test scan.
     private var settingsSheet: some View {
@@ -123,8 +132,12 @@ struct ContentView: View {
                 Section {
                     testSheetsRow
                 }
-                Section("Storage") {
+                Section {
                     storageRow(inSettings: true)
+                } header: {
+                    Text("Storage")
+                } footer: {
+                    Text(Self.versionLine)
                 }
             }
             .font(.callout)
@@ -990,12 +1003,16 @@ struct ContentView: View {
             Group {
                 if scanFeedback {
                     VStack(alignment: .leading, spacing: 2) {
-                        Button("Documents (\(documents.documents.count))") { showingLibrary = true }
+                        Button { showingLibrary = true } label: {
+                            Text("Documents (\(documents.documents.count))").lineLimit(1).minimumScaleFactor(0.7)
+                        }
                         scanProgressMark
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 2) {
-                        Button("Captures (\(model.captures.count))") { showingCaptures = true }
+                        Button { showingCaptures = true } label: {
+                            Text("Captures (\(model.captures.count))").lineLimit(1).minimumScaleFactor(0.7)
+                        }
                         manualProgressMark
                     }
                 }
@@ -1063,8 +1080,15 @@ struct ContentView: View {
             HStack(spacing: 12) {
                 Spacer(minLength: 0)
                 if scanFeedback, let current = documents.current, !current.pages.isEmpty {
-                    Button("Done") { finishDocument() }
+                    Button { finishDocument() } label: {
+                        // One line always: it shrinks at large text sizes
+                        // rather than wrapping ("Don" / "e").
+                        Text("Done")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
                         .buttonStyle(.borderedProminent)
+                        .layoutPriority(1)
                         .accessibilityLabel("Done, \(DocumentView.pageCount(current.pages.count))")
                         .accessibilityHint("Shows the document, to name and save it")
                 }

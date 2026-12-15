@@ -31,7 +31,6 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --no-smooth       with --lean: flat panels only; do not try a smooth curve for the profile
       --no-fall-off     with --lean: fit depth that falls away at a lifted edge as it stands
       --no-side-relief  with --mesh: do not raise the net where the paper's sides bend
-      --cross           with --mesh: look for folds across the fold model's creases too (off by default)
       --crease-witnesses  with --mesh: place each crease by witnesses (kinks in the paper's sides and in
                         print, the shading step, the crease's own line, depth) and fit it as a crease
                         with bent flanks (see CreaseWitness.swift); --no-crease-witnesses turns it off.
@@ -126,7 +125,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-broad-about-picture", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-broad-about-picture", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -344,7 +343,6 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--no-smooth"] != nil { fo.analysis.fold.smoothProfile = false }
         if flags["--no-fall-off"] != nil { fo.analysis.fold.edgeFallOff = false }
         if flags["--no-side-relief"] != nil { fo.mesh.sideRelief = false }
-        if flags["--cross"] != nil { fo.mesh.cross.enabled = true }
         if flags["--crease-witnesses"] != nil { fo.mesh.crease.enabled = true }
         if flags["--no-crease-witnesses"] != nil { fo.mesh.crease.enabled = false }
         if let list = flags["--crease-opt"] {
@@ -488,10 +486,6 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "edgedrop": fo.mesh.edgeDrop = v / 1000
                 case "verbose": fo.mesh.verbose = v != 0
                 case "sidehuber": fo.mesh.sideHuber = v / 1000
-                case "crossfree": fo.mesh.cross.freeAngleDeg = v
-                case "crossgain": fo.mesh.cross.minGain = v / 1000
-                case "crossangle": fo.mesh.cross.minAngleDeg = v
-                case "crossstart": fo.mesh.cross.startHinged = v != 0
                 case "sidegain": fo.mesh.sideReliefGain = v
                 case "sidemost": fo.mesh.sideReliefMost = v / 1000
                 case "lines": fo.mesh.lines = v != 0

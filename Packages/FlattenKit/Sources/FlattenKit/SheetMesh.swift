@@ -224,9 +224,6 @@ public struct SheetMeshOptions {
     /// All that print and sides together may raise the net at one place, meters: depth
     /// does not miss more than this, and a larger figure is the print itself being odd.
     public var reliefSum = 0.012
-    /// Folds across the quick pass's creases (CrossFold.swift): the net bends freely
-    /// along them (and, with `cross.startHinged`, starts from the quick pass's surface hinged there).
-    public var cross = CrossFoldOptions()
     /// A string of the net that crosses a crease the quick pass found is as long as the
     /// straight line between its ends on the folded paper, not as the paper between
     /// them. Otherwise a node spacing's worth of paper cuts each corner, and the page
@@ -303,8 +300,6 @@ public struct SheetMeshSummary: Codable, Equatable {
     public var printReliefMM: Double? = nil
     /// The same from the bend of the paper's own sides.
     public var sideReliefMM: Double? = nil
-    /// Folds found across the quick pass's creases, degrees each.
-    public var crossFoldsDeg: [Double]? = nil
     public var pictureShiftMaxAtMM: [Double]? = nil
     public var pictureShiftMaxFromPhotoMM: Double? = nil
     /// Sides of the paper the photo gave, and the same two figures for their points.
@@ -648,13 +643,13 @@ struct MeshRelaxReport {
 /// on s: the creases of the quick pass, across which bending is free.
 /// `guides` are the photo's straight things, seen from `eye`; `sideGap` is the distance
 /// opposite sides should be apart (along s′, along t′) when the paper's size is known.
-func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double], creaseT: [Double] = [], creaseTurn: [Double] = [],
+func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double], creaseTurn: [Double] = [],
                     options o: SheetMeshOptions) -> MeshRelaxReport {
     var none: [MeshGuide] = []
-    return relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseT: creaseT, creaseTurn: creaseTurn, guides: &none, eye: .zero, sideGap: nil, options: o)
+    return relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseTurn: creaseTurn, guides: &none, eye: .zero, sideGap: nil, options: o)
 }
 
-func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double], creaseT: [Double] = [], creaseTurn: [Double] = [],
+func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double], creaseTurn: [Double] = [],
                     creaseLean: [(tilt: Double, tMid: Double)] = [],
                     guides: inout [MeshGuide], eye: Vec3, sideGap: (s: Double, t: Double)?,
                     hold: (home: [Vec3], share: [Double])? = nil, bendFree: [Double]? = nil,
@@ -667,7 +662,7 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
 
     // How free each node is to bend: 1, or `creaseFreedom` within a node of a crease.
     var bendScale = [Double](repeating: 1, count: n)
-    if !creaseS.isEmpty || !creaseT.isEmpty {
+    if !creaseS.isEmpty {
         for j in 0..<ny {
             for i in 0..<nx {
                 let sp = mesh.s0 + Double(i) * h, tp = mesh.t0 + Double(j) * h
@@ -676,7 +671,6 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
                     let lean = q < creaseLean.count ? creaseLean[q].tilt * (t - creaseLean[q].tMid) : 0
                     if abs(s - c - lean) <= 1.0 * h { bendScale[j * nx + i] = o.creaseFreedom }
                 }
-                for c in creaseT where abs(t - c) <= 1.0 * h { bendScale[j * nx + i] = o.creaseFreedom }
             }
         }
     }
@@ -1840,9 +1834,6 @@ struct SheetMeshFit {
     var page: FlatPage
     var summary: SheetMeshSummary
     var log: [String]
-    /// Folds found across the quick pass's creases that the net was left free to bend
-    /// along: each one's place on the flat sheet (t, meters).
-    var crossCreases: [Double] = []
 }
 
 /// The fine pass. `model`, `points` and `reading` are in world coordinates; `points` are
@@ -1981,41 +1972,6 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     }
 
     var mesh = SheetMesh(model: model, bounds: b, rotation: page.rotation, spacing: o.spacing, margin: margin)
-    // Folds across the quick pass's creases: the net starts hinged at them.
-    var creaseT: [Double] = []
-    var crossFolds: [Double]?
-    if o.cross.enabled {
-        var box = FlatBounds(sMin: .infinity, sMax: -.infinity, tMin: .infinity, tMax: -.infinity)
-        for q in page.corners {
-            box.sMin = min(box.sMin, q.x); box.sMax = max(box.sMax, q.x)
-            box.tMin = min(box.tMin, q.y); box.tMax = max(box.tMax, q.y)
-        }
-        // Clear of the paper's edge, where depth mixes paper and table.
-        let inset = 0.006
-        box = FlatBounds(sMin: box.sMin + inset, sMax: box.sMax - inset, tMin: box.tMin + inset, tMax: box.tMax - inset)
-        if box.sMin < box.sMax, box.tMin < box.tMax,
-           let cross = findCrossFold(model: model, points: points, weights: weights, bounds: box,
-                                     skip: fallOff.isEmpty ? nil : { p in fallOff.contains { $0.covers(p, model: model) } },
-                                     options: o.cross) {
-            if o.cross.startHinged { for j in 0..<mesh.ny { for i in 0..<mesh.nx {
-                let sp = mesh.s0 + Double(i) * mesh.spacing, tp = mesh.t0 + Double(j) * mesh.spacing
-                mesh.nodes[j * mesh.nx + i] = cross.surfacePoint(model: model, s: sp * c - tp * sn, t: sp * sn + tp * c)
-            } } }
-            for q in data.indices where o.cross.startHinged {
-                let f = model.unfold(data[q].p)
-                let t = cross.flatT(s: f.s, t: f.t)
-                data[q].sp = f.s * c + t * sn; data[q].tp = -f.s * sn + t * c
-            }
-            let angles = cross.knots.indices.map { cross.angleDeg($0) }
-            crossFolds = angles.map { ($0 * 10).rounded() / 10 }
-            for q in cross.knots.indices where abs(angles[q]) >= o.cross.freeAngleDeg { creaseT.append(cross.flatT(knot: q)) }
-            log.append("mesh: the depth stands off the quick pass's surface as paper folded across its creases too: "
-                       + cross.knots.indices.map { q in String(format: "%.0f° at %.0f mm (", angles[q], (cross.knots[q] - box.tMin + inset) * 1000) + cross.base.indices.map { String(format: "%.0f°", cross.foldAngle(strip: $0, knot: q)) }.joined(separator: " ") + ")" }.joined(separator: ", ")
-                       + String(format: " (in %d strip%@; this explains %.2f mm of the depth's distance from that surface and leaves %.2f mm): %@",
-                                cross.base.count, cross.base.count == 1 ? "" : "s", cross.gain * 1000, cross.left * 1000,
-                                o.cross.startHinged ? "the net starts from the surface hinged there" : "the net may bend freely there"))
-        }
-    }
     let start0 = data
     let before = mesh.nodes
     /// How far the net stands toward the camera from the depth points beyond the outline, mean.
@@ -2102,7 +2058,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     if o.lines || (o.sides && canGrow) { first.iterations = min(o.iterations, o.depthRounds) }
     first.solverSteps = max(o.solverSteps, o.depthSolverSteps)
     if o.singleReading { first.dataSigma *= o.singleReadingSigma; first.dataHuber *= o.singleReadingSigma }
-    var report = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseT: creaseT, creaseTurn: creaseTurn, options: first)
+    var report = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseTurn: creaseTurn, options: first)
     let depthSeconds = ProcessInfo.processInfo.systemUptime - t0
     var traceSeconds = 0.0, solveSeconds = 0.0
     var shapeName: String?
@@ -2346,13 +2302,13 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 if let f = bendFree { bendFree = zip(f, free).map { max($0, $1) } } else { bendFree = free }
                 passes = max(passes, min(o.reliefPasses, pass + 2))
             }
-            var r = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseT: creaseT, creaseTurn: creaseTurn, creaseLean: creaseLean, guides: &guides, eye: eye, sideGap: paperGap,
+            var r = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseTurn: creaseTurn, creaseLean: creaseLean, guides: &guides, eye: eye, sideGap: paperGap,
                                    hold: hold.isEmpty ? nil : (home, hold), bendFree: bendFree, options: second)
             var again = 0
             while r.worstStretch > o.settleStretch, again < o.settleTimes {
                 again += 1
                 second.iterations = o.settleRounds
-                let more = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseT: creaseT, creaseTurn: creaseTurn, creaseLean: creaseLean, guides: &guides, eye: eye, sideGap: paperGap,
+                let more = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseTurn: creaseTurn, creaseLean: creaseLean, guides: &guides, eye: eye, sideGap: paperGap,
                                           hold: hold.isEmpty ? nil : (home, hold), bendFree: bendFree, options: second)
                 r.rounds += more.rounds
                 r.endRms = more.endRms; r.grownEndRms = more.grownEndRms; r.worstStretch = more.worstStretch
@@ -2464,7 +2420,6 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     summary.loudShare = loudShare.map { r2($0) }
     summary.printReliefMM = ridge.map { r2($0 * 1000) }
     summary.sideReliefMM = sideRidge.map { r2($0 * 1000) }
-    summary.crossFoldsDeg = crossFolds
     summary.creases = creaseReports ?? cuspReports
     if let reports = cuspReports {
         for (q, c) in mesh.creases.enumerated() where q < reports.count {
@@ -2530,7 +2485,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             log.append(String(format: "creases: with the cusps laid the lines of print are %.2f mm off straight: no less straight than without them, and the cusps stay", with))
         }
     }
-    return SheetMeshFit(mesh: mesh, page: newPage, summary: summary, log: log, crossCreases: creaseT)
+    return SheetMeshFit(mesh: mesh, page: newPage, summary: summary, log: log)
 }
 
 // MARK: - Painting the photo onto the flat sheet

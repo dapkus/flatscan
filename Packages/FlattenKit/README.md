@@ -28,7 +28,7 @@ only and the app does not link it. `flatscan-analyze` is the tool.
 | `FoldFit.swift`, `SmoothProfile.swift` | Fit that surface to noisy points and choose the number of panels, or a smooth curve across the bend |
 | `Stacking.swift` | Merges a burst into a height field, fine-aligns frames, checks for page motion, noise-against-frames curve |
 | `SheetMesh.swift` | The net: a mesh settled on the depth, then on the photo's print lines and the paper's sides; the app flattens through it |
-| `CreaseWitness.swift`, `CreaseLayer.swift`, `CrossFold.swift` | Creases placed by several witnesses, their shape, and folds across the first set. Off in the app |
+| `CreaseWitness.swift`, `CreaseLayer.swift` | Creases placed by several witnesses, and their shape. Off in the app |
 | `ParallaxRelief.swift` | Fine relief from how print shifts between the capture's photos. Off in the app |
 | `Image.swift`, `Flatten.swift` | RGB image, bilinear sampling, PPM, and the flatten-to-image resampler |
 | `Trim.swift` | Trim to the paper's edge, square the page, snap to a common paper size |
@@ -388,8 +388,7 @@ the verdict.
   the report measures exactly this on real captures.
 - The quick pass fits one set of parallel creases, at most four panels, or a
   smooth curve. The net (`--mesh`) models more, but fine wrinkles are beyond what
-  depth can show. A sheet folded both ways is not handled by default (`--cross`
-  is off).
+  depth can show. A sheet folded both ways is not handled (the cross-fold experiment was removed).
 - The outer 6 mm of the page region is left out of every fit, because depth
   noise biases the rim. The flattened image extends the outer panels straight
   to cover it.
