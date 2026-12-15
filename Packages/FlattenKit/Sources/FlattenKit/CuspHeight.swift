@@ -113,7 +113,7 @@ func findCuspsByParallax(mesh: SheetMesh, bounds b: FlatBounds, patches: [Relief
                          options o: CreaseWitnessOptions) -> (creases: [SheetCrease], log: [String]) {
     var out: [SheetCrease] = []
     var log: [String] = []
-    let feet = patchFeet(mesh: mesh, patches: patches)
+    var feet = patchFeet(mesh: mesh, patches: patches)
     guard feet.count >= 100 else { return (out, log) }
     for acrossS in [true, false] {
         let lo = acrossS ? b.sMin : b.tMin, hi = acrossS ? b.sMax : b.tMax
@@ -158,7 +158,11 @@ func findCuspsByParallax(mesh: SheetMesh, bounds b: FlatBounds, patches: [Relief
             guard !known.contains(where: { abs($0.alongS * c.alongS + $0.alongT * c.alongT) > 0.7 && abs(c.frame($0.sp, $0.tp).x) < 0.03 }) else { continue }
             kept.append((q.at, q.tilt))
         }
-        for q in kept.sorted(by: { $0.at < $1.at }) {
+        // The strongest first. What each one found explains is taken out of the heights
+        // before the next is read: a fold fitted beside a level and a slope leaves a
+        // fainter bend of the other sign a few centimetres either side, which is the
+        // same fold seen again and not another.
+        for q in kept {
             // The place and the slant again, finely, then every shape.
             var best: (at: Double, tilt: Double, z: Double)?
             for da in -4...4 { for dk in -3...3 {
@@ -181,6 +185,11 @@ func findCuspsByParallax(mesh: SheetMesh, bounds b: FlatBounds, patches: [Relief
             c.height = max(-o.mostHeight, min(o.mostHeight, a)) - c.slope * c.lo
             c.reach = f.fit.reach; c.reachOther = f.fit.reachOther; c.power = f.fit.power
             out.append(c)
+            for k in feet.indices {
+                let g = c.frame(feet[k].sp, feet[k].tp)
+                guard g.v >= c.lo, g.v <= c.hi else { continue }
+                feet[k].e -= c.lift(x: g.x, v: g.v)
+            }
             log.append("creases: between the photos the print stands off the net as paper at a crease does, on a line " + said
                        + String(format: ", bent over %.0f and %.0f mm either side (shape %d): no straight thing showed it; it is laid over the net as a cusp, which holds %.1f mm more paper than a flat net",
                                 c.reachOther * 1000, c.reach * 1000, c.power, c.extra(v: 0) * 1000))

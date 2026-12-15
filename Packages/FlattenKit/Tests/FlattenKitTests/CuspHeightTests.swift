@@ -154,10 +154,10 @@ final class CuspHeightTests: XCTestCase {
     func testReliefAndCuspDoNotBothCountTheFold() {
         let net = flatNet()
         let cusp = SheetCrease(sp: 0.141, tp: 0.108, alongS: 0, alongT: 1, height: -0.005, lo: -0.10, hi: 0.10, reach: 0.027, power: 1)
-        // The sheet of corrections: the same fold as the smooth sheet holds it, 4 mm deep.
+        // The sheet of corrections: the same fold as the smooth sheet holds it, 6 mm deep.
         let cell = 0.005, nx = 60, ny = 46
         var grid = PlaneGrid(a0: 0, b0: 0, cell: cell, nx: nx, ny: ny, v: [Double](repeating: 0, count: nx * ny))
-        for j in 0..<ny { for i in 0..<nx { grid.v[j * nx + i] = -0.004 * max(0, 1 - abs(Double(i) * cell - 0.141) / 0.03) } }
+        for j in 0..<ny { for i in 0..<nx { grid.v[j * nx + i] = -0.006 * max(0, 1 - abs(Double(i) * cell - 0.141) / 0.03) } }
         let flat = PlaneGrid(a0: 0, b0: 0, cell: cell, nx: nx, ny: ny, v: [Double](repeating: 0, count: nx * ny))
         let relief = ReliefField(frame: PlaneFrame(origin: .zero, e1: Vec3(1, 0, 0), e2: Vec3(0, 1, 0), n: Vec3(0, 0, 1)), grid: grid, base: flat)
         // Depth points across the fold, as the sheet moved them.
@@ -165,7 +165,7 @@ final class CuspHeightTests: XCTestCase {
         var s = 0.06
         while s <= 0.22 { moved.append((relief.corrected(Vec3(s, 0.108, 0)), s)); s += 0.001 }
         func length(_ pts: [Vec3]) -> Double { zip(pts, pts.dropFirst()).reduce(0) { $0 + ($1.1 - $1.0).length } }
-        let chord = 0.16
+        let chord = moved.last!.s - moved.first!.s
         let reliefAlone = length(moved.map { $0.p }) - chord
         var mesh = net
         mesh.creases = [cusp]
