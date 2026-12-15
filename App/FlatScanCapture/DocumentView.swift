@@ -189,6 +189,7 @@ struct DocumentView: View {
             Section("Save") {
                 Button("Save PDF…") { export(.pdf, share: false) }
                 Button("Save JPEGs…") { export(.jpegs, share: false) }
+                Button("Save PNGs…") { export(.pngs, share: false) }
                 Button("Save text…") { export(.text, share: false) }
                 Button("Save text as Markdown…") { export(.markdown, share: false) }
                 Button("Share PDF…") { export(.pdf, share: true) }
@@ -358,7 +359,7 @@ struct DocumentView: View {
         note = nil
         switch kind {
         case .pdf: working = "Making the PDF…"
-        case .jpegs: working = "Making the pictures…"
+        case .jpegs, .pngs: working = "Making the pictures…"
         case .text, .markdown: working = "Gathering the text…"
         }
         DocumentExporter.make(kind, document: document) { result in
