@@ -60,6 +60,11 @@ public struct CreaseWitnessOptions {
     public var lineInk = 0.15
     /// Witnesses further apart than this do not agree, meters.
     public var agree = 0.004
+    /// One witness alone is believed only this near to where depth put the crease, meters.
+    public var lone = 0.010
+    /// Depth must show the sheet turning by at least this at a crease, degrees: less is
+    /// no fold, and no witness is asked.
+    public var minTurnDeg = 4.0
     /// The depth sensor's blur across the page, meters (one sigma of a Gaussian).
     public var depthBlur = 0.006
     /// Where the place moved by more than this from depth's, the net bends freely at
@@ -672,6 +677,10 @@ func settleCrease(depth: Double, votes: [(witness: String, at: Double, sigma: Do
     }
     var num = 0.0, den = 0.0
     for i in b.members { let w = 1 / (sharp[i].sigma * sharp[i].sigma); num += w * sharp[i].at; den += w }
+    // One alone, far from where depth has the sheet turn, is not believed.
+    if b.members.count == 1, abs(num / den - depth) > o.lone {
+        return CreaseVerdict(at: depth, sigma: 0.008, by: [], spread: spread)
+    }
     return CreaseVerdict(at: num / den, sigma: (1 / den).squareRoot(), by: b.members.map { sharp[$0].witness }, spread: spread)
 }
 
@@ -770,12 +779,6 @@ func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: 
         bins[Int((f.s / 0.001).rounded(.down)), default: []].append(f.height)
     }
     let order = creaseS.indices.sorted { creaseS[$0] < creaseS[$1] }
-    if let path = ProcessInfo.processInfo.environment["FLATSCAN_CREASE_DUMP"], !heightsOnly {
-        var text = "creases " + creaseS.map { String($0) }.joined(separator: " ") + "\nbounds \(sLo) \(sHi) \(tLo) \(tHi)\n"
-        for q in samples { text += "k \(q.guide) \(guides[q.guide].kind == .side ? 1 : 0) \(q.s) \(q.t) \(q.off) \(q.lever) \(q.sigma)\n" }
-        for (b, v) in bins.sorted(by: { $0.key < $1.key }) { let m = v.sorted()[v.count / 2]; text += "d \(b) \(m) \(v.count)\n" }
-        try? text.write(toFile: path, atomically: true, encoding: .utf8)
-    }
     /// How far either side of crease `j` the straight things are read: to halfway to the next crease at most.
     func reachOf(_ j: Int) -> Double {
         var w = min(o.window, creaseS[j] - sLo - 0.004, sHi - creaseS[j] - 0.004)
@@ -789,6 +792,11 @@ func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: 
     if !heightsOnly { out.log.append(String(format: "crease witnesses: the page's sides lie %.1f° from square to the quick pass's creases", page.rotation * 180 / Double.pi)) }
     for (rank, j) in order.enumerated() {
         let c = creaseS[j]
+        let turnDeg = model.foldAngleDeg(crease: j + 1)
+        if abs(turnDeg) < o.minTurnDeg {
+            if !heightsOnly { out.log.append(String(format: "crease witnesses: crease %d, which depth put at %.1f mm, turns the sheet by %.1f° only: no fold to ask about, and nothing is changed", rank + 1, (c - sLo) * 1000, abs(turnDeg))) }
+            continue
+        }
         let lo = rank == 0 ? sLo : 0.5 * (creaseS[order[rank - 1]] + c)
         let hi = rank == order.count - 1 ? sHi : 0.5 * (c + creaseS[order[rank + 1]])
         var votes: [(witness: String, at: Double, sigma: Double)] = []
@@ -931,6 +939,7 @@ func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: 
         var line = String(format: "crease witnesses: crease %d, which depth put at %.1f mm: ", rank + 1, (c - sLo) * 1000) + spoke
         if verdict.by.isEmpty {
             line += sharpCount(said) >= 2 ? "; they do not agree, so it stays where depth put it and nothing is changed"
+                : sharpCount(said) == 1 ? "; one witness alone, that far from depth's place, is not believed: nothing is changed"
                                           : "; no confident witness, so nothing is changed"
         } else {
             line += String(format: "; placed at %.1f mm by %@", (verdict.at - sLo) * 1000, verdict.by.joined(separator: " and "))

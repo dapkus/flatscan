@@ -1135,15 +1135,6 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
         return ((0..<n).map { num[$0] / (den[$0] + o.reliefPrior) }, den.map { $0 >= o.reliefPrior ? 1 : 0 }, across, points)
     }
     guard let p = profile(lowSide), let q = profile(highSide), q.across - p.across >= 0.05 else { return nil }
-    if ProcessInfo.processInfo.environment["FLATSCAN_SIDE_DEBUG"] != nil {
-        print("SIDEDBG alongS \(alongS) a0 \(a0) h \(h) across \(p.across) \(q.across)")
-        print("SIDEDBG low " + (0..<n).map { String(format: "%.1f:%.2f:%.0f", (a0 + Double($0) * h) * 1000, p.e[$0] * 1000, p.said[$0]) }.joined(separator: " "))
-        print("SIDEDBG high " + (0..<n).map { String(format: "%.1f:%.2f:%.0f", (a0 + Double($0) * h) * 1000, q.e[$0] * 1000, q.said[$0]) }.joined(separator: " "))
-        for g in [lowSide, highSide] {
-            let a = alongS ? g.sp : g.tp, c = alongS ? g.tp : g.sp
-            print("SIDEDBG raw " + a.indices.map { String(format: "%.1f:%.2f", a[$0] * 1000, c[$0] * 1000) }.joined(separator: " "))
-        }
-    }
     // Do the two sides tell of the same shape? Where both speak, their heights must rise
     // and fall together, and each by enough to count.
     let both = (0..<n).filter { p.said[$0] > 0 && q.said[$0] > 0 }
