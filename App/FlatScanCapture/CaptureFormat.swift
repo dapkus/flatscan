@@ -13,6 +13,8 @@ import Foundation
 
 enum CaptureSource: String, Codable {
     case arkit
+    /// Written by an older build that recorded without ARKit. Never written
+    /// now; kept so such captures still open and decode.
     case avfoundation
 }
 
@@ -441,7 +443,6 @@ struct LightRecord: Codable {
 struct CaptureSettingsRecord: Codable {
     var burstSeconds: Double?
     var smoothedDepth: Bool?
-    var photoCount: Int?
     var previewWidth: Int?
     var videoFormat: String?
     /// ARKit: which high-resolution stills were kept: "first",
@@ -489,11 +490,10 @@ struct CaptureManifest: Codable {
     var paper: String? = nil
 
     /// The app build that made the capture (the TestFlight build number), and
-    /// whether "Sharpen creases" and "Iron out wrinkles" were on. For telling captures apart later;
+    /// whether "Sharpen creases" was on. For telling captures apart later;
     /// the flattener does not read them.
     var appBuild: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
     var sharpenCreases: Bool? = UserDefaults.standard.bool(forKey: "finePass")
-    var ironWrinkles: Bool? = UserDefaults.standard.bool(forKey: "ironWrinkles")
 
     /// ARKit captures. `bestStillIndex` repeats `scan.bestStillIndex` at the
     /// top level, where the flattener looks for it, when the scan ended itself.

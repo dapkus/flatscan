@@ -184,7 +184,7 @@ struct ContentView: View {
 
     /// Scan mode's own feedback: outline, one instruction, hold-to-fill ring.
     private var scanFeedback: Bool {
-        model.scanMode == .auto && model.mode == .arkit
+        model.scanMode == .auto
     }
 
     /// "Copy captures to: <folder>" with Choose… and, when set, Clear.
@@ -311,7 +311,7 @@ struct ContentView: View {
         VStack(spacing: 12) {
             Text("No LiDAR scanner")
                 .font(.title2)
-            Text("This tool records LiDAR depth and needs an iPhone Pro (12 Pro or later).")
+            Text("FlatScan needs an iPhone or iPad with a LiDAR scanner (iPhone 12 Pro or later, or an iPad Pro with LiDAR).")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
             Button("Captures (\(model.captures.count))") { showingCaptures = true }
@@ -454,26 +454,16 @@ struct ContentView: View {
     private var manualSummary: String {
         var parts = [model.label, model.paper]
         if model.lightLabel != "None" { parts.append(model.lightLabel) }
-        switch model.mode {
-        case .arkit:
-            parts.append(model.manualEndWhenGood
-                         ? String(format: "until good, %g s", model.manualMaxSeconds)
-                         : String(format: "%g s", model.burstSeconds))
-            if model.manualSweep { parts.append(model.sweepTurned ? "Sweep, arrow turned" : "Sweep") }
-        case .avfoundation:
-            parts.append("\(model.photoCount) photos")
-        }
+        parts.append(model.manualEndWhenGood
+                     ? String(format: "until good, %g s", model.manualMaxSeconds)
+                     : String(format: "%g s", model.burstSeconds))
+        if model.manualSweep { parts.append(model.sweepTurned ? "Sweep, arrow turned" : "Sweep") }
         return parts.joined(separator: " · ")
     }
 
     @ViewBuilder
     private var preview: some View {
-        switch model.mode {
-        case .arkit:
-            ARPreviewView(session: model.arkit.session, holder: model.previewHolder)
-        case .avfoundation:
-            AVPreviewView(session: model.avf.session)
-        }
+        ARPreviewView(session: model.arkit.session, holder: model.previewHolder)
     }
 
     /// The page's edge, drawn on the page. White while the scan is live, green
@@ -848,85 +838,60 @@ struct ContentView: View {
     /// Everything that can be varied by hand. Shown in manual mode only.
     @ViewBuilder
     private var manualControls: some View {
-            Picker("Mode", selection: Binding(
-                get: { model.mode },
-                set: { model.setMode($0) })
-            ) {
-                ForEach(CaptureMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-            .disabled(model.isCapturing)
-
-            switch model.mode {
-            case .arkit:
-                Toggle("End the scan when it is good", isOn: $model.manualEndWhenGood)
-                    .disabled(model.isCapturing)
-                if model.manualEndWhenGood {
-                    HStack {
-                        Text("Time limit")
-                        Picker("Time limit", selection: $model.manualMaxSeconds) {
-                            ForEach(AppModel.scanTimeLimits, id: \.self) { seconds in
-                                Text(String(format: "%g s", seconds)).tag(seconds)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    .disabled(model.isCapturing)
-                    Toggle("Photos at steady moments only", isOn: $model.manualSteadyOnlyStills)
-                        .disabled(model.isCapturing)
-                }
+            Toggle("End the scan when it is good", isOn: $model.manualEndWhenGood)
+                .disabled(model.isCapturing)
+            if model.manualEndWhenGood {
                 HStack {
-                    Text("Burst")
-                    Picker("Burst", selection: $model.burstSeconds) {
-                        ForEach(AppModel.burstDurations, id: \.self) { seconds in
+                    Text("Time limit")
+                    Picker("Time limit", selection: $model.manualMaxSeconds) {
+                        ForEach(AppModel.scanTimeLimits, id: \.self) { seconds in
                             Text(String(format: "%g s", seconds)).tag(seconds)
                         }
                     }
                     .pickerStyle(.segmented)
                 }
-                .disabled(model.isCapturing || model.manualEndWhenGood)
-                HStack {
-                    Text("Stills")
-                    Picker("Stills", selection: $model.stillsMode) {
-                        ForEach(StillsMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
-                .disabled(model.isCapturing || model.manualEndWhenGood)
-                // A guided sweep after the photo, for test captures of any sheet.
-                Toggle("Sweep (slide the phone after the photo)", isOn: $model.manualSweep)
+                .disabled(model.isCapturing)
+                Toggle("Photos at steady moments only", isOn: $model.manualSteadyOnlyStills)
                     .disabled(model.isCapturing)
-                if model.manualSweep {
-                    HStack {
-                        Text(model.sweepTurned ? "Arrow: turned a quarter turn" : "Arrow: as the app chooses")
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Turn arrow") { model.sweepTurned.toggle() }
-                            .buttonStyle(.borderless)
-                            .accessibilityHint("Turns the sweep's arrow a quarter turn, to slide along the folds instead of across")
-                    }
-                    .disabled(model.isCapturing)
-                }
-                Toggle("Smoothed depth (default: raw)", isOn: Binding(
-                    get: { model.smoothedDepth },
-                    set: { model.setSmoothedDepth($0) }))
-                    .disabled(model.isCapturing)
-            case .avfoundation:
-                HStack {
-                    Text("Photos")
-                    Picker("Photos", selection: $model.photoCount) {
-                        ForEach(AppModel.photoCounts, id: \.self) { count in
-                            Text("\(count)").tag(count)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
             }
-
+            HStack {
+                Text("Burst")
+                Picker("Burst", selection: $model.burstSeconds) {
+                    ForEach(AppModel.burstDurations, id: \.self) { seconds in
+                        Text(String(format: "%g s", seconds)).tag(seconds)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+            .disabled(model.isCapturing || model.manualEndWhenGood)
+            HStack {
+                Text("Stills")
+                Picker("Stills", selection: $model.stillsMode) {
+                    ForEach(StillsMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+            .disabled(model.isCapturing || model.manualEndWhenGood)
+            // A guided sweep after the photo, for test captures of any sheet.
+            Toggle("Sweep (slide the phone after the photo)", isOn: $model.manualSweep)
+                .disabled(model.isCapturing)
+            if model.manualSweep {
+                HStack {
+                    Text(model.sweepTurned ? "Arrow: turned a quarter turn" : "Arrow: as the app chooses")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Turn arrow") { model.sweepTurned.toggle() }
+                        .buttonStyle(.borderless)
+                        .accessibilityHint("Turns the sweep's arrow a quarter turn, to slide along the folds instead of across")
+                }
+                .disabled(model.isCapturing)
+            }
+            Toggle("Smoothed depth (default: raw)", isOn: Binding(
+                get: { model.smoothedDepth },
+                set: { model.setSmoothedDepth($0) }))
+                .disabled(model.isCapturing)
     }
 
     /// Manual mode: what happens to a capture once it is taken.
@@ -934,7 +899,6 @@ struct ContentView: View {
     private var manualAfterRows: some View {
             Toggle("Flatten after capture", isOn: $model.flattenAfterCapture)
             Toggle("Sharpen creases from all photos (experimental, slower)", isOn: $model.finePass)
-            Toggle("Iron out wrinkles (experimental)", isOn: $model.ironWrinkles)
 
             copyFolderRow
 

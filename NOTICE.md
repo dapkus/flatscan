@@ -14,8 +14,3 @@ licence's own text governs; in outline:
 
 Want to do something the licence does not allow? Ask: open an issue. Other
 terms can be agreed case by case.
-
-## Not covered
-
-Work by others that ships with FlatScan keeps its own licence. See
-[THIRD_PARTY.md](THIRD_PARTY.md).

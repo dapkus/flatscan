@@ -89,7 +89,9 @@ API delivers them). The app never rotates them.
 
 ### Rules
 
-- `source` is `"arkit"` or `"avfoundation"`.
+- `source` is `"arkit"` or `"avfoundation"`. The app writes only `"arkit"`;
+  `"avfoundation"` is in captures from older builds, which readers must keep
+  accepting.
 - `depthEncoding` is `"uint16_0.05mm"` or `"float32"`; absent means
   `"float32"`. See Binary files.
 - **Matrices are row-major.** `intrinsics` is 3×3, read left to right, top to
@@ -106,11 +108,11 @@ API delivers them). The app never rotates them.
   own camera space has +y up and +z toward the viewer; the app converts
   (flip y and z) before writing, so readers need no special case.
 - `cameraToWorld` is `null` when the source does not track motion
-  (`avfoundation`). `trackingState` is then `"none"`.
+  (old `avfoundation` captures). `trackingState` is then `"none"`.
 - `timestamp` is seconds on the source's own clock. Compare only within one
   capture.
 - `lensDistortionLookup` and `lensDistortionCenter` are filled when the source
-  provides them (AVFoundation calibration data), else `null`.
+  provides them (old AVFoundation captures; ARKit gives none), else `null`.
 - `trackingState` is `"normal"`, `"limited"`, `"notAvailable"` or `"none"`.
 - `lensDistortionLookup` is a flat array of radial magnification values, as
   AVFoundation gives them. `lensDistortionCenter` is `[x, y]` in pixels at the
@@ -126,10 +128,11 @@ API delivers them). The app never rotates them.
 
 The app also writes these. Readers may use them but must not need them.
 
-- Top level: `settings` (`burstSeconds`, `smoothedDepth`, `photoCount`,
+- Top level: `settings` (`burstSeconds`, `smoothedDepth`,
   `previewWidth`, `videoFormat`, `stillsMode`) and `warnings` (list of strings).
   `settings.smoothedDepth` true means ARKit's smoothed depth was recorded;
-  noise measurements from such a capture are not valid.
+  noise measurements from such a capture are not valid. Old AVFoundation
+  captures also carry `settings.photoCount`; the app no longer writes it.
 - Top level: `stats`, with `medianCenterDepthMeters` and, for ARKit,
   `cameraPathMeters` and `burstDurationSeconds`. A path of more than half a
   meter per second means motion tracking failed, as it does in a moving
