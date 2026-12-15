@@ -1250,10 +1250,9 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     quality.photoEdgeWidthPixels = still.sharpness?.edgeWidthPixels
     quality.photoMotionBlurPixels = still.motion?.blurPixels
     if let corners = pageCorners {
-        let border = cornersAgainstBorder(corners, photoWidth: image.width, photoHeight: image.height)
-        quality.cornersAtBorder = border.atBorder
-        quality.cornersOffPhoto = border.off
+        quality.cornersOffPhoto = cornersOffPhoto(corners, photoWidth: image.width, photoHeight: image.height)
         quality.blownShare = blownShare(of: image, corners: corners).map { ($0 * 1000).rounded() / 1000 }
+        quality.glareSpotShare = glareSpot(of: image, corners: corners).map { ($0 * 1000).rounded() / 1000 }
     }
     summary.capture = quality
     if options.reportWrinkles {
@@ -1443,7 +1442,8 @@ extension FlattenSummary {
         if let worst = concerns.first, worst.grade == .retake { return (.retake, worst.reason) }
         if frameCount > 1, framesUsed == 1 { return (.check, "the phone or the page moved, so one depth reading was used") }
         if let c = pageConfidence, c < 0.7 { return (.check, "the page's outline is doubtful") }
-        if let first = concerns.first { return (first.grade, first.reason) }
+        // Advisory concerns are told among the warnings only.
+        if let first = concerns.first(where: { !$0.advisory }) { return (first.grade, first.reason) }
         if let first = warnings.first {
             let short = first.split(separator: ".").first.map(String.init) ?? first
             return (.check, short.prefix(1).lowercased() + short.dropFirst())

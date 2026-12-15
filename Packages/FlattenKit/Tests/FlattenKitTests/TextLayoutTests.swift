@@ -333,6 +333,18 @@ final class TextLayoutTests: XCTestCase {
         XCTAssertTrue(document.plainText.contains("with a hyphen-ated word and"))
     }
 
+    /// Joining lines never deletes a character: a hyphen at a line's end stays.
+    func testHyphenAtLineEndIsKept() {
+        let document = read([
+            line("This paragraph has a line that goes on to the margin and speaks of a well-", 0.1, 0.10),
+            line("known rule and then stops.", 0.1, 0.118),
+        ])
+        XCTAssertEqual(document.blocks.map { $0.kind }, [.paragraph])
+        XCTAssertTrue(document.plainText.contains("a well-known rule"), document.plainText)
+        XCTAssertFalse(document.plainText.contains("wellknown"))
+        XCTAssertTrue(document.markdown.contains("a well-known rule"), document.markdown)
+    }
+
     func testTwoLinesInTwoPiecesAreNotATable() {
         let document = read([
             line("Date 3 May", 0.1, 0.10), line("Page 2", 0.7, 0.10),

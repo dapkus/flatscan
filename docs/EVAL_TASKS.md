@@ -25,14 +25,16 @@ Use Manual mode, 28–30 cm, sharing on.
 8. **Search in the PDF.** Export a PDF with words containing "fi" or "fl" (e.g. "Northfield", "office"). Does search find them?
 9. **Lengthwise fold.** Rescan a letter folded lengthwise. Is the step across the fold gone or smaller? Is one side still a different shade?
 10. **Add, insert, reorder.** Add a page in the middle of a document, then drag to reorder. Did it land where you meant?
+11. **Page mark.** Scan a page with one corner off the photo, and one while moving the phone so the photo blurs. Does each get a small red dot on its thumbnail, and "1 page to check" (or 2) in Documents? Does a good, tightly framed page get no dot? Open a marked page: is the reason at the top plain, and does "Scan again" replace that page?
+12. **Text tab.** On a letter and on a receipt, open Text and switch from Lines to Layout and Markdown. Do they read sensibly (paragraphs whole, table columns lined up, nothing missing or run together)?
 
 ## C. Does it feel right? (your judgment; no right answer)
 
-11. **Scan cues.** "Move back a little", "Move closer", "Focusing…": helpful, or nagging? Does any cue stay up when the page is plainly fine?
-12. **Speed.** Does a scan end as soon as you expect? Is there any wait you notice between pages?
-13. **Looks.** Pick three finished pages. Does each look like a flat clean sheet? What bothers you first?
+13. **Scan cues.** "Move back a little", "Move closer", "Focusing…": helpful, or nagging? Does any cue stay up when the page is plainly fine?
+14. **Speed.** Does a scan end as soon as you expect? Is there any wait you notice between pages?
+15. **Looks.** Pick three finished pages. Does each look like a flat clean sheet? What bothers you first?
 
 ## D. One-off measurements
 
-14. Measure the printed 150 mm bar on your sheets with the ruler (the 200 mm bar read 190.8).
-15. Enter the bar readings on the Test sheets screen.
+16. Measure the printed 150 mm bar on your sheets with the ruler (the 200 mm bar read 190.8).
+17. Enter the bar readings on the Test sheets screen.
