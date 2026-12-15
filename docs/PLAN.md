@@ -3,7 +3,7 @@
 Read [SPEC.md](SPEC.md) first. What was tried and dropped, with numbers, is
 in [HISTORY.md](HISTORY.md). This file says what is true now.
 
-Where this stands (2026-12-15, version 0.2): still Phase 0 by the checklist,
+Where this stands (2026-12-15, version 0.4): still Phase 0 by the checklist,
 with much of Phases 1 and 2 built around it. The go or no-go on the method is
 not made. The app flattens on the phone, reads the print, and builds
 multi-page documents. Folded mail is close. Crumpled paper is not solved.
@@ -178,7 +178,7 @@ Phone storage is guarded and uploaded scans trimmed.
 
 **Release.** `main` goes to TestFlight by a half-hourly train
 (`.github/workflows/testflight.yml`); builds up to 75 have been sent. The
-version is 0.2, shown at the foot of Settings with the build number, and is
+version is 0.4, shown at the foot of Settings with the build number, and is
 bumped by the rule in DEVELOPING.md. The repository's default branch is still
 a session branch, "Allow auto-merge" is off and `main` has no protection rule,
 so the Auto-merge workflow does nothing until those are set (it checks
@@ -241,18 +241,30 @@ request.
   fixing both works (62).
 - Version 0.2, shown in Settings, with a rule for bumping it (63).
 - New eval groups from real use: booklet, on-object and small (61, 64). Dev
-  now holds 71 cases, held-out 39.
+  now holds 71 cases, held-out 39. A "book" group (cookbook spreads) is
+  being added.
+- Scan start: no "good" while the phone is too near; "Start by itself" waits
+  until the phone stops coming closer (66, version 0.3).
+- Page finding banded: 1.31 s to 1.12 s a page on the Mac, the same bytes
+  (67).
+- Depth scale studied: the 2.5 to 3% oversize goes by the sheet, not the
+  phone; `--depth-scale` is a test flag only (68).
+- Dead crease code and cross folds deleted (65).
+- The app no longer asks what the page is; labels are read from the photos
+  on the Mac (71, version 0.4).
 
 ## Running now
 
-- **Scan start** (PR 66): no "good" while the phone is too near; "Start by
-  itself" waits until the phone stops coming closer. Sets version 0.3.
+- **Page edges on real scans** (branch `claude/page-edges-real`): the seven
+  failures listed below.
 - **Ends and folds together**, as one option, off by default (branch
   `claude/ends-and-folds`). This is also the work of giving fold height one
   owner.
-- **Depth scale** (branch `claude/depth-scale`).
-- **Page finding, speed round 3** (branch `claude/flatten-speed-3`).
-- **Cleanup**: dead crease code and cross folds out (PR 65).
+- **Scan replay** (branch `claude/scan-replay`): the scan-judging logic moves
+  into FlattenKit so recorded scan logs can be replayed as tests.
+- **Screens in the simulator** (PR 70): CI screenshots of every screen.
+- **One paper tone** (branch `claude/one-paper-tone`): one estimate of paper
+  brightness where several now stand.
 
 ## Next, in order
 
@@ -279,8 +291,38 @@ request.
 5. **The step across a lengthwise fold.**
 6. **Use the slow sweep's photos in flattening.** The guided sweep records
    them; nothing reads them yet.
-7. **Cleanup.** One estimate of paper brightness (three exist). Split the
-   largest files: `SheetMesh.swift` 2,547 lines, `PageEdges.swift` 1,955,
+7. **Cleanup.** Paper brightness: the audit of 15 December (HISTORY) found
+   nine readings of bare paper or ink, not three copies of one. Each answers
+   its own question on its own picture; the two that were the same
+   computation are now shared (an ink map found once for the polish and the
+   wrinkle check; one percentile reading). What is left differs in method, so
+   joining it would change the picture. Three experiments, none run:
+   - *Light evening and the Clean look* both divide by the paper's light: in
+     the app a look other than Original evens a picture already evened.
+     `evenShading`: 8 mm cells, 80th percentile per channel, per panel a
+     surface up to quadratic with print thrown out, its smoothed remainder
+     put back; paper to 240. `PageLook` Clean: 1.5 mm cells, 90th
+     percentile, closed over 3 mm, shadows grown cell by cell; paper to 255
+     at its middle level, then a tone curve. Shading is better grounded for
+     the light (it knows the panels and creases, and a fitted surface cannot
+     follow print); Clean for fine shadow under 8 mm. Experiment: Clean on
+     pictures made with `--no-shading` against Clean on the default, scored
+     for paper evenness and app reading; if equal, the look needs no field of
+     its own, or the flattening none finer than its panels.
+   - *Creases by light and seams* (`creasesFromLight`, `findSeams`) read the
+     same profile (1.5 mm bins, 64 levels, 80th percentile) with 8 strips
+     and every pixel below 0.6 million against 12 strips and every second
+     pixel, along any direction against the picture's two. Experiment: one
+     profile (12 strips, every second pixel) for both; count creases moved
+     and added and seams evened per capture, then placement and reading on
+     the dev set.
+   - *The share taken as paper*: 0.8 (light, seams found, wrinkles, trim
+     fill), 0.85 (seam evening), 0.9 (Clean, glare), 0.75 (straighten's
+     table check, crease witnesses, off). A small cell in text holds more
+     ink, so a higher share there is not wrong. Only worth a sweep alongside
+     the first experiment.
+
+   Split the largest files: `SheetMesh.swift` 2,547 lines, `PageEdges.swift` 1,955,
    `FlattenCapture.swift` 1,541, `Trim.swift` 1,514; in the app
    `ScanJudge.swift` 1,427, `ContentView.swift` 1,351. The `analyze()` report
    mode is still called from about 25 places in the tests, so it cannot simply
@@ -304,8 +346,10 @@ beyond that only the owner's phone checks it. The plan:
   three seconds before the tap. Once new captures carry it, replay them
   exactly (decode the trace, feed `ScanTrace.reading` rows) instead of from
   hand-made traces.
-- Check the screens in the simulator at normal and large text sizes. A Mac
-  session is trying the simulator now.
+- [x] Check the screens in the simulator at normal and large text sizes.
+  Done 2026-12-15: CI's App screens job saves a screenshot of each screen at
+  both sizes and checks the key buttons stay one line
+  ([DEVELOPING.md](DEVELOPING.md#screens-in-the-simulator)).
 - Open, from the 15 December answers (HISTORY.md): the 25 to 27 cm band where
   "Move back a little", once said, keeps standing (100213 held at 25.2 cm for
   4 s, five sharp photos); whether to reset it at the tap or narrow it is the

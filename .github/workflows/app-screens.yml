@@ -1,0 +1,114 @@
+name: App screens
+
+# Runs the app in the iOS simulator and saves a screenshot of each screen, at
+# the default text size and at a large one, so layout faults (a label that
+# wraps, a button pushed off screen) show without a phone. The tour is
+# App/FlatScanCaptureUITests; the screenshots are this run's "app-screens"
+# artifact (docs/DEVELOPING.md, "Screens in the simulator").
+# Not required for merging: a flaky simulator must not hold up the train.
+on:
+  pull_request:
+    paths:
+      - "App/**"
+      - ".github/workflows/app-screens.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: app-screens-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  app-screens:
+    runs-on: macos-26
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select newest Xcode
+        run: |
+          newest=$(ls -d /Applications/Xcode_*.app | grep -viE "beta|rc" | sort -V | tail -1)
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: App
+        run: xcodegen generate
+      - name: Pick an iPhone simulator
+        id: sim
+        run: |
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
+          python3 -I - "$RUNNER_TEMP/devices.json" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, re, sys
+          devices = json.load(open(sys.argv[1]))["devices"]
+          def version(runtime):
+              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              return (int(m.group(1)), int(m.group(2))) if m else None
+          best = None
+          for runtime, items in devices.items():
+              v = version(runtime)
+              if v is None:
+                  continue
+              for d in items:
+                  name = d["name"]
+                  if not name.startswith("iPhone"):
+                      continue
+                  # A 6.1 to 6.3 inch Pro, the size of the phones that scan, first.
+                  plain_pro = bool(re.fullmatch(r"iPhone \d+ Pro", name))
+                  key = (v, plain_pro, name)
+                  if best is None or key > best[0]:
+                      best = (key, d["udid"], name, runtime)
+          if best is None:
+              sys.exit("No iPhone simulator found")
+          print(f"udid={best[1]}")
+          print(f"name={best[2]}")
+          print(f"Using {best[2]} ({best[3]})", file=sys.stderr)
+          PY
+      - name: Boot the simulator
+        run: xcrun simctl boot "${{ steps.sim.outputs.udid }}" || true
+      - name: Run the screen tour
+        working-directory: App
+        run: |
+          set -o pipefail
+          if command -v xcbeautify >/dev/null 2>&1; then FORMATTER=xcbeautify; else FORMATTER=cat; fi
+          # Simulator builds are signed to run locally; no team or profile.
+          xcodebuild test \
+            -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -resultBundlePath "$RUNNER_TEMP/screens.xcresult" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+            | "$FORMATTER"
+      - name: Export the screenshots
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/raw" "$RUNNER_TEMP/screens"
+          if [ ! -d "$RUNNER_TEMP/screens.xcresult" ]; then echo "No result bundle"; exit 0; fi
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/screens.xcresult" --output-path "$RUNNER_TEMP/raw"
+          python3 -I - "$RUNNER_TEMP/raw" "$RUNNER_TEMP/screens" <<'PY'
+          import json, os, re, shutil, sys
+          raw, out = sys.argv[1], sys.argv[2]
+          manifest = json.load(open(os.path.join(raw, "manifest.json")))
+          count = 0
+          for test in manifest:
+              for a in test.get("attachments", []):
+                  src = os.path.join(raw, a["exportedFileName"])
+                  name = a.get("suggestedHumanReadableName") or a["exportedFileName"]
+                  # "default-01-scan_0_<UUID>.png" -> "default-01-scan.png"
+                  stem, ext = os.path.splitext(name)
+                  stem = re.sub(r"_\d+_[0-9A-Fa-f-]{36}$", "", stem)
+                  shutil.copy(src, os.path.join(out, stem + (ext or ".png")))
+                  count += 1
+          print(f"{count} screenshots")
+          PY
+          ls "$RUNNER_TEMP/screens"
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-screens
+          path: ${{ runner.temp }}/screens
+          retention-days: 14
+          if-no-files-found: warn

@@ -170,9 +170,15 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
 
     /// Main thread. Also used to apply a changed smoothing toggle.
     func start(smoothedDepth: Bool) {
+        #if targetEnvironment(simulator)
+        // No camera in the simulator: no session is run. The screen shows a
+        // placeholder (ContentView.preview).
+        return
+        #else
         smoothedOnMain = smoothedDepth
         highResolutionFormatOnMain = true
         runOnMain()
+        #endif
     }
 
     /// Main thread.
