@@ -732,7 +732,11 @@ private func boxGaussian(_ a: [Float], _ w: Int, _ h: Int, sigma: Double) -> [Fl
 private func gaussianKernel(sigma: Double) -> [Float] {
     let size = Int((sigma * 8 + 1).rounded()) | 1
     let c = Double(size - 1) / 2
-    var k = (0..<size).map { exp(-((Double($0) - c) * (Double($0) - c)) / (2 * sigma * sigma)) }
+    let twoVar = 2 * sigma * sigma
+    var k: [Double] = (0..<size).map { (i: Int) -> Double in
+        let x = Double(i) - c
+        return exp(-(x * x) / twoVar)
+    }
     let s = k.reduce(0, +)
     k = k.map { $0 / s }
     return k.map { Float($0) }
