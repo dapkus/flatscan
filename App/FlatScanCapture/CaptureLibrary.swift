@@ -81,12 +81,13 @@ enum CaptureLibrary {
         guard let entries = try? fm.contentsOfDirectory(at: capturesRoot, includingPropertiesForKeys: nil) else {
             return 0
         }
-        // A capture that is a page of a kept document stays: the document is
-        // made of its pictures and text.
-        let pages = DocumentStore.captureNamesInUse()
+        // A capture that is (or, with a document that cannot be read, may be)
+        // a page of a kept document stays: the document is made of its
+        // pictures and text.
+        let pages = DocumentStore.pagesInUse()
         var count = 0
         for url in entries where isUploaded(url) && url.lastPathComponent != keeping?.lastPathComponent
-            && !pages.contains(url.lastPathComponent) {
+            && !pages.mayBePage(url.lastPathComponent) {
             if (try? fm.removeItem(at: url)) != nil { count += 1 }
         }
         return count

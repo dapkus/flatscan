@@ -15,12 +15,15 @@ struct ContentView: View {
     @State private var choosingCopyFolder = false
     @State private var showingS3Settings = false
     @AppStorage(TestSheets.Key.shareScans) private var shareScans = false
-    /// The label, paper, notes and test sheets rows are shown.
-    @AppStorage("showLabels") private var showLabels = false
+    /// The settings sheet: everything but the picture, the instruction and
+    /// the shutter row.
+    @State private var showingSettings = false
     @State private var showingTestSheets = false
     @State private var askingToShare = false
-    /// "Free up space": what it would remove, once worked out.
+    /// "Free up space": what it would remove, once worked out. Asked from the
+    /// message under the camera view, or from the settings sheet.
     @State private var freeUpPlan: Storage.Plan?
+    @State private var settingsFreeUpPlan: Storage.Plan?
 
     var body: some View {
         Group {
@@ -48,15 +51,13 @@ struct ContentView: View {
             FlattenResultView(captureFolder: target.folder)
                 .environmentObject(model)
         }
-        .sheet(isPresented: $showingS3Settings) {
-            S3SettingsView()
-                .environmentObject(model)
+        .sheet(isPresented: $showingSettings) {
+            settingsSheet
         }
-        .sheet(isPresented: $showingTestSheets) {
-            TestSheetsView { label, notes in
-                model.label = label
-                model.notes = notes
-            }
+        .onChange(of: showingSettings) { _, _ in noteSheets() }
+        // The sheet never stays over a scan; the camera runs under it.
+        .onChange(of: model.isCapturing) { _, capturing in
+            if capturing { showingSettings = false }
         }
         .onChange(of: showingTestSheets) { _, _ in noteSheets() }
         .onAppear {
@@ -99,25 +100,60 @@ struct ContentView: View {
         } message: {
             Text(documents.problem ?? "")
         }
-        .alert("Free up space", isPresented: Binding(get: { freeUpPlan != nil },
-                                                     set: { if !$0 { freeUpPlan = nil } })) {
-            if let plan = freeUpPlan, !plan.isEmpty {
-                Button("Remove \(Storage.text(plan.totalBytes))", role: .destructive) {
-                    model.freeUp(uploadedOnly: false, wholeCaptures: true)
-                }
-                Button("Cancel", role: .cancel) {}
-            } else {
-                Button("OK", role: .cancel) {}
-            }
-        } message: {
-            Text(freeUpText(freeUpPlan))
-        }
+        .modifier(FreeUpAlert(plan: $freeUpPlan, text: freeUpText) {
+            model.freeUp(uploadedOnly: false, wholeCaptures: true)
+        })
         .onChange(of: showingCaptures) { _, _ in noteSheets() }
         .onChange(of: showingLibrary) { _, _ in noteSheets() }
         .onChange(of: openedPage) { _, _ in noteSheets() }
         .onChange(of: finishedDocument) { _, _ in noteSheets() }
         .onChange(of: showingS3Settings) { _, _ in noteSheets() }
         .onChange(of: choosingCopyFolder) { _, _ in noteSheets() }
+    }
+
+    /// Settings, in a sheet over the running camera. "This scan" first: in
+    /// Manual mode those values are set for every test scan.
+    private var settingsSheet: some View {
+        NavigationStack {
+            Form {
+                Section("This scan") {
+                    thisScanRows
+                }
+                if model.scanMode == .manual {
+                    Section("After a capture") {
+                        manualAfterRows
+                    }
+                }
+                Section {
+                    testSheetsRow
+                }
+                Section("Storage") {
+                    storageRow(inSettings: true)
+                }
+            }
+            .font(.callout)
+            .disabled(model.isCapturing)
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { showingSettings = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        // Opened from here only, so presented from the sheet.
+        .sheet(isPresented: $showingS3Settings) {
+            S3SettingsView()
+                .environmentObject(model)
+        }
+        .sheet(isPresented: $showingTestSheets) {
+            TestSheetsView { label, notes in
+                model.label = label
+                model.notes = notes
+            }
+        }
         .fileImporter(isPresented: $choosingCopyFolder,
                       allowedContentTypes: [.folder],
                       allowsMultipleSelection: false) { result in
@@ -130,13 +166,16 @@ struct ContentView: View {
                 model.reportCopyFailure("Cannot use that folder: \(error.localizedDescription)")
             }
         }
+        .modifier(FreeUpAlert(plan: $settingsFreeUpPlan, text: freeUpText) {
+            model.freeUp(uploadedOnly: false, wholeCaptures: true)
+        })
     }
 
     /// Tells the model whether a sheet covers the camera, so that no scan
     /// starts by itself under it.
     private func noteSheets() {
         model.sheetShowing = showingCaptures || showingS3Settings || choosingCopyFolder || showingTestSheets
-            || showingLibrary || openedPage != nil || finishedDocument != nil
+            || showingLibrary || openedPage != nil || finishedDocument != nil || showingSettings
     }
 
     /// Done: the open document is finished and its screen shown. The next
@@ -194,6 +233,11 @@ struct ContentView: View {
         if lines.isEmpty {
             lines.append("FlatScan has nothing it can safely remove. The newest \(Storage.keepNewestRaw) scans are always kept whole.")
         }
+        if plan.unreadableDocuments == 1 {
+            lines.append("One document could not be read; its scans are kept.")
+        } else if plan.unreadableDocuments > 1 {
+            lines.append("\(plan.unreadableDocuments) documents could not be read; their scans are kept.")
+        }
         if plan.waitingCount > 0 {
             lines.append("\(plan.waitingCount) scan(s) are still waiting to upload (\(Storage.text(plan.waitingBytes))) and are left alone.")
         }
@@ -202,20 +246,22 @@ struct ContentView: View {
     }
 
     /// "FlatScan holds 1.2 GB · 14 GB free" with the button that frees some.
-    private var storageRow: some View {
+    private func storageRow(inSettings: Bool) -> some View {
         HStack {
             Text(model.storageSummary)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Spacer()
-            Button("Free up space…") { askToFreeUp() }
+            Button("Free up space…") { askToFreeUp(inSettings: inSettings) }
         }
         .buttonStyle(.borderless)
     }
 
-    private func askToFreeUp() {
-        model.planFreeUp { plan in freeUpPlan = plan }
+    private func askToFreeUp(inSettings: Bool = false) {
+        model.planFreeUp { plan in
+            if inSettings { settingsFreeUpPlan = plan } else { freeUpPlan = plan }
+        }
     }
 
     /// The one plain message: why a scan did not start or a page was not
@@ -303,7 +349,8 @@ struct ContentView: View {
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .background(Color.black)
-                // The camera view takes the room; the settings below scroll.
+                // The picture takes the room first; it gives way only to the
+                // rows below (a message, the pages strip).
                 .layoutPriority(1)
                 .overlay(alignment: .center) {
                     // The cross marks where the Details' depth is read; a scan
@@ -353,17 +400,73 @@ struct ContentView: View {
                     .padding(.horizontal)
             }
 
-            ScrollView {
-                VStack(spacing: 10) {
-                    controls
+            // Room the 3:4 picture cannot use goes here, so the controls sit
+            // at the bottom, near the thumb.
+            Spacer(minLength: 0)
+
+            // "Scan": the scan as a user gets it. "Manual": every setting by
+            // hand. Every scan is kept and uploaded in both. Always in view.
+            Picker("Scan mode", selection: $model.scanMode) {
+                ForEach(ScanMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
                 }
+            }
+            .pickerStyle(.segmented)
+            .disabled(model.isCapturing)
+            .padding(.horizontal)
+
+            // Flipped often, so here and not in the settings. It starts a
+            // scan in Scan mode only; Manual mode shows it greyed.
+            Toggle("Start by itself", isOn: $model.autoStart)
+                .font(.callout)
+                .disabled(model.isCapturing || model.scanMode != .auto)
                 .padding(.horizontal)
+                .accessibilityLabel("Start by itself when the page is still")
+                .accessibilityHint(model.scanMode == .auto ? "" : "Works in Scan mode only")
+
+            // Manual mode: what this test scan is filed under and how it is
+            // taken, one tap from changing it.
+            if model.scanMode == .manual {
+                Button {
+                    showingSettings = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(manualSummary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                    }
+                    .font(.callout)
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isCapturing)
+                .padding(.horizontal)
+                .accessibilityLabel("Scan details: \(manualSummary)")
+                .accessibilityHint("Opens the settings for this scan")
             }
 
+            // Just above the home indicator, which stays clear of the button.
             shutterRow
                 .padding(.horizontal)
-                .padding(.bottom, 8)
         }
+    }
+
+    /// "flat · Letter · Window · 2 s": Manual mode's settings for the next scan.
+    private var manualSummary: String {
+        var parts = [model.label, model.paper]
+        if model.lightLabel != "None" { parts.append(model.lightLabel) }
+        switch model.mode {
+        case .arkit:
+            parts.append(model.manualEndWhenGood
+                         ? String(format: "until good, %g s", model.manualMaxSeconds)
+                         : String(format: "%g s", model.burstSeconds))
+        case .avfoundation:
+            parts.append("\(model.photoCount) photos")
+        }
+        return parts.joined(separator: " · ")
     }
 
     @ViewBuilder
@@ -708,96 +811,41 @@ struct ContentView: View {
         return parts.joined(separator: " · ")
     }
 
-    private var controls: some View {
-        Group {
-            // "Scan": the scan as a user gets it. "Manual": every setting by
-            // hand. Every scan is kept and uploaded in both.
-            Picker("Scan mode", selection: $model.scanMode) {
-                ForEach(ScanMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
-                }
+    /// What the next scan is filed under and, in Manual mode, how it is
+    /// taken. The label and notes only tag the capture for testing; nothing
+    /// in the flattening reads them.
+    @ViewBuilder
+    private var thisScanRows: some View {
+        Picker("Label", selection: $model.label) {
+            // A label set from Test sheets is not in the list; show it too.
+            ForEach(AppModel.labels.contains(model.label) ? AppModel.labels : AppModel.labels + [model.label],
+                    id: \.self) { label in
+                Text(label).tag(label)
             }
-            .pickerStyle(.segmented)
-            .disabled(model.isCapturing)
-
-            // What a scan is filed under. The label and notes only tag the
-            // capture for testing; nothing in the flattening reads them. Folded
-            // away unless asked for, with the current choice shown on the row.
-            Button {
-                withAnimation { showLabels.toggle() }
-            } label: {
-                HStack {
-                    Label("Label and paper", systemImage: showLabels ? "chevron.down" : "chevron.right")
-                    Spacer()
-                    Text("\(model.label) · \(model.paper)")
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(showLabels ? "Hides the label, paper, notes and test sheets"
-                                          : "Shows the label, paper, notes and test sheets")
-
-            if showLabels {
-                HStack {
-                    Text("Label")
-                    Spacer()
-                    Picker("Label", selection: $model.label) {
-                        // A label set from Test sheets is not in the list; show it too.
-                        ForEach(AppModel.labels.contains(model.label) ? AppModel.labels : AppModel.labels + [model.label],
-                                id: \.self) { label in
-                            Text(label).tag(label)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                }
-
-                HStack {
-                    Text("Paper")
-                    Spacer()
-                    Picker("Paper", selection: $model.paper) {
-                        ForEach(AppModel.papers, id: \.self) { paper in
-                            Text(paper).tag(paper)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                }
-                .disabled(model.isCapturing)
-
-                TextField("Notes (optional)", text: $model.notes)
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled()
-
-                // Manual mode only. A label for evaluation; the flattener never reads it.
-                if model.scanMode == .manual {
-                    HStack {
-                        Text("Light")
-                        Spacer()
-                        Picker("Light", selection: $model.lightLabel) {
-                            ForEach(AppModel.lights, id: \.self) { light in
-                                Text(light).tag(light)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                    }
-                    .disabled(model.isCapturing)
-                }
-
-                testSheetsRow
-            }
-
-            if model.scanMode == .auto {
-                Toggle("Start by itself when the page is still", isOn: $model.autoStart)
-                    .disabled(model.isCapturing)
-            }
-
-            if model.scanMode == .manual {
-                manualControls
-            }
-
-            storageRow
         }
-        .font(.callout)
+        .pickerStyle(.menu)
+
+        Picker("Paper", selection: $model.paper) {
+            ForEach(AppModel.papers, id: \.self) { paper in
+                Text(paper).tag(paper)
+            }
+        }
+        .pickerStyle(.menu)
+
+        TextField("Notes (optional)", text: $model.notes)
+            .autocorrectionDisabled()
+
+        if model.scanMode == .manual {
+            // A label for evaluation; the flattener never reads it.
+            Picker("Light", selection: $model.lightLabel) {
+                ForEach(AppModel.lights, id: \.self) { light in
+                    Text(light).tag(light)
+                }
+            }
+            .pickerStyle(.menu)
+
+            manualControls
+        }
     }
 
     /// Everything that can be varied by hand. Shown in manual mode only.
@@ -882,6 +930,11 @@ struct ContentView: View {
                 }
             }
 
+    }
+
+    /// Manual mode: what happens to a capture once it is taken.
+    @ViewBuilder
+    private var manualAfterRows: some View {
             Toggle("Flatten after capture", isOn: $model.flattenAfterCapture)
             Toggle("Sharpen creases from all photos (experimental, slower)", isOn: $model.finePass)
             Toggle("Iron out wrinkles (experimental)", isOn: $model.ironWrinkles)
@@ -964,17 +1017,46 @@ struct ContentView: View {
             .accessibilityValue(model.scanEndsItself
                                 ? "\(Int((ringProgress * 100).rounded())) percent held still" : "")
 
-            Group {
+            HStack(spacing: 12) {
+                Spacer(minLength: 0)
                 if scanFeedback, let current = documents.current, !current.pages.isEmpty {
                     Button("Done") { finishDocument() }
                         .buttonStyle(.borderedProminent)
                         .accessibilityLabel("Done, \(DocumentView.pageCount(current.pages.count))")
                         .accessibilityHint("Shows the document, to name and save it")
-                } else {
-                    Color.clear.frame(height: 1)
                 }
+                Button {
+                    showingSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.title2)
+                        .frame(width: 44, height: 44)
+                }
+                .disabled(model.isCapturing)
+                .accessibilityLabel("Settings")
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+}
+
+/// "Free up space": what it would remove, and the button that does it.
+private struct FreeUpAlert: ViewModifier {
+    @Binding var plan: Storage.Plan?
+    let text: (Storage.Plan?) -> String
+    let remove: () -> Void
+
+    func body(content: Content) -> some View {
+        content.alert("Free up space", isPresented: Binding(get: { plan != nil },
+                                                            set: { if !$0 { plan = nil } })) {
+            if let plan, !plan.isEmpty {
+                Button("Remove \(Storage.text(plan.totalBytes))", role: .destructive) { remove() }
+                Button("Cancel", role: .cancel) {}
+            } else {
+                Button("OK", role: .cancel) {}
+            }
+        } message: {
+            Text(text(plan))
         }
     }
 }

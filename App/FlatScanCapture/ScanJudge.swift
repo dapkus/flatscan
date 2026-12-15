@@ -162,6 +162,12 @@ enum ScanTuning {
     static let outlineMinAreaShare: Float = 0.30
     static let outlineCloserBeyondMeters: Float = 0.30
 
+    /// Without an outline from Vision, the middle of the depth map counts as
+    /// a sheet only if it lies this close to one plane (RMS, mm). A page,
+    /// even folded or curled, is far nearer one plane than a sofa with a
+    /// knee on it; `nonFlatResidualMM` is the much tighter "bent" mark.
+    static let sheetPlaneResidualMM: Float = 12
+
     /// "Start by itself": the page seen, whole and still for this long.
     static let autoStartSeconds: Double = 0.6
 
@@ -197,6 +203,7 @@ enum ScanTuning {
             "outlineMinAreaShare": Double(outlineMinAreaShare),
             "outlineCloserBeyondMeters": Double(outlineCloserBeyondMeters),
             "autoStartSeconds": autoStartSeconds,
+            "sheetPlaneResidualMM": Double(sheetPlaneResidualMM),
             "sharpEdgeWidthPixels": Double(sharpEdgeWidthPixels),
             "edgeWidthTiePixels": Double(edgeWidthTiePixels),
             "sharpnessMinEdges": Double(sharpnessMinEdges),
@@ -1012,7 +1019,13 @@ final class ScanJudge {
 
     /// Whether the page is in view, and what to say if it is not. With an
     /// outline from Vision: the page must be whole and not too small. Without
-    /// one: something at a sane distance fills the middle of the depth map.
+    /// one, depth stands in only for something sheet-like: a surface at a
+    /// sane distance that fills the middle of the depth map and lies close to
+    /// one plane. Before a scan, when Vision has looked and found no sheet,
+    /// that is not enough: "Hold still to scan" is said only for a sheet
+    /// Vision outlines (as auto-start already required). In a scan the
+    /// person has tapped, so a flat surface still counts, for pages Vision
+    /// misses (dark paper, a page filling the view).
     ///
     /// `scanSeconds` is the time into a scan, or nil before one. A page too
     /// small in the picture for fine print asks to come closer, but not for
@@ -1029,8 +1042,10 @@ final class ScanJudge {
             } else if meters > ScanTuning.farMeters {
                 cue = "Move closer"
             } else if depth.validShare >= ScanTuning.pageValidShare {
-                depthMet = true
-                cue = nil
+                if let residual = depth.planeResidualMM, residual <= ScanTuning.sheetPlaneResidualMM {
+                    depthMet = true
+                    cue = nil
+                }
             }
         }
         if let outline = reading.outline, outline.found {
@@ -1057,6 +1072,11 @@ final class ScanJudge {
                 return (false, "Move closer")
             }
             return (true, nil)
+        }
+        if reading.outline != nil, scanSeconds == nil, depthMet {
+            // Vision is looking and sees no sheet, yet something flat fills
+            // the view: an empty table, or a page too close to show its edges.
+            return (false, "Show the whole page")
         }
         return (depthMet, cue)
     }
@@ -1395,7 +1415,9 @@ final class ScanJudge {
             snapshot.cue = "Focusing…"
             snapshot.cueSymbol = "camera.metering.center.weighted"
         } else {
-            snapshot.cue = autoStart ? "Hold still to scan" : "Hold still, then tap"
+            // "to scan" promises a start by itself, which needs Vision's outline.
+            let outlined = reading.outline?.found == true
+            snapshot.cue = autoStart && outlined ? "Hold still to scan" : "Hold still, then tap"
         }
         snapshot.holding = page.met && steadyNow
         let unmet = snapshot.required.subtracting(snapshot.met)
