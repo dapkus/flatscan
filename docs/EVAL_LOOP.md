@@ -1,0 +1,130 @@
+# The evaluation loop
+
+One command scores a build of FlattenKit on a fixed set of captures and prints a table.
+Think of it as a bathroom scale: step on before a change, step on after, read the difference.
+
+```bash
+tools/eval_loop.py --captures ~/flatscan-captures
+```
+
+## What it does
+
+1. **Unpacks** each capture once (best photo and the depth readings) into a cache.
+2. **Builds** the analyser from this checkout, in Docker (`swift:6.0-noble`). The binary is kept
+   under a name made from the contents of `Packages/FlattenKit`, so an unchanged kit is not
+   rebuilt and an edited one always is, committed or not.
+3. **Runs** it on each capture as the app does: best photo, net flattening, 300 dpi, 10 megapixel
+   cap, default shading (`--lean --mesh --dpi 300 --max-pixels 10000000`).
+4. **Scores** the flattened page and prints a table by page condition.
+
+Four cases run at once (`--jobs`). Runs of a build are cached: a second run of the same build and
+flags is nearly free; `--fresh` forces a rerun.
+
+## Needs
+
+Python 3 with numpy, Pillow and OpenCV (4.7 or later, with `aruco`); `tesseract`; Docker, running.
+The private captures repository, checked out, passed as `--captures`.
+
+## Common runs
+
+```bash
+tools/eval_loop.py --captures DIR --set quick                 # ten cases, a few minutes
+```
+
+```bash
+tools/eval_loop.py --captures DIR --save-baseline mybase      # keep this result
+```
+
+```bash
+tools/eval_loop.py --captures DIR --against db5f558           # compare with a kept result
+```
+
+```bash
+tools/eval_loop.py --captures DIR --variant "--no-polish" --against db5f558
+```
+
+```bash
+tools/eval_loop.py --captures DIR --cases 142125,083612       # named cases (endings will do)
+```
+
+Other flags: `--repo DIR` builds another checkout's kit; `--summary` prints group means only;
+`--out DIR` moves the caches, results and baselines; `--rebuild` forces a build.
+
+## The sets
+
+- `dev` (default): every printed test sheet not held out, and the real mail with transcripts.
+- `quick`: ten dev cases, one or two per condition. For a fast look while working.
+- `heldout`: every second capture of each test sheet. **For final checks only.** Do not tune on
+  it, and do not look at its pictures to decide what to build. Run it once a change is finished,
+  and report it apart from dev.
+- `all`: both.
+
+The case list comes from the private repository's `cases/INDEX.md` (sheet letter and held-out
+mark); the page condition comes from when the sheet was scanned.
+
+## The numbers
+
+Sheets A and C carry printed points whose true places are known. Sheets B, D and the mail are
+text.
+
+| Column | Meaning | Good |
+|---|---|---|
+| `sim` | RMS distance, mm, of printed points from their true places, after sliding, turning and scaling the page as a whole. The honest "is it flat" number. | low |
+| `hom` | The same, but a tilt of the whole page is also forgiven. | low |
+| `local30` | The same within any 30 mm patch: wobble and steps, not slow drift. | low |
+| `p95` | The worst twentieth of points (sheet C). | low |
+| `found` | Corners read on sheet A, of 432. Fewer means blur or a damaged picture. | high |
+| `cer` | Share of the reference's characters Tesseract misread, %, mean of five readings; `±` is their spread. | low |
+| `key` | Share of the number-bearing words (amounts, dates, IDs) read exactly, %. | high |
+| `bend` | RMS distance, mm, of text lines from straight, by the analyser's own line scorer. | low |
+| `sec` | The analyser's own time for the case, seconds. Four run at once, so it is rough. | low |
+| `page` | The outline found, mm, and the paper size it was snapped to, if any. | |
+
+Flags, in capitals at the end of a row:
+
+- `NO-PAGE`: the outline was not found. `NO-NET`: the net did not run. `CRASHED`, `NO-PICTURE`.
+- `NOT-SCORED`: the sheet's points could not be read at all.
+- `CORNERS<90%`: fewer than nine in ten of sheet A's corners were read.
+- `SIZE-OFF-n%`: the outline is more than 5 % from Letter (test sheets only).
+- `SCALE-x`: the page came out at the wrong size by more than 2 %.
+- `CER>10`, `UNREAD`: reading is poor, or almost nothing was read.
+
+A case that is not scored is left out of its group's mean, so read the mean with the flag count.
+
+Sheet D has no reference, so it shows `bend` only. Its reading proxies (`good`, `conf`) are in
+the JSON.
+
+## Comparing
+
+`--against NAME` adds a `vs base` line under each case that changed, and under each group mean:
+`✓` better, `✗` worse, `·` within noise.
+
+What counts as a change:
+
+- Geometry and line bend: more than 0.03 mm (0.06 for `p95`). The analyser gives the same answer
+  each run, so these have no noise of their own.
+- `cer`, `key`: more than twice the standard error of the two five-reading means, and at least
+  0.3 points of `cer` or 1.5 of `key`. One reading of a receipt is worth ±5 points; five tame it.
+- `sec`: more than a quarter, and more than a second. Time never makes a case "worse".
+- A new flag makes a case worse whatever the numbers say.
+
+Reading scores come from Tesseract, not the Apple engine the app uses. Compare them only with
+other Tesseract scores.
+
+## Where things go
+
+Under `--out` (outside this repository; the default is a scratch folder):
+
+- `cache/` unpacked captures, `bin/` analysers by kit hash, `build/` the Swift build folder
+- `runs/<kit>[-variant]/<case>/` `flattened.jpg` to look at, `flatten.json`, `log.txt`, `result.json`
+- `results/` every run's table and JSON, and `latest.json`
+- `baselines/NAME.json`
+
+Results name private captures and the pictures show them. Keep them out of this repository.
+
+## Rules
+
+- The tool knows the test sheets. The app and FlattenKit must not: nothing here is linked into
+  them, and `EvaluationIsolationTests` must keep passing.
+- Tune on `dev`. Check on `heldout` once, at the end.
+- Look at the pictures of the worst cases before believing a mean.
