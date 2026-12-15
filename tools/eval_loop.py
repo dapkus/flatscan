@@ -707,7 +707,8 @@ def main():
     if not cases:
         sys.exit("no cases")
     binary, key, build_s = build(os.path.abspath(a.repo), out, a.rebuild)
-    reader, reader_key = build_app_reader(os.path.abspath(a.repo), out) if MAC and not a.no_app_reader else (None, "-")
+    # The reader is part of the yardstick: always this checkout's, whatever --repo builds the analyser from.
+    reader, reader_key = build_app_reader(REPO, out) if MAC and not a.no_app_reader else (None, "-")
     variant = shlex.split(a.variant)
     slug = re.sub(r"[^A-Za-z0-9]+", "_", a.variant).strip("_")
     run = key + ("-mac" if MAC else "") + ("-" + slug[:60] + "-" + hashlib.sha1(a.variant.encode()).hexdigest()[:6] if variant else "")
