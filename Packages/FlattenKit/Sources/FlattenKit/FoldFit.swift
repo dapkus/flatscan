@@ -43,6 +43,21 @@ public struct FoldFitOptions {
     public var blockSize = 0.02
     /// Points further than this many robust sigmas from the first fit are dropped.
     public var trimSigma = 3.5
+    /// Depth falls off at a lifted free edge: the sensor smooths the cliff between the
+    /// raised paper and the table into a slope, which reads as a last narrow panel folded
+    /// steeply down. Such an end is not fitted: its points are left out and the panel
+    /// before it carries on straight to the sheet's end.
+    public var edgeFallOff = true
+    /// An end panel no wider than this (along the profile, meters) may be fall-off.
+    public var fallOffWidth = 0.06
+    /// It turns down from the panel before it by at least this much, degrees.
+    public var fallOffAngleDeg = 20.0
+    /// The panel before it climbs toward the end by at least this slope, and the crease
+    /// between them stands at least this far above the sheet's lowest part, meters.
+    public var fallOffClimb = 0.05
+    public var fallOffLift = 0.008
+    /// Points this far before the crease are left out too: the smoothing reaches them. Meters.
+    public var fallOffReach = 0.008
     public var maxIterations = 20
     /// Polishing stops when a step improves the squared error by less than this fraction.
     public var convergence = 1e-7
@@ -127,6 +142,20 @@ public struct FlatBounds: Equatable {
     public var width: Double { tMax - tMin }
 }
 
+/// Depth left out at one end of the sheet: every point whose place along the model's
+/// profile axis (from its origin) is beyond `alpha`, on the high side or the low.
+public struct EdgeFallOff: Equatable {
+    public var alpha: Double
+    public var high: Bool
+    /// The fold the fall-off read as, degrees, and how wide its panel was, meters.
+    public var angleDeg: Double
+    public var width: Double
+    public func covers(_ p: Vec3, model: FoldModel) -> Bool {
+        let a = (p - model.origin).dot(model.profileAxis)
+        return high ? a > alpha : a < alpha
+    }
+}
+
 public struct FoldFitResult {
     public var model: FoldModel
     public var creases: [Crease]
@@ -144,6 +173,8 @@ public struct FoldFitResult {
     public var bounds: FlatBounds
     /// How the smooth curve did against the flat panels, when it was tried.
     public var smooth: SmoothTrial? = nil
+    /// Ends of the sheet whose depth was left out as fall-off at a lifted edge.
+    public var fallOff: [EdgeFallOff] = []
     public var panelCount: Int { model.panelCount }
 }
 
@@ -497,6 +528,55 @@ private final class ProfileFitter {
 /// Returns nil for too few or degenerate points.
 public func fitFoldModel(points: [Vec3], weights: [Double]? = nil, toward: Vec3? = nil,
                          options: FoldFitOptions = FoldFitOptions()) -> FoldFitResult? {
+    guard var fit = fitFoldModelOnce(points: points, weights: weights, toward: toward, options: options) else { return nil }
+    guard options.edgeFallOff, toward != nil, options.forcePanels == nil, options.creaseLines == nil else { return fit }
+    var w = weights ?? [Double](repeating: 1, count: points.count)
+    var cuts: [EdgeFallOff] = []
+    for _ in 0..<3 {
+        guard let cut = edgeFallOff(fit.model, options: options) else { break }
+        var left = 0
+        for i in points.indices where w[i] > 0 {
+            if cut.covers(points[i], model: fit.model) { w[i] = 0 } else { left += 1 }
+        }
+        guard left >= 30, let again = fitFoldModelOnce(points: points, weights: w, toward: toward, options: options) else { break }
+        // The cut, in the new fit's own coordinates (its origin is the mean of the points kept).
+        let shift = (fit.model.origin - again.model.origin).dot(again.model.profileAxis)
+        let same = fit.model.profileAxis.dot(again.model.profileAxis) >= 0
+        cuts = (cuts + [cut]).map { c in
+            var c = c
+            c.alpha = same ? c.alpha + shift : -c.alpha + shift
+            if !same { c.high.toggle() }
+            return c
+        }
+        fit = again
+    }
+    fit.fallOff = cuts
+    return fit
+}
+
+/// The end of `model` that reads as depth falling off at a lifted free edge, if either
+/// does: a narrow last panel turned steeply down from a panel that climbs to it.
+func edgeFallOff(_ model: FoldModel, options o: FoldFitOptions) -> EdgeFallOff? {
+    guard model.creaseCount >= 1 else { return nil }
+    let a = model.alphas, b = model.betas, last = a.count - 1
+    let low = b.min() ?? 0
+    func test(high: Bool) -> EdgeFallOff? {
+        let v = high ? model.creaseVertices.last! : model.creaseVertices.first!
+        let end = high ? last : 0, before = high ? v - 1 : v + 1
+        let width = abs(a[end] - a[v])
+        guard width > 1e-6, width <= o.fallOffWidth, abs(a[v] - a[before]) > 1e-9 else { return nil }
+        // Slopes going outward, toward the sheet's end.
+        let out = (b[end] - b[v]) / width
+        let climb = (b[v] - b[before]) / abs(a[v] - a[before])
+        let turn = (atan(climb) - atan(out)) * 180 / Double.pi
+        guard turn >= o.fallOffAngleDeg, climb >= o.fallOffClimb, out < climb, b[v] - low >= o.fallOffLift else { return nil }
+        return EdgeFallOff(alpha: a[v] + (high ? -o.fallOffReach : o.fallOffReach), high: high, angleDeg: turn, width: width)
+    }
+    return test(high: true) ?? test(high: false)
+}
+
+private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
+                              options: FoldFitOptions) -> FoldFitResult? {
     let n = points.count
     guard n >= 30, weights == nil || weights!.count == n,
           let plane = fitPlane(points, weights: weights) else { return nil }

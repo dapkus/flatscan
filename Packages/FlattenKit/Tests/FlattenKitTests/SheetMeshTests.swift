@@ -273,6 +273,7 @@ final class SheetMeshTests: XCTestCase {
         var home = mesh.nodes
         var free: [Double]?
         var raised = 0.0
+        var sum = [Double](repeating: 0, count: mesh.nx * mesh.ny)
         o.iterations = o.photoRounds
         for pass in 0..<o.reliefPasses {
             var placed = guides, none: [MeshDatum] = [], copy = mesh
@@ -280,7 +281,8 @@ final class SheetMeshTests: XCTestCase {
             still.iterations = 0
             _ = relaxSheetMesh(&copy, data: &none, creaseS: [], guides: &placed, eye: eye, sideGap: nil, options: still)
             if let found = liftPrintRelief(mesh: &mesh, home: &home, data: &data, guides: placed, eye: eye,
-                                           minHeight: pass == 0 ? o.reliefMinHeight : o.reliefMoreHeight, options: o) {
+                                           minHeight: pass == 0 ? o.reliefMinHeight : o.reliefMoreHeight,
+                                           raisedSum: &sum, options: o) {
                 raised += found.relief.height
                 free = free.map { zip($0, found.free).map { max($0, $1) } } ?? found.free
             }
@@ -298,6 +300,72 @@ final class SheetMeshTests: XCTestCase {
         XCTAssertLessThan(after, 0.0003)
         XCTAssertGreaterThan(raised, 0.003)
         XCTAssertLessThan(stretch, 0.02)
+    }
+
+    // MARK: relief from the paper's own sides
+
+    /// A flat net under a sheet that truly has a gutter across it (a valley with a hump
+    /// either side, as a sheet folded in half and opened lies), and the two long sides of
+    /// the paper as sight lines to its true edges. `only` bends one side alone.
+    private func gutter(depth: Double, onlyOneSide: Bool = false) -> (mesh: SheetMesh, guides: [MeshGuide], eye: Vec3, truth: SurfaceSheet) {
+        let length = 0.2794, width = 0.2159
+        func rise(_ s: Double) -> Double {
+            // Humps `depth` high, 45 mm either side of the middle; the fold and the ends lie low.
+            let d = abs(s - length / 2)
+            return d < 0.045 ? depth * d / 0.045 : depth * max(0, 1 - (d - 0.045) / 0.07)
+        }
+        let truth = SurfaceSheet(length: length, width: width) { s, t in Vec3(s - 0.14, t - 0.108, rise(s)) }
+        let flat = SurfaceSheet(length: length, width: width) { s, t in Vec3(s - 0.14, t - 0.108, 0) }
+        let (mesh, _, eye) = underRead(flat, share: 1, h: 0.006)
+        var guides: [MeshGuide] = []
+        for (t, outward) in [(0.0, -1.0), (width, 1.0)] {
+            var g = MeshGuide(kind: .side, alongS: true, outward: outward, rays: [], sp: [], tp: [])
+            var s = 0.08 * length
+            while s <= 0.92 * length {
+                let bent = !(onlyOneSide && outward > 0)
+                let p = bent ? truth.point(s, t) : flat.point(s, t)
+                // Where the sight line meets the flat net (z = 0).
+                let d = (p - eye).normalized, hit = eye + d * (-eye.z / d.z)
+                g.rays.append(d); g.sp.append(hit.x + 0.14); g.tp.append(hit.y + 0.108)
+                s += 0.002
+            }
+            guides.append(g)
+        }
+        return (mesh, guides, eye, truth)
+    }
+
+    func testSidesThatBendTogetherRaiseTheNetBetweenThem() throws {
+        let (mesh, guides, _, truth) = gutter(depth: 0.009)
+        let o = SheetMeshOptions()
+        let found = try XCTUnwrap(sideRelief(mesh: mesh, guides: guides, alongS: true, minHeight: o.sideReliefMinHeight, options: o))
+        // The humps, at both sides and in the middle of the sheet between them.
+        var worst = 0.0
+        for j in [1, mesh.ny / 2, mesh.ny - 2] { for i in 4..<(mesh.nx - 4) {
+            let s = mesh.s0 + Double(i) * mesh.spacing
+            guard s > 0.1 * truth.length, s < 0.9 * truth.length else { continue }
+            worst = max(worst, abs(found.lift[j * mesh.nx + i] - truth.point(s, 0).z))
+        } }
+        print(String(format: "sides over a 9 mm gutter: the height read from them is off by %.1f mm at most; most raised %.1f mm", worst * 1000, found.relief.height * 1000))
+        XCTAssertLessThan(worst, 0.003)
+        XCTAssertGreaterThan(found.relief.height, 0.005)
+        // The sides run along s′, so they say nothing of the other way.
+        XCTAssertNil(sideRelief(mesh: mesh, guides: guides, alongS: false, minHeight: o.sideReliefMinHeight, options: o))
+    }
+
+    func testOneBentSideAloneRaisesNothing() {
+        let (mesh, guides, _, _) = gutter(depth: 0.009, onlyOneSide: true)
+        let o = SheetMeshOptions()
+        XCTAssertNil(sideRelief(mesh: mesh, guides: guides, alongS: true, minHeight: o.sideReliefMinHeight, options: o))
+    }
+
+    func testStraightSidesRaiseNothing() {
+        let made = gutter(depth: 0)
+        let mesh = made.mesh
+        var guides = made.guides
+        // A traced edge's own noise: half a millimetre, this way and that, not alike on the two sides.
+        for q in guides.indices { for i in guides[q].tp.indices { guides[q].tp[i] += 0.0005 * sin(guides[q].sp[i] * (q == 0 ? 700 : 410)) } }
+        let o = SheetMeshOptions()
+        XCTAssertNil(sideRelief(mesh: mesh, guides: guides, alongS: true, minHeight: o.sideReliefMinHeight, options: o))
     }
 
     /// Print that is straight on a net that is right raises nothing.
@@ -319,8 +387,9 @@ final class SheetMeshTests: XCTestCase {
         }
         var home = mesh.nodes
         let start = mesh.nodes
+        var sum: [Double] = []
         XCTAssertNil(liftPrintRelief(mesh: &mesh, home: &home, data: &data, guides: guides, eye: eye,
-                                     minHeight: SheetMeshOptions().reliefMinHeight, options: SheetMeshOptions()))
+                                     minHeight: SheetMeshOptions().reliefMinHeight, raisedSum: &sum, options: SheetMeshOptions()))
         XCTAssertEqual(mesh.nodes, start)
     }
 

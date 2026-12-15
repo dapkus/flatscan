@@ -29,6 +29,8 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         everything near the page's depth, as before edge finding
       --no-shading      with --lean: leave the light on the flattened picture as the photo has it
       --no-smooth       with --lean: flat panels only; do not try a smooth curve for the profile
+      --no-fall-off     with --lean: fit depth that falls away at a lifted edge as it stands
+      --no-side-relief  with --mesh: do not raise the net where the paper's sides bend
       --smooth-gain X   with --lean: use the curve when its fit error is under X times the panels' (default 1: the score decides)
       --no-square       with --lean: do not warp the page to a true rectangle
       --no-polish       with --lean: do not straighten the print by its own lines
@@ -105,7 +107,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -319,6 +321,8 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--no-shading"] != nil { fo.evenShading = false }
         if flags["--light-creases"] != nil { fo.creasesFromLight = true }
         if flags["--no-smooth"] != nil { fo.analysis.fold.smoothProfile = false }
+        if flags["--no-fall-off"] != nil { fo.analysis.fold.edgeFallOff = false }
+        if flags["--no-side-relief"] != nil { fo.mesh.sideRelief = false }
         if let g = double("--smooth-gain") { fo.analysis.fold.smoothGain = g }
         if flags["--no-square"] != nil { fo.squarePage = false }
         if flags["--no-polish"] != nil { fo.polishLines = false }

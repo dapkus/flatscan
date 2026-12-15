@@ -853,6 +853,9 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     if mode == .poseFree && !selection.poseImplausible {
         notes.append("This capture has no motion tracking: the depth readings were lined up by their own shape.")
     }
+    for c in fit.fallOff {
+        edgeLog.append(String(format: "fold fit: the depth at one end of the sheet falls away from a lifted edge (it read as a panel %.0f mm wide folded %.0f° down); it is left out and the panel before it carries on to the sheet's end", c.width * 1000, c.angleDeg))
+    }
     let model = fit.model.transformed(by: l2w)
     if borrowStillPose {
         let dt = abs(timestamps[nearestIndex(in: timestamps, to: still.timestamp)] - still.timestamp)
@@ -939,7 +942,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         if n <= 1 { meshOptions.singleReading = true }
         sheet = fitSheetMesh(model: model, page: fp, points: cells.points.map { l2w.transformPoint($0) },
                              weights: cells.weights, reading: reading, still: image, intrinsics: k,
-                             worldToCamera: w2c, shrink: options.edges.shrink, options: meshOptions)
+                             worldToCamera: w2c, shrink: options.edges.shrink, fallOff: fit.fallOff, options: meshOptions)
         if let m = sheet {
             flatPage = m.page
             edgeLog.append(contentsOf: m.log)
