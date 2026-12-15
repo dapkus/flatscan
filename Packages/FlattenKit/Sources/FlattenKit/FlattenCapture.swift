@@ -78,6 +78,13 @@ public struct FlattenOptions {
     /// Make the flattened page a true rectangle: its four corners go to the corners of
     /// the picture (the unfolded outline is often a few degrees off square).
     public var squarePage = true
+    /// Move the trimmed edge of each side onto the picture's straight side, by a shift
+    /// that fades out 12 mm into the page (see EdgeStraighten.swift). Only when the
+    /// page is squared. Off: on fourteen flattened pages a prototype made every whole
+    /// page's outline straighter and left print and reading as they were, but this
+    /// version has not yet been run on real captures.
+    public var straightenEdges = false
+    public var edgeStraighten = EdgeStraightenOptions()
     public var shading = ShadingOptions()
     /// Straighten what wobble is left in the flattened picture by the print's own long
     /// lines (see LinePolish.swift). Only when the page's edges were found; the picture
@@ -219,6 +226,10 @@ public struct FlattenSummary: Codable, Equatable {
     /// What the straightening by the print's own lines did; nil when it was not tried.
     /// After it the layout places a point to within the largest shift made, no closer.
     public var linePolish: LinePolishReport? = nil
+    /// What the straightening of the page's sides did; nil when it was not asked for.
+    /// After it the layout places a point near an edge to within the largest shift
+    /// made, no closer.
+    public var edgeStraighten: EdgeStraightenReport? = nil
     /// The page's four corners in the photo, as [x, y] in pixels of the still as stored
     /// (sensor orientation, never turned). They go clockwise as seen in the saved
     /// picture, starting from its top-left corner.
@@ -1041,6 +1052,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     }
     var scaledToPaper: [Double]?, squared: [Double]?
     var linePolish: LinePolishReport?
+    var edgeStraighten: EdgeStraightenReport?
     if let fp = flatPage {
         let across = layout.sAlongX ? fp.lengthAlongS : fp.lengthAlongT
         let down = layout.sAlongX ? fp.lengthAlongT : fp.lengthAlongS
@@ -1051,7 +1063,15 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                      follow: options.followPaperEdge, trimOptions: options.trim,
                                      whiteOutside: options.edges.whiteOutside,
                                      shading: options.evenShading ? options.shading : nil, paper: paper,
-                                     square: options.squarePage)
+                                     square: options.squarePage,
+                                     straighten: options.straightenEdges ? options.edgeStraighten : nil,
+                                     background: options.background)
+        edgeStraighten = done.straightened
+        if let r = done.straightened {
+            edgeLog.append(r.applied
+                ? String(format: "sides straightened: %d of 4, wander %.2f mm to %.2f mm, largest shift %.2f mm", r.sides, r.wanderMM, r.leftMM, r.peakMoveMM)
+                : "sides not straightened: \(r.why)")
+        }
         if let r = done.shading {
             edgeLog.append("light evened over \(r.panels) panels (creases moved to a jump in brightness: \(r.creasesMoved), added at one: \(r.creasesAdded)); paper was at \(r.paperLevels)")
         }
@@ -1210,6 +1230,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         squared: squared,
         pageCorners: pageCorners, pageOutline: pageOutline, sheetMesh: sheet?.summary)
     summary.linePolish = linePolish
+    summary.edgeStraighten = edgeStraighten
     summary.parallax = parallaxReport
     if options.reportWrinkles {
         summary.wrinkles = wrinkleSignal(flattened, mmPerPixel: 1000 / layout.pixelsPerMeter,
