@@ -210,11 +210,14 @@ measured.
 1. **The step at a fold.** Folded sheets come out 1.2 to 3.2 mm short across
    each crease. Depth rounds off the crease; the loss is a 4 to 6 mm notch
    that depth does not show. Crease witnesses and cusps place the crease and
-   reduce the step on most sheets but cost reading on a few. Root cause not
-   fixed: the quick pass puts creases 3 to 8 degrees off and in one shared
-   direction. Next: fix it in `FoldFit`, then retry the cusp layer; its length
-   is about 2 mm too much at the first crease of the thirds sheets and 1 mm too
-   little at the second. The held-out set has not been run for it.
+   reduce the step on most sheets but cost reading on a few. The quick pass
+   puts creases 4 to 6 degrees off (twisted panels turn its one shared
+   direction; depth cannot do better than about 3 degrees), but that is not
+   the cause of the step: given the true crease lines, the steps stay (mean
+   1.76 to 1.62 mm on six sheets; HISTORY.md, 2026-12-15). The cause is the
+   height beside the crease. Next: the cusp layer; its length is about 2 mm
+   too much at the first crease of the thirds sheets and 1 mm too little at
+   the second. The held-out set has not been run for it.
 2. **Crumpled paper.** 0.85 to 3.12 mm RMS on sheet C; Tesseract misread on
    sheet B near 30%. Depth cannot see fine wrinkles. Paper white runs from
    about 175 to 255 on crumpled pages. No flattening, light or reading step

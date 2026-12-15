@@ -133,7 +133,8 @@ final class FoldFitTests: XCTestCase {
 
         options.creaseDirection = Vec3(0, 1, 0)
         let held = try XCTUnwrap(fitFoldModel(points: points, toward: Vec3(0, 0, 1), options: options))
-        XCTAssertLessThan(offDeg(held), 0.05)
+        // Not exactly zero: the direction is taken in the plane fitted to the whole sheet, which leans.
+        XCTAssertLessThan(offDeg(held), 0.5)
         XCTAssertEqual(held.creases.count, free.creases.count)
         let crease = try XCTUnwrap(held.creases.min { abs($0.midpoint.x) < abs($1.midpoint.x) })
         XCTAssertLessThan(abs(crease.end0.x), 0.004, "crease end off by \(mm(crease.end0.x))")
