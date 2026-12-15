@@ -78,7 +78,7 @@ final class BandsTests: XCTestCase {
         }
     }
 
-    func testMeshResampleIsTheSameAsSheetMeshs() throws {
+    func testMeshResampleIsTheSameAsRowByRow() throws {
         let sc = try scene()
         for (rotation, dpi, margin) in [(0.0, 97.0, 0.01), (0.31, 59.0, 0.04), (1.9, 11.0, 0.0)] {
             // A net off the fold model, bumped so its squares are not all alike.
@@ -95,14 +95,50 @@ final class BandsTests: XCTestCase {
                     let h = [1.01, 0.02, -3.0, -0.015, 0.99, 2.0, 1e-5, -2e-5, 1.0]
                     layout.warp = h; layout.unwarp = invert3(h)
                 }
-                let a = flattenImage(mesh: mesh, layout: layout, still: sc.photo, intrinsics: sc.k,
+                let a = meshRowByRow(mesh: mesh, layout: layout, still: sc.photo, intrinsics: sc.k,
                                      worldToCamera: sc.w2c, background: (9, 8, 7))
-                let b = flattenImageInBands(mesh: mesh, layout: layout, still: sc.photo, intrinsics: sc.k,
-                                            worldToCamera: sc.w2c, background: (9, 8, 7))
+                let b = flattenImage(mesh: mesh, layout: layout, still: sc.photo, intrinsics: sc.k,
+                                     worldToCamera: sc.w2c, background: (9, 8, 7))
                 XCTAssertEqual(a.width, b.width); XCTAssertEqual(a.height, b.height)
                 XCTAssertTrue(a.pixels == b.pixels, "rotation \(rotation), dpi \(dpi), warped \(warped)")
                 XCTAssertTrue(a.pixels.contains { $0 != 9 })
             }
         }
     }
+}
+
+/// `flattenImage(mesh:…)` as it was written in SheetMesh.swift before the bands, row by row.
+private func meshRowByRow(mesh: SheetMesh, layout: FlattenLayout, still: RGB8Image,
+                          intrinsics: Intrinsics, worldToCamera: Mat4,
+                          background: (UInt8, UInt8, UInt8) = (255, 255, 255)) -> RGB8Image {
+    var out = RGB8Image(width: layout.width, height: layout.height, fill: background)
+    let step = 4
+    let gx = (layout.width + step - 1) / step + 1, gy = (layout.height + step - 1) / step + 1
+    var us = [Double](repeating: .nan, count: gx * gy), vs = us
+    for j in 0..<gy {
+        for i in 0..<gx {
+            let f = layout.flat(x: Double(i * step), y: Double(j * step))
+            let cam = worldToCamera.transformPoint(mesh.point(s: f.s, t: f.t))
+            if let uv = intrinsics.project(cam) { us[j * gx + i] = uv.x; vs[j * gx + i] = uv.y }
+        }
+    }
+    out.pixels.withUnsafeMutableBufferPointer { dst in
+        for y in 0..<layout.height {
+            let j = y / step
+            let b = Double(y - j * step) / Double(step)
+            for x in 0..<layout.width {
+                let i = x / step
+                let a = Double(x - i * step) / Double(step)
+                let k = j * gx + i
+                let u = (us[k] * (1 - a) + us[k + 1] * a) * (1 - b) + (us[k + gx] * (1 - a) + us[k + gx + 1] * a) * b
+                let v = (vs[k] * (1 - a) + vs[k + 1] * a) * (1 - b) + (vs[k + gx] * (1 - a) + vs[k + gx + 1] * a) * b
+                guard u.isFinite, v.isFinite, let c = still.sample(x: u, y: v) else { continue }
+                let o = (y * layout.width + x) * 3
+                dst[o] = UInt8(max(0, min(255, c.0.rounded())))
+                dst[o + 1] = UInt8(max(0, min(255, c.1.rounded())))
+                dst[o + 2] = UInt8(max(0, min(255, c.2.rounded())))
+            }
+        }
+    }
+    return out
 }

@@ -424,21 +424,65 @@ struct SparseRows {
     var rows: Int { rhs.count }
 
     /// Conjugate gradients on the normal equations, with the diagonal as preconditioner.
+    ///
+    /// The products with J and Jᵀ run in bands on the machine's cores. Jᵀ·(J·p) is
+    /// gathered one unknown at a time, from its own entries taken in row order: each
+    /// unknown's sum is made of the same terms added in the same order as when the rows
+    /// were scattered one after another, so the answer is the same bit for bit however
+    /// many cores there are. The sums over all unknowns stay in one pass, in order.
     func solve(unknowns n: Int, damping: Double, steps: Int, tolerance: Double = 1e-6) -> [Double] {
         let m = rows
         var x = [Double](repeating: 0, count: n)
         guard m > 0, n > 0 else { return x }
-        var diag = [Double](repeating: damping, count: n)
-        var g = [Double](repeating: 0, count: n)          // −Jᵀr − (JᵀJ + λ)x: the residual of the normal equations
+        // Jᵀ: each unknown's entries, row by row.
+        let entries = col.count
+        var tStart = [Int32](repeating: 0, count: n + 1)
+        var tRow = [Int32](repeating: 0, count: entries)
+        var tVal = [Double](repeating: 0, count: entries)
+        var fill = [Int32](repeating: 0, count: n)
         rowStart.withUnsafeBufferPointer { rs in
             col.withUnsafeBufferPointer { cc in
                 val.withUnsafeBufferPointer { vv in
-                    for i in 0..<m {
-                        let r = rhs[i]
-                        for e in Int(rs[i])..<Int(rs[i + 1]) {
-                            let c = Int(cc[e]), v = vv[e]
-                            diag[c] += v * v
-                            g[c] -= v * r
+                    tStart.withUnsafeMutableBufferPointer { ts in
+                        tRow.withUnsafeMutableBufferPointer { tr in
+                            tVal.withUnsafeMutableBufferPointer { tv in
+                                fill.withUnsafeMutableBufferPointer { next in
+                                    for e in 0..<entries { ts[Int(cc[e]) + 1] += 1 }
+                                    for c in 0..<n { ts[c + 1] += ts[c]; next[c] = ts[c] }
+                                    for i in 0..<m {
+                                        for e in Int(rs[i])..<Int(rs[i + 1]) {
+                                            let c = Int(cc[e]), t = Int(next[c])
+                                            tr[t] = Int32(i); tv[t] = vv[e]
+                                            next[c] += 1
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        var diag = [Double](repeating: damping, count: n)
+        var g = [Double](repeating: 0, count: n)          // −Jᵀr − (JᵀJ + λ)x: the residual of the normal equations
+        tStart.withUnsafeBufferPointer { ts in
+            tRow.withUnsafeBufferPointer { tr in
+                tVal.withUnsafeBufferPointer { tv in
+                    rhs.withUnsafeBufferPointer { rr in
+                        diag.withUnsafeMutableBufferPointer { dd in
+                            g.withUnsafeMutableBufferPointer { gg in
+                                concurrentBands(n, minBand: 256) { cols in
+                                    for c in cols {
+                                        var d = dd[c], s = gg[c]
+                                        for t in Int(ts[c])..<Int(ts[c + 1]) {
+                                            let v = tv[t], r = rr[Int(tr[t])]
+                                            d += v * v
+                                            s -= v * r
+                                        }
+                                        dd[c] = d; gg[c] = s
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -459,19 +503,32 @@ struct SparseRows {
                     val.withUnsafeBufferPointer { vv in
                         p.withUnsafeBufferPointer { pp in
                             jp.withUnsafeMutableBufferPointer { out in
-                                for i in 0..<m {
-                                    var acc = 0.0
-                                    for e in Int(rs[i])..<Int(rs[i + 1]) { acc += vv[e] * pp[Int(cc[e])] }
-                                    out[i] = acc
+                                concurrentBands(m, minBand: 512) { rows in
+                                    for i in rows {
+                                        var acc = 0.0
+                                        for e in Int(rs[i])..<Int(rs[i + 1]) { acc += vv[e] * pp[Int(cc[e])] }
+                                        out[i] = acc
+                                    }
                                 }
                             }
-                            ap.withUnsafeMutableBufferPointer { out in
-                                for c in 0..<n { out[c] = damping * pp[c] }
-                                jp.withUnsafeBufferPointer { jj in
-                                    for i in 0..<m {
-                                        let a = jj[i]
-                                        if a == 0 { continue }
-                                        for e in Int(rs[i])..<Int(rs[i + 1]) { out[Int(cc[e])] += vv[e] * a }
+                            tStart.withUnsafeBufferPointer { ts in
+                                tRow.withUnsafeBufferPointer { tr in
+                                    tVal.withUnsafeBufferPointer { tv in
+                                        jp.withUnsafeBufferPointer { jj in
+                                            ap.withUnsafeMutableBufferPointer { out in
+                                                concurrentBands(n, minBand: 256) { cols in
+                                                    for c in cols {
+                                                        var acc = damping * pp[c]
+                                                        for t in Int(ts[c])..<Int(ts[c + 1]) {
+                                                            let a = jj[Int(tr[t])]
+                                                            if a == 0 { continue }
+                                                            acc += tv[t] * a
+                                                        }
+                                                        out[c] = acc
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -650,38 +707,46 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
     /// and its distance along that normal. Also slides the datum to the nearest place.
     struct Foot { var k: Int; var a: Double; var b: Double; var normal: Vec3; var e: Double }
     func feet(_ nodes: [Vec3], slide: Bool) -> [Foot] {
-        var out: [Foot] = []
-        out.reserveCapacity(data.count)
+        var out = [Foot](repeating: Foot(k: 0, a: 0, b: 0, normal: Vec3(0, 0, 1), e: 0), count: data.count)
         let sMax = mesh.s0 + Double(nx - 1) * h, tMax = mesh.t0 + Double(ny - 1) * h
-        for q in data.indices {
-            var sp = data[q].sp, tp = data[q].tp
-            var foot = Foot(k: 0, a: 0, b: 0, normal: Vec3(0, 0, 1), e: 0)
-            for pass in 0..<(slide ? 3 : 1) {
-                let fx = (sp - mesh.s0) / h, fy = (tp - mesh.t0) / h
-                let i = max(0, min(nx - 2, Int(fx.rounded(.down)))), j = max(0, min(ny - 2, Int(fy.rounded(.down))))
-                let a = max(0, min(1, fx - Double(i))), b = max(0, min(1, fy - Double(j)))
-                let k = j * nx + i
-                let p00 = nodes[k], p10 = nodes[k + 1], p01 = nodes[k + nx], p11 = nodes[k + nx + 1]
-                let su = ((p10 - p00) * (1 - b) + (p11 - p01) * b) / h
-                let sv = ((p01 - p00) * (1 - a) + (p11 - p10) * a) / h
-                let on = p00 * ((1 - a) * (1 - b)) + p10 * (a * (1 - b)) + p01 * ((1 - a) * b) + p11 * (a * b)
-                let d = data[q].p - on
-                let nrm = su.cross(sv).normalized
-                foot = Foot(k: k, a: a, b: b, normal: nrm, e: -d.dot(nrm))
-                guard slide, pass < 2 else { break }
-                // The nearest point on the surface: one Newton step along its tangents.
-                let uu = su.dot(su), uv = su.dot(sv), vv = sv.dot(sv)
-                let det = uu * vv - uv * uv
-                guard det > 1e-9 else { break }
-                let ru = su.dot(d), rv = sv.dot(d)
-                var ds = (vv * ru - uv * rv) / det, dt = (uu * rv - uv * ru) / det
-                let len = (ds * ds + dt * dt).squareRoot()
-                if len > 1.5 * h { ds *= 1.5 * h / len; dt *= 1.5 * h / len }
-                if len < 1e-5 { break }
-                sp = max(mesh.s0, min(sMax, sp + ds)); tp = max(mesh.t0, min(tMax, tp + dt))
+        let mesh = mesh
+        // Each datum is worked out alone and written to its own place: they run in
+        // bands at once, the same bit for bit as one after another.
+        data.withUnsafeMutableBufferPointer { data in
+            out.withUnsafeMutableBufferPointer { out in
+                concurrentBands(data.count, minBand: 256) { which in
+                    for q in which {
+                        var sp = data[q].sp, tp = data[q].tp
+                        var foot = Foot(k: 0, a: 0, b: 0, normal: Vec3(0, 0, 1), e: 0)
+                        for pass in 0..<(slide ? 3 : 1) {
+                            let fx = (sp - mesh.s0) / h, fy = (tp - mesh.t0) / h
+                            let i = max(0, min(nx - 2, Int(fx.rounded(.down)))), j = max(0, min(ny - 2, Int(fy.rounded(.down))))
+                            let a = max(0, min(1, fx - Double(i))), b = max(0, min(1, fy - Double(j)))
+                            let k = j * nx + i
+                            let p00 = nodes[k], p10 = nodes[k + 1], p01 = nodes[k + nx], p11 = nodes[k + nx + 1]
+                            let su = ((p10 - p00) * (1 - b) + (p11 - p01) * b) / h
+                            let sv = ((p01 - p00) * (1 - a) + (p11 - p10) * a) / h
+                            let on = p00 * ((1 - a) * (1 - b)) + p10 * (a * (1 - b)) + p01 * ((1 - a) * b) + p11 * (a * b)
+                            let d = data[q].p - on
+                            let nrm = su.cross(sv).normalized
+                            foot = Foot(k: k, a: a, b: b, normal: nrm, e: -d.dot(nrm))
+                            guard slide, pass < 2 else { break }
+                            // The nearest point on the surface: one Newton step along its tangents.
+                            let uu = su.dot(su), uv = su.dot(sv), vv = sv.dot(sv)
+                            let det = uu * vv - uv * uv
+                            guard det > 1e-9 else { break }
+                            let ru = su.dot(d), rv = sv.dot(d)
+                            var ds = (vv * ru - uv * rv) / det, dt = (uu * rv - uv * ru) / det
+                            let len = (ds * ds + dt * dt).squareRoot()
+                            if len > 1.5 * h { ds *= 1.5 * h / len; dt *= 1.5 * h / len }
+                            if len < 1e-5 { break }
+                            sp = max(mesh.s0, min(sMax, sp + ds)); tp = max(mesh.t0, min(tMax, tp + dt))
+                        }
+                        if slide { data[q].sp = sp; data[q].tp = tp }
+                        out[q] = foot
+                    }
+                }
             }
-            if slide { data[q].sp = sp; data[q].tp = tp }
-            out.append(foot)
         }
         return out
     }
@@ -2479,34 +2544,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
 public func flattenImage(mesh: SheetMesh, layout: FlattenLayout, still: RGB8Image,
                          intrinsics: Intrinsics, worldToCamera: Mat4,
                          background: (UInt8, UInt8, UInt8) = (255, 255, 255)) -> RGB8Image {
-    var out = RGB8Image(width: layout.width, height: layout.height, fill: background)
-    let step = 4
-    let gx = (layout.width + step - 1) / step + 1, gy = (layout.height + step - 1) / step + 1
-    var us = [Double](repeating: .nan, count: gx * gy), vs = us
-    for j in 0..<gy {
-        for i in 0..<gx {
-            let f = layout.flat(x: Double(i * step), y: Double(j * step))
-            let cam = worldToCamera.transformPoint(mesh.point(s: f.s, t: f.t))
-            if let uv = intrinsics.project(cam) { us[j * gx + i] = uv.x; vs[j * gx + i] = uv.y }
-        }
-    }
-    out.pixels.withUnsafeMutableBufferPointer { dst in
-        for y in 0..<layout.height {
-            let j = y / step
-            let b = Double(y - j * step) / Double(step)
-            for x in 0..<layout.width {
-                let i = x / step
-                let a = Double(x - i * step) / Double(step)
-                let k = j * gx + i
-                let u = (us[k] * (1 - a) + us[k + 1] * a) * (1 - b) + (us[k + gx] * (1 - a) + us[k + gx + 1] * a) * b
-                let v = (vs[k] * (1 - a) + vs[k + 1] * a) * (1 - b) + (vs[k + gx] * (1 - a) + vs[k + gx + 1] * a) * b
-                guard u.isFinite, v.isFinite, let c = still.sample(x: u, y: v) else { continue }
-                let o = (y * layout.width + x) * 3
-                dst[o] = UInt8(max(0, min(255, c.0.rounded())))
-                dst[o + 1] = UInt8(max(0, min(255, c.1.rounded())))
-                dst[o + 2] = UInt8(max(0, min(255, c.2.rounded())))
-            }
-        }
-    }
-    return out
+    // The same picture, bit for bit, worked out a band of rows at a time (Flatten.swift).
+    flattenImageInBands(mesh: mesh, layout: layout, still: still, intrinsics: intrinsics,
+                        worldToCamera: worldToCamera, background: background)
 }

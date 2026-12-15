@@ -298,19 +298,23 @@ func shifted(_ image: RGB8Image, by field: ShiftField, mmPerPixel: Double) -> RG
     var out = image
     let w = image.width, h = image.height, ppm = 1 / mmPerPixel
     out.pixels.withUnsafeMutableBufferPointer { o in
-        for y in 0..<h {
-            for x in 0..<w {
-                let xm = (Double(x) + 0.5) * mmPerPixel, ym = (Double(y) + 0.5) * mmPerPixel
-                let u = field.alongX ? field.at(along: xm, across: ym) : field.at(along: ym, across: xm)
-                guard abs(u) > 0.01 else { continue }
-                let sx = field.alongX ? Double(x) : Double(x) + u * ppm
-                let sy = field.alongX ? Double(y) + u * ppm : Double(y)
-                let cx = Swift.min(Double(w - 1), Swift.max(0, sx)), cy = Swift.min(Double(h - 1), Swift.max(0, sy))
-                guard let c = image.sample(x: cx, y: cy) else { continue }
-                let i = (y * w + x) * 3
-                o[i] = UInt8(Swift.min(255, Swift.max(0, c.0.rounded())))
-                o[i + 1] = UInt8(Swift.min(255, Swift.max(0, c.1.rounded())))
-                o[i + 2] = UInt8(Swift.min(255, Swift.max(0, c.2.rounded())))
+        // Each row reads only `image` and writes only its own pixels: the rows run in
+        // bands at once, the same bit for bit.
+        concurrentBands(h) { rows in
+            for y in rows {
+                for x in 0..<w {
+                    let xm = (Double(x) + 0.5) * mmPerPixel, ym = (Double(y) + 0.5) * mmPerPixel
+                    let u = field.alongX ? field.at(along: xm, across: ym) : field.at(along: ym, across: xm)
+                    guard abs(u) > 0.01 else { continue }
+                    let sx = field.alongX ? Double(x) : Double(x) + u * ppm
+                    let sy = field.alongX ? Double(y) + u * ppm : Double(y)
+                    let cx = Swift.min(Double(w - 1), Swift.max(0, sx)), cy = Swift.min(Double(h - 1), Swift.max(0, sy))
+                    guard let c = image.sample(x: cx, y: cy) else { continue }
+                    let i = (y * w + x) * 3
+                    o[i] = UInt8(Swift.min(255, Swift.max(0, c.0.rounded())))
+                    o[i + 1] = UInt8(Swift.min(255, Swift.max(0, c.1.rounded())))
+                    o[i + 2] = UInt8(Swift.min(255, Swift.max(0, c.2.rounded())))
+                }
             }
         }
     }
