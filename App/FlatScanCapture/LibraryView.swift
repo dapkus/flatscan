@@ -169,6 +169,12 @@ struct LibraryView: View {
                 Text("\(LibraryView.dateFormatter.string(from: document.created)) · \(DocumentView.pageCount(document.pages.count))")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                let poor = document.poorPages
+                if poor > 0 {
+                    Text(poor == 1 ? "1 page to check" : "\(poor) pages to check")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
             }
         }
         .accessibilityElement(children: .combine)

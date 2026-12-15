@@ -3,6 +3,15 @@
 
 import Foundation
 
+/// The quiet mark on a page's thumbnail: none, a small amber dot (worth a
+/// look) or a small red dot (a clear fault: part of the page outside the
+/// photo, a blurred photo, a page that could not be flattened).
+enum PageFlag {
+    case none
+    case look
+    case poor
+}
+
 /// Where a page stands.
 enum PageState: String, Codable {
     /// Scanned; its flattened picture is not made yet.
@@ -26,22 +35,44 @@ struct DocumentPage: Codable, Identifiable, Equatable {
     var verdict: String? = nil
     /// The scan ran out of time and was kept all the same.
     var timeLimit: Bool = false
+    /// The page's mark, "fine", "look" or "poor", and why in a plain sentence.
+    /// Nil until made, and in documents saved before marks existed (then the
+    /// verdict stands in).
+    var mark: String? = nil
+    var markReason: String? = nil
+
+    /// The mark to show, and why.
+    var flag: (level: PageFlag, reason: String) {
+        switch state {
+        case .waiting:
+            return (.none, "")
+        case .failed:
+            return (.poor, Flattener.failedReason)
+        case .done:
+            switch mark {
+            case "poor": return (.poor, markReason ?? "This page needs a new scan.")
+            case "look": return (.look, markReason ?? "This page may need a second look.")
+            case "fine": break
+            default:
+                if verdict == "check" || verdict == "retake" {
+                    return (.look, "This page may need a second look.")
+                }
+            }
+            if timeLimit { return (.look, "The scan stopped before it was finished.") }
+            return (.none, "")
+        }
+    }
 
     /// True when the page deserves a second look.
-    var needsLook: Bool {
-        timeLimit || state == .failed || verdict == "check" || verdict == "retake"
-    }
+    var needsLook: Bool { flag.level != .none }
 
     /// A few words for VoiceOver and the page list.
     var stateWords: String {
-        switch state {
-        case .waiting: return "being made"
-        case .failed: return "could not be flattened"
-        case .done:
-            if verdict == "retake" { return "scan again" }
-            if verdict == "check" { return "check it" }
-            if timeLimit { return "the scan ran out of time" }
-            return "good"
+        if state == .waiting { return "being made" }
+        switch flag.level {
+        case .none: return "good"
+        case .look: return "worth a look"
+        case .poor: return "needs a new scan"
         }
     }
 }
@@ -53,6 +84,9 @@ struct ScanDocument: Codable, Identifiable, Equatable {
     var nameIsDefault: Bool = true
     var created: Date
     var pages: [DocumentPage] = []
+
+    /// Pages with a red mark.
+    var poorPages: Int { pages.filter { $0.flag.level == .poor }.count }
 
     static func new(now: Date = Date()) -> ScanDocument {
         let formatter = DateFormatter()
