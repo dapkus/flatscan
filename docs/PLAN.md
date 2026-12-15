@@ -210,7 +210,7 @@ Behind a switch, and off:
 | A multiplier on every depth reading | CLI `--depth-scale X` (`AnalysisOptions.depthScale`) | For trials only; no value is built in. The error it would correct belongs to the sheet, not the phone |
 | Readings beside a lifted edge raise the net only | CLI `--mesh-opt edgeband=20,edgelow=0.3` | The outline no longer lies past the paper, but placement is no better and a little worse on crumpled and folded sheets. Right ends alone cannot help: the low ends were offsetting the folds' lost length. To be judged only together with a fix for the folds; that pair is being built as one option |
 | Crease witnesses and the cusp layer where the photos cannot measure | CLI `--crease-witnesses` | Thirds and folded placement improve; reading gets worse on some pages. Cusps are now laid only where measured by photos: heights from kinks alone (`--crease-opt kink=1`) and cusps the photos alone show (`photoonly=1`) are for experiments |
-| Cross folds | CLI `--cross` | No gain on real scans; a crumpled page went astray |
+| Cross folds | Removed (was CLI `--cross`) | No gain on real scans; a crumpled page went astray; 1 better, 1 worse on held-out |
 | Crease length (`--flank 15`, `--mesh-opt creasestrings=1`) | CLI | On real folded sheets it left the shortfall, grew a page already too large, and handwriting read worse |
 | Straight-piece trim | CLI `--trim-straight` | Hardly straightens the outline; moved pages the wrong way |
 | Structured text (tables, headings, paragraphs) | Text tab: Layout, Markdown | Opt-in; thresholds not tuned against Vision; no pages in two columns |

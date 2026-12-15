@@ -985,6 +985,21 @@ Not done: the held-out set, time on a phone. The thirds and across sheets that g
 142125, 143806) take their photos 1 to 10 mm apart and do not qualify; their
 folds stay as they were.
 
+## 2026-12-15: cross folds not confirmed, dead code removed
+
+- **Cross folds (`CrossFold.swift`, `--cross`): not confirmed, removed.**
+  Judged today on the Mac with the app's reader, flag on against off. Dev set:
+  1 better, 0 worse, 59 unchanged. Held-out set: 1 better, 1 worse, 31
+  unchanged. One gain against one loss on held-out is not a gain, so the
+  experiment is gone: the module, its tests, `--cross`, the `crossfree`,
+  `crossgain`, `crossangle` and `crossstart` keys of `--mesh-opt`, and its
+  hooks in `SheetMesh.swift` (`mesh.cross`, `crossFoldsDeg`, the net's
+  free-bend places). Default output is byte for byte the same.
+- **Removed, nothing used them.** `BlurredCreaseFit.deficit(at:blur:)` (no
+  caller) and `FoldFitOptions.creaseLines` with the given-creases branch of the
+  fold fit (nothing has set it since `CreaseLight` went). Default output is
+  byte for byte the same.
+
 ## 2026-12-15: lifted ends, and why fixing them alone does not help placement
 
 Asked: get the net's height right at lifted ends and corners so that placement
