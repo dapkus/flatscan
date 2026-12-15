@@ -52,12 +52,6 @@ public struct FlattenOptions {
     public var background: (UInt8, UInt8, UInt8) = (112, 112, 112)
     /// Also make the single-plane picture.
     public var makePlain = true
-    /// Place the creases by the light on the paper as well as by depth (see
-    /// CreaseLight.swift). Only when the page's edges were found. Off: on the real
-    /// captures tried it moved the unfolded picture by a few tenths of a millimetre
-    /// and made it no squarer, and it put some creases at the edge of print.
-    public var creasesFromLight = false
-    public var creaseLight = CreaseLightOptions()
     /// Look for the page's edges in the photo, fit the folds to the page only and crop
     /// the pictures to it. When no outline is found with confidence the whole depth
     /// region is used, as without this, and a warning says so. A rectangle given in
@@ -91,20 +85,15 @@ public struct FlattenOptions {
     /// is left alone unless its lines come out measurably straighter.
     public var polishLines = true
     public var linePolish = LinePolishOptions()
-    /// A prototype: after the folds are fitted, settle a fine net on the depth points
-    /// and flatten through that instead (see SheetMesh.swift). Only when the page's
-    /// edges were found. Off: on 62 real captures it straightens the print on about
-    /// half and adds about a second, but on a few the worst point of a line is worse,
-    /// and a curled page whose width it reads short is named the wrong paper.
+    /// After the folds are fitted, settle a fine net on the depth points and flatten
+    /// through that instead (see SheetMesh.swift). Only when the page's edges were found.
+    /// Off in the package; the app turns it on.
     public var sheetMesh = false
     public var mesh = SheetMeshOptions()
     /// Say in the summary whether fine wrinkles look to be left (Wrinkles.swift). It
     /// reads the flattened picture only and changes nothing. Never likely when the
     /// page's edges were not found: the table is then in the picture.
     public var reportWrinkles = true
-    /// Even the light finely and set the white point, last of all (EvenLight.swift).
-    /// Off unless `evenLight.enabled`.
-    public var evenLight = EvenLightOptions()
     /// Even the light on crumpled paper, following the paper only through gradual
     /// changes so that blocks of grey print keep their tone (CreaseShadows.swift).
     /// Off unless `creaseShadows.enabled`: measured on flattened test pages only, not
@@ -124,6 +113,20 @@ public struct FlattenOptions {
     /// computes the stacking curve.
     public var analysis = AnalysisOptions()
     public init() {}
+
+    /// What the app flattens with: through the fine net (`sheetMesh`), at 300 dpi for
+    /// small print (on four real letters Tesseract read 11% more words than at 150, 48%
+    /// more on the one with fine print; a letter page is 8.4 million pixels at 300), up
+    /// to 10 million pixels. The app adds the paper the person picked (`mesh.paper`).
+    /// tools/eval_loop.py passes the same three settings as analyser flags (`APP_FLAGS`):
+    /// change them together.
+    public static var app: FlattenOptions {
+        var options = FlattenOptions()
+        options.sheetMesh = true
+        options.dpi = 300
+        options.maxOutputPixels = 10_000_000
+        return options
+    }
 }
 
 /// Seconds spent in each stage.
@@ -253,8 +256,6 @@ public struct FlattenSummary: Codable, Equatable {
     /// What the model's ironing step did, when it was switched on (Ironing.swift). The
     /// app runs the model and sets this; `flattenCapture` leaves it nil.
     public var ironing: IroningReport? = nil
-    /// What the fine evening of the light did, when it was switched on (EvenLight.swift).
-    public var evenLight: EvenLightReport? = nil
     /// How the page was captured: the photo's sharpness, glare, and whether the whole
     /// page is in the photo (ScanQuality.swift). Nil in files written before it existed.
     public var capture: CaptureQualityReport? = nil
@@ -801,37 +802,6 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             : "not used: \(made.report.reason ?? "")"))
         timings.parallax = ((now() - t) * 1000).rounded() / 1000
     }
-    // The creases as the light on the paper shows them, and the folds fitted again there.
-    if options.creasesFromLight, let cp = coarsePage {
-        let t = now()
-        let first = fit.model.transformed(by: l2w)
-        var unused: [String] = []
-        let fp = refinePageInFlat(coarse: cp, eye: w2c.inverseRigid.t, model: first, still: image, intrinsics: k,
-                                  worldToCamera: w2c, log: &unused)
-        if let seen = creasesInPhoto(model: first, page: fp, still: image, intrinsics: k, worldToCamera: w2c,
-                                     dpi: options.creaseLight.dpi, shading: options.shading,
-                                     log: ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil
-                                         ? { edgeLog.append("DBG " + $0) } : nil) {
-            let w2l = l2w.inverseRigid
-            let local = seen.map { c -> PhotoCrease in
-                var c = c
-                c.a = w2l.transformPoint(c.a); c.b = w2l.transformPoint(c.b)
-                return c
-            }
-            let again = refitWithLight(first: fit, creases: local, points: cells.points, weights: cells.weights,
-                                       toward: toward, fold: opt.fold, options: options.creaseLight)
-            edgeLog += again.log
-            if let f = again.fit {
-                if let ch = unfoldingChange(from: first, to: f.model.transformed(by: l2w), page: fp.corners,
-                                            eye: w2c.inverseRigid.t) {
-                    edgeLog.append(String(format: "creases by the light: the unfolding changed by %.2f mm (most %.2f mm); outline before: corners off square by %.2f°, opposite sides differ by %.2f%%",
-                                          ch.rms * 1000, ch.max * 1000, fp.worstAngleDeg, fp.sideMismatch * 100))
-                }
-                fit = f
-            }
-        }
-        edgeLog.append(String(format: "creases by the light took %.2f s", now() - t))
-    }
     if let st = fit.smooth {
         edgeLog.append(String(format: "profile: smooth curve %.2f mm against %.2f mm for %d flat panel%@ (score %.0f against %.0f; %.1f free parameters, waves down to %.0f mm, %d crease%@ kept sharp): %@",
                               st.weightedRMS * 1000, st.panelsWeightedRMS * 1000, st.panels,
@@ -1269,12 +1239,6 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         let report = evenCreaseShadows(&flattened, pixelsPerMeter: layout.pixelsPerMeter,
                                        ignore: [(255, 255, 255), options.background], options: options.creaseShadows)
         summary.creaseShadows = report
-        edgeLog.append(report.plainWords)
-    }
-    if options.evenLight.enabled {
-        let report = evenLight(&flattened, pixelsPerMeter: layout.pixelsPerMeter,
-                               ignore: [(255, 255, 255), options.background], options: options.evenLight)
-        summary.evenLight = report
         edgeLog.append(report.plainWords)
     }
     return FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,

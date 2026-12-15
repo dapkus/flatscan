@@ -247,7 +247,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
 
     // MARK: 2. the light in every panel
     func lum(_ p: Int, _ c: Int) -> Double {
-        0.299 * level[p][c * 3] + 0.587 * level[p][c * 3 + 1] + 0.114 * level[p][c * 3 + 2]
+        luma(level[p][c * 3], level[p][c * 3 + 1], level[p][c * 3 + 2])
     }
     var field = [[Double]](repeating: [Double](repeating: 0, count: cells * 3), count: panels)
     var paperLevels = [Double](repeating: 0, count: panels)
@@ -521,7 +521,7 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
             var ls: [Double] = [], rs: [Double] = [], bs: [Double] = []
             for b in from..<from + span {
                 guard b >= 0, b < nb, let p = paper[k][b] else { continue }
-                let l = 0.299 * p.0 + 0.587 * p.1 + 0.114 * p.2
+                let l = luma(p.0, p.1, p.2)
                 ls.append(l); rs.append(p.0 / max(1, l)); bs.append(p.2 / max(1, l))
             }
             guard ls.count >= span - 1 else { return nil }

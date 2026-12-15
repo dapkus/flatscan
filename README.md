@@ -17,9 +17,11 @@ installed through TestFlight. It is not on the App Store.
 ## Where it stands
 
 The app in this repository is still named `FlatScanCapture`. It began as a
-test harness for recording captures and has grown into the scanner. The plan
-still counts the project as Phase 0: the go or no-go decision on the method
-has not been made.
+test harness for recording captures and has grown into the scanner. By the
+plan's checklist the project is still in Phase 0: the go or no-go decision on
+the method has not been made. Much of Phases 1 and 2 is built around it. Folded
+mail is close; crumpled paper is not solved. [docs/PLAN.md](docs/PLAN.md) says
+what is on, what is off and what is open, as of 15 December 2026.
 
 What works today:
 
@@ -35,25 +37,28 @@ What works today:
   list of past documents, from which several can be shared or deleted at once.
 - Keep every raw capture, and optionally send it to a private store for
   analysis.
-- Print four test sheets from the app and score scans of them off the phone.
+- Print four test sheets from the app and score scans of them off the phone,
+  and score whole sets with an evaluation loop.
 
-What does not, measured on 14 test pages on 2026-12-14
-(see [the plan](docs/PLAN.md#third-round-2026-12-14)):
+What does not work yet, from the plan's open problems and the first run of the
+sheet scorers on 14 test pages (see
+[the history](docs/HISTORY.md#third-round-pull-requests-and-the-first-sheet-scorers)):
 
 - **Crumpled paper is not flattened well.** Five crumpled scans of the
   speckle sheet came out between 0.85 and 3.12 mm RMS from true, with worst
   points from 2.9 to 12.8 mm. The depth sensor cannot see fine wrinkles.
-- **Paper is lost at creases.** On a tri-folded sheet, rows printed 9.54 mm
-  apart come out 8.3 to 9.1 mm apart beside each crease.
-- **Edges are not straight.** Outlines stray from a rectangle by 0.6 to
-  0.8 mm RMS on three of four folded pages and by 0.9 to 3.8 mm on crumpled
-  ones.
+- **Paper is lost at creases.** Folded sheets come out 1.2 to 3.2 mm short
+  across each crease.
+- **Edges are only partly straight.** A side with shadow, print or a notch
+  just inside its edge is left as found, so some folded pages are barely
+  straightened; crumpled and curled sides stay irregular.
 - **Light is uneven on crumpled pages**, with clipped highlights.
-- **The text export has no structure**: no headings, paragraphs, lists or
-  tables, only lines in reading order.
-- **Capture still lets bad scans through.** In that run one crumpled sheet
-  was saved as two partial pages, one page was saved upside down, and one
-  blurred page was accepted.
+- **Reading is imperfect.** Receipts read 7.2% wrong and handwriting 22.3% on
+  the development set. Text can be shown as lines, or as layout or Markdown
+  (an option; headings, paragraphs, lists and tables are guessed from the
+  page and not yet tuned).
+- **Capture still lets bad scans through.** The after-scan checks and the
+  scan screen have not been tried on a phone with real thresholds.
 - Not built: dragging the corners when the outline is wrong; colour, grey and
   black-and-white modes; PNG export; direct Google Drive sign-in.
 - Page size is not yet trustworthy to the 2% the spec asks for.
@@ -103,12 +108,13 @@ the colour. The app asks for 300 dpi.
 
 **Trim.** The paper's own edge is followed along each side, what lies outside
 is painted white, and the page is squared. If it is shaped like a common
-paper size it is made exactly that size.
+paper size it is made exactly that size. Each trimmed side is then moved onto
+a straight line, but only where bare paper lies just inside it.
 
 **Light.** Each panel faces the light at its own angle. The brightness of
 bare paper is a map of the light alone, so the app estimates it panel by
-panel, ignoring the ink, and divides it out. A finer, local evening exists
-and is off: it showed no gain a reader could see.
+panel, ignoring the ink, and divides it out. The light is also evened across
+each fold seam.
 
 **Straightening by the print.** Long lines of text and rules are laid down
 straight. What wobble is left in them is measured and taken out, and the step
@@ -141,39 +147,17 @@ of coded squares (A), an ordinary letter (B), a random speckle (C), and a
 page of small and faint print (D). Scans of them are scored off the phone:
 `tools/sheets` measures shape error in millimetres on A and C and how far an
 outline strays from a rectangle; `tools/read_score.py` measures reading
-error; `tools/judge` lets a vision model compare variants blind. The sheets
+error; `tools/judge` lets a vision model compare variants blind;
+`tools/eval_loop.py` runs a build over a fixed set of captures and reports
+each group against noise bands. The sheets
 are for scoring only. The app must not recognise them, and a test
 (`EvaluationIsolationTests`) fails if the flattening code refers to them.
 
 ## History
 
-All of it so far falls in four days of December 2026.
-
-- **11 December.** Product spec and build plan. The capture format. A bare
-  capture app. FlattenKit, the math package, with fold fitting, unfolding and
-  stacking, tested on synthetic folded sheets. CI and a TestFlight workflow.
-- **12 December.** First builds on a phone through TestFlight. Flattening on
-  the phone. The page's edges found from photo and depth together. Captures
-  copied to a chosen folder and uploaded to S3.
-- **13 December.** Trim, square and scale to the paper's size; light evened
-  panel by panel; a verdict after each scan. Bursts taken with the phone
-  moving are stacked. Pages that curve are unrolled. The first yardsticks: a
-  printed dot target and a text-line score. The net, and parallax between
-  photos. Measurements showed that stacking works and that depth cannot see
-  wrinkles.
-- **14 December.** The app always flattens through the net. UVDoc ironing as
-  an option. "What good means" was set: readable by eye, readable by OCR,
-  looks flat, in that order. Text reading, the Text tab and the searchable
-  PDF. Scan until good, then its screen redesigned after a first user could
-  not read it. Output at 300 dpi. Multi-page documents. Test sheets A to D in
-  the app. A reading yardstick and a blind judge. Pages stood upright. Then,
-  by pull request: page turning and zoom, a tidier camera screen, selecting
-  several documents, a launch screen after Abbott's *Flatland*, the sheet
-  scorers and their first full run, and a release train for TestFlight (not
-  yet in effect; see the plan).
-
-The plan's dated sections hold the measurements behind each step, including
-the things tried and dropped.
+The work began on 11 December 2026. What was tried, what worked and what
+was dropped, with the numbers, is in [docs/HISTORY.md](docs/HISTORY.md). The
+plan holds only what is true now.
 
 ## Build
 
@@ -194,14 +178,21 @@ cd Packages/FlattenKit
 swift test
 ```
 
-Signing, TestFlight, the S3 bucket and the analysis tool are covered in
-[docs/DEVELOPING.md](docs/DEVELOPING.md).
+CI runs the package tests on Linux and macOS and builds the app without
+signing. Work goes to `main` by pull request; twice an hour a workflow sends
+any new `main` to TestFlight. Signing, the release train, the S3 bucket and
+the analysis tool are covered in [docs/DEVELOPING.md](docs/DEVELOPING.md).
+App usage is in [App/README.md](App/README.md).
 
 ## Read more
 
 - [docs/SPEC.md](docs/SPEC.md): what the product is meant to be.
-- [docs/PLAN.md](docs/PLAN.md): the build plan, and what each round of
-  measurement showed.
+- [docs/PLAN.md](docs/PLAN.md): what is built, what is on and off, and what is
+  open.
+- [docs/HISTORY.md](docs/HISTORY.md): what was tried and dropped, with the
+  measurements.
+- [docs/EVAL_LOOP.md](docs/EVAL_LOOP.md): scoring a build on a fixed set of
+  captures.
 - [docs/DEVELOPING.md](docs/DEVELOPING.md): building, the scan screen, how
   flattening and reading are wired, CI, the rules of the road.
 - [docs/CAPTURE_FORMAT.md](docs/CAPTURE_FORMAT.md): the files a capture
@@ -210,6 +201,9 @@ Signing, TestFlight, the S3 bucket and the analysis tool are covered in
   to print them, and the rule that the app must not know them.
 - [tools/sheets/README.md](tools/sheets/README.md): the sheet scorers and
   their first run.
+- [tools/edge_straighten/README.md](tools/edge_straighten/README.md): the
+  prototype behind the straight-sides step.
+- [App/README.md](App/README.md): the app's screens and modes.
 - [Packages/FlattenKit/README.md](Packages/FlattenKit/README.md): the math
   package and the `flatscan-analyze` tool.
 

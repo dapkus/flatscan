@@ -177,17 +177,11 @@ enum Flattener {
                 throw FlattenerError.cannotDecode(still.imageFile)
             }
 
-            var options = FlattenKit.FlattenOptions()
+            // The package's app preset: the fine net (on real mail it straightened print
+            // on 28 of 61 pages and harmed one), 300 dpi and 10 million pixels at most.
+            // A paper picked on the capture screen holds the net's sides to that size.
+            var options = FlattenKit.FlattenOptions.app
             var extraStills: [FlattenKit.ExtraStill] = []
-            // Always: flatten through a flexible net shaped by depth and by the photo.
-            // On real mail it straightened print on 28 of 61 pages and harmed one.
-            // A paper picked on the capture screen holds its sides to that size.
-            options.sheetMesh = true
-            // 300 dpi, for small print: on four real letters Tesseract read 11% more
-            // words than at 150 (48% more on the one with fine print). A letter page
-            // is 8.4 million pixels at 300.
-            options.dpi = 300
-            options.maxOutputPixels = 10_000_000
             switch capture.manifest.paper {
             case "Letter": options.mesh.paper = (0.2159, 0.2794)
             case "A4": options.mesh.paper = (0.210, 0.297)

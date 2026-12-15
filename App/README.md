@@ -1,9 +1,20 @@
 # FlatScanCapture
 
-Phase 0 research tool. It records short bursts of LiDAR depth, camera pose and
-photos of a sheet of paper, in the format described in
-[`docs/CAPTURE_FORMAT.md`](../docs/CAPTURE_FORMAT.md). The interface is
-throwaway; the recorded data is not.
+The iPhone app: the scanner, and the harness that records raw captures for
+testing. It began as a capture tool and the name stayed; the home-screen name
+is "FlatScan Capture". The app has two modes.
+
+- **Scan** is the product. One tap runs a scan until it has a sharp photo of
+  the whole page, flattens it on the phone, reads the print, and adds the page
+  to a document. Documents are saved as a PDF, JPEGs or text.
+- **Manual** shows every control and records one capture at a time, in the
+  documented [capture format](../docs/CAPTURE_FORMAT.md), for testing. It
+  joins no document.
+
+[`docs/DEVELOPING.md`](../docs/DEVELOPING.md) is the full account of both
+modes, how flattening and reading are wired, and the thresholds. This file is
+the short guide. What is on and what is off is in
+[`docs/PLAN.md`](../docs/PLAN.md).
 
 ## Build and run
 
@@ -25,25 +36,40 @@ them, and run `xcodegen` again.
 
 ## Use
 
-Choose a mode, a label and, if you like, a note. Hold the phone over the page
-so the yellow cross sits on the paper, check the distance, and press the red
-button.
+**Scan mode.** Point at the page; the screen draws its outline and gives one
+instruction at a time ("Hold still", "Move closer", "More light"). Tap the
+shutter. A ring fills while the phone is held still; the scan ends when it is
+good (at least 0.8 s, at most 4 s) or when time runs out, and then offers
+**Retake** or **Keep**. Under the camera a strip shows the pages. A spinner
+means the page is not flattened yet; an orange triangle means it should be
+checked. Tap a page to open it; **Done** shows the document, with Save PDF,
+JPEGs or text through the Files picker, and Share PDF. **Documents**, left of
+the shutter, lists past documents, from which several can be shared or
+deleted at once. The gear opens Settings: label, paper, notes, test sheets
+and storage. "Start by itself when the page is still" is off unless switched
+on.
+
+**Manual mode.** Choose a mode, a label and, if you like, a note. Hold the
+phone over the page so the cross sits on the paper, check the distance, and
+press the shutter.
 
 The distance to the page under the cross is shown large at the bottom of the
-preview, in inches and centimetres. Green is good: 12–16 in (30–40 cm) is
+preview, in inches and centimetres. Green is good: 12-16 in (30-40 cm) is
 best. Red means too close, under 10 in (25 cm), where LiDAR is unreliable;
-the shutter button then gets a heavy red ring and a warning sign, but still
-works. Orange means too far, over 20 in (50 cm).
+the shutter then gets a heavy red ring and a warning sign, but still works.
+Orange means too far, over 20 in (50 cm).
 
-- **ARKit** records every frame for the chosen burst length (0.5, 1 or 2 s; 2 s is the default):
-  depth, confidence, pose, a 640-pixel-wide preview (JPEG quality 0.6), and
-  high-resolution stills. *Stills* sets how many are kept: *First only*,
-  *First and last*, or *All* (the default: start, every half second, and end).
-  It is recorded in `settings.stillsMode` as `first`, `firstAndLast` or
-  `all`. Each still adds 3–5 MB to the zip: with one still a half-second
-  capture zips to about 7–9 MB, with two it can pass 10 MB, and the
-  default (2 s, all stills, five in all) runs to about 25 MB. Depth is raw
-  unless you turn on *Smoothed depth*.
+- **ARKit** records every frame of a burst: depth, confidence, pose, a
+  640-pixel-wide preview, and high-resolution photos (4032 x 3024, JPEG
+  quality 0.9). With "End the scan when it is good" on, it behaves as Scan
+  mode does, with a time limit of 2, 4 or 6 s. With it off, the burst is
+  fixed: 0.5, 1 or 2 s (2 s is the default), and *Stills* sets which photos
+  are kept: *First only*, *First and last*, or *All* (the default: start,
+  every half second, and end). The choice is recorded in `settings.stillsMode`
+  as `first`, `firstAndLast` or `all`. Each photo adds several MB to the zip;
+  a scan is 20 to 75 MB while raw. Depth is raw unless you turn on *Smoothed
+  depth*. *Sweep* asks for a slide of the phone after the photo, which records
+  more photos for testing; flattening does not use them.
 - **AVFoundation** takes 1, 3 or 5 photos from the LiDAR depth camera, each
   with its own unfiltered depth map and lens calibration. There is no pose.
 
@@ -52,48 +78,43 @@ Only one of the two camera sessions runs at a time.
 ## Flattening on the phone
 
 The app runs the FlattenKit package (`Packages/FlattenKit`) on each capture
-when it is written. While it runs, the status text over the preview says
-"Flattening…" and the stage. Then a result screen opens. *Flatten after
-capture*, on by default, turns this off.
+once it is written; "Flatten after capture" turns this off in Manual mode.
+While it runs, the status text says "Flattening..." and the stage. It then
+reads the print with Apple Vision and saves the text. Flattening is given up
+after 60 s; the capture is still kept. A release build (TestFlight) is about
+ten times faster than a debug build run from Xcode.
 
-The result screen flips between three pictures of the first photo:
+The result screen flips between four tabs:
 
-- **Flattened** has the folds found in the depth data unrolled.
-- **Plain** is corrected as one flat plane, which is what an ordinary scanner
-  app does.
-- **Photo** is as taken.
+- **Flattened**: the page unrolled, trimmed to the paper and squared.
+- **Plain**: the same photo corrected as one flat plane, which is what an
+  ordinary scanner app does.
+- **Photo**: as taken.
+- **Text**: the print the phone read, to select, copy or share (Lines, Layout
+  or Markdown), and a PDF of the page with the text laid over it unseen.
 
 Pinch to zoom, drag to move, double-tap to zoom in or out. The zoom stays when
-you switch pictures, so you can compare one spot. Where Flattened and Plain
-look the same, the depth added nothing.
+you switch tabs, so you can compare one spot. Under the picture are the
+numbers in words, warnings in red, and the limits that apply. Read the
+warnings before trusting the picture. **Redo** runs flattening again; the turn
+button turns the page and reads it again.
 
-Under the picture are the numbers in words (panels, fold angles, distance,
-readings stacked, fit error, time), warnings in red, and the limits that
-apply. Read the warnings before trusting the picture.
+The results are saved in the capture folder: `flattened.jpg`, `plain.jpg`,
+`flatten.json`, `ocr.json` and `text.txt`. A page whose print reads another
+way up is stored turned upright; `ocr.json` says by how much (`turnedBy`).
+The photos as taken are never changed.
 
-The results are saved in the capture folder as `flattened.jpg`, `plain.jpg`
-and `flatten.json`, and go into the zip that is copied or shared. The two
-pictures are saved turned a quarter turn clockwise from the sensor, so a page
-shot with the phone upright is upright in the file. The turn button on the
-result screen turns the view only. The capture's own files are not changed.
+Two options are off by default, in Settings under Manual: "Sharpen creases
+from all photos (experimental, slower)" and "Iron out wrinkles
+(experimental)". What each does is in DEVELOPING.md.
 
-In the **Captures** list, the wand flattens an older capture and opens the
-result. Once a capture has a result the button opens it, and **Redo** on the
-result screen runs it again.
+What it cannot do yet (the numbers are in PLAN.md): crumpled paper is not
+flattened well, paper is lost at creases, and the page's size is not yet
+trustworthy to 2%. A page whose outline is wrong can only be rescanned;
+there is no dragging of corners.
 
-Limits of this first version:
-
-- The page is found from depth alone. A page lying on a desk cannot be told
-  from the desk, so the picture takes in what surrounds the page. Hold the
-  page up, or fill the view with it.
-- Folds are straight and parallel, four panels at most. Curl and wrinkles are
-  not unrolled. Lens distortion is not corrected.
-- The picture is squared to the folds found. If no real fold is found it may
-  come out at a slant.
-- Only the first photo is used. The app assumes the phone was upright.
-- Flattening takes a second or two in a release build (TestFlight). A debug
-  build run from Xcode is about ten times slower. After 60 s it is given up;
-  the capture is still copied.
+In the **Captures** list (Manual mode), the wand flattens an older capture
+and opens the result. Once a capture has a result the button opens it.
 
 ## Checks made on each capture
 

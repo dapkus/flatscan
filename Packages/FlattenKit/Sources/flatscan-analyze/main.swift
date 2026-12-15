@@ -38,7 +38,7 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         --crease-opt band=MM,window=MM,gain=X,min=MM,most=MM,blur=MM,move=MM,agree=MM,sides=0|1
       --smooth-gain X   with --lean: use the curve when its fit error is under X times the panels' (default 1: the score decides)
       --flank MM        with --lean: beside a crease the smooth curve keeps sharp, the paper may roll
-                        up to the crease in waves this short (default 15; 0: one smoothing everywhere)
+                        up to the crease in waves this short (default 0: one smoothing everywhere; 15 is a trial value)
       --no-square       with --lean: do not warp the page to a true rectangle
       --no-polish       with --lean: do not straighten the print by its own lines
       --shape NAME      with --synthetic: cone (one corner lifted by --lift-mm, default 40),
@@ -55,12 +55,8 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         40: keep only relief finer than this; --parallax-dump FILE)
       --wrinkles        with --lean or --score-image: say whether fine wrinkles look to be
                         left in the flattened picture, from its shading and its print (a report only)
-      --even-light      with --lean or --score-image (then with --out): even the light on the
-                        flattened page finely (shadows, wrinkle shading) and set its white
-                        point; print is scaled with the paper under it, never clipped away
-      --straighten-edges  with --lean: move each trimmed side onto a straight line (see
-                        EdgeStraighten.swift; on by default)
-      --no-straighten-edges  with --lean: leave the trimmed sides as found
+      --no-straighten-edges  with --lean: leave the trimmed sides as found (the sides are
+                        moved onto straight lines by default, see EdgeStraighten.swift)
       --trim-straight   with --lean: lay the trimmed edge on straight pieces (TrimOptions.straighten)
       --no-seams        with --lean: do not even the light across fold seams (SeamLight.swift)
       --edge-measure    with --no-straighten-edges: still report how far the trimmed sides
@@ -78,8 +74,6 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         CreaseShadows.swift)
       --paper NAME      with --mesh: the paper is letter, a4 or legal; its sides are held
                         that shape apart
-      --light-creases   with --lean: place the creases by the light on the paper as well as by
-                        depth (an experiment: see CreaseLight.swift)
       --score-target    with --lean (implied): the capture is of the printed dot target
                         (docs/target). Scores the flattened picture, the single-plane one and
                         the photo with its four page corners pulled square (no depth), by how
@@ -132,7 +126,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--crease-shadows", "--straighten-edges", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--edge-broad-about-line", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--cross", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--crease-shadows", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--edge-broad-about-line", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -274,16 +268,6 @@ if let path = flags["--score-image"] {
             }
             exit(0)
         }
-        if flags["--even-light"] != nil {
-            var evened = image
-            let report = evenLight(&evened, pixelsPerMeter: dpi / 0.0254, ignore: [(255, 255, 255)])
-            print(report.plainWords)
-            if let o = out {
-                try FileManager.default.createDirectory(at: o, withIntermediateDirectories: true)
-                try ImageFiles.save(evened, to: o.appendingPathComponent("evened." + ImageFiles.outputExtension))
-            }
-            exit(0)
-        }
         if flags["--wrinkles"] != nil {
             if let wr = wrinkleSignal(image, mmPerPixel: 25.4 / dpi) {
                 let bend = wr.printBendMM.map { ", print bend \($0) mm RMS, \(wr.printMedianBendMM ?? 0) median, \(wr.linesMeasured ?? 0) lines" } ?? ", print not measured"
@@ -361,7 +345,6 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         fo.analysis = options
         if flags["--no-edges"] != nil { fo.findEdges = false }
         if flags["--no-shading"] != nil { fo.evenShading = false }
-        if flags["--light-creases"] != nil { fo.creasesFromLight = true }
         if flags["--no-smooth"] != nil { fo.analysis.fold.smoothProfile = false }
         if flags["--no-fall-off"] != nil { fo.analysis.fold.edgeFallOff = false }
         if flags["--no-side-relief"] != nil { fo.mesh.sideRelief = false }
@@ -397,7 +380,6 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--no-square"] != nil { fo.squarePage = false }
         if flags["--no-polish"] != nil { fo.polishLines = false }
         if flags["--mesh"] != nil { fo.sheetMesh = true }
-        if flags["--straighten-edges"] != nil { fo.straightenEdges = true }
         if flags["--trim-straight"] != nil { fo.trim.straighten = true }
         if flags["--no-seams"] != nil { fo.shading.evenSeams = false }
         if flags["--no-straighten-edges"] != nil { fo.straightenEdges = false }
@@ -412,7 +394,6 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if let v = double("--edge-broad-smooth") { fo.edgeStraighten.broadSmooth = max(0, v) / 1000 }
         if flags["--edge-broad-about-line"] != nil { fo.edgeStraighten.broadAboutLine = true }
         if flags["--edge-no-print-check"] != nil { fo.edgeStraighten.printCheck = false }
-        if flags["--even-light"] != nil { fo.evenLight.enabled = true }
         if flags["--crease-shadows"] != nil { fo.creaseShadows.enabled = true }
         var extraStills: [ExtraStill] = []
         if flags["--parallax"] != nil {
@@ -586,7 +567,6 @@ if flags["--lean"] != nil || wantTarget || wantLines {
             }
         }
         if let e = s.creaseShadows { print("  \(e.plainWords)") }
-        if let e = s.evenLight { print("  \(e.plainWords)") }
         if let e = t.edges { print(String(format: "  of which edge finding: %.3f", e)) }
         for w in s.warnings { print("  warning: \(w)") }
         for n in s.notes { print("  note: \(n)") }
