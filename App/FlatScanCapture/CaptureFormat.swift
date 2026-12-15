@@ -1,4 +1,4 @@
-// Capture format v1 — see docs/CAPTURE_FORMAT.md.
+// Capture format v2 — see docs/CAPTURE_FORMAT.md.
 //
 // This file is the only place that knows the on-disk layout. It imports
 // Foundation only: no ARKit, no AVFoundation, no simd. Callers hand it plain
@@ -6,6 +6,7 @@
 //   - matrices row-major
 //   - cameraToWorld in the format's camera space (+x right, +y down, +z forward)
 //   - depth as tightly packed Float32 little-endian rows, meters, z-depth
+//     (the writer stores it as UInt16, see `CaptureFormat.depthEncoding`)
 //   - confidence as tightly packed UInt8 rows
 
 import Foundation
@@ -16,8 +17,21 @@ enum CaptureSource: String, Codable {
 }
 
 enum CaptureFormat {
-    static let version = 1
+    static let version = 2
+    /// How depth files are stored: UInt16 little-endian, units of 0.05 mm,
+    /// 0 for no reading. A quarter the size of Float32 once zipped.
+    static let depthEncoding = "uint16_0.05mm"
+    /// Stored units per meter in that encoding.
+    static let depthUnitsPerMeter: Float32 = 20000
     static let manifestFileName = "capture.json"
+
+    /// LiDAR is unreliable when the page is nearer than this.
+    static let minimumReliableDepthMeters = 0.25
+    /// A capture from farther than this gets a warning.
+    static let maximumUsefulDepthMeters = 0.6
+    /// A hand-held burst never moves this fast; a faster camera path means
+    /// the pose is wrong.
+    static let maximumPlausibleSpeedMetersPerSecond = 0.5
 
     static func depthFileName(_ index: Int) -> String { String(format: "depth_%04d.bin", index) }
     static func confidenceFileName(_ index: Int) -> String { String(format: "conf_%04d.bin", index) }
@@ -50,6 +64,31 @@ enum CaptureFormat {
             withUnsafeBytes(of: &bits) { data.append(contentsOf: $0) }
         }
         return data
+    }
+
+    /// Converts tightly packed Float32 little-endian meters to the stored
+    /// encoding: `round(meters × 20000)` as UInt16 little-endian. A reading
+    /// that is not finite or not above zero becomes 0; anything past the top
+    /// of the range (about 3.28 m) becomes 65535.
+    static func uint16DepthData(fromFloat32 depth: Data) -> Data {
+        let size = MemoryLayout<UInt32>.size
+        let count = depth.count / size
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(count * 2)
+        depth.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            for i in 0..<count {
+                let bits = raw.loadUnaligned(fromByteOffset: i * size, as: UInt32.self)
+                let meters = Float32(bitPattern: UInt32(littleEndian: bits))
+                var units: UInt16 = 0
+                if meters.isFinite, meters > 0 {
+                    let scaled = (meters * depthUnitsPerMeter).rounded()
+                    units = scaled >= 65535 ? 65535 : UInt16(scaled)
+                }
+                bytes.append(UInt8(units & 0xFF))
+                bytes.append(UInt8(units >> 8))
+            }
+        }
+        return Data(bytes)
     }
 }
 
@@ -145,6 +184,20 @@ struct StillRecord: Codable {
     var inverseLensDistortionLookup: [Float]?
     var trackingState: String?
     var exposureDuration: Double?
+    /// ARKit: how the phone was moving when the photo was taken,
+    /// seconds from the scan's start, and the checks that were met by then.
+    var motion: StillMotionRecord?
+    var scanSeconds: Double?
+    var checksMet: [String]?
+    /// ARKit: how sharp the photo measured, or absent when it showed too
+    /// little print to tell. Lens position (0 near … 1 far) and ISO when known.
+    var sharpness: StillSharpnessRecord?
+    var lensPosition: Double?
+    var iso: Double?
+    /// ARKit, in a scan: distance to the page when the photo came (the depth
+    /// map's median), and the photo's pixels to the millimeter of paper there.
+    var distanceMeters: Double?
+    var pixelsPerMM: Double?
 
     init(index: Int,
          timestamp: Double,
@@ -185,7 +238,111 @@ struct StillRecord: Codable {
         try c.encodeIfPresent(inverseLensDistortionLookup, forKey: .inverseLensDistortionLookup)
         try c.encodeIfPresent(trackingState, forKey: .trackingState)
         try c.encodeIfPresent(exposureDuration, forKey: .exposureDuration)
+        try c.encodeIfPresent(motion, forKey: .motion)
+        try c.encodeIfPresent(scanSeconds, forKey: .scanSeconds)
+        try c.encodeIfPresent(checksMet, forKey: .checksMet)
+        try c.encodeIfPresent(sharpness, forKey: .sharpness)
+        try c.encodeIfPresent(lensPosition, forKey: .lensPosition)
+        try c.encodeIfPresent(iso, forKey: .iso)
+        try c.encodeIfPresent(distanceMeters, forKey: .distanceMeters)
+        try c.encodeIfPresent(pixelsPerMM, forKey: .pixelsPerMM)
     }
+}
+
+/// Measured sharpness of a photo: the width of its edges in its own pixels
+/// (1 is crisp; lower is sharper), the worse of the two directions, by the
+/// named method. `across` and `down` are the picture's x and y.
+struct StillSharpnessRecord: Codable {
+    var method: String
+    var edgeWidthPixels: Double
+    var across: Double?
+    var down: Double?
+    /// Edge pixels the measure rested on.
+    var edges: Int
+}
+
+/// How the phone was moving when a photo was taken, from the motion tracking
+/// of the video frames nearest in time.
+struct StillMotionRecord: Codable {
+    var angularDegreesPerSecond: Double
+    var translationMMPerSecond: Double
+    /// Estimated smear in the photo, in its own pixels, over the exposure.
+    var blurPixels: Double
+}
+
+/// One check of a "scan until good" scan.
+struct ScanCheckRecord: Codable {
+    var name: String
+    /// Whether the scan waited for it at the end.
+    var required: Bool
+    var met: Bool
+    /// Seconds from the scan's start to when it was first met, if ever.
+    var firstMetSeconds: Double?
+}
+
+struct ScanCueRecord: Codable {
+    var seconds: Double
+    var text: String
+}
+
+/// Extra, non-core block: how a "scan until good" scan went. For tuning the
+/// thresholds from uploaded captures. The flattener reads `bestStillIndex` only.
+struct ScanRecord: Codable {
+    /// "auto": the scan as a user gets it. "manual": settings varied by hand.
+    var mode: String
+    /// False for a fixed burst; the checks are then recorded but decided nothing.
+    var endWhenGood: Bool
+    /// Only when `endWhenGood`: the time limit, and whether photos were taken
+    /// at steady moments only.
+    var maxSeconds: Double?
+    var steadyOnlyStills: Bool?
+    var durationSeconds: Double
+    /// "good", "timeLimit", "user", "fixedBurst" or "interrupted".
+    var endedBy: String
+    var checks: [ScanCheckRecord]
+    /// Names of the required checks not met at the end.
+    var missing: [String]
+    var cues: [ScanCueRecord]
+    /// The sharpest photo: by measurement when two or more could be measured,
+    /// else the one taken with the least motion. When the scan ended itself
+    /// the page is made from it (see the manifest's `bestStillIndex`).
+    var bestStillIndex: Int?
+    /// Median distance of the surface from one plane while scanning, mm, and
+    /// whether that counted as "not flat".
+    var planeResidualMM: Double?
+    var nonFlat: Bool?
+    /// The thresholds in force, by name.
+    var thresholds: [String: Double]
+    /// Time held still with the page in view, less what moving took back.
+    var heldSeconds: Double? = nil
+    /// Time in the scan with the page not whole in view, and with the page
+    /// in view but the phone moving too fast for a sharp photo.
+    var pageLostSeconds: Double? = nil
+    var movingSeconds: Double? = nil
+    /// When a sharp photo taken with the whole page in view was first in
+    /// hand. From then on the scan no longer needs the hand to stay still.
+    var pagePhotoSeconds: Double? = nil
+    /// Share of the scan's frames in which Vision saw the page's outline, and
+    /// the mean share of the view it covered when seen.
+    var outlineSeenShare: Double? = nil
+    var pageAreaShare: Double? = nil
+    /// The scan started by itself, without a tap.
+    var autoStarted: Bool? = nil
+    /// After a scan that ran out of time in Scan mode: "retake" or "keep",
+    /// as the person chose. The capture is kept either way.
+    var afterTimeLimit: String? = nil
+    /// How photo sharpness was measured (see `StillSharpnessRecord`).
+    var sharpnessMethod: String? = nil
+    /// Time the ring waited for focus; the video picture's edge width, best
+    /// and median over the scan, in video pixels.
+    var focusWaitSeconds: Double? = nil
+    var liveEdgeWidthBest: Double? = nil
+    var liveEdgeWidthMedian: Double? = nil
+    /// Photo pixels to the millimeter of paper (median over the scan), and
+    /// the page outline's long and short sides in photo pixels.
+    var pagePixelsPerMM: Double? = nil
+    var pageLongPixels: Double? = nil
+    var pageShortPixels: Double? = nil
 }
 
 /// Extra, non-core block recording how the capture was taken.
@@ -195,6 +352,25 @@ struct CaptureSettingsRecord: Codable {
     var photoCount: Int?
     var previewWidth: Int?
     var videoFormat: String?
+    /// ARKit: which high-resolution stills were kept: "first",
+    /// "firstAndLast" or "all".
+    var stillsMode: String?
+    /// ARKit: "auto" or "manual", and whether the scan ended itself; if it
+    /// did, `burstSeconds` is the time limit, not the length.
+    var scanMode: String?
+    var scanUntilGood: Bool?
+    var steadyOnlyStills: Bool?
+}
+
+/// Extra, non-core block of numbers measured over the capture.
+struct CaptureStatsRecord: Codable {
+    /// Median over the depth frames of the centre pixel's depth.
+    var medianCenterDepthMeters: Double?
+    /// ARKit only: sum of the distances between consecutive depth frames'
+    /// camera positions.
+    var cameraPathMeters: Double?
+    /// ARKit only: time from the first depth frame to the last.
+    var burstDurationSeconds: Double?
 }
 
 struct CaptureManifest: Codable {
@@ -211,6 +387,40 @@ struct CaptureManifest: Codable {
     // Extra keys, outside the v1 core.
     var settings: CaptureSettingsRecord?
     var warnings: [String]?
+    var stats: CaptureStatsRecord?
+
+    /// Format v2. Absent in v1 captures, where depth files are Float32.
+    var depthEncoding: String?
+
+    /// What the person said the paper is ("Letter", "A4", …, "other"). Nil when
+    /// they did not say.
+    var paper: String? = nil
+
+    /// The app build that made the capture (the TestFlight build number), and
+    /// whether "Sharpen creases" and "Iron out wrinkles" were on. For telling captures apart later;
+    /// the flattener does not read them.
+    var appBuild: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+    var sharpenCreases: Bool? = UserDefaults.standard.bool(forKey: "finePass")
+    var ironWrinkles: Bool? = UserDefaults.standard.bool(forKey: "ironWrinkles")
+
+    /// ARKit captures. `bestStillIndex` repeats `scan.bestStillIndex` at the
+    /// top level, where the flattener looks for it, when the scan ended itself.
+    var scan: ScanRecord? = nil
+    var bestStillIndex: Int? = nil
+
+    /// The document this scan was a page of, if any. Ids only; the flattener
+    /// does not read it.
+    var document: CaptureDocumentRef? = nil
+}
+
+/// Which document a capture belonged to when it was scanned, and where.
+struct CaptureDocumentRef: Codable {
+    /// The document's id (see DocumentModel.swift).
+    var id: String
+    /// The page's place in the document when scanned, from 0.
+    var page: Int
+    /// The capture this one was scanned to take the place of, if any.
+    var replaces: String? = nil
 }
 
 // MARK: - Writer
@@ -223,6 +433,12 @@ struct CaptureResult {
     var warnings: [String]
     /// Set when capture.json itself could not be written.
     var error: String?
+    /// "Scan until good" only.
+    var scan: ScanRecord? = nil
+    /// Files of the capture that could not be written, and whether any of
+    /// those failures (capture.json included) was a full disk.
+    var writeFailures = 0
+    var outOfSpace = false
 }
 
 enum CaptureWriterError: Error, LocalizedError {
@@ -245,12 +461,17 @@ final class CaptureWriter {
     // Touched only on `queue`.
     private var manifest: CaptureManifest
     private var warnings: [String] = []
+    /// Valid centre-pixel depths (meters) of the depth frames written so far.
+    private var centerDepths: [Double] = []
     private var finished = false
+    private var writeFailures = 0
+    private var outOfSpace = false
 
     init(root: URL,
          source: CaptureSource,
          label: String,
          notes: String,
+         paper: String? = nil,
          deviceModel: String,
          systemVersion: String,
          settings: CaptureSettingsRecord?,
@@ -295,11 +516,14 @@ final class CaptureWriter {
             depthFrames: [],
             stills: [],
             settings: settings,
-            warnings: nil)
+            warnings: nil,
+            depthEncoding: CaptureFormat.depthEncoding,
+            paper: paper)
     }
 
     /// - Parameters:
     ///   - depth: `depthWidth × depthHeight` Float32 LE values, rows tightly packed.
+    ///     Converted to `CaptureFormat.depthEncoding` on the writer queue.
     ///   - confidence: `depthWidth × depthHeight` UInt8 values, or nil.
     ///   - preview: produces JPEG bytes; runs on the writer queue. nil for none.
     func addDepthFrame(_ frame: DepthFrameRecord,
@@ -315,7 +539,11 @@ final class CaptureWriter {
                 return
             }
             record.depthFile = CaptureFormat.depthFileName(record.index)
-            guard self.write(depth, to: record.depthFile) else { return }
+            let stored = CaptureFormat.uint16DepthData(fromFloat32: depth)
+            guard self.write(stored, to: record.depthFile) else { return }
+            if let center = Self.centerDepthMeters(depth, width: record.depthWidth, height: record.depthHeight) {
+                self.centerDepths.append(center)
+            }
 
             record.confidenceFile = nil
             if let confidence {
@@ -364,6 +592,14 @@ final class CaptureWriter {
         queue.async { self.warnings.append(text) }
     }
 
+    /// Stores how a "scan until good" scan went. Call before `finish`.
+    func setScan(_ scan: ScanRecord) {
+        queue.async {
+            guard !self.finished else { return }
+            self.manifest.scan = scan
+        }
+    }
+
     /// Writes capture.json after everything queued so far. `completion` runs
     /// on the writer queue. Later calls to the writer are ignored.
     func finish(completion: @escaping (CaptureResult) -> Void) {
@@ -372,6 +608,18 @@ final class CaptureWriter {
             self.finished = true
             self.manifest.depthFrames.sort { $0.index < $1.index }
             self.manifest.stills.sort { $0.index < $1.index }
+            // May add warnings, so it comes before they are stored.
+            self.manifest.stats = self.measureCapture()
+            // The best photo, if it was written (a photo that failed to encode is
+            // dropped). The flattener is pointed at it only when the scan ended
+            // itself; a fixed burst is flattened from its first photo, as before.
+            if let scan = self.manifest.scan, let best = scan.bestStillIndex {
+                if self.manifest.stills.contains(where: { $0.index == best }) {
+                    if scan.endWhenGood { self.manifest.bestStillIndex = best }
+                } else {
+                    self.manifest.scan?.bestStillIndex = nil
+                }
+            }
             self.manifest.warnings = self.warnings.isEmpty ? nil : self.warnings
 
             var failure: String?
@@ -387,6 +635,7 @@ final class CaptureWriter {
                                options: .atomic)
             } catch {
                 failure = error.localizedDescription
+                if Storage.isOutOfSpace(error) { self.outOfSpace = true }
             }
             completion(CaptureResult(
                 name: self.name,
@@ -394,8 +643,81 @@ final class CaptureWriter {
                 depthFrameCount: self.manifest.depthFrames.count,
                 stillCount: self.manifest.stills.count,
                 warnings: self.warnings,
-                error: failure))
+                error: failure,
+                scan: self.manifest.scan,
+                writeFailures: self.writeFailures,
+                outOfSpace: self.outOfSpace))
         }
+    }
+
+    /// Depth at the middle pixel of a tightly packed Float32 LE raster, or nil
+    /// when that reading is invalid.
+    private static func centerDepthMeters(_ depth: Data, width: Int, height: Int) -> Double? {
+        let size = MemoryLayout<UInt32>.size
+        let offset = ((height / 2) * width + width / 2) * size
+        guard offset >= 0, offset + size <= depth.count else { return nil }
+        let bits = depth.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> UInt32 in
+            raw.loadUnaligned(fromByteOffset: offset, as: UInt32.self)
+        }
+        let value = Float32(bitPattern: UInt32(littleEndian: bits))
+        guard value.isFinite, value > 0 else { return nil }
+        return Double(value)
+    }
+
+    /// Writer queue, after the depth frames are sorted. Works out the stats
+    /// block and adds the distance and motion warnings.
+    private func measureCapture() -> CaptureStatsRecord? {
+        var stats = CaptureStatsRecord()
+        var measured = false
+
+        let depths = centerDepths.sorted()
+        if !depths.isEmpty {
+            let middle = depths.count / 2
+            let median = depths.count % 2 == 1
+                ? depths[middle]
+                : (depths[middle - 1] + depths[middle]) / 2
+            stats.medianCenterDepthMeters = median
+            measured = true
+            let centimeters = Int((median * 100).rounded())
+            if median < CaptureFormat.minimumReliableDepthMeters {
+                warnings.append("Page was \(centimeters) cm from the phone; LiDAR is unreliable under 25 cm.")
+            } else if median > CaptureFormat.maximumUsefulDepthMeters {
+                warnings.append("Page was \(centimeters) cm from the phone; that is too far for fine depth detail. Hold it at 30–40 cm.")
+            }
+        }
+
+        if manifest.source == .arkit {
+            // Camera positions: elements 3, 7 and 11 of the row-major matrix.
+            var times: [Double] = []
+            var positions: [[Double]] = []
+            for frame in manifest.depthFrames {
+                if let matrix = frame.cameraToWorld, matrix.count == 16 {
+                    times.append(frame.timestamp)
+                    positions.append([matrix[3], matrix[7], matrix[11]])
+                }
+            }
+            if positions.count >= 2 {
+                var path = 0.0
+                for i in 1..<positions.count {
+                    let dx = positions[i][0] - positions[i - 1][0]
+                    let dy = positions[i][1] - positions[i - 1][1]
+                    let dz = positions[i][2] - positions[i - 1][2]
+                    path += (dx * dx + dy * dy + dz * dz).squareRoot()
+                }
+                let duration = times[times.count - 1] - times[0]
+                stats.cameraPathMeters = path
+                stats.burstDurationSeconds = duration
+                measured = true
+                if duration > 0 {
+                    let speed = path / duration
+                    if speed > CaptureFormat.maximumPlausibleSpeedMetersPerSecond {
+                        let text = String(format: "%.1f", speed)
+                        warnings.append("Motion tracking reported the phone moving at \(text) m/s. Tracking is unreliable here (a moving vehicle?). Stacking will not work for this capture.")
+                    }
+                }
+            }
+        }
+        return measured ? stats : nil
     }
 
     private func write(_ data: Data, to fileName: String) -> Bool {
@@ -403,7 +725,14 @@ final class CaptureWriter {
             try data.write(to: folderURL.appendingPathComponent(fileName))
             return true
         } catch {
-            warnings.append("\(fileName): \(error.localizedDescription)")
+            // Once the disk is full every frame fails: one warning says it.
+            writeFailures += 1
+            if Storage.isOutOfSpace(error) { outOfSpace = true }
+            if writeFailures <= 5 {
+                warnings.append("\(fileName): \(error.localizedDescription)")
+            } else if writeFailures == 6 {
+                warnings.append("more files could not be written")
+            }
             return false
         }
     }

@@ -1,0 +1,534 @@
+// Runs FlattenKit on a capture folder and saves what it makes there.
+//
+// This is the only file in the app that imports FlattenKit. FlattenKit has its own
+// `CaptureManifest`, `DepthFrameRecord` and `StillRecord`; inside the app those
+// plain names mean the app's types (CaptureFormat.swift), so every FlattenKit
+// name used here is written `FlattenKit.Name`.
+//
+// Saved pictures are turned a quarter turn clockwise from the sensor raster,
+// so a page shot with the phone upright is upright in the file. The capture's
+// own rasters are never touched.
+
+import Foundation
+import UIKit
+import ImageIO
+import CoreGraphics
+import FlattenKit
+
+/// Files the flattener adds to a capture folder.
+enum FlattenFiles {
+    static let flattened = "flattened.jpg"
+    static let plain = "plain.jpg"
+    static let summary = "flatten.json"
+}
+
+/// What the result screen says under the picture. Plain strings, so that the
+/// views need not import FlattenKit.
+struct FlattenReport {
+    /// "3 panels; folds of 28° and 31°; phone 14 in (35 cm) from the page; …"
+    var headline: String
+    /// "good", "check" or "retake", and why in a few words.
+    var verdict: String = ""
+    var verdictReason: String = ""
+    var details: [String]
+    var warnings: [String]
+    var notes: [String]
+    /// File name of the photo that was flattened.
+    var stillFile: String
+}
+
+/// The pictures and words for the result screen. Any part may be missing.
+struct FlattenDisplay {
+    var flattened: UIImage?
+    var plain: UIImage?
+    var photo: UIImage?
+    var report: FlattenReport?
+    /// The text read from the flattened picture, if it has been read.
+    var text: TextReading?
+}
+
+enum FlattenerError: Error, LocalizedError {
+    case noStill
+    case cannotDecode(String)
+    case cannotEncode(String)
+    case timedOut
+    case failed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .noStill: return "the capture has no photo"
+        case .cannotDecode(let name): return "could not read \(name)"
+        case .cannotEncode(let name): return "could not write \(name)"
+        case .timedOut: return "it took longer than 60 s and was given up"
+        case .failed(let reason): return reason
+        }
+    }
+}
+
+/// Lets a run be given up once: by finishing or by the timeout, whichever is first.
+private final class FlattenRunState {
+    private let lock = NSLock()
+    private var finished = false
+
+    /// True the first time it is called.
+    func finish() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if finished { return false }
+        finished = true
+        return true
+    }
+
+    var isFinished: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return finished
+    }
+}
+
+enum Flattener {
+    static let timeoutSeconds: Double = 60
+    /// One run at a time, never on the main thread.
+    private static let queue = DispatchQueue(label: "flatscan.flatten", qos: .userInitiated)
+
+    static func hasResult(in captureFolder: URL) -> Bool {
+        FileManager.default.fileExists(
+            atPath: captureFolder.appendingPathComponent(FlattenFiles.flattened).path)
+    }
+
+    /// The verdict saved with a capture's flattened page ("good", "check" or
+    /// "retake"), or nil if there is none. Reads one small file.
+    static func savedVerdict(in captureFolder: URL) -> String? {
+        guard let data = try? Data(contentsOf: captureFolder.appendingPathComponent(FlattenFiles.summary)),
+              let summary = try? JSONDecoder().decode(FlattenKit.FlattenSummary.self, from: data) else { return nil }
+        return summary.verdict.grade.rawValue
+    }
+
+    /// Flattens the first photo of a capture and saves `flattened.jpg`,
+    /// `plain.jpg` and `flatten.json` into the capture folder. `progress` and
+    /// `completion` run on the main queue; `completion` runs exactly once, with
+    /// a failure if the work has not finished after `timeoutSeconds`.
+    static func run(captureFolder: URL,
+                    progress: @escaping (String) -> Void,
+                    completion: @escaping (Result<FlattenReport, Error>) -> Void) {
+        let state = FlattenRunState()
+        queue.async {
+            let started = ProcessInfo.processInfo.systemUptime
+            let result: Result<FlattenReport, Error>
+            do {
+                var report = try flattenNow(captureFolder: captureFolder, state: state) { stage in
+                    DispatchQueue.main.async {
+                        if !state.isFinished { progress(stage) }
+                    }
+                }
+                let elapsed = ProcessInfo.processInfo.systemUptime - started
+                report.details.append(String(format: "Whole job on the phone, reading the photo and saving included: %.1f s.", elapsed))
+                result = .success(report)
+            } catch let error as FlattenerError {
+                result = .failure(error)
+            } catch {
+                // FlattenKit's errors describe themselves but are not LocalizedError.
+                result = .failure(FlattenerError.failed(String(describing: error)))
+            }
+            DispatchQueue.main.async {
+                if state.finish() { completion(result) }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSeconds) {
+            if state.finish() { completion(.failure(FlattenerError.timedOut)) }
+        }
+    }
+
+    /// Blocks. Runs on `queue`.
+    private static func flattenNow(captureFolder: URL,
+                                   state: FlattenRunState,
+                                   progress: @escaping (String) -> Void) throws -> FlattenReport {
+        return try autoreleasepool { () throws -> FlattenReport in
+            let began = ProcessInfo.processInfo.systemUptime
+            let capture = try FlattenKit.Capture(folder: captureFolder)
+            // The photo the scan marked as taken with the least motion, if it
+            // marked one (a scan that ended itself does); otherwise the first.
+            guard let first = capture.manifest.stills.first else {
+                throw FlattenerError.noStill
+            }
+            var still = first
+            if let best = bestStillIndex(in: captureFolder),
+               let marked = capture.manifest.stills.first(where: { $0.index == best }) {
+                still = marked
+            }
+            progress("reading the photo")
+            guard let photo = decodeRGB(captureFolder.appendingPathComponent(still.imageFile)) else {
+                throw FlattenerError.cannotDecode(still.imageFile)
+            }
+
+            var options = FlattenKit.FlattenOptions()
+            var extraStills: [FlattenKit.ExtraStill] = []
+            // Always: flatten through a flexible net shaped by depth and by the photo.
+            // On real mail it straightened print on 28 of 61 pages and harmed one.
+            // A paper picked on the capture screen holds its sides to that size.
+            options.sheetMesh = true
+            // 300 dpi, for small print: on four real letters Tesseract read 11% more
+            // words than at 150 (48% more on the one with fine print). A letter page
+            // is 8.4 million pixels at 300.
+            options.dpi = 300
+            options.maxOutputPixels = 10_000_000
+            switch capture.manifest.paper {
+            case "Letter": options.mesh.paper = (0.2159, 0.2794)
+            case "A4": options.mesh.paper = (0.210, 0.297)
+            case "Legal": options.mesh.paper = (0.2159, 0.3556)
+            case "Half Letter": options.mesh.paper = (0.1397, 0.2159)
+            default: break
+            }
+            if UserDefaults.standard.bool(forKey: "finePass") {
+                // The capture's other photos, for fine relief at creases from the
+                // print's shift between them. They must be the size of the first.
+                // Each is about 36 MB decoded, so four more cost about 150 MB.
+                options.parallax.enabled = true
+                if capture.manifest.stills.count > 1 {
+                    progress("reading the other photos")
+                }
+                for other in capture.manifest.stills where other.index != still.index {
+                    autoreleasepool {
+                        if let decoded = decodeRGB(captureFolder.appendingPathComponent(other.imageFile)),
+                           decoded.image.width == photo.image.width,
+                           decoded.image.height == photo.image.height {
+                            extraStills.append(FlattenKit.ExtraStill(record: other, image: decoded.image))
+                        }
+                    }
+                }
+            }
+            let result = try FlattenKit.flattenCapture(folder: captureFolder,
+                                                       still: photo.image,
+                                                       stillIndex: still.index,
+                                                       options: options,
+                                                       extraStills: extraStills,
+                                                       progress: progress)
+            extraStills.removeAll()
+
+            // Optional last step: a model irons out what wrinkles are left. Its picture
+            // is used only if the page's own print says it is straighter.
+            var flattened = result.flattened
+            var ironing: FlattenKit.IroningReport?
+            if UserDefaults.standard.bool(forKey: "ironWrinkles"), !state.isFinished {
+                progress("ironing wrinkles")
+                ironing = iron(&flattened, dpi: result.summary.dpi)
+            }
+
+            // Given up meanwhile: write nothing, the folder may be being zipped.
+            if state.isFinished { throw FlattenerError.timedOut }
+            progress("saving")
+            let flattenedURL = captureFolder.appendingPathComponent(FlattenFiles.flattened)
+            let plainURL = captureFolder.appendingPathComponent(FlattenFiles.plain)
+            guard let flattenedData = jpegData(flattened.rotatedClockwise(), colorSpace: photo.colorSpace, dpi: result.summary.dpi) else {
+                throw FlattenerError.cannotEncode(FlattenFiles.flattened)
+            }
+            try flattenedData.write(to: flattenedURL, options: .atomic)
+            if let plain = result.plain {
+                guard let plainData = jpegData(plain.rotatedClockwise(), colorSpace: photo.colorSpace, dpi: result.summary.dpi) else {
+                    throw FlattenerError.cannotEncode(FlattenFiles.plain)
+                }
+                try plainData.write(to: plainURL, options: .atomic)
+            } else {
+                try? FileManager.default.removeItem(at: plainURL)
+            }
+
+            var summary = result.summary.turnedClockwise()
+            summary.ironing = ironing
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(summary).write(to: captureFolder.appendingPathComponent(FlattenFiles.summary),
+                                              options: .atomic)
+            var report = makeReport(summary)
+
+            // Last: read the print. It is skipped when time is short, and never
+            // fails the flattening; the pictures are saved by now.
+            let spent = ProcessInfo.processInfo.systemUptime - began
+            if spent < timeoutSeconds - 15, !state.isFinished {
+                progress("reading the text")
+                let reading = TextReader.readAndSave(captureFolder: captureFolder,
+                                                     flattened: FlattenFiles.flattened,
+                                                     plain: result.plain == nil ? nil : FlattenFiles.plain,
+                                                     secondsLeft: {
+                                                         // Keep 15 s of the limit in hand for the caller.
+                                                         timeoutSeconds - 15 - (ProcessInfo.processInfo.systemUptime - began)
+                                                     },
+                                                     stillWanted: { !state.isFinished })
+                if var reading {
+                    // The print reads another way up: stand the page so, in
+                    // every saved file, from the pixels in hand (so the
+                    // pictures are packed once, not twice).
+                    let turns = PageTurnGeometry.quarter(reading.totals.turnsClockwise)
+                    if turns != 0, !state.isFinished {
+                        progress("standing the page upright")
+                        var upright = flattened.rotatedClockwise()
+                        var uprightPlain = result.plain?.rotatedClockwise()
+                        for _ in 0..<turns {
+                            upright = upright.rotatedClockwise()
+                            uprightPlain = uprightPlain?.rotatedClockwise()
+                            summary = summary.turnedClockwise()
+                        }
+                        if let data = jpegData(upright, colorSpace: photo.colorSpace, dpi: result.summary.dpi),
+                           (try? data.write(to: flattenedURL, options: .atomic)) != nil {
+                            if let uprightPlain,
+                               let plainData = jpegData(uprightPlain, colorSpace: photo.colorSpace, dpi: result.summary.dpi) {
+                                try? plainData.write(to: plainURL, options: .atomic)
+                            }
+                            try? encoder.encode(summary).write(to: captureFolder.appendingPathComponent(FlattenFiles.summary),
+                                                               options: .atomic)
+                            report = makeReport(summary)
+                            report.details.insert(turns == 2 ? "The page was upside down and has been turned."
+                                                             : "The page was on its side and has been turned.", at: 0)
+                            if let marked = PageTurn.markStoodUpright(captureFolder: captureFolder, turns: turns) {
+                                reading = marked
+                                report.details.insert(reading.plainWords, at: 0)
+                            }
+                        } else {
+                            report.details.insert(reading.plainWords, at: 0)
+                        }
+                    } else {
+                        report.details.insert(reading.plainWords, at: 0)
+                    }
+                }
+            } else {
+                // Text from an earlier run would not match the new picture.
+                try? FileManager.default.removeItem(at: captureFolder.appendingPathComponent(TextFiles.ocr))
+                try? FileManager.default.removeItem(at: captureFolder.appendingPathComponent(TextFiles.text))
+            }
+            return report
+        }
+    }
+
+    /// Turns the saved numbers of a capture with its pictures.
+    static func turnSavedSummary(in captureFolder: URL, quarterTurnsClockwise: Int) {
+        let url = captureFolder.appendingPathComponent(FlattenFiles.summary)
+        guard let data = try? Data(contentsOf: url),
+              var summary = try? JSONDecoder().decode(FlattenKit.FlattenSummary.self, from: data) else { return }
+        for _ in 0..<PageTurnGeometry.quarter(quarterTurnsClockwise) {
+            summary = summary.turnedClockwise()
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? encoder.encode(summary).write(to: url, options: .atomic)
+    }
+
+    /// `bestStillIndex` from capture.json, read on its own: FlattenKit's reader
+    /// does not know the key. Nil in captures that have none.
+    private static func bestStillIndex(in captureFolder: URL) -> Int? {
+        struct Peek: Decodable { var bestStillIndex: Int? }
+        guard let data = try? Data(contentsOf: captureFolder.appendingPathComponent("capture.json")),
+              let peek = try? JSONDecoder().decode(Peek.self, from: data) else { return nil }
+        return peek.bestStillIndex
+    }
+
+    // MARK: Ironing
+
+    /// Runs the model on the flattened picture and puts its version in place of ours
+    /// if the rule keeps it. Never throws: whatever goes wrong, ours stays and the
+    /// report says why.
+    private static func iron(_ picture: inout FlattenKit.RGB8Image, dpi: Double) -> FlattenKit.IroningReport {
+        let started = ProcessInfo.processInfo.systemUptime
+        var report = FlattenKit.IroningReport(ran: false, kept: false, reason: "")
+        guard dpi > 0, picture.width > 0, picture.height > 0 else {
+            report.reason = "the picture's scale is not known"
+            return report
+        }
+        do {
+            let prepared = FlattenKit.Ironing.prepare(picture)
+            let answer = try Ironer.grid(for: prepared.floats,
+                                         inputShape: [1, 3, FlattenKit.Ironing.inputHeight, FlattenKit.Ironing.inputWidth],
+                                         gridShape: [2, FlattenKit.Ironing.gridHeight, FlattenKit.Ironing.gridWidth])
+            if let done = FlattenKit.Ironing.finish(flattened: picture, prepared: prepared,
+                                                    grid: answer.grid, mmPerPixel: 25.4 / dpi) {
+                report = FlattenKit.IroningReport(done.verdict)
+                if done.verdict.keep { picture = done.ironed }
+            } else {
+                report.reason = "the model's answer could not be used"
+            }
+            report.modelSeconds = answer.seconds
+        } catch {
+            report.reason = "the model could not be run (\(error.localizedDescription))"
+        }
+        report.totalSeconds = ProcessInfo.processInfo.systemUptime - started
+        return report
+    }
+
+    // MARK: Words
+
+    private static func makeReport(_ summary: FlattenKit.FlattenSummary) -> FlattenReport {
+        var details: [String] = []
+        switch summary.poseMode {
+        case .tracked:
+            details.append("Depth readings stacked using the phone's motion tracking.")
+        case .poseFree:
+            details.append("Depth readings lined up by their own shape, without motion tracking.")
+        case .singleFrame:
+            details.append("One depth reading used; nothing stacked.")
+        }
+        if let plane = summary.singlePlaneRmsMM {
+            details.append(String(format: "The surface is %.1f mm from one flat plane on average, and %.1f mm from the fold model. If the two are close, the folds changed little.",
+                                  plane, summary.residualRmsMM))
+        }
+        if let mesh = summary.sheetMesh {
+            details.append(String(format: "Fine pass: a net of %d points, %.1f s.", mesh.nodes, mesh.seconds))
+        }
+        if let parallax = summary.parallax {
+            if parallax.used {
+                details.append(String(format: "Creases sharpened from %d photos; the surface moved %.1f mm at most.",
+                                      parallax.stills, parallax.changeMaxMM ?? 0))
+            } else {
+                details.append("The other photos were not used: \(parallax.reason ?? "no reason given").")
+            }
+        }
+        if let ironing = summary.ironing {
+            details.append(ironing.plainWords)
+        }
+        details.append(String(format: "Picture: %.0f × %.0f mm at %.0f DPI (%d × %d pixels), with whatever lay around the page.",
+                              summary.widthMM, summary.heightMM, summary.dpi,
+                              summary.widthPixels, summary.heightPixels))
+        let verdict = summary.verdict
+        return FlattenReport(headline: summary.plainWords,
+                             verdict: verdict.grade.rawValue,
+                             verdictReason: verdict.reason,
+                             details: details,
+                             warnings: summary.warnings,
+                             notes: summary.notes,
+                             stillFile: summary.stillFile)
+    }
+
+    // MARK: Loading saved results
+
+    /// Reads the saved pictures and numbers of a capture. `completion` runs on
+    /// the main queue.
+    static func loadDisplay(captureFolder: URL, completion: @escaping (FlattenDisplay) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            var display = FlattenDisplay()
+            display.flattened = UIImage(contentsOfFile: captureFolder.appendingPathComponent(FlattenFiles.flattened).path)
+            display.plain = UIImage(contentsOfFile: captureFolder.appendingPathComponent(FlattenFiles.plain).path)
+            var stillFile: String?
+            if let data = try? Data(contentsOf: captureFolder.appendingPathComponent(FlattenFiles.summary)),
+               let summary = try? JSONDecoder().decode(FlattenKit.FlattenSummary.self, from: data) {
+                var report = makeReport(summary)
+                display.text = TextReader.load(captureFolder: captureFolder)
+                if let text = display.text {
+                    report.details.insert(text.plainWords, at: 0)
+                }
+                display.report = report
+                stillFile = report.stillFile
+            }
+            if stillFile == nil, let capture = try? FlattenKit.Capture(folder: captureFolder) {
+                stillFile = capture.manifest.stills.first?.imageFile
+            }
+            if let stillFile {
+                display.photo = photoForDisplay(captureFolder.appendingPathComponent(stillFile))
+            }
+            DispatchQueue.main.async { completion(display) }
+        }
+    }
+
+    /// The photo scaled down for the screen and marked as needing a quarter turn
+    /// clockwise to stand upright, as the saved results already are.
+    private static func photoForDisplay(_ url: URL) -> UIImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 2400,
+            kCGImageSourceCreateThumbnailWithTransform: false,
+        ]
+        guard let scaled = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return UIImage(cgImage: scaled, scale: 1, orientation: .right)
+    }
+
+    // MARK: Pixels
+
+    /// Decodes an image file to 8-bit RGB in the orientation it is stored in
+    /// (sensor orientation for a capture's photos: no EXIF rotation is applied).
+    private static func decodeRGB(_ url: URL) -> (image: FlattenKit.RGB8Image, colorSpace: CGColorSpace)? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width > 0, height > 0 else { return nil }
+
+        // Keep the photo's own RGB colour space (Display P3 on recent phones)
+        // so colours pass through unchanged; fall back to sRGB.
+        let fallback: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        var colorSpace: CGColorSpace = fallback
+        if let own = cgImage.colorSpace, own.model == .rgb {
+            colorSpace = own
+        }
+        let bitmapInfo = CGImageAlphaInfo.noneSkipLast.rawValue
+        var context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                bytesPerRow: 0, space: colorSpace, bitmapInfo: bitmapInfo)
+        if context == nil {
+            colorSpace = fallback
+            context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                bytesPerRow: 0, space: colorSpace, bitmapInfo: bitmapInfo)
+        }
+        guard let context else { return nil }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let base = context.data else { return nil }
+
+        // Rows may be padded: step by the context's bytesPerRow, not width × 4.
+        let rowBytes = context.bytesPerRow
+        let source8 = base.assumingMemoryBound(to: UInt8.self)
+        var rgb = [UInt8](repeating: 0, count: width * height * 3)
+        rgb.withUnsafeMutableBufferPointer { destination in
+            guard let out = destination.baseAddress else { return }
+            for y in 0..<height {
+                var s = source8 + y * rowBytes
+                var d = out + y * width * 3
+                for _ in 0..<width {
+                    d[0] = s[0]
+                    d[1] = s[1]
+                    d[2] = s[2]
+                    s += 4
+                    d += 3
+                }
+            }
+        }
+        guard let image = FlattenKit.RGB8Image(width: width, height: height, pixels: rgb) else { return nil }
+        return (image, colorSpace)
+    }
+
+    private static func jpegData(_ image: FlattenKit.RGB8Image, colorSpace: CGColorSpace, dpi: Double) -> Data? {
+        let width = image.width
+        let height = image.height
+        guard width > 0, height > 0 else { return nil }
+        var rgba = [UInt8](repeating: 255, count: width * height * 4)
+        image.pixels.withUnsafeBufferPointer { source in
+            rgba.withUnsafeMutableBufferPointer { destination in
+                guard let s0 = source.baseAddress, let d0 = destination.baseAddress else { return }
+                var s = s0
+                var d = d0
+                for _ in 0..<(width * height) {
+                    d[0] = s[0]
+                    d[1] = s[1]
+                    d[2] = s[2]
+                    s += 3
+                    d += 4
+                }
+            }
+        }
+        guard let provider = CGDataProvider(data: Data(rgba) as CFData),
+              let cgImage = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                    bytesPerRow: width * 4, space: colorSpace,
+                                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                    provider: provider, decode: nil, shouldInterpolate: false,
+                                    intent: .defaultIntent) else { return nil }
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output as CFMutableData,
+                                                                 "public.jpeg" as CFString, 1, nil) else {
+            return nil
+        }
+        // The resolution is written into the file, so that Preview and print dialogs
+        // show the page at its true size.
+        let properties: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.8,
+                                           kCGImagePropertyDPIWidth: dpi,
+                                           kCGImagePropertyDPIHeight: dpi]
+        CGImageDestinationAddImage(destination, cgImage, properties as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return output as Data
+    }
+}

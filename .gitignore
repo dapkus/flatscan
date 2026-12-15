@@ -21,3 +21,4 @@ ingest.log
 ingest-launchd.log
 
 # Note: Package.resolved is intentionally NOT ignored
+__pycache__/

@@ -1,0 +1,1288 @@
+{
+ "version": 2,
+ "sheet": "D",
+ "page_mm": [
+  210.0,
+  297.0
+ ],
+ "origin": "top-left of the page, x right, y down, mm; text y is the baseline",
+ "grey": "ink as a fraction of black: 1.0 = black, 0.1 = 10 % black",
+ "blocks": [
+  {
+   "id": "size-helvetica",
+   "kind": "type-size ladder",
+   "scored_by": "ocr",
+   "measures": "smallest type that still reads; resolution and sharpness",
+   "lines": [
+    {
+     "text": "Claim 54847 paid 01/08/2025: $711.10 to Ludlow",
+     "size_pt": 12,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 25.2
+    },
+    {
+     "text": "Batch 36134 sent 07/16/2026: $9,880.82 to Hume",
+     "size_pt": 10,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 29.79
+    },
+    {
+     "text": "Refund 28539 due 10/10/2029: $510.41 to Ashby",
+     "size_pt": 9,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 33.92
+    },
+    {
+     "text": "Batch 89873 due 01/23/2026: $433.28 to Ivers",
+     "size_pt": 8,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 37.59
+    },
+    {
+     "text": "Batch 94324 sent 06/01/2026: $496.72 to Marrow",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 40.8
+    },
+    {
+     "text": "Refund 34184 sent 04/20/2029: $13.10 to Lorne",
+     "size_pt": 6,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 43.55
+    },
+    {
+     "text": "Order 37080 paid 03/02/2027: $275.18 to Mabry",
+     "size_pt": 5,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 46.25
+    },
+    {
+     "text": "Permit 92901 paid 12/23/2025: $89.54 to Jarrow",
+     "size_pt": 4,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 48.95
+    }
+   ],
+   "box_mm": [
+    20.0,
+    21.82,
+    97.37,
+    27.48
+   ],
+   "sizes_pt": [
+    12,
+    10,
+    9,
+    8,
+    7,
+    6,
+    5,
+    4
+   ]
+  },
+  {
+   "id": "size-courier",
+   "kind": "type-size ladder",
+   "scored_by": "ocr",
+   "measures": "smallest type that still reads; resolution and sharpness",
+   "lines": [
+    {
+     "text": "Ludlow logged $1,252.25 on 27 Jun 2025",
+     "size_pt": 12,
+     "font": "Courier",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 60.65
+    },
+    {
+     "text": "Galt paid $9,035.64 on 28 Feb 2024",
+     "size_pt": 10,
+     "font": "Courier",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 65.24
+    },
+    {
+     "text": "Transfer 42818: $8,188.04 logged",
+     "size_pt": 9,
+     "font": "Courier",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 69.36
+    },
+    {
+     "text": "Ticket WY-78887 voided 10/04/2027",
+     "size_pt": 8,
+     "font": "Courier",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 73.03
+    },
+    {
+     "text": "Permit 51083: $8,428.65 closed",
+     "size_pt": 7,
+     "font": "Courier",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 76.24
+    },
+    {
+     "text": "Order 32578: $7,804.52 voided",
+     "size_pt": 6,
+     "font": "Courier",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 79.0
+    },
+    {
+     "text": "Marrow logged $365.69 on 7 Jul 2028",
+     "size_pt": 5,
+     "font": "Courier",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 81.7
+    },
+    {
+     "text": "Deposit 73496: $7,217.06 due",
+     "size_pt": 4,
+     "font": "Courier",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 84.4
+    }
+   ],
+   "box_mm": [
+    20.0,
+    57.26,
+    96.52,
+    27.48
+   ],
+   "sizes_pt": [
+    12,
+    10,
+    9,
+    8,
+    7,
+    6,
+    5,
+    4
+   ]
+  },
+  {
+   "id": "faint-ink",
+   "kind": "faint-ink ladder",
+   "scored_by": "ocr",
+   "measures": "faintest print that survives shadow and light correction",
+   "lines": [
+    {
+     "text": "Elgin closed receipt SG-90158 on 22 Jul 2029 for $94.35",
+     "size_pt": 9,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 95.0
+    },
+    {
+     "text": "Hume cleared meter GZ-92812 on 5 Sep 2029 for $484.36",
+     "size_pt": 9,
+     "font": "Helvetica",
+     "ink": 0.7,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 99.4
+    },
+    {
+     "text": "Ashby due parcel BX-62678 on 18 Dec 2025 for $3,975.44",
+     "size_pt": 9,
+     "font": "Helvetica",
+     "ink": 0.5,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 103.8
+    },
+    {
+     "text": "Ref BY-49660: folio of $6,451.86 held 06/18/2027 by Ivers",
+     "size_pt": 9,
+     "font": "Helvetica",
+     "ink": 0.35,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 108.2
+    },
+    {
+     "text": "Ref LS-21607: balance of $248.48 logged 04/18/2025 by Voss",
+     "size_pt": 9,
+     "font": "Helvetica",
+     "ink": 0.25,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 112.6
+    },
+    {
+     "text": "Claim 27027 voided 08/03/2029: $469.05 to Kemble",
+     "size_pt": 9,
+     "font": "Helvetica",
+     "ink": 0.15,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 117.0
+    },
+    {
+     "text": "Meter 13660 logged 05/28/2025: $3,953.83 to Ashby",
+     "size_pt": 9,
+     "font": "Helvetica",
+     "ink": 0.1,
+     "ground": 0.0,
+     "x": 20.0,
+     "y": 121.4
+    }
+   ],
+   "box_mm": [
+    20.0,
+    92.46,
+    92.07,
+    29.73
+   ],
+   "inks": [
+    1.0,
+    0.7,
+    0.5,
+    0.35,
+    0.25,
+    0.15,
+    0.1
+   ]
+  },
+  {
+   "id": "on-grey",
+   "kind": "text on a grey ground",
+   "scored_by": "ocr",
+   "measures": "text that sits on a tint or is printed white on black",
+   "lines": [
+    {
+     "text": "Permit 83169 posted 02/18/2025: $886.70 to Dunmore",
+     "size_pt": 9,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.2,
+     "x": 21.0,
+     "y": 132.2
+    },
+    {
+     "text": "Jarrow paid permit TQ-89881 on 18 Oct 2029 for $683.83",
+     "size_pt": 9,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.4,
+     "x": 21.0,
+     "y": 139.6
+    },
+    {
+     "text": "Batch 21500 closed 05/21/2024: $713.63 to Corwin",
+     "size_pt": 9,
+     "font": "Helvetica",
+     "ink": 0.0,
+     "ground": 1.0,
+     "x": 21.0,
+     "y": 147.0
+    }
+   ],
+   "box_mm": [
+    19.0,
+    127.9,
+    106.0,
+    21.0
+   ]
+  },
+  {
+   "id": "receipt",
+   "kind": "mock thermal receipt",
+   "scored_by": "ocr",
+   "measures": "receipt-style print: narrow column, faint ink, prices and totals",
+   "lines": [
+    {
+     "text": "PINEBROOK MARKET #0417",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 24.75
+    },
+    {
+     "text": "2290 Alder Street, Riverton OR",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 28.0
+    },
+    {
+     "text": "Tel (555) 013-7742",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 31.25
+    },
+    {
+     "text": "Date 11/09/2026        Time 17:42:08",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 37.75
+    },
+    {
+     "text": "Cashier 12 Dana               Reg 03",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 41.0
+    },
+    {
+     "text": "------------------------------------",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 44.25
+    },
+    {
+     "text": "01 OAT MILK 1L                  3.49",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 47.5
+    },
+    {
+     "text": "02 RYE LOAF                     4.25",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 50.75
+    },
+    {
+     "text": "03 BUTTER UNSALTED 250G         5.10",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 54.0
+    },
+    {
+     "text": "04 EGGS LARGE DOZ               4.79",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 57.25
+    },
+    {
+     "text": "05 TOMATO VINE KG               2.86",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 60.5
+    },
+    {
+     "text": "06 COFFEE BEANS 340G           11.99",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 63.75
+    },
+    {
+     "text": "07 DISH SOAP                    3.15",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 67.0
+    },
+    {
+     "text": "08 PAPER TOWEL 6PK              8.40",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 70.25
+    },
+    {
+     "text": "09 APPLES GALA KG               3.62",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 73.5
+    },
+    {
+     "text": "10 BLACK TEA 40CT               6.05",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 76.75
+    },
+    {
+     "text": "------------------------------------",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 80.0
+    },
+    {
+     "text": "SUBTOTAL                       53.70",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 83.25
+    },
+    {
+     "text": "TAX 7.25%                       3.89",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 86.5
+    },
+    {
+     "text": "TOTAL                         $57.59",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 89.75
+    },
+    {
+     "text": "VISA ****4471                  57.59",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 93.0
+    },
+    {
+     "text": "Ref 8841-2096-5530-7718-0362",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 99.5
+    },
+    {
+     "text": "Auth 05B7K2   Seq 000419",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 102.75
+    },
+    {
+     "text": "Thank you. Keep this receipt.",
+     "size_pt": 7.5,
+     "font": "Courier",
+     "ink": 0.6,
+     "ground": 0.0,
+     "x": 135.0,
+     "y": 106.0
+    }
+   ],
+   "box_mm": [
+    132.0,
+    20.0,
+    68.0,
+    92.0
+   ],
+   "note": "Invented shop and data. Leading spaces of centred lines are not part of the scored text."
+  },
+  {
+   "id": "line-pairs",
+   "kind": "line pairs",
+   "scored_by": "eye",
+   "measures": "finest detail kept apart: count the bars in each group",
+   "lines": [],
+   "box_mm": [
+    134.0,
+    120.0,
+    60.0,
+    17.0
+   ],
+   "groups": [
+    {
+     "bar_mm": 0.5,
+     "bars": 5,
+     "vertical_at": [
+      134.0,
+      120.0
+     ],
+     "horizontal_at": [
+      134.0,
+      131.5
+     ],
+     "length_mm": 9.0
+    },
+    {
+     "bar_mm": 0.35,
+     "bars": 5,
+     "vertical_at": [
+      151.0,
+      120.0
+     ],
+     "horizontal_at": [
+      151.0,
+      131.5
+     ],
+     "length_mm": 9.0
+    },
+    {
+     "bar_mm": 0.25,
+     "bars": 5,
+     "vertical_at": [
+      168.0,
+      120.0
+     ],
+     "horizontal_at": [
+      168.0,
+      131.5
+     ],
+     "length_mm": 9.0
+    },
+    {
+     "bar_mm": 0.18,
+     "bars": 5,
+     "vertical_at": [
+      185.0,
+      120.0
+     ],
+     "horizontal_at": [
+      185.0,
+      131.5
+     ],
+     "length_mm": 9.0
+    }
+   ]
+  },
+  {
+   "id": "wedge",
+   "kind": "grey step wedge",
+   "scored_by": "measure",
+   "measures": "tone kept without clipping: all 11 steps stay distinct and in order",
+   "lines": [],
+   "box_mm": [
+    13.0,
+    157.1,
+    165.0,
+    15.0
+   ],
+   "steps": [
+    {
+     "ink": 0.0,
+     "box_mm": [
+      13.0,
+      157.09555555555562,
+      15.0,
+      15.0
+     ]
+    },
+    {
+     "ink": 0.1,
+     "box_mm": [
+      28.0,
+      157.09555555555562,
+      15.0,
+      15.0
+     ]
+    },
+    {
+     "ink": 0.2,
+     "box_mm": [
+      43.0,
+      157.09555555555562,
+      15.0,
+      15.0
+     ]
+    },
+    {
+     "ink": 0.3,
+     "box_mm": [
+      58.0,
+      157.09555555555562,
+      15.0,
+      15.0
+     ]
+    },
+    {
+     "ink": 0.4,
+     "box_mm": [
+      73.0,
+      157.09555555555562,
+      15.0,
+      15.0
+     ]
+    },
+    {
+     "ink": 0.5,
+     "box_mm": [
+      88.0,
+      157.09555555555562,
+      15.0,
+      15.0
+     ]
+    },
+    {
+     "ink": 0.6,
+     "box_mm": [
+      103.0,
+      157.09555555555562,
+      15.0,
+      15.0
+     ]
+    },
+    {
+     "ink": 0.7,
+     "box_mm": [
+      118.0,
+      157.09555555555562,
+      15.0,
+      15.0
+     ]
+    },
+    {
+     "ink": 0.8,
+     "box_mm": [
+      133.0,
+      157.09555555555562,
+      15.0,
+      15.0
+     ]
+    },
+    {
+     "ink": 0.9,
+     "box_mm": [
+      148.0,
+      157.09555555555562,
+      15.0,
+      15.0
+     ]
+    },
+    {
+     "ink": 1.0,
+     "box_mm": [
+      163.0,
+      157.09555555555562,
+      15.0,
+      15.0
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ramp",
+   "kind": "grey ramp",
+   "scored_by": "measure",
+   "measures": "smooth tone: no banding or flat ends after processing",
+   "lines": [],
+   "box_mm": [
+    13.0,
+    177.1,
+    165.0,
+    6.0
+   ],
+   "steps": 110,
+   "ink_from_to": [
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "id": "table",
+   "kind": "ruled table",
+   "scored_by": "ocr",
+   "measures": "numbers in cells with thin rules; rules must not be read as characters or erase digits",
+   "lines": [
+    {
+     "text": "Item",
+     "size_pt": 7,
+     "font": "Helvetica-Bold",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 14.2,
+     "y": 193.2
+    },
+    {
+     "text": "Qty",
+     "size_pt": 7,
+     "font": "Helvetica-Bold",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 40.2,
+     "y": 193.2
+    },
+    {
+     "text": "Unit",
+     "size_pt": 7,
+     "font": "Helvetica-Bold",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 54.2,
+     "y": 193.2
+    },
+    {
+     "text": "Amount",
+     "size_pt": 7,
+     "font": "Helvetica-Bold",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 74.2,
+     "y": 193.2
+    },
+    {
+     "text": "Code",
+     "size_pt": 7,
+     "font": "Helvetica-Bold",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 96.2,
+     "y": 193.2
+    },
+    {
+     "text": "Hume",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 14.2,
+     "y": 198.2
+    },
+    {
+     "text": "281",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 40.2,
+     "y": 198.2
+    },
+    {
+     "text": "88.60",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 54.2,
+     "y": 198.2
+    },
+    {
+     "text": "3361.63",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 74.2,
+     "y": 198.2
+    },
+    {
+     "text": "XK-78854",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 96.2,
+     "y": 198.2
+    },
+    {
+     "text": "Kemble",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 14.2,
+     "y": 203.2
+    },
+    {
+     "text": "286",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 40.2,
+     "y": 203.2
+    },
+    {
+     "text": "12.61",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 54.2,
+     "y": 203.2
+    },
+    {
+     "text": "4392.65",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 74.2,
+     "y": 203.2
+    },
+    {
+     "text": "RQ-16247",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 96.2,
+     "y": 203.2
+    },
+    {
+     "text": "Farrow",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 14.2,
+     "y": 208.2
+    },
+    {
+     "text": "176",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 40.2,
+     "y": 208.2
+    },
+    {
+     "text": "39.19",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 54.2,
+     "y": 208.2
+    },
+    {
+     "text": "6080.75",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 74.2,
+     "y": 208.2
+    },
+    {
+     "text": "GQ-19969",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 96.2,
+     "y": 208.2
+    },
+    {
+     "text": "Galt",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 14.2,
+     "y": 213.2
+    },
+    {
+     "text": "29",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 40.2,
+     "y": 213.2
+    },
+    {
+     "text": "9.38",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 54.2,
+     "y": 213.2
+    },
+    {
+     "text": "329.14",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 74.2,
+     "y": 213.2
+    },
+    {
+     "text": "KL-97864",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 96.2,
+     "y": 213.2
+    },
+    {
+     "text": "Farrow",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 14.2,
+     "y": 218.2
+    },
+    {
+     "text": "457",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 40.2,
+     "y": 218.2
+    },
+    {
+     "text": "38.85",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 54.2,
+     "y": 218.2
+    },
+    {
+     "text": "7345.30",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 74.2,
+     "y": 218.2
+    },
+    {
+     "text": "WN-95283",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 96.2,
+     "y": 218.2
+    },
+    {
+     "text": "Hume",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 14.2,
+     "y": 223.2
+    },
+    {
+     "text": "382",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 40.2,
+     "y": 223.2
+    },
+    {
+     "text": "24.68",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 54.2,
+     "y": 223.2
+    },
+    {
+     "text": "8114.43",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 74.2,
+     "y": 223.2
+    },
+    {
+     "text": "BR-33240",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 96.2,
+     "y": 223.2
+    },
+    {
+     "text": "Lorne",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 14.2,
+     "y": 228.2
+    },
+    {
+     "text": "48",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 40.2,
+     "y": 228.2
+    },
+    {
+     "text": "48.04",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 54.2,
+     "y": 228.2
+    },
+    {
+     "text": "7869.60",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 74.2,
+     "y": 228.2
+    },
+    {
+     "text": "TT-20631",
+     "size_pt": 7,
+     "font": "Helvetica",
+     "ink": 1.0,
+     "ground": 0.0,
+     "x": 96.2,
+     "y": 228.2
+    }
+   ],
+   "box_mm": [
+    13.0,
+    189.6,
+    102.0,
+    40.0
+   ],
+   "cells": [
+    [
+     "Item",
+     "Qty",
+     "Unit",
+     "Amount",
+     "Code"
+    ],
+    [
+     "Hume",
+     "281",
+     "88.60",
+     "3361.63",
+     "XK-78854"
+    ],
+    [
+     "Kemble",
+     "286",
+     "12.61",
+     "4392.65",
+     "RQ-16247"
+    ],
+    [
+     "Farrow",
+     "176",
+     "39.19",
+     "6080.75",
+     "GQ-19969"
+    ],
+    [
+     "Galt",
+     "29",
+     "9.38",
+     "329.14",
+     "KL-97864"
+    ],
+    [
+     "Farrow",
+     "457",
+     "38.85",
+     "7345.30",
+     "WN-95283"
+    ],
+    [
+     "Hume",
+     "382",
+     "24.68",
+     "8114.43",
+     "BR-33240"
+    ],
+    [
+     "Lorne",
+     "48",
+     "48.04",
+     "7869.60",
+     "TT-20631"
+    ]
+   ],
+   "rule_mm": 0.15
+  },
+  {
+   "id": "handwriting",
+   "kind": "empty box for handwriting",
+   "scored_by": "eye",
+   "measures": "handwriting stays readable; not scored",
+   "lines": [],
+   "box_mm": [
+    117.0,
+    189.6,
+    83.0,
+    92.4
+   ]
+  }
+ ],
+ "scale_bars": {
+  "across_mm": [
+   [
+    30,
+    290.0
+   ],
+   [
+    180,
+    290.0
+   ]
+  ],
+  "down_mm": [
+   [
+    204.5,
+    40
+   ],
+   [
+    204.5,
+    240
+   ]
+  ]
+ },
+ "labels": {
+  "note": "Small bold captions and row tags (sizes, percents). Not scored; OCR will read them, so drop them before scoring.",
+  "items": [
+   {
+    "text": "1a  TYPE SIZES, HELVETICA",
+    "x": 13.0,
+    "y": 18.5,
+    "size_pt": 5.5
+   },
+   {
+    "text": "1b  TYPE SIZES, COURIER",
+    "x": 13.0,
+    "y": 53.94777777777778,
+    "size_pt": 5.5
+   },
+   {
+    "text": "2  FAINT INK, 9 pt (percent of black)",
+    "x": 13.0,
+    "y": 89.39555555555556,
+    "size_pt": 5.5
+   },
+   {
+    "text": "4  TEXT ON GREY, AND REVERSED, 9 pt",
+    "x": 13.0,
+    "y": 126.3955555555556,
+    "size_pt": 5.5
+   },
+   {
+    "text": "5  RECEIPT, COURIER 7.5 pt, 60 % INK",
+    "x": 132.0,
+    "y": 18.5,
+    "size_pt": 5.5
+   },
+   {
+    "text": "6a  LINE PAIRS (bar = gap, mm)",
+    "x": 132.0,
+    "y": 117.5,
+    "size_pt": 5.5
+   },
+   {
+    "text": "3  GREY STEPS 0-100 % BLACK, AND A RAMP",
+    "x": 13.0,
+    "y": 155.59555555555562,
+    "size_pt": 5.5
+   },
+   {
+    "text": "6b  TABLE, 0.15 mm RULES, 7 pt",
+    "x": 13.0,
+    "y": 188.09555555555562,
+    "size_pt": 5.5
+   },
+   {
+    "text": "7  WRITE HERE BY HAND (PEN ABOVE THE LINE, PENCIL BELOW)",
+    "x": 117.0,
+    "y": 188.09555555555562,
+    "size_pt": 5.5
+   }
+  ]
+ }
+}

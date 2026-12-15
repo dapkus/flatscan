@@ -1,0 +1,328 @@
+// The documents as the screens see them. Main thread only. Every change is
+// written to disk at once, so a document survives the app being closed.
+
+import Foundation
+import SwiftUI
+
+final class DocumentSession: ObservableObject {
+    /// Newest first.
+    @Published private(set) var documents: [ScanDocument] = []
+    /// The document being scanned into; the next page joins it. Nil: the next
+    /// page starts a new document.
+    @Published private(set) var currentID: String? {
+        didSet { UserDefaults.standard.set(currentID, forKey: DocumentSession.currentKey) }
+    }
+    /// Set by Rescan: the next scan replaces this page.
+    @Published var rescanTarget: PageTarget?
+    /// Set by "Add page before / after": where the next scans go.
+    /// Nil: they join the end.
+    @Published private(set) var insertPoint: InsertPoint?
+    /// Goes up when a thumbnail is made, so the strips reload theirs.
+    @Published private(set) var thumbGeneration = 0
+    /// A plain sentence when something could not be saved.
+    @Published var problem: String?
+
+    private static let currentKey = "currentDocument"
+    private var turnWatch: NSObjectProtocol?
+
+    deinit {
+        if let turnWatch { NotificationCenter.default.removeObserver(turnWatch) }
+    }
+
+    init() {
+        documents = DocumentStore.loadAll()
+        let saved = UserDefaults.standard.string(forKey: DocumentSession.currentKey)
+        if let saved, documents.contains(where: { $0.id == saved }) {
+            currentID = saved
+        }
+        // A page was turned, or read again: its thumbnail and, if it is a
+        // first page, the document's name follow.
+        turnWatch = NotificationCenter.default.addObserver(forName: PageTurn.didChange, object: nil,
+                                                           queue: .main) { [weak self] note in
+            guard let self, let capture = note.object as? String else { return }
+            for document in self.documents {
+                guard let at = document.pages.firstIndex(where: { $0.capture == capture }) else { continue }
+                self.finishPage(documentID: document.id, capture: capture, isFirst: at == 0)
+            }
+        }
+    }
+
+    /// Turns a page a quarter turn, in every file it has. Its thumbnail and
+    /// text follow when the turn is done.
+    func turnPage(_ target: PageTarget, clockwise: Bool) {
+        guard let page = page(target), page.state == .done else { return }
+        PageTurn.turnByHand(captureFolder: DocumentStore.captureFolder(page.capture), clockwise: clockwise) { [weak self] done in
+            if !done { self?.problem = "The page could not be turned. The phone may be out of space." }
+        }
+    }
+
+    /// Names the document again from the page now first, if the person has
+    /// not named it. Called when the first page changes.
+    private func nameFromFirstPage(_ documentID: String) {
+        guard let document = document(documentID), document.nameIsDefault,
+              let first = document.pages.first, first.state == .done else { return }
+        finishPage(documentID: documentID, capture: first.capture, isFirst: true)
+    }
+
+    var current: ScanDocument? {
+        guard let currentID else { return nil }
+        return document(currentID)
+    }
+
+    func document(_ id: String) -> ScanDocument? {
+        documents.first { $0.id == id }
+    }
+
+    func page(_ target: PageTarget) -> DocumentPage? {
+        document(target.documentID)?.pages.first { $0.id == target.pageID }
+    }
+
+    /// The page's place in its document, counted from 1.
+    func pageNumber(_ target: PageTarget) -> Int? {
+        guard let index = document(target.documentID)?.pages.firstIndex(where: { $0.id == target.pageID }) else { return nil }
+        return index + 1
+    }
+
+    // MARK: Changing documents
+
+    private func index(_ id: String) -> Int? {
+        documents.firstIndex { $0.id == id }
+    }
+
+    private func store(_ document: ScanDocument) {
+        if let index = index(document.id) {
+            documents[index] = document
+        } else {
+            documents.insert(document, at: 0)
+        }
+        if !DocumentStore.save(document) {
+            problem = "The document could not be saved. The phone may be out of space."
+        }
+    }
+
+    /// A scan has just been made in Scan mode. It replaces the page Rescan
+    /// named, or else joins the open document (a new one if none is open).
+    /// Returns what to write in the capture's own manifest.
+    func addPage(capture: String, timeLimit: Bool) -> CaptureDocumentRef {
+        if let target = rescanTarget {
+            rescanTarget = nil
+            if var document = document(target.documentID),
+               let at = document.pages.firstIndex(where: { $0.id == target.pageID }) {
+                let old = document.pages[at].capture
+                document.pages[at].replaced.append(old)
+                document.pages[at].capture = capture
+                document.pages[at].state = .waiting
+                document.pages[at].verdict = nil
+                document.pages[at].timeLimit = timeLimit
+                store(document)
+                currentID = document.id
+                return CaptureDocumentRef(id: document.id, page: at, replaces: old)
+            }
+        }
+        var document = current ?? ScanDocument.new()
+        let page = DocumentPage(id: UUID().uuidString, capture: capture, timeLimit: timeLimit)
+        var at = document.pages.count
+        if let point = insertPoint, point.documentID == document.id {
+            if let after = point.afterPageID {
+                // The page it was to follow may have been deleted: then the end.
+                if let found = document.pages.firstIndex(where: { $0.id == after }) { at = found + 1 }
+            } else {
+                at = 0
+            }
+            // The scan after this one follows it, so a run of scans stays in order.
+            insertPoint = InsertPoint(documentID: document.id, afterPageID: page.id)
+        } else {
+            insertPoint = nil
+        }
+        document.pages.insert(page, at: at)
+        store(document)
+        currentID = document.id
+        // The place it has now. Later inserts and moves can change it; the
+        // document's own list of pages is what says the order.
+        return CaptureDocumentRef(id: document.id, page: at)
+    }
+
+    /// Scan into this document, the next pages going after the page named,
+    /// or at the start when none is named.
+    func addPages(to id: String, after pageID: String?) {
+        guard let document = document(id) else { return }
+        if let pageID, !document.pages.contains(where: { $0.id == pageID }) { return }
+        rescanTarget = nil
+        currentID = id
+        insertPoint = InsertPoint(documentID: id, afterPageID: pageID)
+    }
+
+    /// Scan into this document, the next pages going before the page named.
+    func addPages(to id: String, before pageID: String) {
+        guard let document = document(id),
+              let at = document.pages.firstIndex(where: { $0.id == pageID }) else { return }
+        addPages(to: id, after: at == 0 ? nil : document.pages[at - 1].id)
+    }
+
+    /// Back to adding at the end.
+    func addAtEnd() {
+        insertPoint = nil
+    }
+
+    /// A few plain words on where the next scan goes, when not at the end.
+    var insertWords: String? {
+        guard let point = insertPoint, point.documentID == currentID,
+              let document = document(point.documentID) else { return nil }
+        guard let after = point.afterPageID else {
+            return document.pages.isEmpty ? nil : "Adding at the start"
+        }
+        guard let at = document.pages.firstIndex(where: { $0.id == after }) else { return nil }
+        if at == document.pages.count - 1 { return nil }
+        return "Adding after page \(at + 1)"
+    }
+
+    /// A capture has been flattened, or could not be. Nothing happens if it
+    /// is not a page of a document.
+    func pageFlattened(capture: String, verdict: String?, succeeded: Bool) {
+        for var document in documents {
+            guard let at = document.pages.firstIndex(where: { $0.capture == capture }) else { continue }
+            document.pages[at].state = succeeded ? .done : .failed
+            document.pages[at].verdict = succeeded ? verdict : nil
+            store(document)
+            finishPage(documentID: document.id, capture: capture, isFirst: at == 0)
+            return
+        }
+    }
+
+    /// Makes the page's thumbnail and, for a first page, looks for a name.
+    /// The reading happens off the main thread.
+    private func finishPage(documentID: String, capture: String, isFirst: Bool) {
+        DispatchQueue.global(qos: .utility).async {
+            let reading = TextReader.load(captureFolder: DocumentStore.captureFolder(capture))
+            DocumentStore.makeThumbnail(documentID: documentID, capture: capture,
+                                        turnsClockwise: reading?.totals.turnsClockwise ?? 0)
+            let title = isFirst ? reading.flatMap { DocumentSession.title(from: $0) } : nil
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.thumbGeneration += 1
+                if let title, var document = self.document(documentID), document.nameIsDefault,
+                   document.pages.first?.capture == capture {
+                    document.name = title
+                    // Still a guess: a rescan of page 1 may find a better one.
+                    self.store(document)
+                }
+            }
+        }
+    }
+
+    /// A first picture of a page just scanned, before it is flattened.
+    func makeEarlyThumbnail(documentID: String, capture: String) {
+        DispatchQueue.global(qos: .utility).async {
+            DocumentStore.makeThumbnail(documentID: documentID, capture: capture, turnsClockwise: 0)
+            DispatchQueue.main.async { [weak self] in self?.thumbGeneration += 1 }
+        }
+    }
+
+    /// A name from the first line of a page's text, or nil when the text
+    /// cannot be trusted that far.
+    static func title(from reading: TextReading) -> String? {
+        guard !reading.isDoubtful else { return nil }
+        // Top of the page first; not small print, not the footer.
+        return PageTitle.pick(from: reading.lines)
+    }
+
+    func rename(_ id: String, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, var document = document(id), document.name != trimmed else { return }
+        document.name = trimmed
+        document.nameIsDefault = false
+        store(document)
+    }
+
+    /// Takes a page out of its document. Its capture stays on disk.
+    func deletePage(_ target: PageTarget) {
+        guard var document = document(target.documentID),
+              let at = document.pages.firstIndex(where: { $0.id == target.pageID }) else { return }
+        let page = document.pages.remove(at: at)
+        try? FileManager.default.removeItem(at: DocumentStore.thumbnailURL(documentID: document.id, capture: page.capture))
+        if rescanTarget == target { rescanTarget = nil }
+        store(document)
+        if at == 0 { nameFromFirstPage(document.id) }
+    }
+
+    /// Moves a page one place: -1 earlier, +1 later.
+    func movePage(_ target: PageTarget, by step: Int) {
+        guard var document = document(target.documentID),
+              let at = document.pages.firstIndex(where: { $0.id == target.pageID }) else { return }
+        let to = at + step
+        guard to >= 0, to < document.pages.count else { return }
+        document.pages.swapAt(at, to)
+        store(document)
+        if min(at, to) == 0 { nameFromFirstPage(document.id) }
+    }
+
+    /// Moves a page to the start or the end.
+    func movePage(_ target: PageTarget, toStart: Bool) {
+        guard var document = document(target.documentID),
+              let at = document.pages.firstIndex(where: { $0.id == target.pageID }) else { return }
+        let page = document.pages.remove(at: at)
+        document.pages.insert(page, at: toStart ? 0 : document.pages.count)
+        store(document)
+        if toStart || at == 0 { nameFromFirstPage(document.id) }
+    }
+
+    /// For a list's drag to reorder.
+    func movePages(in id: String, from source: IndexSet, to destination: Int) {
+        guard var document = document(id) else { return }
+        let first = document.pages.first?.id
+        document.pages.move(fromOffsets: source, toOffset: destination)
+        store(document)
+        if document.pages.first?.id != first { nameFromFirstPage(document.id) }
+    }
+
+    /// Scan into this document from now on; new pages join the end.
+    func open(_ id: String) {
+        guard document(id) != nil else { return }
+        currentID = id
+        insertPoint = nil
+    }
+
+    /// Done with the open document: the next scan starts a new one.
+    func finish() {
+        currentID = nil
+        rescanTarget = nil
+        insertPoint = nil
+    }
+
+    /// Removes a document. Its captures stay on disk until purged as uploaded.
+    func deleteDocument(_ id: String) {
+        if currentID == id { currentID = nil }
+        if rescanTarget?.documentID == id { rescanTarget = nil }
+        if insertPoint?.documentID == id { insertPoint = nil }
+        documents.removeAll { $0.id == id }
+        DocumentStore.delete(id)
+    }
+
+    // MARK: After a launch
+
+    /// Pages left unfinished when the app last closed. Those whose flattened
+    /// picture is already on disk are marked done; those whose capture is
+    /// gone are marked failed. Returns the capture folders still to flatten.
+    func resume() -> [URL] {
+        var todo: [URL] = []
+        for var document in documents {
+            var changed = false
+            for at in document.pages.indices where document.pages[at].state == .waiting {
+                let folder = DocumentStore.captureFolder(document.pages[at].capture)
+                if Flattener.hasResult(in: folder) {
+                    document.pages[at].state = .done
+                    document.pages[at].verdict = Flattener.savedVerdict(in: folder)
+                    changed = true
+                    finishPage(documentID: document.id, capture: document.pages[at].capture, isFirst: at == 0)
+                } else if FileManager.default.fileExists(atPath: folder.appendingPathComponent("capture.json").path) {
+                    todo.append(folder)
+                } else {
+                    document.pages[at].state = .failed
+                    changed = true
+                }
+            }
+            if changed { store(document) }
+        }
+        return todo
+    }
+}

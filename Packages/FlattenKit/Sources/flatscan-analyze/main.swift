@@ -1,21 +1,79 @@
 import Foundation
 import FlattenKit
+import FlattenEval
 
 let usage = """
 flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
 
   flatscan-analyze <capture-folder> [options]
-      --roi x,y,w,h     page rectangle in depth pixels of the first frame (default: automatic)
+      --roi x,y,w,h     page rectangle in depth pixels of the first frame (default: automatic).
+                        With --lean it is taken as the page: the edges are not looked for.
       --out dir         where to write report.json, report.txt and the flattened page
                         (default: <capture-folder>/analysis)
       --max-frames n    use only the first n depth frames
       --max-panels n    most panels the tier-2 fit may use (default 4)
       --dpi n           resolution of the flattened page (default 150)
+      --max-pixels n    most pixels in the flattened page before the DPI is lowered (default 6000000)
       --cell-mm x       height-field cell size (default: one depth pixel's footprint)
       --min-confidence c  ignore depth pixels with confidence below c (0, 1 or 2; default 0)
       --no-curve        skip the noise-against-frames curve
+      --pixel-center-offset 0|0.5
+                        how the principal point scales to the depth map: 0 follows the
+                        format doc (default); 0.5 assumes pixel centres at integer indices
+      --lean            run what the phone app runs instead (flattenCapture): writes the
+                        flattened and single-plane pictures and flatten.json, prints the
+                        time per stage. --still-index n picks the photo (default: the first).
+                        Where the photo cannot be decoded (JPEG on Linux) a blank gradient
+                        of its size stands in, which is enough for timing.
+      --no-edges        with --lean: do not look for the page's edges in the photo; use
+                        everything near the page's depth, as before edge finding
+      --no-shading      with --lean: leave the light on the flattened picture as the photo has it
+      --no-smooth       with --lean: flat panels only; do not try a smooth curve for the profile
+      --smooth-gain X   with --lean: use the curve when its fit error is under X times the panels' (default 1: the score decides)
+      --no-square       with --lean: do not warp the page to a true rectangle
+      --no-polish       with --lean: do not straighten the print by its own lines
+      --shape NAME      with --synthetic: cone (one corner lifted by --lift-mm, default 40),
+                        corners (two corners lifted), pucker (a pucker opening from one edge),
+                        roll (rolled, --radius-mm, default 120), curl (both ends curled)
+      --mesh            with --lean: a prototype; settle a fine net on the depth readings,
+                        then on the photo's lines of print and the paper's sides, and
+                        flatten through it (--mesh-spacing MM, default 6). The polish by
+                        the print's lines still looks afterwards, and seldom finds anything.
+      --parallax        with --lean, best with --mesh: a prototype; use the capture's other
+                        photos to find the fine relief depth blurs away (a book's gutter, a
+                        sharp crease) from how the print shifts between them. Needs the
+                        phone to have moved 6 mm or more. (--parallax-opt floor=MM, default 1.5: drop corrections smaller; detail=MM, default
+                        40: keep only relief finer than this; --parallax-dump FILE)
+      --wrinkles        with --lean or --score-image: say whether fine wrinkles look to be
+                        left in the flattened picture, from its shading and its print (a report only)
+      --even-light      with --lean or --score-image (then with --out): even the light on the
+                        flattened page finely (shadows, wrinkle shading) and set its white
+                        point; print is scaled with the paper under it, never clipped away
+      --paper NAME      with --mesh: the paper is letter, a4 or legal; its sides are held
+                        that shape apart
+      --light-creases   with --lean: place the creases by the light on the paper as well as by
+                        depth (an experiment: see CreaseLight.swift)
+      --score-target    with --lean (implied): the capture is of the printed dot target
+                        (docs/target). Scores the flattened picture, the single-plane one and
+                        the photo with its four page corners pulled square (no depth), by how
+                        far the dots lie from where they were printed; prints a table, writes
+                        scores.json and target-*.ppm (dots found, what is left ×5)
+      --print-scale f   with --score-target: the sheet was printed at f of true size
+                        (ruler's reading of the 200 mm bar over 200; inches x 25.4 / 200).
+                        Default 1. The dots are expected that much closer; all scores stay
+                        in real millimetres. Used by the scorer only, never by the flattener
+      --score-lines     the same three pictures by how straight and how parallel their
+                        lines of print are: for any printed page, no target needed
+      --edge-debug file with --lean: also write the picture the edges were looked for in
+                        (the photo as seen from straight above the page's plane), with the line candidates in
+                        colour and the outline chosen in green, or red when not trusted;
+                        prints what the search saw. PPM on Linux, PNG on macOS.
+
+  flatscan-analyze --score-image file --dpi n [--score-target] [--print-scale f] [--score-lines] [--out dir]
+      score one picture (PPM, or PNG/JPEG on macOS) that shows the page and no more
 
   flatscan-analyze --synthetic --out dir [options]
+      --target          print the dot target on the sheet (on a desk unless --scene says otherwise)
       --fold-angles a,b folds in degrees from flat, one per crease; "" or 0 creases = flat
                         (default 30,-30: a letter in thirds)
       --frames n        depth frames (default 60)
@@ -29,6 +87,10 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --background-cm d flat surface this far behind the sheet (default none)
       --move-at k       the page moves at frame k: --move-lift-mm x and/or --move-fold-deg x
       --still WxH       still size (default 2016x1512)    --seed s
+      --depth WxH       depth map size (default 256x192)
+      --scene name      what the sheet lies on: desk, board (a notice board with other
+                        sheets), empty-desk or empty-board (no page at all); default none
+      --others n        other sheets in the scene     --standoff-mm x   gap behind the sheet
 
   flatscan-analyze --sweep [--quick]
       print accuracy tables over synthetic conditions (slow; build with -c release)
@@ -43,7 +105,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-square", "--no-polish", "--light-creases", "--mesh", "--parallax", "--wrinkles", "--even-light", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -85,6 +147,17 @@ func syntheticConfig() -> SyntheticConfig {
         }
         cfg.sheet = .letter(foldAnglesDeg: angles)
     }
+    if let name = flags["--shape"] {
+        let lift = (double("--lift-mm") ?? 40) / 1000
+        switch name {
+        case "cone": cfg.surface = ConeSheetSpec.liftedCorner(lift: lift).surface()
+        case "corners": cfg.surface = ConeSheetSpec.twoCorners(lift: lift).surface()
+        case "pucker": cfg.surface = ConeSheetSpec.pucker(valleyDeg: double("--valley-deg") ?? 30).surface()
+        case "roll": cfg.sheet = .rolled(radius: double("--radius-mm").map { $0 / 1000 } ?? 0.12)
+        case "curl": cfg.sheet = .curledEnds(curl: 0.07, turnDeg: 50)
+        default: fail("--shape wants cone, corners, pucker, roll or curl")
+        }
+    }
     if let v = int("--frames") { cfg.frameCount = max(1, v) }
     cfg.noiseSigma = (double("--noise-mm") ?? 3) / 1000
     if let v = int("--corr-px") { cfg.noiseCorrelationRadius = v }
@@ -100,7 +173,29 @@ func syntheticConfig() -> SyntheticConfig {
     if let v = double("--move-lift-mm") { cfg.moveLift = v / 1000 }
     if let v = double("--move-fold-deg") { cfg.moveFoldDeltaDeg = v }
     if let v = int("--seed") { cfg.seed = UInt64(max(0, v)) }
+    if let name = flags["--scene"] {
+        switch name {
+        case "desk": cfg.scene = .desk()
+        case "board": cfg.scene = .board()
+        case "empty-desk": cfg.scene = .desk(); cfg.scene?.pagePresent = false
+        case "empty-board": cfg.scene = .board(); cfg.scene?.pagePresent = false
+        default: fail("--scene wants desk, board, empty-desk or empty-board")
+        }
+        if let v = int("--others") { cfg.scene?.otherSheets = max(0, v) }
+        if let v = double("--standoff-mm") { cfg.scene?.standoff = v / 1000 }
+    }
+    if flags["--target"] != nil {
+        var scene = cfg.scene ?? .desk(otherSheets: 0)
+        scene.printMargin = 0
+        scene.ink = { s, t in TargetGeometry.ink(x: t * 1000, y: s * 1000, soft: 0.3) }
+        cfg.scene = scene
+    }
     cfg.stillWidth = 2016; cfg.stillHeight = 1512
+    if let s = flags["--depth"] {
+        let p = s.lowercased().split(separator: "x").compactMap { Int($0) }
+        guard p.count == 2, p[0] > 0, p[1] > 0 else { fail("--depth wants WxH, e.g. 768x576") }
+        cfg.depthWidth = p[0]; cfg.depthHeight = p[1]
+    }
     if let s = flags["--still"] {
         let p = s.lowercased().split(separator: "x").compactMap { Int($0) }
         guard p.count == 2, p[0] > 0, p[1] > 0 else { fail("--still wants WxH, e.g. 2016x1512") }
@@ -133,6 +228,41 @@ if flags["--sweep"] != nil {
     exit(0)
 }
 
+let wantTarget = flags["--score-target"] != nil, wantLines = flags["--score-lines"] != nil
+let printScale = double("--print-scale") ?? 1
+guard printScale > 0.5, printScale < 2 else { fail("--print-scale wants the printed size over the true size, such as 0.954") }
+
+if let path = flags["--score-image"] {
+    guard let dpi = double("--dpi"), dpi > 0 else { fail("--score-image needs --dpi") }
+    guard let image = ImageFiles.load(URL(fileURLWithPath: path)) else { fail("cannot read \(path)") }
+    do {
+        let out = flags["--out"].map { URL(fileURLWithPath: $0) }
+        if flags["--even-light"] != nil {
+            var evened = image
+            let report = evenLight(&evened, pixelsPerMeter: dpi / 0.0254, ignore: [(255, 255, 255)])
+            print(report.plainWords)
+            if let o = out {
+                try FileManager.default.createDirectory(at: o, withIntermediateDirectories: true)
+                try ImageFiles.save(evened, to: o.appendingPathComponent("evened." + ImageFiles.outputExtension))
+            }
+            exit(0)
+        }
+        if flags["--wrinkles"] != nil {
+            if let wr = wrinkleSignal(image, mmPerPixel: 25.4 / dpi) {
+                let bend = wr.printBendMM.map { ", print bend \($0) mm RMS, \(wr.printMedianBendMM ?? 0) median, \(wr.linesMeasured ?? 0) lines" } ?? ", print not measured"
+                print("wrinkles: \(wr.likely ? "likely left" : "not likely"); score \(wr.score), typical \(wr.typicalPercent)%, strong \(wr.strongPercent)%, blank paper \(wr.blankShare)\(bend)")
+            } else {
+                print("wrinkles: too little blank paper to tell")
+            }
+            if !wantTarget && !wantLines { exit(0) }
+        }
+        if let o = out { try FileManager.default.createDirectory(at: o, withIntermediateDirectories: true) }
+        try runScores([ScoringPicture(name: "picture", image: image, mmPerPixel: 25.4 / dpi, pageFills: true)],
+                      target: wantTarget || !wantLines, lines: wantLines || !wantTarget, outDir: out, printScale: printScale)
+    } catch { fail("\(error)") }
+    exit(0)
+}
+
 // MARK: analysis of a capture folder
 
 guard positional.count == 1 else { fail("expected one capture folder\n\n" + usage) }
@@ -148,8 +278,229 @@ if let v = int("--max-panels") { options.fold.maxPanels = max(1, v) }
 if let v = double("--cell-mm") { options.cellSize = v / 1000 }
 if let v = int("--min-confidence") { options.region.minConfidence = UInt8(max(0, min(255, v))) }
 if flags["--no-curve"] != nil { options.computeCurve = false }
+if let v = double("--pixel-center-offset") {
+    guard v == 0 || v == 0.5 else { fail("--pixel-center-offset wants 0 or 0.5") }
+    options.pixelCenterOffset = v
+}
 let dpi = double("--dpi") ?? 150
 let outDir = flags["--out"].map { URL(fileURLWithPath: $0) } ?? folder.appendingPathComponent("analysis")
+
+if flags["--lean"] != nil || wantTarget || wantLines {
+    do {
+        let capture = try Capture(folder: folder)
+        guard !capture.manifest.stills.isEmpty else { fail("the capture has no photo") }
+        let index = int("--still-index") ?? capture.manifest.stills[0].index
+        guard let still = capture.manifest.stills.first(where: { $0.index == index }) else {
+            fail("no photo with index \(index)")
+        }
+        let decodeStart = ProcessInfo.processInfo.systemUptime
+        var image = ImageFiles.load(folder.appendingPathComponent(still.imageFile))
+        if image == nil {
+            print("note: cannot decode \(still.imageFile) here; using a blank gradient of \(still.imageWidth)x\(still.imageHeight)")
+            var g = RGB8Image(width: still.imageWidth, height: still.imageHeight)
+            g.pixels.withUnsafeMutableBufferPointer { p in
+                for y in 0..<still.imageHeight {
+                    for x in 0..<still.imageWidth {
+                        let i = (y * still.imageWidth + x) * 3
+                        p[i] = UInt8(x * 255 / max(1, still.imageWidth - 1))
+                        p[i + 1] = UInt8(y * 255 / max(1, still.imageHeight - 1))
+                        p[i + 2] = (x / 64 + y / 64) % 2 == 0 ? 200 : 120
+                    }
+                }
+            }
+            image = g
+        }
+        let decodeTime = ProcessInfo.processInfo.systemUptime - decodeStart
+        var fo = FlattenOptions()
+        fo.dpi = dpi
+        if let m = double("--max-pixels"), m > 0 { fo.maxOutputPixels = Int(m) }
+        fo.analysis = options
+        if flags["--no-edges"] != nil { fo.findEdges = false }
+        if flags["--no-shading"] != nil { fo.evenShading = false }
+        if flags["--light-creases"] != nil { fo.creasesFromLight = true }
+        if flags["--no-smooth"] != nil { fo.analysis.fold.smoothProfile = false }
+        if let g = double("--smooth-gain") { fo.analysis.fold.smoothGain = g }
+        if flags["--no-square"] != nil { fo.squarePage = false }
+        if flags["--no-polish"] != nil { fo.polishLines = false }
+        if flags["--mesh"] != nil { fo.sheetMesh = true }
+        if flags["--even-light"] != nil { fo.evenLight.enabled = true }
+        var extraStills: [ExtraStill] = []
+        if flags["--parallax"] != nil {
+            fo.parallax.enabled = true
+            for other in capture.manifest.stills where other.index != index {
+                if let im = ImageFiles.load(folder.appendingPathComponent(other.imageFile)) {
+                    extraStills.append(ExtraStill(record: other, image: im))
+                }
+            }
+        }
+        if let list = flags["--parallax-opt"] {
+            for item in list.split(separator: ",") {
+                let kv = item.split(separator: "=")
+                guard kv.count == 2, let v = Double(kv[1]) else { fail("--parallax-opt: cannot read '\(item)'") }
+                switch String(kv[0]) {
+                case "bend": fo.parallax.bendScale = v / 1000
+                case "cell": fo.parallax.cell = v / 1000
+                case "width": fo.parallax.workWidth = Int(v)
+                case "patch": fo.parallax.patch = Int(v)
+                case "step": fo.parallax.step = Int(v)
+                case "search": fo.parallax.search = Int(v)
+                case "texture": fo.parallax.minTexture = v
+                case "score": fo.parallax.minScore = v
+                case "sigma": fo.parallax.maxHeightSigma = v / 1000
+                case "baseline": fo.parallax.minBaseline = v / 1000
+                case "rounds": fo.parallax.rounds = Int(v)
+                case "gain": fo.parallax.gain = v
+                case "detail": fo.parallax.detail = v / 1000
+                case "only": fo.parallax.only = Int(v)
+                case "floor": fo.parallax.floor = v / 1000
+                case "tilt": fo.parallax.keepTilt = v != 0
+                case "shift": fo.parallax.poseShift = v / 1000
+                case "turn": fo.parallax.poseTurn = v * Double.pi / 180
+                case "penalty": fo.parallax.fitPenalty = v
+                case "sharp": fo.parallax.sharpCreases = v != 0
+                case "sheetrounds": fo.parallax.sheetRounds = Int(v)
+                default: fail("--parallax-opt: no option '\(kv[0])'")
+                }
+            }
+        }
+        if let v = flags["--mesh-spacing"], let mm = Double(v) { fo.mesh.spacing = mm / 1000 }
+        if let v = flags["--paper"] {
+            switch v.lowercased() {
+            case "letter": fo.mesh.paper = (0.2159, 0.2794)
+            case "a4": fo.mesh.paper = (0.210, 0.297)
+            case "legal": fo.mesh.paper = (0.2159, 0.3556)
+            default: fail("--paper: letter, a4 or legal")
+            }
+        }
+        // For experiments: --mesh-opt stretch=0.04,bend=0.5,data=0.5,cg=120,rounds=40,step=4,slack=10,anchor=30,huber=1.5,crease=8,grow=1,verbose=1
+        if let list = flags["--mesh-opt"] {
+            for item in list.split(separator: ",") {
+                let kv = item.split(separator: "=")
+                guard kv.count == 2, let v = Double(kv[1]) else { fail("--mesh-opt: cannot read '\(item)'") }
+                switch String(kv[0]) {
+                case "stretch": fo.mesh.stretchSigma = v / 1000
+                case "bend": fo.mesh.bendSigma = v / 1000
+                case "data": fo.mesh.dataSigma = v / 1000
+                case "datahuber": fo.mesh.dataHuber = v / 1000
+                case "cg": fo.mesh.solverSteps = Int(v)
+                case "depthcg": fo.mesh.depthSolverSteps = Int(v)
+                case "rounds": fo.mesh.iterations = Int(v)
+                case "step": fo.mesh.maxStep = v / 1000
+                case "slack": fo.mesh.slackAtStart = v
+                case "tighten": fo.mesh.tightenRounds = Int(v)
+                case "anchor": fo.mesh.anchorSigma = v / 1000
+                case "huber": fo.mesh.bendHuber = v
+                case "crease": fo.mesh.creaseFreedom = v
+                case "grow": fo.mesh.grow = v != 0
+                case "margin": fo.mesh.growMargin = v / 1000
+                case "reach": fo.mesh.roundReach = v / 1000
+                case "rim": fo.mesh.rim = Int(v)
+                case "verbose": fo.mesh.verbose = v != 0
+                case "sidehuber": fo.mesh.sideHuber = v / 1000
+                case "lines": fo.mesh.lines = v != 0
+                case "sides": fo.mesh.sides = v != 0
+                case "line": fo.mesh.lineSigma = v / 1000
+                case "linehuber": fo.mesh.lineHuber = v / 1000
+                case "side": fo.mesh.sideSigma = v / 1000
+                case "pull": fo.mesh.sizePull = v
+                case "depthrounds": fo.mesh.depthRounds = Int(v)
+                case "photorounds": fo.mesh.photoRounds = Int(v)
+                case "traces": fo.mesh.traces = Int(v)
+                case "nearprint": fo.mesh.depthNearPrint = v
+                case "single": fo.mesh.singleReadingSigma = v
+                case "linepx": fo.mesh.linePixel = v / 1000
+                case "margins": fo.mesh.margins = v != 0
+                case "marginsigma": fo.mesh.marginSigma = v / 1000
+                case "marginhuber": fo.mesh.marginHuber = v / 1000
+                case "shape": fo.mesh.paperByShape = v != 0
+                case "gate": fo.mesh.flatGate = v != 0
+                case "gatesigma": fo.mesh.gateSigma = v / 1000
+                case "gatequiet": fo.mesh.gateQuiet = v / 1000; fo.mesh.gateLoud = 2 * v / 1000
+                case "gatefew": fo.mesh.gateFewLoud = v; fo.mesh.gateManyLoud = max(fo.mesh.gateManyLoud, v + 0.01)
+                case "gatemany": fo.mesh.gateManyLoud = v
+                case "polish": fo.mesh.polishAfter = v != 0
+                default: fail("--mesh-opt: no option '\(kv[0])'")
+                }
+            }
+        }
+        fo.wantEdgeDebug = flags["--edge-debug"] != nil
+        let r = try flattenCapture(folder: folder, still: image!, stillIndex: index, options: fo,
+                                   extraStills: extraStills, progress: { print("  ... \($0)") })
+        for line in r.edgeLog where line.hasPrefix("parallax") { print("  \(line)") }
+        if let path = flags["--parallax-dump"], let f = r.relief {
+            let text = f.table().map { $0.map { String(format: "%.5f", $0) }.joined(separator: " ") }.joined(separator: "\n")
+            try text.write(to: URL(fileURLWithPath: path), atomically: true, encoding: .utf8)
+        }
+        if let pt = r.summary.timings.parallax { print(String(format: "  parallax took %.2f s", pt)) }
+        try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+        try ImageFiles.save(r.flattened, to: outDir.appendingPathComponent("flattened." + ImageFiles.outputExtension))
+        if let p = r.plain { try ImageFiles.save(p, to: outDir.appendingPathComponent("plain." + ImageFiles.outputExtension)) }
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try enc.encode(r.summary).write(to: outDir.appendingPathComponent("flatten.json"))
+        let s = r.summary, t = s.timings
+        if let path = flags["--edge-debug"] {
+            for line in r.edgeLog { print("  edges: \(line)") }
+            if let d = r.edgeDebug {
+                try ImageFiles.save(d, to: URL(fileURLWithPath: path))
+                print("  edges: wrote \(path)")
+            } else {
+                print("  edges: no debug picture (edges were not looked for)")
+            }
+        }
+        print(s.plainWords)
+        if s.pageFound == true, let c = s.pageCorners {
+            print("  page: \(s.pageWidthMM ?? 0) x \(s.pageHeightMM ?? 0) mm" + (s.paperSize.map { " (\($0))" } ?? "")
+                  + ", confidence \(s.pageConfidence ?? 0); corners in the photo: "
+                  + c.map { String(format: "(%.0f, %.0f)", $0[0], $0[1]) }.joined(separator: " "))
+        }
+        print("  mode: \(s.poseMode.rawValue); photo placed by \(s.stillPoseTracked ? "its tracked pose" : "the nearest depth reading")")
+        print("  flattened \(s.widthPixels)x\(s.heightPixels) px, \(s.widthMM) x \(s.heightMM) mm at \(Int(s.dpi)) DPI"
+              + (s.plainWidthPixels.map { "; plain \($0)x\(s.plainHeightPixels ?? 0) px" } ?? ""))
+        if let p = s.singlePlaneRmsMM { print("  distance from one plane: \(p) mm RMS; from the fold model: \(s.residualRmsMM) mm RMS") }
+        for c in s.creases { print("  crease at \(c.positionMM) mm, fold \(c.foldAngleDeg) deg") }
+        print(String(format: "  seconds: load %.3f, region %.3f, points %.3f, align %.3f, fit %.3f, flatten %.3f, plain %.3f; total %.3f (photo decode or synthesis, not counted: %.3f)",
+                     t.load, t.region, t.points, t.align, t.fit, t.flatten, t.plain, t.total, decodeTime))
+        if let m = s.sheetMesh {
+            print("  mesh: \(m.nodes) nodes, \(m.rounds) rounds, \(m.seconds) s; depth points \(m.startRmsMM) -> \(m.residualRmsMM) mm from the surface; \(m.grownPoints) points beyond the outline; sides moved (mm) \(m.sidesMovedMM); stretch \(m.worstStretchPercent)%; picture moved \(m.pictureShiftRmsMM) mm RMS, \(m.pictureShiftMaxMM) mm at most")
+        }
+        if let path = flags["--mesh-dump"], let m = r.mesh,
+           let entry = capture.manifest.stills.first(where: { $0.index == index }) {
+            // The net as numbers, for drawing: each node in world metres and in photo pixels.
+            let k = entry.intrinsics(forWidth: image!.width, height: image!.height, pixelCenterOffset: fo.analysis.pixelCenterOffset)
+            var world: [[Double]] = [], pixel: [[Double]] = []
+            for n in m.nodes {
+                world.append([n.x, n.y, n.z])
+                let uv = k.project(r.worldToCamera.transformPoint(n))
+                pixel.append(uv.map { [$0.x, $0.y] } ?? [-1, -1])
+            }
+            let dump: [String: Any] = ["nx": m.nx, "ny": m.ny, "spacing": m.spacing, "world": world, "pixel": pixel,
+                                       "photoWidth": image!.width, "photoHeight": image!.height]
+            try JSONSerialization.data(withJSONObject: dump).write(to: URL(fileURLWithPath: path))
+            print("  mesh: wrote \(path)")
+        }
+        if flags["--wrinkles"] != nil {
+            if let wr = s.wrinkles {
+                print("  wrinkles: \(wr.likely ? "likely left" : "not likely"); \(Int((wr.score * 100).rounded()))% of the blank paper is shaded more than 1% off its surroundings (typical \(wr.typicalPercent)%, strong \(wr.strongPercent)%; blank paper read: \(Int((wr.blankShare * 100).rounded()))% of the picture)"
+                      + (wr.printBendMM.map { "; print bend \($0) mm RMS, \(wr.printMedianBendMM ?? 0) median, \(wr.linesMeasured ?? 0) lines" } ?? "; print not measured"))
+            } else {
+                print("  wrinkles: too little blank paper to tell")
+            }
+        }
+        if let e = s.evenLight { print("  \(e.plainWords)") }
+        if let e = t.edges { print(String(format: "  of which edge finding: %.3f", e)) }
+        for w in s.warnings { print("  warning: \(w)") }
+        for n in s.notes { print("  note: \(n)") }
+        if wantTarget || wantLines {
+            try runScores(scoringPictures(result: r, still: image!, manifest: capture.manifest, stillIndex: index, options: fo),
+                          target: wantTarget, lines: wantLines, outDir: outDir, printScale: printScale)
+        }
+        print("Wrote \(outDir.path)")
+    } catch {
+        fail("\(error)")
+    }
+    exit(0)
+}
 
 do {
     let capture = try Capture(folder: folder)

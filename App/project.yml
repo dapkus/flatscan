@@ -1,7 +1,7 @@
 name: FlatScanCapture
 
 options:
-  bundleIdPrefix: com.flatscan
+  bundleIdPrefix: com.dapkus.flatscan
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
@@ -11,6 +11,10 @@ settings:
     SWIFT_VERSION: "5.0"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
 
+packages:
+  FlattenKit:
+    path: ../Packages/FlattenKit
+
 targets:
   FlatScanCapture:
     type: application
@@ -18,12 +22,21 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: FlatScanCapture
+        excludes:
+          - "Models/*.mlpackage"
+      # The Core ML model is one file to Xcode, which compiles it to .mlmodelc.
+      - path: FlatScanCapture/Models/UVDoc_fp16.mlpackage
+        type: file
+        buildPhase: sources
+    dependencies:
+      - package: FlattenKit
+        product: FlattenKit
     info:
       path: FlatScanCapture/Info.plist
       properties:
         CFBundleDisplayName: FlatScan Capture
-        CFBundleShortVersionString: "0.1"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
         NSCameraUsageDescription: Records camera images and LiDAR depth of paper for offline analysis.
         UIFileSharingEnabled: true
@@ -32,19 +45,34 @@ targets:
           - arkit
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        UILaunchScreen: {}
+        # The picture is docs/art/launch.svg; LaunchView.swift shows the same
+        # one, so the hand-over from the system's screen to the app's is unseen.
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+          UIImageName: Launch
         ITSAppUsesNonExemptEncryption: false
+        # Filled in by the TestFlight workflow from repository secrets; empty otherwise.
+        FlatScanS3Bucket: $(FLATSCAN_S3_BUCKET)
+        FlatScanS3Region: $(FLATSCAN_S3_REGION)
+        FlatScanS3AccessKeyID: $(FLATSCAN_S3_ACCESS_KEY_ID)
+        FlatScanS3SecretAccessKey: $(FLATSCAN_S3_SECRET_ACCESS_KEY)
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.flatscan.capture
+        PRODUCT_BUNDLE_IDENTIFIER: com.dapkus.flatscan.capture
+        DEVELOPMENT_TEAM: 9FB79HRAAF
         PRODUCT_NAME: FlatScanCapture
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         SWIFT_STRICT_CONCURRENCY: minimal
         CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
+        FLATSCAN_S3_BUCKET: ""
+        FLATSCAN_S3_REGION: ""
+        FLATSCAN_S3_ACCESS_KEY_ID: ""
+        FLATSCAN_S3_SECRET_ACCESS_KEY: ""
 
 schemes:
   FlatScanCapture:

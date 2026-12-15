@@ -1,0 +1,161 @@
+// A document's files to save or share: one searchable PDF, a JPEG per page,
+// or the text of every page. Made in the temporary folder, one page in
+// memory at a time.
+
+import Foundation
+import UIKit
+import ImageIO
+import UniformTypeIdentifiers
+
+enum ExportKind {
+    case pdf, jpegs, text
+}
+
+struct ExportResult {
+    var urls: [URL] = []
+    /// A plain sentence about pages left out, or why nothing was made.
+    var note: String?
+}
+
+enum DocumentExporter {
+    private static let queue = DispatchQueue(label: "flatscan.export", qos: .userInitiated)
+
+    /// Makes the files. `completion` runs on the main queue.
+    static func make(_ kind: ExportKind, document: ScanDocument,
+                     completion: @escaping (ExportResult) -> Void) {
+        queue.async {
+            let result = makeNow(kind, document: document)
+            DispatchQueue.main.async { completion(result) }
+        }
+    }
+
+    /// Makes one PDF for each document, for sharing several at once. The note
+    /// says how many had nothing to share. `completion` runs on the main queue.
+    static func makePDFs(of documents: [ScanDocument], completion: @escaping (ExportResult) -> Void) {
+        queue.async {
+            var all = ExportResult()
+            var empty = 0
+            for (index, document) in documents.enumerated() {
+                // Only the first clears the last export's files.
+                let one = makeNow(.pdf, document: document, clearingOld: index == 0)
+                if one.urls.isEmpty { empty += 1 }
+                all.urls += one.urls
+            }
+            if empty > 0 {
+                all.note = empty == 1 ? "1 document has no flattened page yet and was left out."
+                                      : "\(empty) documents have no flattened page yet and were left out."
+            }
+            DispatchQueue.main.async { completion(all) }
+        }
+    }
+
+    /// A name that is safe as a file name anywhere.
+    static func fileName(_ name: String) -> String {
+        let banned = CharacterSet(charactersIn: "/\\:*?\"<>|\n\r\t")
+        let cleaned = name.components(separatedBy: banned).joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ".")))
+        return cleaned.isEmpty ? "Scan" : String(cleaned.prefix(80))
+    }
+
+    private static func makeNow(_ kind: ExportKind, document: ScanDocument, clearingOld: Bool = true) -> ExportResult {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("FlatScanExport", isDirectory: true)
+        if clearingOld { try? fm.removeItem(at: root) }
+        let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        } catch {
+            return ExportResult(note: "The files could not be made. The phone may be out of space.")
+        }
+        let base = fileName(document.name)
+
+        // The pages that have a flattened picture, with their place.
+        var ready: [(number: Int, folder: URL)] = []
+        var leftOut: [Int] = []
+        for (index, page) in document.pages.enumerated() {
+            let capture = DocumentStore.captureFolder(page.capture)
+            if fm.fileExists(atPath: capture.appendingPathComponent(FlattenFiles.flattened).path) {
+                ready.append((index + 1, capture))
+            } else {
+                leftOut.append(index + 1)
+            }
+        }
+        var result = ExportResult()
+        if !leftOut.isEmpty {
+            let list = leftOut.map(String.init).joined(separator: ", ")
+            result.note = leftOut.count == 1
+                ? "Page \(list) has no flattened picture and was left out."
+                : "Pages \(list) have no flattened picture and were left out."
+        }
+        guard !ready.isEmpty else {
+            result.note = "No page has a flattened picture yet, so there is nothing to save."
+            return result
+        }
+
+        switch kind {
+        case .pdf:
+            let target = folder.appendingPathComponent(base + ".pdf")
+            let pages = ready.map { entry in
+                (picture: entry.folder.appendingPathComponent(FlattenFiles.flattened),
+                 reading: TextReader.load(captureFolder: entry.folder))
+            }
+            if SearchablePDF.writeDocument(pages: pages, to: target) > 0 {
+                result.urls = [target]
+            } else {
+                result.note = "The PDF could not be made."
+            }
+        case .jpegs:
+            for entry in ready {
+                let name = ready.count == 1 && document.pages.count == 1
+                    ? base + ".jpg" : String(format: "%@-%02d.jpg", base, entry.number)
+                let target = folder.appendingPathComponent(name)
+                let turns = TextReader.load(captureFolder: entry.folder)?.totals.turnsClockwise ?? 0
+                let source = entry.folder.appendingPathComponent(FlattenFiles.flattened)
+                let done = autoreleasepool { writeJPEG(from: source, turnsClockwise: turns, to: target) }
+                if done { result.urls.append(target) }
+            }
+            if result.urls.isEmpty { result.note = "The pictures could not be made." }
+        case .text:
+            var parts: [String] = []
+            for entry in ready {
+                let text = TextReader.load(captureFolder: entry.folder)?.plainText ?? ""
+                if document.pages.count > 1 {
+                    parts.append("--- Page \(entry.number) ---\n\n" + text)
+                } else {
+                    parts.append(text)
+                }
+            }
+            let whole = parts.joined(separator: "\n\n")
+            if whole.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                result.note = "No text was read from these pages."
+                return result
+            }
+            let target = folder.appendingPathComponent(base + ".txt")
+            if (try? Data(whole.utf8).write(to: target, options: .atomic)) != nil {
+                result.urls = [target]
+            } else {
+                result.note = "The text could not be saved."
+            }
+        }
+        return result
+    }
+
+    /// The page's picture, standing the way its text read. An upright page is
+    /// copied as it is; a turned one is written again with the turn marked.
+    private static func writeJPEG(from source: URL, turnsClockwise: Int, to target: URL) -> Bool {
+        let turns = ((turnsClockwise % 4) + 4) % 4
+        if turns == 0 {
+            return (try? FileManager.default.copyItem(at: source, to: target)) != nil
+        }
+        guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),
+              let destination = CGImageDestinationCreateWithURL(target as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+        else { return false }
+        let orientations: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
+        let properties: [CFString: Any] = [
+            kCGImagePropertyOrientation: orientations[turns].rawValue,
+            kCGImageDestinationLossyCompressionQuality: 0.92,
+        ]
+        CGImageDestinationAddImageFromSource(destination, imageSource, 0, properties as CFDictionary)
+        return CGImageDestinationFinalize(destination)
+    }
+}

@@ -1,0 +1,165 @@
+name: TestFlight
+
+# The release train. Every 30 minutes it looks at main; if main has moved
+# since the last build sent (tag testflight/N), it tests main, sends a build
+# and tags it. Nothing new, nothing built. Changes merged while a build is
+# under way ride the next one, so nobody waits for a build to merge.
+# To send one now: Actions tab, TestFlight, Run workflow (any branch; "force"
+# sends even when nothing changed).
+# Needs these repository secrets:
+#   ASC_KEY_ID      App Store Connect API key ID
+#   ASC_ISSUER_ID   App Store Connect issuer ID
+#   ASC_KEY_P8      contents of the AuthKey_XXXX.p8 file
+# The team ID and bundle ID come from App/project.yml.
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Send a build even if nothing changed since the last one
+        type: boolean
+        default: false
+
+# One build at a time; a later run waits its turn, never cancels this one.
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ship: ${{ steps.decide.outputs.ship }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Has this commit changed since the last build sent?
+        id: decide
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          last=$(git tag --list 'testflight/*' --sort=-version:refname | head -1)
+          if [ "$FORCE" = "true" ] || [ -z "$last" ]; then
+            echo "ship=true" >> "$GITHUB_OUTPUT"; echo "Sending: forced, or no build tagged yet."
+          elif [ "$(git rev-parse "$last^{commit}")" = "$(git rev-parse HEAD)" ]; then
+            echo "ship=false" >> "$GITHUB_OUTPUT"; echo "Nothing new since $last."
+          else
+            echo "ship=true" >> "$GITHUB_OUTPUT"
+            echo "Since $last:"; git log --oneline "$last..HEAD" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  upload:
+    needs: check
+    if: needs.check.outputs.ship == 'true'
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions:
+      contents: write   # to push the testflight/N tag
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      APPLE_TEAM_ID: 9FB79HRAAF
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check secrets
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+            if [ -z "${!name}" ]; then echo "::error::Secret $name is not set"; exit 1; fi
+          done
+      - name: Write API key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          # Rebuild the PEM so a paste that lost its line breaks, or its
+          # BEGIN and END lines, still works. Prints sizes only, never the key.
+          body=$(printf '%s' "$ASC_KEY_P8" | sed -e 's/-----[A-Z ]*-----//g' | LC_ALL=C tr -cd 'A-Za-z0-9+/=')
+          echo "Key body: ${#body} base64 characters (about 200 expected)"
+          if ! printf '%s' "$body" | base64 -d >/dev/null 2>&1; then
+            echo "::error::ASC_KEY_P8 is not valid base64 once its header lines are removed"; exit 1
+          fi
+          {
+            echo "-----BEGIN PRIVATE KEY-----"
+            printf '%s\n' "$body" | fold -w 64
+            echo "-----END PRIVATE KEY-----"
+          } > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+          echo "Key ID: ${#ASC_KEY_ID} characters (10 expected); issuer ID: ${#ASC_ISSUER_ID} characters (36 expected)"
+          chmod 600 "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+      # Apple accepts uploads only from a recent SDK, so use the newest
+      # released Xcode on the runner.
+      - name: Select newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          newest=$(ls -d /Applications/Xcode_*.app | grep -viE "beta|rc" | sort -V | tail -1)
+          echo "Using $newest"
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
+      # Each pull request was tested alone; this tests them together.
+      - name: swift test
+        working-directory: Packages/FlattenKit
+        run: swift test -c release -Xswiftc -enable-testing
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: App
+        run: xcodegen generate
+      # Archive unsigned: a development profile would need a registered
+      # device. The export step signs for distribution instead.
+      - name: Archive
+        working-directory: App
+        env:
+          # Optional. With these four secrets the app uploads captures with nothing to
+          # set up on the phone. The key must be the upload-only one.
+          FLATSCAN_S3_BUCKET: ${{ secrets.FLATSCAN_S3_BUCKET }}
+          FLATSCAN_S3_REGION: ${{ secrets.FLATSCAN_S3_REGION }}
+          FLATSCAN_S3_ACCESS_KEY_ID: ${{ secrets.FLATSCAN_S3_ACCESS_KEY_ID }}
+          FLATSCAN_S3_SECRET_ACCESS_KEY: ${{ secrets.FLATSCAN_S3_SECRET_ACCESS_KEY }}
+        run: |
+          xcodebuild -version
+          xcodebuild archive \
+            -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
+            -destination 'generic/platform=iOS' -configuration Release \
+            -archivePath "$RUNNER_TEMP/FlatScanCapture.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            FLATSCAN_S3_BUCKET="$FLATSCAN_S3_BUCKET" \
+            FLATSCAN_S3_REGION="$FLATSCAN_S3_REGION" \
+            FLATSCAN_S3_ACCESS_KEY_ID="$FLATSCAN_S3_ACCESS_KEY_ID" \
+            FLATSCAN_S3_SECRET_ACCESS_KEY="$FLATSCAN_S3_SECRET_ACCESS_KEY" > "$RUNNER_TEMP/archive.log" 2>&1 \
+            || { grep -E "error|warning: unre|FAILED" "$RUNNER_TEMP/archive.log" | grep -v FLATSCAN_S3 | tail -60; exit 1; }
+          tail -3 "$RUNNER_TEMP/archive.log"
+      - name: Upload to TestFlight
+        run: |
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/FlatScanCapture.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+      - name: Remove API key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
+      - name: Tag the build sent
+        run: |
+          git tag "testflight/${{ github.run_number }}"
+          git push origin "testflight/${{ github.run_number }}"

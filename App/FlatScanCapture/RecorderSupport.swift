@@ -18,6 +18,23 @@ struct LiveStatus {
     var message: String?
 }
 
+/// How many high-resolution stills an ARKit burst keeps.
+enum StillsMode: String, CaseIterable, Identifiable {
+    case first
+    case firstAndLast
+    case all
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .first: return "First only"
+        case .firstAndLast: return "First and last"
+        case .all: return "All"
+        }
+    }
+}
+
 enum DeviceInfo {
     /// Hardware identifier such as "iPhone16,1".
     static var modelIdentifier: String {

@@ -1,0 +1,282 @@
+// Finds the page's outline in the live camera picture, for the screen only.
+//
+// Vision's document segmentation looks for any sheet of paper; nothing here
+// knows what is printed on it. The outline is drawn over the camera view and
+// tells the scan whether the whole page is in view. It is never written into a
+// capture's geometry and the flattener does not see it.
+//
+// Called from the ARKit recorder's queue. The Vision work runs on its own
+// queue, one picture at a time; a frame that arrives while one is being read
+// is skipped. Only the frame's pixel buffer is kept for that long, never the
+// ARFrame.
+
+import CoreGraphics
+import CoreVideo
+import Foundation
+import Vision
+
+final class PageFinder {
+    /// Pictures are read at most this often (about six a second).
+    private static let interval: TimeInterval = 0.16
+    /// An outline is still shown this long after Vision last saw the page.
+    private static let lingerSeconds: TimeInterval = 0.45
+    /// An answer older than this no longer counts as "Vision is looking".
+    private static let freshSeconds: TimeInterval = 0.8
+    /// Vision's own confidence in the sheet it found.
+    private static let minConfidence: VNConfidence = 0.5
+    /// A corner that jumps farther than this (share of the view) starts a new
+    /// outline; smaller moves are smoothed.
+    private static let jumpShare: CGFloat = 0.12
+    private static let smoothing: CGFloat = 0.6
+
+    private let work = DispatchQueue(label: "com.flatscan.capture.pagefinder", qos: .userInitiated)
+    private let lock = NSLock()
+
+    // Guarded by `lock`.
+    private var enabled = true
+    private var busy = false
+    private var lastSubmit: TimeInterval = -1
+    private var lastAnswer: TimeInterval = -1
+    private var lastSeen: TimeInterval = -1
+    private var outline: PageOutline?
+    /// The same sheet's corners in the camera picture as the sensor delivers
+    /// it (0…1 from its top-left), as Vision last gave them, not smoothed.
+    private var imageCorners: [CGPoint] = []
+    /// Document segmentation failed outright once; use plain rectangles.
+    private var useRectangles = false
+
+    func setEnabled(_ value: Bool) {
+        lock.lock()
+        enabled = value
+        if !value {
+            outline = nil
+            imageCorners = []
+            lastAnswer = -1
+            lastSeen = -1
+        }
+        lock.unlock()
+    }
+
+    /// True when a picture offered now would be read.
+    func wantsFrame(at timestamp: TimeInterval) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard enabled, !busy else { return false }
+        return timestamp - lastSubmit >= Self.interval || timestamp < lastSubmit
+    }
+
+    /// Reads one camera picture. `toView` turns a point of the picture (0…1
+    /// each way from its top-left, as the sensor delivers it) into a point of
+    /// the camera view (0…1 each way from its top-left): ARFrame's
+    /// displayTransform for the view's orientation and shape.
+    func submit(_ pixelBuffer: CVPixelBuffer, timestamp: TimeInterval, toView: CGAffineTransform) {
+        lock.lock()
+        guard enabled, !busy else {
+            lock.unlock()
+            return
+        }
+        busy = true
+        lastSubmit = timestamp
+        let rectangles = useRectangles
+        lock.unlock()
+
+        work.async {
+            let found = Self.detect(pixelBuffer, rectangles: rectangles)
+            self.lock.lock()
+            defer { self.lock.unlock() }
+            self.busy = false
+            guard self.enabled else { return }
+            switch found {
+            case .failed:
+                // Try the plainer detector from now on.
+                self.useRectangles = true
+            case .none:
+                self.lastAnswer = timestamp
+            case .quad(let corners):
+                self.lastAnswer = timestamp
+                self.lastSeen = timestamp
+                let inView = corners.map { $0.applying(toView) }
+                self.outline = Self.makeOutline(inView, after: self.outline)
+                self.imageCorners = corners
+            }
+        }
+    }
+
+    /// The outline to draw and the reading for the judge, as of `timestamp`.
+    /// `reading` is nil when the finder is off or has given no recent answer.
+    func current(at timestamp: TimeInterval) -> (outline: PageOutline?, reading: OutlineReading?) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard enabled, lastAnswer >= 0, abs(timestamp - lastAnswer) <= Self.freshSeconds else {
+            return (nil, nil)
+        }
+        if let outline, lastSeen >= 0, abs(timestamp - lastSeen) <= Self.lingerSeconds {
+            // The larger of the outline's width and height in the view.
+            let xs = outline.corners.map(\.x)
+            let ys = outline.corners.map(\.y)
+            let extent = max((xs.max() ?? 0) - (xs.min() ?? 0), (ys.max() ?? 0) - (ys.min() ?? 0))
+            return (outline, OutlineReading(found: true, areaShare: Float(outline.areaShare),
+                                            touchesEdge: outline.touchesEdge,
+                                            extentShare: Float(extent),
+                                            imageCorners: imageCorners))
+        }
+        return (nil, OutlineReading(found: false, areaShare: 0, touchesEdge: false))
+    }
+
+    // MARK: Vision
+
+    private enum Found {
+        case failed
+        case none
+        /// Corners in the picture, 0…1 from its top-left, in order round the sheet.
+        case quad([CGPoint])
+    }
+
+    private static func detect(_ pixelBuffer: CVPixelBuffer, rectangles: Bool) -> Found {
+        // The picture as the sensor delivers it; the caller's transform turns
+        // its coordinates into the view's.
+        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up, options: [:])
+        var observation: VNRectangleObservation?
+        do {
+            if rectangles {
+                let request = VNDetectRectanglesRequest()
+                request.maximumObservations = 1
+                request.minimumSize = 0.25
+                request.minimumConfidence = 0.6
+                request.minimumAspectRatio = 0.2
+                request.quadratureTolerance = 30
+                try handler.perform([request])
+                observation = request.results?.first
+            } else {
+                let request = VNDetectDocumentSegmentationRequest()
+                try handler.perform([request])
+                observation = request.results?.first
+            }
+        } catch {
+            return rectangles ? .none : .failed
+        }
+        guard let observation, observation.confidence >= minConfidence else { return .none }
+        // Vision measures from the bottom-left; the picture's own coordinates
+        // run from the top-left.
+        let corners = [observation.topLeft, observation.topRight,
+                       observation.bottomRight, observation.bottomLeft].map {
+            CGPoint(x: $0.x, y: 1 - $0.y)
+        }
+        guard corners.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { return .none }
+        return .quad(corners)
+    }
+
+    /// Smooths the corners against the last outline and measures the result.
+    private static func makeOutline(_ corners: [CGPoint], after previous: PageOutline?) -> PageOutline {
+        var points = corners
+        if let previous, previous.corners.count == points.count {
+            var jump: CGFloat = 0
+            for index in points.indices {
+                let dx = points[index].x - previous.corners[index].x
+                let dy = points[index].y - previous.corners[index].y
+                jump = max(jump, (dx * dx + dy * dy).squareRoot())
+            }
+            if jump <= jumpShare {
+                for index in points.indices {
+                    let old = previous.corners[index]
+                    points[index] = CGPoint(x: old.x + (points[index].x - old.x) * smoothing,
+                                            y: old.y + (points[index].y - old.y) * smoothing)
+                }
+            }
+        }
+        // Shoelace formula; the view is the unit square, so this is its share.
+        var twice: CGFloat = 0
+        for index in points.indices {
+            let a = points[index]
+            let b = points[(index + 1) % points.count]
+            twice += a.x * b.y - b.x * a.y
+        }
+        let margin = CGFloat(ScanTuning.outlineEdgeMargin)
+        let touches = points.contains {
+            $0.x < margin || $0.y < margin || $0.x > 1 - margin || $0.y > 1 - margin
+        }
+        return PageOutline(corners: points, areaShare: Double(abs(twice) / 2), touchesEdge: touches)
+    }
+}
+
+/// Watches the live picture's sharpness for the "Focusing…" cue.
+///
+/// A few times a second one video frame's edge width is measured (the same
+/// measure as the photos', ScanMeasure.sharpness) on its own queue, and kept
+/// beside the best seen on this page. A picture much softer than that best
+/// means the lens has not settled. The best creeps up with every reading, so
+/// a page that simply got harder to see stops counting as soft in a few
+/// seconds. Only the frame's pixel buffer is held, for the length of one
+/// measurement.
+final class FocusWatch {
+    /// The best width relaxes by this factor at every reading.
+    private static let relax: Float = 1.03
+    /// A reading older than this says nothing.
+    private static let freshSeconds: TimeInterval = 0.7
+
+    private let work = DispatchQueue(label: "com.flatscan.capture.focuswatch", qos: .userInitiated)
+    private let lock = NSLock()
+
+    // Guarded by `lock`.
+    private var busy = false
+    private var lastSubmit: TimeInterval = -1
+    private var lastAnswer: TimeInterval = -1
+    private var width: Float?
+    private var best: Float?
+
+    /// True when a picture offered now would be measured.
+    func wantsFrame(at timestamp: TimeInterval) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !busy else { return false }
+        return timestamp - lastSubmit >= ScanTuning.focusIntervalSeconds || timestamp < lastSubmit
+    }
+
+    /// Measures one camera picture. `corners` is the page in it, or empty.
+    func submit(_ pixelBuffer: CVPixelBuffer, timestamp: TimeInterval, corners: [CGPoint]) {
+        lock.lock()
+        guard !busy else {
+            lock.unlock()
+            return
+        }
+        busy = true
+        lastSubmit = timestamp
+        lock.unlock()
+
+        work.async {
+            let reading = ScanMeasure.sharpness(pixelBuffer, corners: corners, columns: 4, rows: 3)
+            self.lock.lock()
+            defer { self.lock.unlock() }
+            self.busy = false
+            self.lastAnswer = timestamp
+            self.width = reading?.edgeWidthPixels
+            if let measured = reading?.edgeWidthPixels {
+                if let known = self.best {
+                    self.best = min(measured, known * Self.relax)
+                } else {
+                    self.best = measured
+                }
+            }
+        }
+    }
+
+    /// The page went away: the next one starts afresh.
+    func reset() {
+        lock.lock()
+        width = nil
+        best = nil
+        lastAnswer = -1
+        lock.unlock()
+    }
+
+    /// The last measured width, if recent, and whether it is soft beside the
+    /// best seen on this page.
+    func current(at timestamp: TimeInterval) -> (width: Float?, soft: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard lastAnswer >= 0, abs(timestamp - lastAnswer) <= Self.freshSeconds,
+              let width, let best else { return (nil, false) }
+        let soft = width > best * ScanTuning.focusSlack && width > best + ScanTuning.focusSlackPixels
+        return (width, soft)
+    }
+}

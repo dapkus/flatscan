@@ -3,11 +3,27 @@ import SwiftUI
 @main
 struct FlatScanCaptureApp: App {
     @StateObject private var model = AppModel()
+    /// The launch picture is still up.
+    @State private var launching = true
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environmentObject(model)
+                .environmentObject(model.documents)
+                .overlay {
+                    if launching {
+                        LaunchView()
+                            .transition(.opacity)
+                            // A tap skips it.
+                            .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { launching = false } }
+                    }
+                }
+                .task {
+                    // The scene plays once through, no longer.
+                    try? await Task.sleep(nanoseconds: UInt64(LaunchView.playSeconds * 1_000_000_000))
+                    withAnimation(.easeOut(duration: 0.35)) { launching = false }
+                }
         }
     }
 }

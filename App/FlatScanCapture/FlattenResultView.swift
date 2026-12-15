@@ -1,0 +1,397 @@
+// The result of flattening one capture: the unrolled page, the same photo
+// corrected through a single plane, and the photo itself, to flip between.
+
+import SwiftUI
+import UIKit
+import Combine
+
+enum FlattenPicture: String, CaseIterable, Identifiable {
+    case flattened
+    case plain
+    case photo
+    case text
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .flattened: return "Flattened"
+        case .plain: return "Plain"
+        case .photo: return "Photo"
+        case .text: return "Text"
+        }
+    }
+}
+
+struct FlattenResultView: View {
+    let captureFolder: URL
+
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var picture: FlattenPicture = .flattened
+    @State private var display = FlattenDisplay()
+    @State private var loading = true
+    /// Extra quarter turns clockwise, for viewing only: used when there is no
+    /// flattened page to turn for good.
+    @State private var quarterTurns = 0
+    /// A turn of the saved page is under way.
+    @State private var turning = false
+    @State private var sharedPDF: SharedPDF?
+    @State private var makingPDF = false
+    @State private var pdfFailed = false
+
+    private var name: String { captureFolder.lastPathComponent }
+
+    private var redoing: Bool { model.flatteningName == name }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 8) {
+                Picker("Picture", selection: $picture) {
+                    ForEach(FlattenPicture.allCases) { choice in
+                        Text(choice.title).tag(choice)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+
+                if picture == .text {
+                    textPane
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                ZStack {
+                    Color.black
+                    if let image = shownImage {
+                        ZoomableImageView(image: image)
+                    } else if loading || redoing {
+                        ProgressView().tint(.white)
+                    } else {
+                        Text(missingText)
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .padding()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+
+                ScrollView {
+                    words
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal)
+                }
+                .frame(maxHeight: 190)
+            }
+            .navigationTitle(name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Redo") { redo() }
+                        .disabled(redoing)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack {
+                        Button {
+                            turn()
+                        } label: {
+                            Image(systemName: "rotate.right")
+                        }
+                        .disabled(turning || redoing)
+                        .accessibilityLabel("Turn the page a quarter turn")
+                        Button("Done") { dismiss() }
+                    }
+                }
+            }
+            .sheet(item: $sharedPDF) { shared in
+                ActivityView(items: [shared.url])
+            }
+            .onAppear { reload() }
+            // In a document's pager, pages off screen let go of their pictures;
+            // they load again when swiped back.
+            .onDisappear {
+                display = FlattenDisplay()
+                loading = true
+            }
+            .onChange(of: model.flattenGeneration) { _, _ in reload() }
+            .onReceive(NotificationCenter.default.publisher(for: PageTurn.didChange)) { note in
+                // The page was turned, or its text read again the new way up.
+                if (note.object as? String) == name { reload() }
+            }
+        }
+    }
+
+    /// The text read from the flattened picture, to select, copy or share, and
+    /// the PDF that carries it.
+    @ViewBuilder
+    private var textPane: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let reading = display.text, reading.totals.words > 0 {
+                let text = reading.plainText
+                HStack(spacing: 16) {
+                    Button {
+                        UIPasteboard.general.string = text
+                    } label: {
+                        Label("Copy", systemImage: "doc.on.doc")
+                    }
+                    ShareLink(item: text) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                    Button {
+                        sharePDF()
+                    } label: {
+                        Label(makingPDF ? "Making…" : "PDF", systemImage: "doc.richtext")
+                    }
+                    .disabled(makingPDF)
+                    Spacer()
+                }
+                .font(.callout)
+                Text(String(format: "%d words in %d lines, read in %.1f s.",
+                            reading.totals.words, reading.totals.lines, reading.totals.seconds))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if reading.isDoubtful {
+                    Label("The reader was unsure of much of this. Check it against the picture.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                if pdfFailed {
+                    Text("The PDF could not be made.")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+                ScrollView {
+                    Text(text)
+                        .font(.system(.footnote, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else if loading || redoing {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Text(display.text == nil
+                     ? "No text has been read for this capture. Tap Redo to flatten and read it."
+                     : "No text could be read on this page.")
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding(.horizontal)
+    }
+
+    private func sharePDF() {
+        guard !makingPDF else { return }
+        makingPDF = true
+        pdfFailed = false
+        SearchablePDF.makeShareFile(captureFolder: captureFolder, picture: FlattenFiles.flattened) { url in
+            makingPDF = false
+            if let url {
+                sharedPDF = SharedPDF(url: url)
+            } else {
+                pdfFailed = true
+            }
+        }
+    }
+
+    /// The numbers in plain words, then warnings in red, then standing limits.
+    @ViewBuilder
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(caption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if redoing {
+                Text(model.flattenStatus ?? "Flattening…")
+                    .font(.callout)
+            } else if let report = display.report {
+                if !report.verdict.isEmpty {
+                    // The quick answer first: move on, look again, or scan again.
+                    Label(report.verdict == "good" ? "Good scan"
+                            : report.verdict == "check" ? "Check: \(report.verdictReason)"
+                            : "Retake: \(report.verdictReason)",
+                          systemImage: report.verdict == "good" ? "checkmark.circle.fill"
+                            : report.verdict == "check" ? "exclamationmark.triangle.fill" : "xmark.octagon.fill")
+                        .font(.headline)
+                        .foregroundStyle(report.verdict == "good" ? Color.green
+                            : report.verdict == "check" ? Color.orange : Color.red)
+                }
+                Text(report.headline)
+                    .font(.callout)
+                ForEach(report.warnings.indices, id: \.self) { index in
+                    Text(report.warnings[index])
+                        .font(.callout)
+                        .foregroundStyle(.red)
+                }
+                ForEach(report.details.indices, id: \.self) { index in
+                    Text(report.details[index])
+                        .font(.caption)
+                }
+                ForEach(report.notes.indices, id: \.self) { index in
+                    Text(report.notes[index])
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else if !loading {
+                Text("No numbers were saved for this capture.")
+                    .font(.callout)
+            }
+            if model.flattenStatusIsError, let status = model.flattenStatus {
+                Text(status)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var caption: String {
+        switch picture {
+        case .flattened: return "Flattened: the photo with the folds found in the depth data unrolled."
+        case .plain: return "Plain: the same photo corrected as one flat plane, as an ordinary scanner would."
+        case .photo: return "Photo: as taken."
+        case .text: return "Text: what the phone read on the flattened picture. The PDF shows the picture and can be searched."
+        }
+    }
+
+    private var missingText: String {
+        switch picture {
+        case .flattened: return "No flattened picture. Tap Redo to try again."
+        case .plain: return "No plain picture."
+        case .photo: return "The photo could not be read."
+        case .text: return ""
+        }
+    }
+
+    private var shownImage: UIImage? {
+        let base: UIImage?
+        switch picture {
+        case .flattened: base = display.flattened
+        case .plain: base = display.plain
+        case .photo: base = display.photo
+        case .text: base = nil
+        }
+        guard let base else { return nil }
+        return FlattenResultView.turned(base, quarterTurns: quarterTurns)
+    }
+
+    /// The image marked to be drawn some quarter turns further clockwise. The
+    /// pixels are not touched.
+    private static func turned(_ image: UIImage, quarterTurns: Int) -> UIImage {
+        guard quarterTurns % 4 != 0, let cgImage = image.cgImage else { return image }
+        // Clockwise order of the orientations that only turn.
+        let order: [UIImage.Orientation] = [.up, .right, .down, .left]
+        let start = order.firstIndex(of: image.imageOrientation) ?? 0
+        let next = order[(start + quarterTurns) % 4]
+        return UIImage(cgImage: cgImage, scale: image.scale, orientation: next)
+    }
+
+    private func reload() {
+        loading = true
+        Flattener.loadDisplay(captureFolder: captureFolder) { loaded in
+            display = loaded
+            loading = false
+        }
+    }
+
+    /// A flattened page is turned for good: its pictures, its text and its
+    /// place in any document. With none, only the view turns.
+    private func turn() {
+        guard display.flattened != nil else {
+            quarterTurns = (quarterTurns + 1) % 4
+            return
+        }
+        turning = true
+        PageTurn.turnByHand(captureFolder: captureFolder, clockwise: true) { _ in
+            turning = false
+        }
+    }
+
+    private func redo() {
+        guard !redoing else { return }
+        model.flatten(captureFolder: captureFolder, copyAfter: false)
+    }
+}
+
+/// A PDF ready for the share sheet.
+struct SharedPDF: Identifiable {
+    let url: URL
+    var id: String { url.path }
+}
+
+/// An image that can be pinched to zoom and dragged about. Double-tap zooms
+/// in, and again back out. The zoom is kept when the image is swapped, so the
+/// same spot can be compared between pictures.
+struct ZoomableImageView: UIViewRepresentable {
+    let image: UIImage
+
+    func makeUIView(context: Context) -> ZoomingImageScrollView {
+        let view = ZoomingImageScrollView(frame: .zero)
+        view.setImage(image)
+        return view
+    }
+
+    func updateUIView(_ uiView: ZoomingImageScrollView, context: Context) {
+        uiView.setImage(image)
+    }
+}
+
+final class ZoomingImageScrollView: UIScrollView, UIScrollViewDelegate {
+    private let imageView = UIImageView()
+    private var laidOutSize = CGSize.zero
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        delegate = self
+        minimumZoomScale = 1
+        maximumZoomScale = 8
+        bouncesZoom = true
+        showsVerticalScrollIndicator = false
+        showsHorizontalScrollIndicator = false
+        contentInsetAdjustmentBehavior = .never
+        backgroundColor = .black
+        imageView.contentMode = .scaleAspectFit
+        addSubview(imageView)
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        addGestureRecognizer(doubleTap)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    func setImage(_ image: UIImage) {
+        if imageView.image !== image {
+            imageView.image = image
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // Fit the image to the view whenever the view's size changes. Zooming
+        // and panning change only the bounds origin, so they are left alone.
+        if bounds.size != laidOutSize {
+            laidOutSize = bounds.size
+            zoomScale = 1
+            imageView.frame = CGRect(origin: .zero, size: bounds.size)
+            contentSize = bounds.size
+            contentOffset = .zero
+        }
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+        imageView
+    }
+
+    @objc private func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
+        if zoomScale > 1.01 {
+            setZoomScale(1, animated: true)
+        } else {
+            let point = recognizer.location(in: imageView)
+            let size = CGSize(width: bounds.width / 3, height: bounds.height / 3)
+            zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2,
+                            width: size.width, height: size.height), animated: true)
+        }
+    }
+}

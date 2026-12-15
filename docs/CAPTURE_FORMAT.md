@@ -1,7 +1,11 @@
-# Capture Format (v1)
+# Capture Format (v2)
 
 The Phase 0 capture app writes this. The analysis tools read it. Change it
 only by changing both, and bump `formatVersion`.
+
+Version 2 adds `depthEncoding`, and the app now stores depth as 16-bit
+integers. Nothing else changed. Readers must still read version 1 captures,
+which have no `depthEncoding` and hold `Float32` depth.
 
 One capture is one folder. One capture is one burst of one page.
 
@@ -16,9 +20,21 @@ One capture is one folder. One capture is one burst of one page.
 
 ## Binary files
 
-- `depth_NNNN.bin` — `Float32`, little-endian, meters, row-major,
-  `depthWidth × depthHeight` values, no header. Distance along the camera's
-  optical axis (z-depth), not ray length. Invalid readings are `0` or `NaN`.
+- `depth_NNNN.bin` — row-major, `depthWidth × depthHeight` values, no header.
+  Distance along the camera's optical axis (z-depth), not ray length. The
+  top-level `depthEncoding` says how each value is stored, the same way for
+  every depth file in the capture:
+  - `"uint16_0.05mm"` — `UInt16`, little-endian, in units of 0.05 mm:
+    `value = round(meters × 20000)`, so `meters = value / 20000`. `0` means
+    no reading. Writers store `0` for any input that is not finite or not
+    above zero, and `65535` (3.27675 m) for anything farther than that.
+    Rounding moves a reading by at most 0.025 mm. This is what the app writes.
+  - `"float32"`, or no `depthEncoding` key (version 1) — `Float32`,
+    little-endian, meters. Invalid readings are `0` or `NaN`.
+
+  Readers hand out meters either way and treat `0`, negative and non-finite
+  values alike, as no reading. A reader that meets a `depthEncoding` it does
+  not know must refuse the capture rather than guess.
 - `conf_NNNN.bin` — `UInt8`, row-major, same size as the depth map.
   ARKit values: 0 low, 1 medium, 2 high.
 
@@ -29,7 +45,8 @@ API delivers them). The app never rotates them.
 
 ```json
 {
-  "formatVersion": 1,
+  "formatVersion": 2,
+  "depthEncoding": "uint16_0.05mm",
   "source": "arkit",
   "label": "trifold",
   "notes": "",
@@ -73,6 +90,8 @@ API delivers them). The app never rotates them.
 ### Rules
 
 - `source` is `"arkit"` or `"avfoundation"`.
+- `depthEncoding` is `"uint16_0.05mm"` or `"float32"`; absent means
+  `"float32"`. See Binary files.
 - **Matrices are row-major.** `intrinsics` is 3×3, read left to right, top to
   bottom. `cameraToWorld` is 4×4 the same way, so the translation is elements
   3, 7 and 11. Apple's `simd` types are column-major: transpose on write.
@@ -108,9 +127,85 @@ API delivers them). The app never rotates them.
 The app also writes these. Readers may use them but must not need them.
 
 - Top level: `settings` (`burstSeconds`, `smoothedDepth`, `photoCount`,
-  `previewWidth`, `videoFormat`) and `warnings` (list of strings).
+  `previewWidth`, `videoFormat`, `stillsMode`) and `warnings` (list of strings).
   `settings.smoothedDepth` true means ARKit's smoothed depth was recorded;
   noise measurements from such a capture are not valid.
+- Top level: `stats`, with `medianCenterDepthMeters` and, for ARKit,
+  `cameraPathMeters` and `burstDurationSeconds`. A path of more than half a
+  meter per second means motion tracking failed, as it does in a moving
+  vehicle.
+- Top level: `paper`, the paper's size as the person capturing said it:
+  "Letter", "A4", "Legal", "Half Letter" or "other". Absent when they left the
+  picker on "auto". It is the answer key for the size the flattener measures.
 - Depth frame: `trackingStateReason`, `exposureDuration`, `depthFiltered`,
   `depthAccuracy`, `depthQuality`.
 - Still: `inverseLensDistortionLookup`, `trackingState`, `exposureDuration`.
+- Still (ARKit): `motion` (`angularDegreesPerSecond`, `translationMMPerSecond`,
+  and `blurPixels`, the estimated smear in the photo's own pixels),
+  `scanSeconds` (time from the scan's start) and `checksMet` (names of the
+  checks met by then). `sharpness`: `method` ("edgeWidth8"),
+  `edgeWidthPixels` (the width of the photo's edges in its own pixels, the
+  worse of `across` and `down`; 1 is crisp, lower is sharper) and `edges`
+  (the edge pixels it rests on). Absent when the photo showed too little
+  print to measure; that is not a verdict of "blurry". `lensPosition` (0
+  near to 1 far, when the photo was asked for) and `iso`, when known.
+  `distanceMeters` (the depth map's median when the photo came) and
+  `pixelsPerMM` (the photo's pixels to the millimeter of paper there: focal
+  length over distance; 11.8 is 300 dpi), in a scan that judged itself.
+- Top level (ARKit): `scan`, how the scan went. `mode` is "auto" or "manual";
+  `endWhenGood` says whether the scan ended itself (then `maxSeconds` and
+  `steadyOnlyStills` are given) or was a fixed burst. `durationSeconds`;
+  `endedBy` ("good", "timeLimit", "user", "fixedBurst", "interrupted");
+  `checks` (for each of `page`, `steady`, `depth`, `secondView`, `light`:
+  `required`, `met`, `firstMetSeconds`); `missing`; `cues` (each line shown,
+  with its time); `bestStillIndex`; `planeResidualMM` and `nonFlat`;
+  `thresholds`. Also, when known: `heldSeconds` (steady time on the page);
+  `outlineSeenShare` (share of the scan's frames in which the page's outline
+  was found) and `pageAreaShare` (the outline's mean share of the view);
+  `autoStarted` (the scan began without a tap); `afterTimeLimit` ("retake" or
+  "keep", the user's choice after a Scan-mode scan that ran out of time).
+  `pageLostSeconds` (time with the page not whole in view), `movingSeconds`
+  (page in view, phone moving too fast) and `pagePhotoSeconds` (when a sharp
+  photo taken with the whole page in view was first in hand; from then on
+  the scan ends as soon as the other checks and the minimum time are met,
+  whatever the hand does).
+  `missing` may hold "hold": every check was met at the end, but no sharp
+  photo was taken while the whole page was in view; or "focus", beside
+  "steady": the phone was still but no photo measured sharp. `sharpnessMethod`; `focusWaitSeconds` (time
+  the ring waited for the lens); `liveEdgeWidthBest` and
+  `liveEdgeWidthMedian` (the video picture's edge width, video pixels);
+  `pagePixelsPerMM` (photo pixels to the millimeter of paper, from focal
+  length and distance) and `pageLongPixels`, `pageShortPixels` (the page
+  outline's sides in photo pixels). `scan.bestStillIndex` is the photo with
+  the narrowest measured edges when two or more were measured, else the one
+  with the least motion. `settings` gains `scanMode`, `scanUntilGood` and
+  `steadyOnlyStills`; when the scan ended itself, `settings.burstSeconds` is
+  the time limit.
+- Top level: `bestStillIndex`, the sharpest photo (`scan.bestStillIndex`),
+  written when the scan ended itself. The app flattens from it; without it, from the
+  first photo.
+- Top level: `document`, written when the capture became a page of a
+  document in Scan mode. `id` is the document's id, `page` the page's place
+  when it was scanned (from 0; later reordering is not written back), and
+  `replaces`, when present, the folder name of the capture this one was
+  rescanned to replace. Ids only: nothing here describes the page.
+  Pages can be inserted before or after others, moved and deleted later,
+  so `page` may be stale; the document's own manifest (its ordered list of
+  pages) says the order.
+
+## Size
+
+The app shares a capture as one zip. Rough sizes for a half-second ARKit
+burst (about 31 depth frames of 256 × 192), measured on one capture:
+
+| Part | On disk | Zipped |
+|---|---|---|
+| Depth, `uint16_0.05mm` | 3.0 MB | 1.6 MB |
+| Depth, `float32` (version 1) | 6.1 MB | 4.6 MB |
+| Confidence | 1.5 MB | under 0.1 MB |
+| Previews | 1.9 MB | 1.9 MB |
+| One full-size still (JPEG quality 0.9; 3.5 MB at 0.8 before) | about 5 MB | about 5 MB |
+
+With one still (the app's default) that is about 7–9 MB zipped. A second
+still, or a longer burst, can take it past 10 MB: depth, confidence and
+previews grow with the burst length.

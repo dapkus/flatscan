@@ -1,6 +1,6 @@
 import Foundation
 
-// Model of one capture folder, matching docs/CAPTURE_FORMAT.md (formatVersion 1).
+// Model of one capture folder, matching docs/CAPTURE_FORMAT.md (formatVersion 1 and 2).
 // Unknown keys are ignored. Fields that the doc allows to be null are optional and are
 // written back as explicit nulls.
 
@@ -96,10 +96,13 @@ public struct DepthFrameRecord: Codable, Equatable {
     }
 
     /// Intrinsics scaled to the depth raster.
-    public var depthIntrinsics: Intrinsics {
+    public var depthIntrinsics: Intrinsics { depthIntrinsics(pixelCenterOffset: 0) }
+    /// See `Intrinsics.scaled` for what the offset means.
+    public func depthIntrinsics(pixelCenterOffset: Double) -> Intrinsics {
         Intrinsics(rowMajor: intrinsics)!.scaled(fromWidth: Double(intrinsicsReferenceWidth),
                                                  height: Double(intrinsicsReferenceHeight),
-                                                 toWidth: Double(depthWidth), height: Double(depthHeight))
+                                                 toWidth: Double(depthWidth), height: Double(depthHeight),
+                                                 pixelCenterOffset: pixelCenterOffset)
     }
     public var pose: Mat4? { cameraToWorld.flatMap { Mat4(rowMajor: $0) } }
 }
@@ -175,16 +178,91 @@ public struct StillRecord: Codable, Equatable {
     }
 
     /// Intrinsics scaled to a raster of the given size (normally the image's own size).
-    public func intrinsics(forWidth w: Int, height h: Int) -> Intrinsics {
+    public func intrinsics(forWidth w: Int, height h: Int, pixelCenterOffset: Double = 0) -> Intrinsics {
         Intrinsics(rowMajor: intrinsics)!.scaled(fromWidth: Double(intrinsicsReferenceWidth),
                                                  height: Double(intrinsicsReferenceHeight),
-                                                 toWidth: Double(w), height: Double(h))
+                                                 toWidth: Double(w), height: Double(h),
+                                                 pixelCenterOffset: pixelCenterOffset)
     }
     public var pose: Mat4? { cameraToWorld.flatMap { Mat4(rowMajor: $0) } }
 }
 
+/// Optional `settings` block. Only `smoothedDepth` changes what the analysis may claim;
+/// the rest is carried for the report. Every field may be absent.
+public struct CaptureSettings: Codable, Equatable {
+    public var burstSeconds: Double?
+    /// True when ARKit's temporally smoothed depth was recorded. Noise measured on such
+    /// a capture is not the sensor's noise.
+    public var smoothedDepth: Bool?
+    public var photoCount: Int?
+    public var previewWidth: Int?
+    public var videoFormat: String?
+    /// How the app took its stills. Carried, not used.
+    public var stillsMode: String?
+
+    public init(burstSeconds: Double? = nil, smoothedDepth: Bool? = nil, photoCount: Int? = nil,
+                previewWidth: Int? = nil, videoFormat: String? = nil, stillsMode: String? = nil) {
+        self.burstSeconds = burstSeconds; self.smoothedDepth = smoothedDepth
+        self.photoCount = photoCount; self.previewWidth = previewWidth; self.videoFormat = videoFormat
+        self.stillsMode = stillsMode
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case burstSeconds, smoothedDepth, photoCount, previewWidth, videoFormat, stillsMode
+    }
+
+    // Extras must never stop a capture from loading: a field of an unexpected type reads as nil.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        burstSeconds = (try? c.decodeIfPresent(Double.self, forKey: .burstSeconds)) ?? nil
+        smoothedDepth = (try? c.decodeIfPresent(Bool.self, forKey: .smoothedDepth)) ?? nil
+        photoCount = (try? c.decodeIfPresent(Int.self, forKey: .photoCount)) ?? nil
+        previewWidth = (try? c.decodeIfPresent(Int.self, forKey: .previewWidth)) ?? nil
+        videoFormat = (try? c.decodeIfPresent(String.self, forKey: .videoFormat)) ?? nil
+        stillsMode = (try? c.decodeIfPresent(String.self, forKey: .stillsMode)) ?? nil
+    }
+}
+
+/// Optional `stats` block: the app's own quick figures for the burst. Carried, not used;
+/// the analysis measures the same things itself. Every field may be absent.
+public struct CaptureStats: Codable, Equatable {
+    public var medianCenterDepthMeters: Double?
+    public var cameraPathMeters: Double?
+    public var burstDurationSeconds: Double?
+
+    public init(medianCenterDepthMeters: Double? = nil, cameraPathMeters: Double? = nil,
+                burstDurationSeconds: Double? = nil) {
+        self.medianCenterDepthMeters = medianCenterDepthMeters
+        self.cameraPathMeters = cameraPathMeters; self.burstDurationSeconds = burstDurationSeconds
+    }
+
+    enum CodingKeys: String, CodingKey { case medianCenterDepthMeters, cameraPathMeters, burstDurationSeconds }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        medianCenterDepthMeters = (try? c.decodeIfPresent(Double.self, forKey: .medianCenterDepthMeters)) ?? nil
+        cameraPathMeters = (try? c.decodeIfPresent(Double.self, forKey: .cameraPathMeters)) ?? nil
+        burstDurationSeconds = (try? c.decodeIfPresent(Double.self, forKey: .burstDurationSeconds)) ?? nil
+    }
+}
+
+/// How the `depth_NNNN.bin` files of a capture are stored. Readers always hand out metres.
+public enum DepthEncoding: String, Codable, Equatable, CaseIterable {
+    /// `Float32` little-endian, metres. Format v1, and the meaning of an absent key.
+    case float32
+    /// `UInt16` little-endian, units of 0.05 mm (`round(metres × 20000)`). 0 means no
+    /// reading; 65535 (about 3.28 m) is the ceiling. Format v2.
+    case uint16TwentiethMillimeter = "uint16_0.05mm"
+
+    public var bytesPerValue: Int { self == .float32 ? 4 : 2 }
+    /// Stored units per metre for the integer encoding.
+    public static let unitsPerMeter: Float = 20000
+}
+
 public struct CaptureManifest: Codable, Equatable {
     public var formatVersion: Int
+    /// Encoding of every depth file in the capture. `.float32` when the key is absent.
+    public var depthEncoding: DepthEncoding
     public var source: String
     public var label: String
     public var notes: String
@@ -193,10 +271,21 @@ public struct CaptureManifest: Codable, Equatable {
     public var systemVersion: String
     public var depthFrames: [DepthFrameRecord]
     public var stills: [StillRecord]
+    /// Optional extras (see the doc). Nil / empty when the capture does not have them.
+    public var settings: CaptureSettings?
+    public var warnings: [String]
+    public var stats: CaptureStats?
+    /// What the person capturing said the paper is ("Letter", "A4", …, "other"). The
+    /// truth to check the measured size against. Nil when they did not say.
+    public var paper: String? = nil
 
     public init(formatVersion: Int = 1, source: String, label: String, notes: String = "",
                 createdAt: String, deviceModel: String, systemVersion: String,
-                depthFrames: [DepthFrameRecord], stills: [StillRecord]) {
+                depthFrames: [DepthFrameRecord], stills: [StillRecord],
+                settings: CaptureSettings? = nil, warnings: [String] = [], stats: CaptureStats? = nil,
+                depthEncoding: DepthEncoding = .float32) {
+        self.depthEncoding = depthEncoding
+        self.settings = settings; self.warnings = warnings; self.stats = stats
         self.formatVersion = formatVersion; self.source = source; self.label = label
         self.notes = notes; self.createdAt = createdAt; self.deviceModel = deviceModel
         self.systemVersion = systemVersion; self.depthFrames = depthFrames; self.stills = stills
@@ -204,6 +293,7 @@ public struct CaptureManifest: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case formatVersion, source, label, notes, createdAt, deviceModel, systemVersion, depthFrames, stills
+        case settings, warnings, stats, depthEncoding, paper
     }
 
     public init(from decoder: Decoder) throws {
@@ -218,6 +308,39 @@ public struct CaptureManifest: Codable, Equatable {
         systemVersion = try c.decodeIfPresent(String.self, forKey: .systemVersion) ?? ""
         depthFrames = try c.decode([DepthFrameRecord].self, forKey: .depthFrames)
         stills = try c.decodeIfPresent([StillRecord].self, forKey: .stills) ?? []
+        settings = (try? c.decodeIfPresent(CaptureSettings.self, forKey: .settings)) ?? nil
+        warnings = ((try? c.decodeIfPresent([String].self, forKey: .warnings)) ?? nil) ?? []
+        stats = (try? c.decodeIfPresent(CaptureStats.self, forKey: .stats)) ?? nil
+        paper = (try? c.decodeIfPresent(String.self, forKey: .paper)) ?? nil
+        // Not an extra: a wrong guess here would misread every depth file, so a name
+        // this reader does not know is an error.
+        if let name = try c.decodeIfPresent(String.self, forKey: .depthEncoding) {
+            guard let known = DepthEncoding(rawValue: name) else {
+                throw CaptureError.badManifest("unknown depthEncoding \"\(name)\"")
+            }
+            depthEncoding = known
+        } else {
+            depthEncoding = .float32
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(formatVersion, forKey: .formatVersion)
+        try c.encode(source, forKey: .source)
+        // Left out for Float32 so that a v1 manifest is written back unchanged.
+        if depthEncoding != .float32 { try c.encode(depthEncoding.rawValue, forKey: .depthEncoding) }
+        try c.encode(label, forKey: .label)
+        try c.encode(notes, forKey: .notes)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encode(deviceModel, forKey: .deviceModel)
+        try c.encode(systemVersion, forKey: .systemVersion)
+        try c.encode(depthFrames, forKey: .depthFrames)
+        try c.encode(stills, forKey: .stills)
+        try c.encodeIfPresent(settings, forKey: .settings)
+        if !warnings.isEmpty { try c.encode(warnings, forKey: .warnings) }
+        try c.encodeIfPresent(stats, forKey: .stats)
+        try c.encodeIfPresent(paper, forKey: .paper)
     }
 
     public static func decode(from data: Data) throws -> CaptureManifest {
@@ -249,7 +372,8 @@ public struct Capture {
 
     public func depthMap(_ frame: DepthFrameRecord) throws -> [Float] {
         try readDepthFile(folder.appendingPathComponent(frame.depthFile),
-                          width: frame.depthWidth, height: frame.depthHeight)
+                          width: frame.depthWidth, height: frame.depthHeight,
+                          encoding: manifest.depthEncoding)
     }
 
     /// Nil when the frame has no confidence file or it cannot be read.
@@ -261,35 +385,66 @@ public struct Capture {
     }
 }
 
-/// Reads `width × height` little-endian Float32 values, row-major, no header.
-public func readDepthFile(_ url: URL, width: Int, height: Int) throws -> [Float] {
+/// Reads `width × height` depth values, row-major, no header, and returns metres.
+/// `.float32` values come back bit for bit. `.uint16TwentiethMillimeter` values are
+/// scaled to metres, and the stored 0 ("no reading") comes back as 0, which
+/// `isValidDepth` rejects just as it does in a Float32 file.
+public func readDepthFile(_ url: URL, width: Int, height: Int,
+                          encoding: DepthEncoding = .float32) throws -> [Float] {
     guard let data = try? Data(contentsOf: url) else {
         throw CaptureError.badBinary("cannot read \(url.path)")
     }
     let n = width * height
-    guard data.count == n * 4 else {
-        throw CaptureError.badBinary("\(url.lastPathComponent): expected \(n * 4) bytes for \(width)x\(height), found \(data.count)")
+    let size = encoding.bytesPerValue
+    guard data.count == n * size else {
+        throw CaptureError.badBinary("\(url.lastPathComponent): expected \(n * size) bytes for \(width)x\(height) \(encoding.rawValue), found \(data.count)")
     }
     var out = [Float](repeating: 0, count: n)
     data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-        for i in 0..<n {
-            let b0 = UInt32(raw[i * 4]), b1 = UInt32(raw[i * 4 + 1])
-            let b2 = UInt32(raw[i * 4 + 2]), b3 = UInt32(raw[i * 4 + 3])
-            out[i] = Float(bitPattern: b0 | (b1 << 8) | (b2 << 16) | (b3 << 24))
+        switch encoding {
+        case .float32:
+            for i in 0..<n {
+                let b0 = UInt32(raw[i * 4]), b1 = UInt32(raw[i * 4 + 1])
+                let b2 = UInt32(raw[i * 4 + 2]), b3 = UInt32(raw[i * 4 + 3])
+                out[i] = Float(bitPattern: b0 | (b1 << 8) | (b2 << 16) | (b3 << 24))
+            }
+        case .uint16TwentiethMillimeter:
+            for i in 0..<n {
+                let units = UInt16(raw[i * 2]) | (UInt16(raw[i * 2 + 1]) << 8)
+                out[i] = Float(units) / DepthEncoding.unitsPerMeter
+            }
         }
     }
     return out
 }
 
-public func writeDepthFile(_ depth: [Float], to url: URL) throws {
-    var data = Data(count: depth.count * 4)
+/// The stored value for one depth in metres: `round(metres × 20000)`, held to 65535.
+/// A reading that is not finite or not above zero is stored as 0, "no reading".
+public func depthUnits(fromMeters d: Float) -> UInt16 {
+    guard d.isFinite, d > 0 else { return 0 }
+    let scaled = (d * DepthEncoding.unitsPerMeter).rounded()
+    return scaled >= 65535 ? 65535 : UInt16(scaled)
+}
+
+public func writeDepthFile(_ depth: [Float], to url: URL,
+                           encoding: DepthEncoding = .float32) throws {
+    var data = Data(count: depth.count * encoding.bytesPerValue)
     data.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) in
-        for i in 0..<depth.count {
-            let bits = depth[i].bitPattern
-            raw[i * 4] = UInt8(bits & 0xFF)
-            raw[i * 4 + 1] = UInt8((bits >> 8) & 0xFF)
-            raw[i * 4 + 2] = UInt8((bits >> 16) & 0xFF)
-            raw[i * 4 + 3] = UInt8((bits >> 24) & 0xFF)
+        switch encoding {
+        case .float32:
+            for i in 0..<depth.count {
+                let bits = depth[i].bitPattern
+                raw[i * 4] = UInt8(bits & 0xFF)
+                raw[i * 4 + 1] = UInt8((bits >> 8) & 0xFF)
+                raw[i * 4 + 2] = UInt8((bits >> 16) & 0xFF)
+                raw[i * 4 + 3] = UInt8((bits >> 24) & 0xFF)
+            }
+        case .uint16TwentiethMillimeter:
+            for i in 0..<depth.count {
+                let units = depthUnits(fromMeters: depth[i])
+                raw[i * 2] = UInt8(units & 0xFF)
+                raw[i * 2 + 1] = UInt8(units >> 8)
+            }
         }
     }
     try data.write(to: url)
