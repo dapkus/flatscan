@@ -62,6 +62,10 @@ MAIL = {
     "receipts": "083208 084030",
     "handwriting": "121717 121740",
 }
+# Real mail kept out of dev, for a final check only. Same form as MAIL.
+MAIL_HELDOUT = {
+    "mail-flat": "094807 094826",
+}
 GROUPS = [w[0] for w in V2_WINDOWS] + list(MAIL)
 QUICK = "141413 142125 142630 143058 143550 144735 144808 083115 083612 084054".split()
 
@@ -111,13 +115,14 @@ def manifest(captures):
             cases[m.group(1)] = {"sheet": sheet, "group": group,
                                  "heldout": "yes" in cells[cols.index("Held out")].lower()}
     names = sorted(os.listdir(os.path.join(captures, "cases")))
-    for group, tails in MAIL.items():
-        for tail in tails.split():
-            hit = [n for n in names if n.endswith("-" + tail)]
-            if len(hit) == 1:
-                cases[hit[0]] = {"sheet": "mail", "group": group, "heldout": False}
-            else:
-                print(f"warning: {len(hit)} cases end in {tail}; skipped", file=sys.stderr)
+    for heldout, table in ((False, MAIL), (True, MAIL_HELDOUT)):
+        for group, tails in table.items():
+            for tail in tails.split():
+                hit = [n for n in names if n.endswith("-" + tail)]
+                if len(hit) == 1:
+                    cases[hit[0]] = {"sheet": "mail", "group": group, "heldout": heldout}
+                else:
+                    print(f"warning: {len(hit)} cases end in {tail}; skipped", file=sys.stderr)
     return cases
 
 
