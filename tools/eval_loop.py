@@ -64,7 +64,7 @@ V2_WINDOWS = [("flat", "141400", "141700"), ("across", "142100", "142800"),
 # on-object: paper on a 3D object (a sign taped over a cone), seen in the wild.
 # booklet: a mover's booklet opened, centre fold (colour); 100429 and 100448 are opened right out.
 # small: small cards and notes; a banknote three ways and a round, rigid coaster (its outline need not be a rectangle).
-# book: open books, one spread per scan: two bound cookbooks (pages curving down into the spine; text spreads, a chapter opener, photo plates) and a spiral-bound one that lies flat (dense recipes, a cover).
+# book: open books, one spread per scan: two bound cookbooks (pages curving down into the spine; text spreads, a chapter opener, photo plates), a spiral-bound one that lies flat (dense recipes, a cover), and a paperback with charts and a drawing, lying on a closed hardback.
 MAIL = {
     "mail-flat": "083115 083127 083143 083404 154558 154622 094301 201103 201151 201227 201356 201413 154406 154514 094807 094826",
     "mail-curled": "083612 083624 083754 083800 083806",
@@ -74,13 +74,13 @@ MAIL = {
     "on-object": "095100",
     "booklet": "100213 100250 100304 100333 100429",
     "small": "100824 100942 100957",
-    "book": "114130 114157 114248 114405 114430 114521 120328 120419 121952 122100 122121",
+    "book": "114130 114157 114248 114405 114430 114521 120328 120419 121952 122100 122121 20261215-154222 20261215-154432",
 }
 # Real mail kept out of dev, for a final check only. Same form as MAIL.
 MAIL_HELDOUT = {
     "booklet": "100254 100338 100340 100448",
     "small": "100900 101123",
-    "book": "114147 114211 114353 114413 114511 114626 120403 120506 122050 122108",
+    "book": "114147 114211 114353 114413 114511 114626 120403 120506 122050 122108 20261215-154156 20261215-154423 20261215-154449",
 }
 GROUPS = [w[0] for w in V2_WINDOWS] + list(MAIL)
 QUICK = "141413 142125 142630 143058 143550 144735 144808 083115 083612 084054".split()
