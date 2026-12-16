@@ -406,12 +406,50 @@ public func flattenCapture(folder: URL, still: RGB8Image, stillIndex: Int = 0,
 }
 
 /// The same on frames supplied by closures (in-memory synthetic data).
+///
+/// One pass, and a second only when the outline found did not hold once the page was
+/// unfolded: then the whole depth region is used instead, with the page search off.
 public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, stillIndex: Int = 0,
                            options: FlattenOptions = FlattenOptions(),
                            extraStills: [ExtraStill] = [],
                            progress: ((String) -> Void)? = nil, startedAt: Double? = nil,
                            depth: (DepthFrameRecord) throws -> [Float],
                            confidence: (DepthFrameRecord) -> [UInt8]? = { _ in nil }) throws -> FlattenResult {
+    switch try flattenOnce(manifest: manifest, still: image, stillIndex: stillIndex, options: options,
+                           extraStills: extraStills, progress: progress, startedAt: startedAt,
+                           depth: depth, confidence: confidence) {
+    case .done(let result):
+        return result
+    case .outlineDidNotHold(let restart, let edgeDebug, let edgeLog, let conf, let spent):
+        // Not sure enough to crop to it. Start again on the whole depth region.
+        guard case .done(var result) = try flattenOnce(manifest: manifest, still: image, stillIndex: stillIndex,
+                                                        options: restart, extraStills: extraStills, progress: progress,
+                                                        startedAt: nil, depth: depth, confidence: confidence) else {
+            preconditionFailure("a pass with the page search off cannot ask for another")
+        }
+        result.edgeDebug = edgeDebug
+        result.edgeLog = edgeLog + [String(format: "the outline did not hold up once the page was unfolded (confidence %.2f); not used", conf)]
+        result.summary.timings.region = ((result.summary.timings.region + spent) * 1000).rounded() / 1000
+        result.summary.timings.total = ((result.summary.timings.total + spent) * 1000).rounded() / 1000
+        result.summary.timings.edges = (spent * 1000).rounded() / 1000
+        return result
+    }
+}
+
+/// What one pass of `flattenCapture` came to.
+private enum FlattenPass {
+    case done(FlattenResult)
+    /// The outline found was not trusted once the page was unfolded. `restart` is the
+    /// options as this pass left them, with the page search off; the rest is what the
+    /// second pass's result is patched with. `spent` is the seconds this pass took.
+    case outlineDidNotHold(restart: FlattenOptions, edgeDebug: RGB8Image?, edgeLog: [String], confidence: Double, spent: Double)
+}
+
+private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stillIndex: Int,
+                         options: FlattenOptions, extraStills: [ExtraStill],
+                         progress: ((String) -> Void)?, startedAt: Double?,
+                         depth: (DepthFrameRecord) throws -> [Float],
+                         confidence: (DepthFrameRecord) -> [UInt8]?) throws -> FlattenPass {
     func now() -> Double { ProcessInfo.processInfo.systemUptime }
     let start = startedAt ?? now()
     var runLog = RunLog(startedAt: start, progress: progress)
@@ -1009,20 +1047,13 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         edgeTime += now() - t2
         pageConfidence = (conf * 100).rounded() / 100
         if conf < options.edges.minConfidence {
-            // Not sure enough to crop to it. Start again on the whole depth region.
+            // Not sure enough to crop to it: the driver starts again on the whole depth region.
             let spent = now() - start
             var again = options
             again.parallax.enabled = parallaxOn
             again.mesh.crease.enabled = creaseOn
             again.edgeSearchFailed = true
-            var result = try flattenCapture(manifest: manifest, still: image, stillIndex: stillIndex, options: again,
-                                            extraStills: extraStills, progress: progress, startedAt: nil, depth: depth, confidence: confidence)
-            result.edgeDebug = edgeDebug
-            result.edgeLog = runLog.edgeLog + [String(format: "the outline did not hold up once the page was unfolded (confidence %.2f); not used", conf)]
-            result.summary.timings.region = ((result.summary.timings.region + spent) * 1000).rounded() / 1000
-            result.summary.timings.total = ((result.summary.timings.total + spent) * 1000).rounded() / 1000
-            result.summary.timings.edges = (spent * 1000).rounded() / 1000
-            return result
+            return .outlineDidNotHold(restart: again, edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, confidence: conf, spent: spent)
         }
     }
     let plane = options.makePlain
@@ -1359,9 +1390,9 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                          background: options.background, ink: polishInk, options: options.wrinkles)
         if summary.pageFound == false { summary.wrinkles?.likely = false }
     }
-    return FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,
-                         summary: summary, model: model, plainModel: plainModel, worldToCamera: w2c,
-                         edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, mesh: sheet?.mesh, relief: reliefField)
+    return .done(FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,
+                               summary: summary, model: model, plainModel: plainModel, worldToCamera: w2c,
+                               edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, mesh: sheet?.mesh, relief: reliefField))
 }
 
 /// True when a good part of the frame's border belongs to the region: the surface found
