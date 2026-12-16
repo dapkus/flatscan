@@ -255,9 +255,16 @@ request.
 - Dead crease code and cross folds deleted (65).
 - The app no longer asks what the page is; labels are read from the photos
   on the Mac (71, version 0.4).
+- Page edges on real scans: a booklet's coloured band, a note on an envelope,
+  a card on a glossy table and open books are found whole; a sign over a
+  cone and a round coaster are not (version 0.7). The rules and their
+  switches are in HISTORY, 15 December.
 
 ## Running now
 
+- **Ends and folds together**, as one option, off by default (branch
+  `claude/ends-and-folds`). This is also the work of giving fold height one
+  owner.
 - **Page edges on real scans** (branch `claude/page-edges-real`): the seven
   failures listed below.
 - **Scan replay** (branch `claude/scan-replay`): the scan-judging logic moves
@@ -268,18 +275,21 @@ request.
 
 ## Next, in order
 
-1. **Page edges.** Now the top quality problem. Seven real failures from one
-   morning (15 December):
-   - the outline takes in a dark table (094807);
-   - a dark spine read as the page's edge, half the page lost (100304,
-     094826);
-   - paper on a 3D object, no page found (095100, a sign on a cone; the bend
-     itself was handled well);
-   - a folded banknote, no page found (100824);
-   - a note on an envelope: the envelope taken, not the note (100942);
-   - a round coaster, no page found (100957).
-
-   Waits for speed round 3, which works in the same code.
+1. **Page edges, what is left.** Five of the morning's seven failures and the
+   three book failures are fixed (HISTORY, 15 December). Left:
+   - paper on a 3D object (095100, a sign over a cone) and a round coaster
+     (100957): no page found. No four straight lines bound them. They need an
+     outline that is not four lines: the region that stands clear of what is
+     behind it in depth or colour, traced as it runs;
+   - a note folded to a tent (100824): one face is found with a ragged piece
+     of the other. Needs an outline that follows a sheet over a sharp ridge;
+   - the note on an envelope (100942) is found, but the net's "move the side
+     out to the paper's edge" step then takes in 10 mm of the envelope, lit
+     pale, along one side: that step reads "paper" by colour alone;
+   - an open book's outline takes in the cover boards and jacket flaps (430 to
+     475 mm wide for a 380 mm page block). "Stop at the page block" conflicts
+     with "carry on across a band of colour" unless the step in height at the
+     block's edge decides it; not tried.
 2. **Small items.** To fill the view they pull the phone inside 25 cm, where
    LiDAR is unreliable (100957 stayed at 23 cm the whole scan). They likely
    need a path led by the photo. Ties to 1. This takes in the old task of
@@ -440,8 +450,8 @@ measured.
    page right, placement 0.90 to 0.87). Depth's own scale is studied apart.
    The test prints came out at 0.954 scale; a ruler check of the dot target is
    still owed.
-5. **Edges.** Two problems. Finding the edge: the outline fails on dark
-   tables, dark spines, small and round things, and paper on paper (Next, 1).
+5. **Edges.** Two problems. Finding the edge: the outline still fails on
+   round things, paper over a 3D object and a tented note (Next, 1).
    Straightening it: since PR 54 a doubtful station no longer freezes a side,
    but crumpled and curled sides stay irregular, and a few pages keep one
    side wavier than 7 mm where the outline is unsure. The straight-piece trim

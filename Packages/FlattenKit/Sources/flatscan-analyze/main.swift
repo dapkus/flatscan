@@ -530,6 +530,23 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 }
             }
         }
+        // For experiments: --page-opt carry=0,directions=0,smallside=70,overhangrim=0,inner=0,middle=0,patch=0
+        if let list = flags["--page-opt"] {
+            for item in list.split(separator: ",") {
+                let kv = item.split(separator: "=")
+                guard kv.count == 2, let v = Double(kv[1]) else { fail("--page-opt: cannot read '\(item)'") }
+                switch String(kv[0]) {
+                case "carry": fo.edges.carriesOnPastABand = v != 0
+                case "directions": fo.edges.triesOtherDirections = v != 0
+                case "smallside": fo.edges.smallSide = v / 1000
+                case "inner": fo.edges.sheetOnALargerThing = v != 0
+                case "middle": fo.edges.boundDownTheMiddle = v != 0
+                case "patch": fo.edges.stepsInOnePatch = v != 0
+                case "overhangrim": fo.trim.overhangEndsAtADarkerStep = v != 0
+                default: fail("--page-opt: no option '\(kv[0])'")
+                }
+            }
+        }
         fo.wantEdgeDebug = flags["--edge-debug"] != nil
         let r = try flattenCapture(folder: folder, still: image!, stillIndex: index, options: fo,
                                    extraStills: extraStills, progress: { print("  ... \($0)") })
