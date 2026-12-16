@@ -507,6 +507,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "sidefineinset": fo.mesh.sideFineInset = v / 1000
                 case "sidefinefit": fo.mesh.sideFineFit = v / 1000
                 case "sidefinestrips": fo.mesh.sideFineStrips = v != 0
+                case "sidefineagree": fo.mesh.sideFineAgree = v
                 case "sidemin": fo.mesh.sideReliefMinHeight = v / 1000; fo.mesh.sideReliefMoreHeight = v / 2000
                 case "sideslant": fo.mesh.sideSlantMost = v
                 case "sideslantcost": fo.mesh.sideSlantCost = v

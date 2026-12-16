@@ -1739,3 +1739,92 @@ a phone.
   separate matter, not touched here. Vision's RecognizeDocumentsRequest (iOS 26: paragraphs,
   lists, tables) was not used: the app targets iOS 17 and it cannot be tried
   here.
+
+## 2026-12-16: fold length from the paper's sides (`--fold-length`, built, off, stopped early)
+
+An option, off by default, that reads the height of folds from the paper's
+two opposite sides in the photo. Dev set only; the held-out set was not run.
+True shape of sheet A was used for measuring only, in Python outside the kit.
+The work was stopped early for budget, so the last change is not measured.
+
+**The diagnosis changed.** The "6 mm arch behind the first fold" in the entry
+above was not there. The true shape (each printed corner on its sight line,
+neighbours their distance apart) has two answers on a sheet with two folds,
+one the mirror of the other across a fold; the one started from a plane fits
+the corners to 0.121 mm, the one started from the net to 0.065 mm, and they
+differ by up to 8.2 mm. With the better one, 143444, 143718 and 143837 agree:
+both folds are valleys. The first is 4 to 5 mm deeper than the net. The
+second, 5 to 6 mm deep and 25 mm to either side, is not seen by depth at all.
+The length lost is about 3 mm at the first and 1.5 to 2 mm at the second.
+
+**The cue is the paper's side edges.** Found to a fraction of a pixel, the
+edge lies within 0.2 mm of the true shape carried to the edge, and the height
+read from its bend agrees with the truth within 1 mm on every side tried.
+Side relief already used the sides, but lost most of it: the edge traced by
+colour to 1 mm (3 mm of height), 8 mm of smoothing, and a reading against the
+net's own rim, which is wrong by up to 7 mm in its last 20 mm.
+
+**What was built** (`SideProfile.swift`, `SheetMeshOptions.foldLength`, CLI
+`--fold-length` = `--ends-and-folds` + `sidefine=1`):
+
+- each station of the sides found again in the photo, by the step of
+  brightness, to a tenth of a millimetre (`refineSideTraces`);
+- the sides read against the net carried straight on to them from 24 to 64 mm
+  inside (`ruledNet`), along the fold's lean, with 3 mm of smoothing;
+- the raised net moved along the sight line, not the net's normal (on a panel
+  tilted 27 degrees the normal puts the valley 2.5 mm too early), and the
+  depth points moved with it instead of being silenced.
+
+**Measured** (82 dev cases against main at 47b456f, at commit 518bd5d, "the
+coarse reading only where the fine one never spoke"): 16 better, 23 worse,
+43 unchanged.
+
+| group | sim, mm | hom | p95 | cer % | key % |
+|---|---|---|---|---|---|
+| flat (4) | 0.38 to 0.37 | 0.30 to 0.31 | 0.64 to 0.58 | 0.5 to 0.7 | 89 to 91 |
+| across (7) | 1.16 to 0.82 | 0.80 to 0.68 | 2.21 to 2.00 | 1.0 to 3.2 | 81 to 82 |
+| lengthwise (2) | | | | 2.5 to 2.7 | 52 to 51 |
+| thirds (6) | 1.15 to 0.94 | 0.81 to 0.68 | 2.42 to 2.29 | | |
+| crumpled (6) | +0.15 worse (1.27 over three sheets) | +0.07 | +0.34 | 28.7 to 31.2 | 26 to 23 |
+| folded (1) | 1.57 to 1.42 | 0.96 to 0.90 | 2.45 to 2.38 | | |
+| thirds-sweep (4, sheet B) | | | | 1.1 to 1.4 | 79 to 76 |
+| crumpled-sweep (4) | 1.53 to 1.64 | 1.18 to 1.36 | 3.05 to 3.21 | | |
+| mail-flat (16) | | | | 4.6 to 4.8 | 74 to 77 |
+| mail-curled (5) | | | | 19.3 to 19.5 | 53 to 47 |
+| mail-zigzag (3) | | | | 8.0 to 8.1 | 61 to 58 |
+| receipts (2) | | | | 28.3 to 23.7 | 40 to 36 |
+| handwriting, on-object, booklet, small, book | | | | unchanged | |
+
+Thirds on sheet A, main to `--ends-and-folds` to `--fold-length`: 143444 1.18,
+0.90, 0.62; 143718 0.80, 1.19, 0.53; 143806 0.94, 0.86, 0.81; 143837 0.86,
+1.00, 0.81. Across 142125 1.26 to 0.62, 142738 1.72 to 0.97. The largest step
+across a fold fell on three of the four (thirds mean 1.82 to 1.25 mm).
+
+**What got worse.** Crumpled sheets: 144857 1.36 to 1.59, 144834 0.98 to 1.12,
+144735 1.03 to 1.10, 144909 no longer scored; sweep 232750 2.01 to 2.27,
+233220 1.27 to 1.50. Sheet C thirds 143550 1.30 to 1.44, across 142401 0.98
+to 1.04. Sheet B across 142518 reads 1.1 to 6.1% misread. Mail moved both
+ways: 201103 +5.0 points, 201151 +3.0, 083624 +5.0, 154514 +1.4; 201356
+-1.8, 083143 -1.6, 083404 -1.3, receipt 084030 -11.5. How much of the mail
+change is the lifted ends (as in the entry above) and how much the sides was
+not separated. Crumpled is worse as a group, so this is not a default.
+
+**Not measured.** On the sheets made worse the fine sides went together 0.60
+to 0.79; on the folded ones 0.83 to 0.97. The last commit asks for 0.8
+(`sideFineAgree`) and, where a pair of sides is not believed finely, reads
+that pair exactly as `--ends-and-folds` does. It builds; its tests and the
+dev set were not run on it. A first try of the 0.8 gate alone gave 142401
+0.96, 232750 2.14, 233220 1.33, but 144857 2.21 and 143550 1.44, which the
+last commit is meant to mend. The default's pictures were checked byte for
+byte against main on 13 of 82 cases only (all the same), at the measured commit.
+
+**Dropped.** Known paper length as the source (with the ends right the page
+is Letter-shaped to 0.04% while the folds are still short: the error is where
+the length sits, not how much); parallax (these photos are 1 to 10 mm
+apart); printed lines (two traced on sheet A); minmod and clipping between
+the two sides' readings.
+
+**Next.** Run the tests and the dev set on the last commit; separate the
+ends from the sides on mail; the second valley of a thirds sheet still comes
+out about 1 mm shallow.
+

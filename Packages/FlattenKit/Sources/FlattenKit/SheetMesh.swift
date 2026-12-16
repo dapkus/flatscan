@@ -293,6 +293,11 @@ public struct SheetMeshOptions {
     public var sideFineInset = 0.024
     public var sideFineFit = 0.04
     public var sideFineStrips = true
+    /// Sides found finely must rise and fall together this well to be believed: a fold
+    /// shows alike at both, to the tenth of a millimetre; the sides of crumpled paper
+    /// go together less (0.60 to 0.79 on the dev sheets that were made worse; 0.83 to
+    /// 0.97 on the folded ones).
+    public var sideFineAgree = 0.8
     public var sideFineMoveData = true
     /// All that print and sides together may raise the net at one place, meters: depth
     /// does not miss more than this, and a larger figure is the print itself being odd.
@@ -1416,7 +1421,7 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
         print(String(format: "sides: the two go together %.2f (lean %+.0f to %+.0f stations); they range over %.1f and %.1f mm (least that counts %.1f)",
                      agree, leanA, leanB, range(p.e) * 1000, range(q.e) * 1000, minHeight * 1000))
     }
-    guard agree >= o.sideReliefAgree else { return nil }
+    guard agree >= (fine ? max(o.sideReliefAgree, o.sideFineAgree) : o.sideReliefAgree) else { return nil }
     guard min(range(p.e), range(q.e)) >= minHeight else { return nil }
     var e1 = [Double](repeating: 0, count: n), e2 = e1
     var top = 0.0, topAt = 0
@@ -2328,7 +2333,8 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             if most > 0 { log.append(String(format: "creases: within the cusps' reach the photos' sheet of corrections is taken back out of %d depth points (%.1f mm at most): the fold's relief there is the cusp's alone", n, most * 1000)) }
         }
         var passes = max(1, o.traces), pass = -1
-        var fineSpoke = false
+        // The pairs of opposite sides (by `alongS`) believed read finely at some look of this fit.
+        var fineHeld: Set<Bool> = []
         while pass + 1 < passes {
             pass += 1
             let tTrace = ProcessInfo.processInfo.systemUptime
@@ -2360,8 +2366,17 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                         // fold's own lines, and the sides are found on that.
                         var quiet = o
                         quiet.verbose = false
-                        if let lean = sideRelief(mesh: read, guides: sideGuides(mesh: read, traces: pair, eye: eye), alongS: along,
-                                                 minHeight: sideRidge == nil ? o.sideReliefMinHeight : o.sideReliefMoreHeight, options: quiet)?.lean {
+                        let said = sideRelief(mesh: read, guides: sideGuides(mesh: read, traces: pair, eye: eye), alongS: along,
+                                              minHeight: sideRidge == nil ? o.sideReliefMinHeight : o.sideReliefMoreHeight, options: quiet)
+                        if said?.fine == true { fineHeld.insert(along) }
+                        // Sides that say nothing finely (they do not go together well
+                        // enough, or name too little) are left as colour found them, and
+                        // read as without this option.
+                        guard fineHeld.contains(along) else {
+                            fine += coarse.filter { $0.side.alongT != along }
+                            continue
+                        }
+                        if let lean = said?.lean {
                             read = ruledNet(mesh, bounds: page.bounds, alongS: along, lean: lean, options: o)
                             pair = traced(on: read)
                         }
@@ -2511,25 +2526,15 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             var sideLifts: [(lift: [Double], relief: PrintRelief, fine: Bool, lean: SideLean?)] = []
             if o.sideRelief, !sides.isEmpty, !cusped {
                 for along in [true, false] where !(along && (creaseLifted || (creaseSpoke && !o.crease.thenSides))) {
+                    // Where one pair of sides is read finely, the other pair is not asked coarsely.
+                    if ruled[along] == nil, !fineHeld.isEmpty { continue }
                     if var found = sideRelief(mesh: ruled[along] ?? mesh, guides: guides, alongS: along,
                                               minHeight: sideRidge == nil ? o.sideReliefMinHeight : o.sideReliefMoreHeight, options: o) {
                         if found.fine, o.sideFineStrips, let read = ruled[along] {
                             let strips = stripLift(mesh: mesh, ruled: read, bounds: page.bounds, alongS: along)
                             for q in found.lift.indices { found.lift[q] += strips[q] }
                         }
-                        if found.fine { fineSpoke = true }
                         sideLifts.append(found)
-                    }
-                }
-                // Sides that say nothing read finely, at any look of this fit, are asked
-                // as they were found by colour (two sides that do not go together finely
-                // may do so smoothed).
-                if !ruled.isEmpty, !fineSpoke, o.sideReliefWhole {
-                    for along in [true, false] where !(along && (creaseLifted || (creaseSpoke && !o.crease.thenSides))) {
-                        if let found = sideRelief(mesh: mesh, guides: sideGuides(mesh: mesh, traces: coarse.filter { $0.side.alongT != along }, eye: eye),
-                                                  alongS: along, minHeight: sideRidge == nil ? o.sideReliefMinHeight : o.sideReliefMoreHeight, options: o) {
-                            sideLifts.append(found)
-                        }
                     }
                 }
             }
