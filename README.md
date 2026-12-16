@@ -17,12 +17,14 @@ installed through TestFlight. It is not on the App Store.
 ## Where it stands
 
 The app in this repository is still named `FlatScanCapture`. It began as a
-test harness for recording captures and has grown into the scanner. By the
-plan's checklist the project is still in Phase 0: the go or no-go decision on
-the method has not been made. Much of Phases 1 and 2 is built around it. Folded
-mail is close; crumpled paper is not solved. [docs/PLAN.md](docs/PLAN.md) says
-what is on, what is off, what is open and what comes next, as of 15 December
-2026. The app is at version 0.4.
+test harness for recording captures and has grown into the scanner.
+
+**Phase 0 is complete: the decision is to go ahead** (15 December 2026). LiDAR
+depth joined with clues from the photos, such as parallax and shadows, gives the
+shape of the paper, and the photo is then rendered flat. Much of Phases 1 and 2
+is already built. Folded mail is close; crumpled paper is still hard.
+[docs/PLAN.md](docs/PLAN.md) says what is on, what is off, what is open and what
+comes next. The app is at version 0.10.
 
 What works today:
 
