@@ -49,6 +49,8 @@ struct FlattenDisplay {
     var report: FlattenReport?
     /// The text read from the flattened picture, if it has been read.
     var text: TextReading?
+    /// The page's shape in space, when one was saved with it.
+    var shape: ShapeGeometry?
 }
 
 enum FlattenerError: Error, LocalizedError {
@@ -258,6 +260,9 @@ enum Flattener {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(summary).write(to: captureFolder.appendingPathComponent(FlattenFiles.summary),
                                               options: .atomic)
+            // The page's shape in space, for the Shape view. Read from the result; it
+            // never fails the flattening.
+            PageShapeFile.save(result, in: captureFolder)
             var report = makeReport(summary)
 
             // Last: read the print. It is skipped when time is short, and never
@@ -393,6 +398,7 @@ enum Flattener {
             var display = FlattenDisplay()
             display.flattened = UIImage(contentsOfFile: captureFolder.appendingPathComponent(FlattenFiles.flattened).path)
             display.plain = UIImage(contentsOfFile: captureFolder.appendingPathComponent(FlattenFiles.plain).path)
+            display.shape = PageShapeFile.load(captureFolder: captureFolder)
             var stillFile: String?
             if let data = try? Data(contentsOf: captureFolder.appendingPathComponent(FlattenFiles.summary)),
                let summary = try? JSONDecoder().decode(FlattenKit.FlattenSummary.self, from: data) {

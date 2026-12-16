@@ -1993,3 +1993,17 @@ scorers in `tools/sheets`.
 - **Check.** Dev set, 98 scans, Linux, release: every `flattened.jpg` the same
   bytes as main; `flatten.json` the same with the timing fields left out (only
   `sheetMesh/*Seconds` and `sheetMesh/seconds` differ); 405 tests, none failing, as on main.
+
+## 2026-12-16: the Shape view (version 0.11)
+
+- **What.** Each page made from now on keeps a small `shape.bin` (about 80 KB):
+  72 by about 52 points laid over the flattened picture, each with where that
+  paper point was in space, in meters. A new Shape tab on the page shows it as a
+  white sheet to turn about, with the real height and no colour for depth. A
+  switch puts the flattened picture on it.
+- **How.** Points come from the fine net when the page was fitted with one,
+  otherwise from the fold model: the same surface the picture was made through.
+  The file is in the sheet's own frame, so a quarter turn of the saved picture
+  only changes the texture, and the tab follows it. Old pages have no file and
+  no tab. Tested in `PageShapeTests`; the drawing is SceneKit and was not run
+  on a phone.
