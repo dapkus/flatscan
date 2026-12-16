@@ -75,55 +75,6 @@ final class TrimTests: XCTestCase {
         XCTAssertGreaterThan(straight.lost, 0)
     }
 
-    /// An edge that wanders outwards in bare bumps (a millimetre, 10 mm long, every
-    /// 30 mm) is trimmed straight; a bump that carries print is kept.
-    func testABareBumpyEdgeIsTrimmedStraightAndPrintOnABumpStays() throws {
-        let m = mm(10)
-        let w = mm(150) + 2 * m, h = mm(90) + 2 * m
-        let box = (m, m, w - m, h - m)
-        var im = scene(width: w, height: h, box: box, kinkX: w, kink: 0)
-        let bump = mm(1)
-        var inked: [Int] = []
-        for k in 0..<4 {
-            let x0 = box.0 + mm(15) + k * mm(30)
-            for y in (box.1 - bump)..<box.1 { for x in x0..<(x0 + mm(10)) { im.setPixel(x, y, paper) } }
-            if k == 2 {
-                // A dark mark on this bump, half a millimetre out from the straight edge.
-                for y in (box.1 - mm(0.6))..<(box.1 - mm(0.2)) { for x in (x0 + mm(3))..<(x0 + mm(7)) { im.setPixel(x, y, (30, 30, 30)) } }
-                inked = [x0 + mm(4), x0 + mm(6)]
-            }
-        }
-        let quad = [Vec2(Double(box.0), Double(box.1)), Vec2(Double(box.2), Double(box.1)),
-                    Vec2(Double(box.2), Double(box.3)), Vec2(Double(box.0), Double(box.3))]
-        var corners: [[Vec2]] = []
-        func topSpread(_ o: TrimOptions) throws -> (spread: Double, markKept: Bool) {
-            let trim = try XCTUnwrap(findPageTrim(im, page: quad, pixelsPerMeter: ppm, options: o))
-            corners.append(try XCTUnwrap(trim.fittedQuad()))
-            let top = trim.sides[0]
-            // Stations away from the corners and from the inked bump.
-            var vals: [Double] = []
-            for j in 0..<top.offsets.count {
-                let x = top.a.x + top.d.x * Double(j) * top.spacing
-                guard x > Double(box.0 + mm(8)), x < Double(box.2 - mm(8)) else { continue }
-                if x > Double(inked[0] - mm(6)), x < Double(inked[1] + mm(6)) { continue }
-                vals.append(top.offsets[j])
-            }
-            let kept = inked.allSatisfy { !trim.isOutside(Double($0), Double(box.1) - Double(mm(0.4))) }
-            return ((vals.max()! - vals.min()!) / ppm * 1000, kept)
-        }
-        var on = TrimOptions(); on.straighten = true
-        let wavy = try topSpread(TrimOptions()), straight = try topSpread(on)
-        XCTAssertGreaterThan(wavy.spread, 0.7, "the test edge does not wander")
-        XCTAssertLessThan(straight.spread, 0.3)
-        XCTAssertTrue(straight.markKept, "the mark on the bump was cut")
-        // The pieces decide what is painted, not where the page is: its corners, and so
-        // the squaring of the picture and every printed point, stay where they were.
-        for (a, b) in zip(corners[0], corners[1]) {
-            XCTAssertEqual(a.x, b.x, accuracy: 1e-9)
-            XCTAssertEqual(a.y, b.y, accuracy: 1e-9)
-        }
-    }
-
     func testPrintThatRunsToTheEdgeIsKept() throws {
         // Room for the outline (set outside the paper below) and the reach beyond it.
         let m = mm(13)
@@ -303,6 +254,29 @@ final class TrimTests: XCTestCase {
                                     trimOptions: o, whiteOutside: true, shading: nil, paper: (short: 0.2159, long: 0.2794))
         XCTAssertEqual(off.overhangSides, 0)
         XCTAssertEqual(again.width, 1650)
+    }
+
+    /// A card printed to its rim, on a dark glossy table with a band of glare beside one
+    /// side: the glare is as bright as the print and is not the table's colour, but the
+    /// picture steps at the card's edge, so the card ends there.
+    func testATableInAnotherLightIsNotPaperRunningOn() throws {
+        let ppm = 6000.0
+        let table: (UInt8, UInt8, UInt8) = (40, 44, 50), glare: (UInt8, UInt8, UInt8) = (135, 140, 148)
+        var image = RGB8Image(width: 1080, height: 960)
+        for y in 0..<960 {
+            for x in 0..<1080 {
+                var c = x >= 840 && y < 400 ? glare : table
+                if x >= 240 && x < 840 && y >= 240 && y < 720 { c = (225, 228, 235) }
+                image.setPixel(x, y, c)
+            }
+        }
+        let page = [Vec2(240, 240), Vec2(840, 240), Vec2(840, 720), Vec2(240, 720)]
+        let trim = try XCTUnwrap(findPageTrim(image, page: page, pixelsPerMeter: ppm))
+        XCTAssertTrue(trim.sides.allSatisfy { $0.overhang.isEmpty }, "the glare was kept as paper")
+        // Switched off, the glare is followed (the test would not see a fix otherwise).
+        var o = TrimOptions(); o.overhangEndsAtADarkerStep = false
+        let before = try XCTUnwrap(findPageTrim(image, page: page, pixelsPerMeter: ppm, options: o))
+        XCTAssertFalse(before.sides.allSatisfy { $0.overhang.isEmpty })
     }
 
     func testPictureIsMadeThePapersExactSize() throws {

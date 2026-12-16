@@ -1684,6 +1684,7 @@ to try is the photo (the cusp measured where photos can, or shading), a
 second fold found where depth shows a few degrees, and using the lean the
 sides find to place the crease. The held-out set, the app's reader, time on
 a phone.
+
 ## 2026-12-15: reading order, columns and spreads
 
 - **Why.** On a cookbook spread the Text view read straight across both
@@ -1828,3 +1829,112 @@ the two sides' readings.
 ends from the sides on mail; the second valley of a thirds sheet still comes
 out about 1 mm shallow.
 
+## 2026-12-15: page edges on real scans
+
+- **Why.** One morning of real use gave seven outline failures (a postcard on
+  a dark table, a booklet, a sign over a cone, a banknote alone and on an
+  envelope, a coaster), and open cookbooks added three more. Each was
+  diagnosed before anything was changed; the causes were not the ones guessed.
+- **Causes, by case.**
+  - 094807 (card on a dark glossy table, 208 × 231 mm of output for a 150 ×
+    186 mm card): the outline was right. The trim's overhang step took the
+    table for paper bowing past three sides: the table's colour was read where
+    it is dark, and under a band of glare it is neither that colour nor much
+    darker than "paper".
+  - 094826, 100304 (booklet, half lost at a dark blue band): the white part
+    alone has the cleaner rim and scored 0.02 to 0.08 higher than the whole;
+    no rule could prefer the whole, since what lies between is not paper.
+  - 100942 (note on an envelope): two nested outlines, the outer scores
+    higher; and the note's short side was under the 70 mm least side.
+  - 100824 (folded note on a wood table): the direction every outline is
+    searched in came from the table's grain, so the note's sides were never
+    proposed.
+  - 114157, 120419, 114430 (open books): the step in height at the gutter, or
+    a hand on the page's edge, was read as "two things" and every outline that
+    held it was thrown out. The check that lets a small patch pass compares
+    heights to the outline's middle height, which works only for a flat sheet.
+  - 095100 (sign over a cone) and 100957 (round coaster): no four straight
+    lines bound them. Not fixed.
+- **Rules added** (`PageEdgeOptions`, each with a switch; the frozen copy of
+  the old finder in the tests runs with all of them off):
+  - *The sheet carries on across a band of colour.* A larger outline that
+    differs in one side is taken when its far side is an edge, the two sides
+    next to it run straight on as edges, the surface does not step at the
+    line, and no table lies between.
+  - *A sheet lying on a larger thing.* The inner of two outlines is the page
+    when it holds the middle of the view, has an edge on all four sides, and
+    the ring between the two is one plain colour darker than the sheet. Small
+    outlines (a side of 50 to 70 mm) are taken only this way, never in their
+    own right: on a board of other sheets many a small patch has four sides.
+  - *Other directions.* When the commonest edge direction gives no page, up to
+    three other peaks of the direction histogram are tried.
+  - *Bound down the middle.* Steps in height along one line across the
+    outline, from side to side and 35 to 65% of the way between the other
+    two, do not make it two things.
+  - *Steps in one patch.* Steps that all lie within 15% of the outline each
+    way divide nothing.
+- **Trim** (`overhangEndsAtADarkerStep`): on a sheet found flat (one panel,
+  bulging under 5 mm), a station where the picture is under 0.8 as bright just past the
+  trimmed edge as just inside it, and darker by 33 levels, is the page's end;
+  no overhang is followed from it. Only flat sheets: on a folded one the
+  paper past the outline can lie in a fold's shadow at half the brightness
+  (201726 lost 8 mm of real paper to the rule before it was so limited).
+- **Tried and dropped.** No overhang wherever the picture steps at the
+  trimmed edge: cut a curled corner with print on it (083754). The same only
+  on sides printed to the rim: did not cover the card. A least side of 50 mm
+  for every outline: a gap between sheets on a board became a page, and a
+  good page's confidence fell from 1 to 0.53 (144939) because small outlines
+  crowded the 3000 kept; small ones now have their own 1500.
+- **Results** (dev set, 82 cases, Linux, against the same build with every
+  new rule switched off, which gives the same numbers as main):
+
+  | case | before | after |
+  | --- | --- | --- |
+  | 094807 card on glossy table | page 150 × 186, picture 207 × 231 mm | picture 151 × 187 mm |
+  | 094826 booklet front | 128 × 186, 13.1% misread | 149 × 186, 7.0% |
+  | 100304 booklet outside | 128 × 183, 20.1% | 295 × 187, 14.9% |
+  | 100942 note on envelope | envelope, 257 × 112 | note, 136 × 78 (67 wide plus a strip of envelope) |
+  | 100824 folded note | no page | 66 × 85: one face and part of the other |
+  | 095100 sign over a cone | no page | no page |
+  | 100957 coaster | no page | no page |
+  | 114157 book | no page | 475 × 234 |
+  | 114430 book, hand on the edge | no page | 421 × 237 |
+  | 120419 book | left page only, 222 × 237 | 464 × 237 |
+  | 122121 book | no page | no page (edges score 0.4 to 0.6; not studied) |
+
+  The four booklet scans that worked (100213, 100250, 100333, 100429) and all
+  60 older dev cases are unchanged in every number. Of the other book
+  scans, 114130 grew from 464 × 236 to 468 × 238 mm (the band rule takes a
+  jacket flap's edge), and its misread share went from 3.1 to 4.4%. 114157
+  reads worse by Tesseract as a spread (30.9%) than as the unflattened
+  picture of everything (6.5%), though its lines are straight (bend 0.55 to
+  0.13 mm): two pages and slivers of the flaps are read as one.
+- **Version 0.8**: scans come out differently.
+
+## 2026-12-15: dead ends pruned
+
+The owner asked for code that is a dead end to go: experiments measured and not
+adopted, options off by default that nothing turns on, measuring-only hooks no
+tool uses. Each was removed whole (option, code, analyser flag, tests, doc
+mentions). They are in the history if wanted again: check out the commit named
+and look in the file named (each commit is the last that changed that file before
+the removal; da45d0a, the `main` this was merged with, holds them all). The app's and the eval loop's output is byte for
+byte the same (every dev picture, and `flatten.json` less its timings).
+
+| Removed | Was | Why it was a dead end | Last in (commit, file) |
+|---|---|---|---|
+| Crease length: `FoldFitOptions.flankWavelength`, `flankReach`, `ProfileBins.solveFlanks`; `SheetMeshOptions.creaseStrings`, `foldedChord`; `--flank`, `--mesh-opt creasestrings`; `CreaseLengthTests.swift` | Off since PR 25 | On real folded sheets it left the shortfall, grew a page already too large, handwriting read worse ("Paper lost at creases") | 512cbb5 `SmoothProfile.swift`, 9668501 `FoldFit.swift`, e361be5 `SheetMesh.swift`, 1c3557c `flatscan-analyze/main.swift`, 48cbf53 `CreaseLengthTests.swift` |
+| The net's extra settling rounds (`settleStretch`, `settleRounds`, `settleTimes` = 0) | Off | Cost half a second, seldom helped | e361be5 `SheetMesh.swift` |
+| Straight-piece trim: `TrimOptions.straighten` and its five settings, `straightEdge`, `TrimSide.asFound`; `--trim-straight` | Off since PR 29 | Hardly straightened the outline, moved pages the wrong way (12-15, "straight sheet edges") | 7bf3cd1 `Trim.swift` |
+| Edge straightening's broad part: `broadSmooth`, `broadMaxMove` (0), `broadFalloff`, `broadAboutLine`; `--edge-broad-move`, `--edge-broad-reach`, `--edge-broad-smooth`, `--edge-broad-about-picture`; `--edge-measure` (measuring only) | Off | Print 12 to 24 mm in does not follow the broad wander; it bent a rule 0.2 mm more. `EdgeStraightenReport.printShortened` stays (always 0) so `flatten.json` keeps its shape | 3d94bef `EdgeStraighten.swift`, 1c3557c `flatscan-analyze/main.swift` |
+| A given crease direction for the quick pass: `FoldFitOptions.creaseDirection` and its test | Oracle hook, nothing set it | With the true direction the steps stayed ("the crease direction in the quick pass") | 9668501 `FoldFit.swift`, 0e9a888 `FoldTests.swift` |
+| The depth multiplier: `AnalysisOptions.depthScale`, `Capture.depthMap(_:scale:)`, `--depth-scale` | Test flag, no value built in | The page's scale error goes by the sheet, not the phone ("where the page's scale error comes from") | 8aa94ab `Analysis.swift`, `Capture.swift`, `CaptureTests.swift` |
+| `--mesh-dump`, `--parallax-dump`, `ParallaxRelief.table()` | Debug dumps for drawing | No tool reads them | 1c3557c `flatscan-analyze/main.swift`, 1196f59 `ParallaxRelief.swift` |
+| `tools/edge_straighten` (Python prototype of the straight-sides step) | Evaluation only | The Swift step replaced it; its numbers are above (14 and 15 December) | 3bb0fe8 |
+
+Kept, though off or used only for measuring, because something still turns it
+on or work builds on it: parallax relief (the app's "Sharpen creases"
+setting), `--photo-relief`, crease witnesses and the cusp layer (the ends and
+folds work uses `--crease-opt kink=1`), `edgeBand` (its `edgeDrop` serves the
+lifted ends), `--sweep`, `--sheet-condition`, `--score-target`, and the sheet
+scorers in `tools/sheets`.

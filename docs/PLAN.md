@@ -209,14 +209,11 @@ Behind a switch, and off:
 |---|---|---|
 | Parallax relief from the capture's other photos | App: "Sharpen creases from all photos (experimental, slower)"; CLI `--parallax` | No clear difference on ordinary mail; the other photos are taken at steady moments, so there is little baseline. Needs at least two other placed photos and 6 mm of motion |
 | Parallax and measured cusps only where the photos can measure (two or more, the farthest 12 mm away) | CLI `--photo-relief` (`reliefWhenPhotosMeasure`) | Crumpled sweeps placed better (1.53 to 1.34 mm) and no group's placement worse, but on sweep 233141 the relief draws a line of text a third taller at a fold and it reads worse; with the strip guard that line is right, but crumpled sweep 233435 is placed worse (1.40 to 1.49 mm) and sweep 233408 reads worse by Tesseract |
-| A multiplier on every depth reading | CLI `--depth-scale X` (`AnalysisOptions.depthScale`) | For trials only; no value is built in. The error it would correct belongs to the sheet, not the phone |
 | Readings beside a lifted edge raise the net only | CLI `--mesh-opt edgeband=20,edgelow=0.3` | The outline no longer lies past the paper, but placement is no better and a little worse on crumpled and folded sheets. Right ends alone cannot help: the low ends were offsetting the folds' lost length. To be judged only together with a fix for the folds; that pair is being built as one option |
 | Ends and folds together: lifted-edge readings as floors with a band that follows the drop, the sides read against the whole side, folds that lean | CLI `--ends-and-folds` | Across 1.16 to 0.79 mm, folded 1.57 to 1.31, thirds 1.15 to 1.07 and the page's span comes right, but two thirds sheets place worse (143718 0.80 to 1.19, 143837 0.86 to 1.00) and mail-flat reads 0.5 points worse by Tesseract. It sets the ends right and does not give the folds their length (HISTORY, 2026-12-15) |
 | Fold length from the paper's sides found finely in the photo, with ends and folds | CLI `--fold-length` | Thirds 1.15 to 0.94 mm, across 1.16 to 0.82, folded 1.57 to 1.42, but crumpled sheets place worse (+0.15) and some mail reads worse; the last gate (sides must go together 0.8) is built and not measured (HISTORY, 2026-12-16) |
 | Crease witnesses and the cusp layer where the photos cannot measure | CLI `--crease-witnesses` | Thirds and folded placement improve; reading gets worse on some pages. Cusps are now laid only where measured by photos: heights from kinks alone (`--crease-opt kink=1`) and cusps the photos alone show (`photoonly=1`) are for experiments |
 | Cross folds | Removed (was CLI `--cross`) | No gain on real scans; a crumpled page went astray; 1 better, 1 worse on held-out |
-| Crease length (`--flank 15`, `--mesh-opt creasestrings=1`) | CLI | On real folded sheets it left the shortfall, grew a page already too large, and handwriting read worse |
-| Straight-piece trim | CLI `--trim-straight` | Hardly straightens the outline; moved pages the wrong way |
 | Structured text (tables, headings, paragraphs) | Text tab: Layout (now the default), Markdown | Thresholds not tuned against Vision. Columns, spreads and side panels are read one after another (`ReadingOrder`, 2026-12-15); the .txt export is still one printed line per line |
 | Guided sweep | Manual "Sweep"; Scan mode on a rescan of a bent, crumpled or poor page | Records photos only. Flattening does not use them |
 | Sheet condition | none | Recorded in `capture.json`; nothing acts on it |
@@ -224,7 +221,11 @@ Behind a switch, and off:
 
 Tried and removed from the code: fine light evening (`EvenLight`), crease
 shadows (`CreaseShadows`), creases by light (`CreaseLight`), wrinkle ironing
-(UVDoc) and the non-LiDAR recorder. See HISTORY.md.
+(UVDoc), the non-LiDAR recorder, crease length (`--flank`, `creasestrings`),
+the straight-piece trim (`--trim-straight`), the edge straightening's broad
+part (`--edge-broad-move`), the depth multiplier (`--depth-scale`), a given
+crease direction for the quick pass (`FoldFitOptions.creaseDirection`) and the
+net's extra settling rounds. See HISTORY.md ("Dead ends pruned").
 
 ## Done since 14 December
 
@@ -252,13 +253,21 @@ request.
 - Page finding banded: 1.31 s to 1.12 s a page on the Mac, the same bytes
   (67).
 - Depth scale studied: the 2.5 to 3% oversize goes by the sheet, not the
-  phone; `--depth-scale` is a test flag only (68).
+  phone; `--depth-scale` was a test flag only (68; removed since, see
+  HISTORY.md).
 - Dead crease code and cross folds deleted (65).
 - The app no longer asks what the page is; labels are read from the photos
   on the Mac (71, version 0.4).
+- Page edges on real scans: a booklet's coloured band, a note on an envelope,
+  a card on a glossy table and open books are found whole; a sign over a
+  cone and a round coaster are not (version 0.7). The rules and their
+  switches are in HISTORY, 15 December.
 
 ## Running now
 
+- **Ends and folds together**, as one option, off by default (branch
+  `claude/ends-and-folds`). This is also the work of giving fold height one
+  owner.
 - **Page edges on real scans** (branch `claude/page-edges-real`): the seven
   failures listed below.
 - **Scan replay** (branch `claude/scan-replay`): the scan-judging logic moves
@@ -269,18 +278,21 @@ request.
 
 ## Next, in order
 
-1. **Page edges.** Now the top quality problem. Seven real failures from one
-   morning (15 December):
-   - the outline takes in a dark table (094807);
-   - a dark spine read as the page's edge, half the page lost (100304,
-     094826);
-   - paper on a 3D object, no page found (095100, a sign on a cone; the bend
-     itself was handled well);
-   - a folded banknote, no page found (100824);
-   - a note on an envelope: the envelope taken, not the note (100942);
-   - a round coaster, no page found (100957).
-
-   Waits for speed round 3, which works in the same code.
+1. **Page edges, what is left.** Five of the morning's seven failures and the
+   three book failures are fixed (HISTORY, 15 December). Left:
+   - paper on a 3D object (095100, a sign over a cone) and a round coaster
+     (100957): no page found. No four straight lines bound them. They need an
+     outline that is not four lines: the region that stands clear of what is
+     behind it in depth or colour, traced as it runs;
+   - a note folded to a tent (100824): one face is found with a ragged piece
+     of the other. Needs an outline that follows a sheet over a sharp ridge;
+   - the note on an envelope (100942) is found, but the net's "move the side
+     out to the paper's edge" step then takes in 10 mm of the envelope, lit
+     pale, along one side: that step reads "paper" by colour alone;
+   - an open book's outline takes in the cover boards and jacket flaps (430 to
+     475 mm wide for a 380 mm page block). "Stop at the page block" conflicts
+     with "carry on across a band of colour" unless the step in height at the
+     block's edge decides it; not tried.
 2. **Small items.** To fill the view they pull the phone inside 25 cm, where
    LiDAR is unreliable (100957 stayed at 23 cm the whole scan). They likely
    need a path led by the photo. Ties to 1. This takes in the old task of
@@ -434,8 +446,8 @@ measured.
    page right, placement 0.90 to 0.87). Depth's own scale is studied apart.
    The test prints came out at 0.954 scale; a ruler check of the dot target is
    still owed.
-5. **Edges.** Two problems. Finding the edge: the outline fails on dark
-   tables, dark spines, small and round things, and paper on paper (Next, 1).
+5. **Edges.** Two problems. Finding the edge: the outline still fails on
+   round things, paper over a 3D object and a tented note (Next, 1).
    Straightening it: since PR 54 a doubtful station no longer freezes a side,
    but crumpled and curled sides stay irregular, and a few pages keep one
    side wavier than 7 mm where the outline is unsure. The straight-piece trim

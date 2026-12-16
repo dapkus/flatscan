@@ -191,31 +191,6 @@ final class CaptureFormatTests: XCTestCase {
         XCTAssertNoThrow(try readDepthFile(url, width: 5, height: 1, encoding: .float32))
     }
 
-    /// `AnalysisOptions.depthScale` reaches the readings through `Capture.depthMap(_:scale:)`:
-    /// every reading is multiplied, a hole stays a hole, and 1 changes nothing.
-    func testDepthScaleMultipliesReadingsAndKeepsHoles() throws {
-        var cfg = SyntheticConfig()
-        cfg.frameCount = 2; cfg.noiseSigma = 0; cfg.stillWidth = 320; cfg.stillHeight = 240; cfg.seed = 5
-        var cap = makeSyntheticCapture(cfg)
-        cap.depthMaps[1][0] = 0
-        cap.depthMaps[1][1] = .nan
-        XCTAssertEqual(AnalysisOptions().depthScale, 1, "no correction is built in")
-        for encoding in DepthEncoding.allCases {
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("flattenkit-\(UUID().uuidString)")
-            defer { try? FileManager.default.removeItem(at: dir) }
-            try cap.write(to: dir, depthEncoding: encoding)
-            let loaded = try Capture(folder: dir)
-            let frame = loaded.manifest.depthFrames[1]
-            let plain = try loaded.depthMap(frame)
-            XCTAssertEqual(Array(try loaded.depthMap(frame, scale: 1)[2...]), Array(plain[2...]))
-            let scaled = try loaded.depthMap(frame, scale: 0.974)
-            XCTAssertFalse(isValidDepth(scaled[0])); XCTAssertFalse(isValidDepth(scaled[1]))
-            for i in 2..<plain.count { XCTAssertEqual(scaled[i], plain[i] * 0.974, accuracy: 1e-6) }
-            // A scale that is no scale is ignored.
-            XCTAssertEqual(Array(try loaded.depthMap(frame, scale: 0)[2...]), Array(plain[2...]))
-        }
-    }
-
     func testUInt16DepthRoundsToWithinFortiethOfAMillimetre() throws {
         let dir = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: dir) }

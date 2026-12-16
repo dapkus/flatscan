@@ -391,7 +391,7 @@ public func flattenCapture(folder: URL, still: RGB8Image, stillIndex: Int = 0,
     var maps: [Int: [Float]] = [:]
     var confs: [Int: [UInt8]] = [:]
     for rec in capture.manifest.depthFrames.prefix(options.analysis.maxFrames ?? Int.max) {
-        maps[rec.index] = try capture.depthMap(rec, scale: options.analysis.depthScale)
+        maps[rec.index] = try capture.depthMap(rec)
         if options.analysis.region.minConfidence > 0, let c = capture.confidenceMap(rec) { confs[rec.index] = c }
     }
     return try flattenCapture(manifest: capture.manifest, still: still, stillIndex: stillIndex, options: options,
@@ -1061,6 +1061,11 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     // With the page found the picture is first made with some table round it, in which
     // the paper's edge is looked for; it is cropped afterwards (Trim.swift).
     let workMargin = flatPage != nil ? max(margin, options.trim.workMargin) : margin
+    // Paper bows out past its straight outline only where the sheet is curled or folded.
+    // On a sheet found lying flat (one panel, bulging under 5 mm), something darker past the outline is not the page in
+    // shadow (see `overhangEndsAtADarkerStep`); on a bent one it may be.
+    var trimOptions = options.trim
+    if model.panelCount > 1 || (model.isCurved && abs(model.bulge) >= 0.005) { trimOptions.overhangEndsAtADarkerStep = false }
     var turn = flatPage?.rotation ?? 0
     if flatPage == nil {
         // No page outline: the fitted region's own axes follow its creases, which may lie
@@ -1114,7 +1119,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     // picture is made again with more room on that side (Trim.swift follows it there).
     if let fp = flatPage, options.trim.followOverhang {
         let q = fp.corners.map { c -> Vec2 in let p = layout.pixel(s: c.x, t: c.y); return Vec2(p.x, p.y) }
-        if let probe = findPageTrim(flattened, page: q, pixelsPerMeter: layout.pixelsPerMeter, options: options.trim) {
+        if let probe = findPageTrim(flattened, page: q, pixelsPerMeter: layout.pixelsPerMeter, options: trimOptions) {
             let cr = cos(turn), sr = sin(turn)
             let turned = fp.corners.map { Vec2($0.x * cr + $0.y * sr, -$0.x * sr + $0.y * cr) }
             let mid = Vec2(turned.reduce(0) { $0 + $1.x } / 4, turned.reduce(0) { $0 + $1.y } / 4)
@@ -1156,7 +1161,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             ? ((sheet != nil ? options.mesh.paper : nil) ?? paperSizeByShape(across, down).map { (short: $0.short, long: $0.long) }) : nil
         let done = finishPagePicture(&flattened, layout: &layout, corners: fp.corners,
                                      creaseS: (1..<max(1, model.panelCount)).map { model.arc[$0] },
-                                     follow: options.followPaperEdge, trimOptions: options.trim,
+                                     follow: options.followPaperEdge, trimOptions: trimOptions,
                                      whiteOutside: options.edges.whiteOutside,
                                      shading: options.evenShading ? options.shading : nil, paper: paper,
                                      square: options.squarePage,

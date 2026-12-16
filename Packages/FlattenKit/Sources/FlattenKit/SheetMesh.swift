@@ -170,12 +170,6 @@ public struct SheetMeshOptions {
     /// A paper named by the outline's shape pulls only when the sides the photo shows
     /// are already this near its shape (each pair's share of the difference): further off, either the name or a side is wrong.
     public var shapeReach = 0.015
-    /// When the strings are still stretched by more than this after the photo's rounds,
-    /// the net has not settled: it is given `settleRounds` more, up to `settleTimes` times.
-    /// (Off: on real pages the further rounds cost half a second and seldom helped.)
-    public var settleStretch = 0.015
-    public var settleRounds = 5
-    public var settleTimes = 0
     /// Where the photo shows no print within reach and the depth points agree with the
     /// quick pass's surface to within noise, the net goes back to that surface: there is
     /// nothing there to say the net knows better.
@@ -302,14 +296,6 @@ public struct SheetMeshOptions {
     /// All that print and sides together may raise the net at one place, meters: depth
     /// does not miss more than this, and a larger figure is the print itself being odd.
     public var reliefSum = 0.012
-    /// A string of the net that crosses a crease the quick pass found is as long as the
-    /// straight line between its ends on the folded paper, not as the paper between
-    /// them. Otherwise a node spacing's worth of paper cuts each corner, and the page
-    /// is short there by up to spacing × (1 / cos(fold / 2) − 1): 0.2 mm at a 30° fold,
-    /// 0.6 mm at 50°. The fold is the quick pass's; the panels are still free to slide,
-    /// so a fold the net finds to be otherwise is not held to it.
-    /// Off until real scans show a gain (see `FoldFitOptions.flankWavelength`).
-    public var creaseStrings = false
     /// Place each crease by witnesses and fit it as a crease with bent flanks
     /// (CreaseWitness.swift), in place of the shapeless reading of the paper's sides.
     public var crease = CreaseWitnessOptions()
@@ -631,22 +617,6 @@ struct SparseRows {
 
 // MARK: - Settling the net on the depth points
 
-/// Length of the straight line between two points of the sheet once it is folded: they
-/// are `flat` apart on the flat sheet and sit at `sa` and `sb` across the creases. Folds
-/// (`creaseTurn`, radians, one for each place in `creaseS`) between them shorten it.
-func foldedChord(from sa: Double, to sb: Double, flat: Double, creaseS: [Double], creaseTurn: [Double]) -> Double {
-    guard flat > 0 else { return flat }
-    for q in 0..<min(creaseS.count, creaseTurn.count) where (sa - creaseS[q]) * (sb - creaseS[q]) < 0 {
-        let f = (creaseS[q] - sa) / (sb - sa)
-        let a = f * flat, b = (1 - f) * flat
-        // Only the part of the string that runs across the crease turns with the fold.
-        let across = (sb - sa) / flat
-        let cosine = 1 - across * across * (1 - cos(creaseTurn[q]))
-        return (a * a + b * b + 2 * a * b * cosine).squareRoot()
-    }
-    return flat
-}
-
 /// One depth point and where on the net it belongs.
 struct MeshDatum {
     var p: Vec3
@@ -723,13 +693,13 @@ struct MeshRelaxReport {
 /// on s: the creases of the quick pass, across which bending is free.
 /// `guides` are the photo's straight things, seen from `eye`; `sideGap` is the distance
 /// opposite sides should be apart (along s′, along t′) when the paper's size is known.
-func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double], creaseTurn: [Double] = [],
+func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double],
                     options o: SheetMeshOptions) -> MeshRelaxReport {
     var none: [MeshGuide] = []
-    return relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseTurn: creaseTurn, guides: &none, eye: .zero, sideGap: nil, options: o)
+    return relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, guides: &none, eye: .zero, sideGap: nil, options: o)
 }
 
-func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double], creaseTurn: [Double] = [],
+func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double],
                     creaseLean: [(tilt: Double, tMid: Double)] = [],
                     guides: inout [MeshGuide], eye: Vec3, sideGap: (s: Double, t: Double)?,
                     hold: (home: [Vec3], share: [Double])? = nil, bendFree: [Double]? = nil,
@@ -760,19 +730,14 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
     // The strings: right, down, and the two diagonals of each square.
     var strings: [(a: Int32, b: Int32, rest: Double)] = []
     strings.reserveCapacity(4 * n)
-    let folds = o.creaseStrings ? creaseTurn : []
-    func across(_ i: Int, _ j: Int) -> Double { (mesh.s0 + Double(i) * h) * cr - (mesh.t0 + Double(j) * h) * sr }
-    func rest(_ i0: Int, _ j0: Int, _ i1: Int, _ j1: Int, _ flat: Double) -> Double {
-        folds.isEmpty ? flat : foldedChord(from: across(i0, j0), to: across(i1, j1), flat: flat, creaseS: creaseS, creaseTurn: folds)
-    }
     for j in 0..<ny {
         for i in 0..<nx {
             let k = j * nx + i
-            if i + 1 < nx { strings.append((Int32(k), Int32(k + 1), rest(i, j, i + 1, j, h))) }
-            if j + 1 < ny { strings.append((Int32(k), Int32(k + nx), rest(i, j, i, j + 1, h))) }
+            if i + 1 < nx { strings.append((Int32(k), Int32(k + 1), h)) }
+            if j + 1 < ny { strings.append((Int32(k), Int32(k + nx), h)) }
             if i + 1 < nx, j + 1 < ny {
-                strings.append((Int32(k), Int32(k + nx + 1), rest(i, j, i + 1, j + 1, h * 2.0.squareRoot())))
-                strings.append((Int32(k + 1), Int32(k + nx), rest(i + 1, j, i, j + 1, h * 2.0.squareRoot())))
+                strings.append((Int32(k), Int32(k + nx + 1), h * 2.0.squareRoot()))
+                strings.append((Int32(k + 1), Int32(k + nx), h * 2.0.squareRoot()))
             }
         }
     }
@@ -2152,7 +2117,6 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     var creaseLook = 0
     var creaseLines: [CreaseLine?] = []
     var creaseLean: [(tilt: Double, tMid: Double)] = []
-    let creaseTurn = (1..<max(1, model.panelCount)).map { model.foldAngleDeg(crease: $0) * Double.pi / 180 }
     let stride = max(1, points.count / 40_000)
     let eyeAt = w2c.inverseRigid.t
     // Where the paper's edge stands off what lies beyond it (see `edgeBand`).
@@ -2295,7 +2259,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     if o.lines || (o.sides && canGrow) { first.iterations = min(o.iterations, o.depthRounds) }
     first.solverSteps = max(o.solverSteps, o.depthSolverSteps)
     if o.singleReading { first.dataSigma *= o.singleReadingSigma; first.dataHuber *= o.singleReadingSigma }
-    var report = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseTurn: creaseTurn, options: first)
+    var report = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, options: first)
     let depthSeconds = ProcessInfo.processInfo.systemUptime - t0
     var traceSeconds = 0.0, solveSeconds = 0.0
     var shapeName: String?
@@ -2586,18 +2550,8 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 if let f = bendFree { bendFree = zip(f, free).map { max($0, $1) } } else { bendFree = free }
                 passes = max(passes, min(o.reliefPasses, pass + 2))
             }
-            var r = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseTurn: creaseTurn, creaseLean: creaseLean, guides: &guides, eye: eye, sideGap: paperGap,
+            let r = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseLean: creaseLean, guides: &guides, eye: eye, sideGap: paperGap,
                                    hold: hold.isEmpty ? nil : (home, hold), bendFree: bendFree, options: second)
-            var again = 0
-            while r.worstStretch > o.settleStretch, again < o.settleTimes {
-                again += 1
-                second.iterations = o.settleRounds
-                let more = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseTurn: creaseTurn, creaseLean: creaseLean, guides: &guides, eye: eye, sideGap: paperGap,
-                                          hold: hold.isEmpty ? nil : (home, hold), bendFree: bendFree, options: second)
-                r.rounds += more.rounds
-                r.endRms = more.endRms; r.grownEndRms = more.grownEndRms; r.worstStretch = more.worstStretch
-                r.printEndRms = more.printEndRms; r.sideEndRms = more.sideEndRms; r.marginEndRms = more.marginEndRms; r.gapEnd = more.gapEnd
-            }
             // The net has moved under the cusps: their paper is measured on it again.
             if !mesh.creases.isEmpty {
                 mesh.measureCreases(keepMean: o.crease.keepMean, netTurn: o.crease.netTurn, mostStretch: o.crease.mostStretch)
@@ -2663,12 +2617,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
         let k = j * mesh.nx + i
         for (di, dj) in [(1, 0), (0, 1)] where i + di < mesh.nx && j + dj < mesh.ny && onPage[k + di + dj * mesh.nx] {
             let k2 = k + di + dj * mesh.nx
-            var want = mesh.spacing
-            if o.creaseStrings {
-                let qa = mesh.unturned(mesh.s0 + Double(i) * mesh.spacing, mesh.t0 + Double(j) * mesh.spacing)
-                let qb = mesh.unturned(mesh.s0 + Double(i + di) * mesh.spacing, mesh.t0 + Double(j + dj) * mesh.spacing)
-                want = foldedChord(from: qa.s, to: qb.s, flat: mesh.spacing, creaseS: creaseS, creaseTurn: creaseTurn)
-            }
+            let want = mesh.spacing
             let e = abs((mesh.nodes[k2] - mesh.nodes[k]).length / want - 1)
             pageStretchWorst = max(pageStretchWorst, e); pageStretchSq += e * e; pageStrings += 1
         }
