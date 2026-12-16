@@ -1,6 +1,6 @@
 # Capture Format (v2)
 
-The Phase 0 capture app writes this. The analysis tools read it. Change it
+FlatScanCapture writes this. The analysis tools read it. Change it
 only by changing both, and bump `formatVersion`.
 
 Version 2 adds `depthEncoding`, and the app now stores depth as 16-bit

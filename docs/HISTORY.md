@@ -1850,3 +1850,11 @@ setting), `--photo-relief`, crease witnesses and the cusp layer (the ends and
 folds work uses `--crease-opt kink=1`), `edgeBand` (its `edgeDrop` serves the
 lifted ends), `--sweep`, `--sheet-condition`, `--score-target`, and the sheet
 scorers in `tools/sheets`.
+
+## 2026-12-15 — Phase 0 decision
+
+**Go.** The owner closed the feasibility question. Combining LiDAR depth
+with evidence from photos, including parallax and shadows, can improve a
+scan substantially by modeling the paper's shape and rendering it flat.
+The original tri-fold test remains useful for measuring quality. Future
+comparisons will measure the gains and tell us when each cue helps.
