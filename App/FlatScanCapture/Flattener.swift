@@ -91,7 +91,15 @@ private final class FlattenRunState {
 }
 
 enum Flattener {
+    #if DEBUG && targetEnvironment(simulator)
+    /// A simulated session's pages are flattened by an unoptimised debug build
+    /// on a simulator, many times slower than a phone runs the release build:
+    /// they are given longer (and a lighter preset, see `flattenNow`).
+    /// Otherwise as on a phone.
+    static let timeoutSeconds: Double = SimCapturePlayer.isAsked ? 240 : 60
+    #else
     static let timeoutSeconds: Double = 60
+    #endif
     /// One run at a time, never on the main thread.
     private static let queue = DispatchQueue(label: "flatscan.flatten", qos: .userInitiated)
 
@@ -189,6 +197,16 @@ enum Flattener {
             case "Half Letter": options.mesh.paper = (0.1397, 0.2159)
             default: break
             }
+            #if DEBUG && targetEnvironment(simulator)
+            if SimCapturePlayer.isAsked {
+                // A simulated session checks the flow, not the flattening: in
+                // the simulator's unoptimised build the fine net alone took
+                // minutes a page, and 300 DPI tripled the rest. 100 DPI and
+                // the plain fold model take seconds.
+                options.sheetMesh = false
+                options.dpi = 100
+            }
+            #endif
             if UserDefaults.standard.bool(forKey: "finePass") {
                 // The capture's other photos, for fine relief at creases from the
                 // print's shift between them. They must be the size of the first.

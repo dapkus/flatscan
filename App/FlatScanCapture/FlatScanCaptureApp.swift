@@ -10,6 +10,8 @@ struct FlatScanCaptureApp: App {
         #if DEBUG && targetEnvironment(simulator)
         // The UI tests' sample document, before the model reads the documents.
         UIScreensSample.seedIfAsked()
+        // A simulated scanning session's settings (-simCapture).
+        SimCapturePlayer.prepareIfAsked()
         #endif
     }
 

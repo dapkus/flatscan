@@ -496,12 +496,18 @@ struct ContentView: View {
     @ViewBuilder
     private var preview: some View {
         #if targetEnvironment(simulator)
-        // No camera in the simulator: a plain stand-in, so the screen can be seen.
+        // No camera in the simulator: a plain stand-in, so the screen can be
+        // seen, or in a Debug build the simulated session's pictures
+        // (-simCapture, SimCapturePlayer.swift).
         ZStack {
             Color(white: 0.18)
+            #if DEBUG
+            SimCameraView()
+            #else
             Text("Camera (simulator)")
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.6))
+            #endif
         }
         #else
         ARPreviewView(session: model.arkit.session, holder: model.previewHolder)
@@ -578,6 +584,7 @@ struct ContentView: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.updatesFrequently)
         .accessibilityIdentifier("scanCue")
+        .simNote(.cue, text)
     }
 
     /// The guided sweep: one line, and a thin bar that fills as the slide goes.
@@ -603,6 +610,7 @@ struct ContentView: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.updatesFrequently)
         .accessibilityIdentifier("scanCue")
+        .simNote(.cue, sweep.text)
     }
 
     /// How the scan ended, over its frozen last frame.
@@ -1110,6 +1118,7 @@ struct ContentView: View {
             // fixed burst, which shows its own progress, takes no tap.
             .disabled(model.isCapturing && !model.canEndScan)
             .accessibilityLabel(model.canEndScan ? "End scan" : "Shutter")
+            .simNote(.scanning, model.canEndScan ? "yes" : "")
             .accessibilityValue(model.scanEndsItself
                                 ? "\(Int((ringProgress * 100).rounded())) percent held still" : "")
 
@@ -1134,6 +1143,7 @@ struct ContentView: View {
                         .buttonStyle(.borderedProminent)
                         .layoutPriority(1)
                         .accessibilityLabel("Done, \(DocumentView.pageCount(current.pages.count))")
+                        .simNote(.pages, String(current.pages.count))
                         .accessibilityHint("Shows the document, to name and save it")
                 }
                 Button {

@@ -1,0 +1,449 @@
+// Simulated captures, for the simulator only (Debug builds): with the launch
+// argument `-simCapture <script>` the app runs a made-up scanning session in
+// place of the camera, so that whole scans can run without a phone. The
+// scripts and the drawing are FlattenKit's (SimCapture.swift), tested there;
+// this file turns them into pixel buffers, about 30 frames a second, and hands
+// them to ARKitRecorder, which treats them as it treats ARKit's frames. Photos
+// are drawn on request at 1920 × 1440.
+//
+// Nothing here is built for a phone, nor in a Release build: TestFlight's app
+// has no way to fake a scan.
+
+#if DEBUG && targetEnvironment(simulator)
+import CoreImage
+import CoreVideo
+import FlattenKit
+import Foundation
+import SwiftUI
+import UIKit
+import simd
+
+final class SimCapturePlayer: StillSource {
+    static let argument = "-simCapture"
+
+    /// The app was launched to play a simulated session.
+    static var isAsked: Bool { ProcessInfo.processInfo.arguments.contains(argument) }
+
+    /// The script named after -simCapture, if the app was launched with one.
+    static func fromLaunchArguments() -> SimCapturePlayer? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let at = arguments.firstIndex(of: argument), at + 1 < arguments.count else { return nil }
+        guard let script = SimScript.named(arguments[at + 1]) else {
+            NSLog("SimCapture: no script named %@; known: %@", arguments[at + 1],
+                  SimScript.all.map(\.name).joined(separator: ", "))
+            return nil
+        }
+        return SimCapturePlayer(script: script)
+    }
+
+    /// Before the model reads its settings: Scan mode with "Start by itself"
+    /// on, no question about sharing scans, and no document open, so the
+    /// session's scans start one of their own. The simulator's documents and
+    /// captures from earlier runs are deleted first, so each session starts
+    /// from an empty library (simulator only; a phone never gets here).
+    static func prepareIfAsked() {
+        guard isAsked else { return }
+        let fm = FileManager.default
+        try? fm.removeItem(at: DocumentStore.root)
+        try? fm.removeItem(at: CaptureLibrary.capturesRoot)
+        CaptureLibrary.ensureRoot()
+        let defaults = UserDefaults.standard
+        defaults.set(false, forKey: TestSheets.Key.shareScans)
+        defaults.set(ScanMode.auto.rawValue, forKey: "scanMode")
+        defaults.set(true, forKey: "autoStart")
+        defaults.removeObject(forKey: "currentDocument")
+    }
+
+    private let scene = SimScene()
+    private let stills = DispatchQueue(label: "com.flatscan.capture.simstills", qos: .userInitiated)
+
+    // Guarded by `lock`.
+    private let lock = NSLock()
+    private var timeline: SimTimeline
+    private var scansEnded = 0
+    private var running = false
+    private var lastTick: TimeInterval?
+    private var inFlight = false
+    private var deliver: ((SourceFrame, @escaping () -> Void) -> Void)?
+    private var thread: Thread?
+
+    // The player's thread only: the last pictures drawn, reused while the
+    // camera has not moved. A buffer once handed on is never written again.
+    private var drawnKey = ""
+    private var image: CVPixelBuffer?
+    private var depth: CVPixelBuffer?
+    private var confidence: CVPixelBuffer?
+    private var drawnCount: UInt64 = 0
+    private var lastPreview: TimeInterval = 0
+    private var previewKey = ""
+
+    init(script: SimScript) {
+        timeline = SimTimeline(script)
+    }
+
+    /// Starts or resumes the session. `deliver` is called on the player's
+    /// thread with each frame; it calls the closure it is given once it has
+    /// dealt with the frame. A frame is not offered while the last is in hand.
+    func start(deliver: @escaping (SourceFrame, @escaping () -> Void) -> Void) {
+        lock.lock()
+        self.deliver = deliver
+        running = true
+        lastTick = nil
+        let begin = thread == nil
+        if begin {
+            let thread = Thread { [weak self] in self?.loop() }
+            thread.name = "SimCapturePlayer"
+            thread.qualityOfService = .userInitiated
+            self.thread = thread
+        }
+        let thread = self.thread
+        let name = timeline.script.name
+        lock.unlock()
+        if begin { thread?.start() }
+        NSLog("SimCapture: playing %@", name)
+    }
+
+    /// Holds the session where it is; `start` goes on from there.
+    func pause() {
+        lock.lock()
+        running = false
+        lastTick = nil
+        lock.unlock()
+    }
+
+    /// The recorder finished a scan. Any queue.
+    func scanEnded() {
+        lock.lock()
+        scansEnded += 1
+        let count = scansEnded
+        lock.unlock()
+        NSLog("SimCapture: scan %d ended", count)
+    }
+
+    // MARK: Frames
+
+    private func loop() {
+        while true {
+            let started = ProcessInfo.processInfo.systemUptime
+            tick(now: started)
+            let wait = 1.0 / 30 - (ProcessInfo.processInfo.systemUptime - started)
+            Thread.sleep(forTimeInterval: max(0.005, wait))
+        }
+    }
+
+    private func tick(now: TimeInterval) {
+        lock.lock()
+        guard running, !inFlight, let deliver else {
+            lock.unlock()
+            return
+        }
+        let seconds = lastTick.map { now - $0 } ?? 0
+        lastTick = now
+        let before = timeline.moment.name
+        timeline.advance(by: seconds, scansEnded: scansEnded)
+        let moment = timeline.moment
+        inFlight = true
+        lock.unlock()
+        if moment.name != before { NSLog("SimCapture: %@", moment.name) }
+
+        drawIfMoved(moment)
+        guard let image else {
+            finishedFrame()
+            return
+        }
+        let pose = moment.view.pose * SimCapture.tremor(at: now)
+        let frame = SourceFrame(timestamp: now,
+                                capturedImage: image,
+                                depthMap: depth,
+                                confidenceMap: confidence,
+                                intrinsics: Self.matrix(SimCapture.videoIntrinsics),
+                                imageResolution: CGSize(width: SimCapture.videoWidth, height: SimCapture.videoHeight),
+                                transform: Self.matrix(SimCapture.arkitTransform(pose)),
+                                tracking: .normal,
+                                exposureDuration: SimCapture.exposureSeconds,
+                                ambientIntensity: 1000,
+                                ambientColorTemperature: 5000,
+                                toView: { Self.toView })
+        deliver(frame) { [weak self] in self?.finishedFrame() }
+        publishPreview(moment, image: image, at: now)
+    }
+
+    private func finishedFrame() {
+        lock.lock()
+        inFlight = false
+        lock.unlock()
+    }
+
+    /// Draws the picture again if the scene or the camera's place has changed
+    /// (by more than half a millimetre), and the depth every frame: its noise
+    /// differs from reading to reading, as a sensor's does, or the flattener
+    /// would take the readings for one and stack nothing.
+    private func drawIfMoved(_ moment: SimMoment) {
+        let key = Self.key(moment)
+        let pose = moment.view.pose
+        if key != drawnKey || image == nil {
+            image = Self.makeYCbCr(width: SimCapture.videoWidth, height: SimCapture.videoHeight) { luma, lumaStride, chroma, chromaStride in
+                scene.renderYCbCr(moment, pose: pose, intrinsics: SimCapture.videoIntrinsics,
+                                  width: SimCapture.videoWidth, height: SimCapture.videoHeight,
+                                  luma: luma, lumaStride: lumaStride, chroma: chroma, chromaStride: chromaStride)
+            }
+        }
+        drawnCount += 1
+        let meters = scene.renderDepth(moment, pose: pose, intrinsics: SimCapture.depthIntrinsics,
+                                       width: SimCapture.depthWidth, height: SimCapture.depthHeight, seed: drawnCount)
+        depth = Self.makeDepth(meters)
+        // LiDAR's confidence: high wherever there is a reading.
+        confidence = Self.makeConfidence(meters)
+        drawnKey = key
+    }
+
+    private static func key(_ moment: SimMoment) -> String {
+        let v = moment.view
+        func mm(_ x: Double) -> Int { Int((x * 2000).rounded()) }
+        return "\(moment.page ?? -1) \(moment.hand) \(mm(v.eye.x)) \(mm(v.eye.y)) \(mm(v.eye.z)) "
+            + "\(mm(v.target.x)) \(mm(v.target.y)) \(Int((v.rollDeg * 100).rounded()))"
+    }
+
+    // MARK: Photos
+
+    func captureStill(_ completion: @escaping (SourceStill?, Error?) -> Void) {
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.lock()
+        let moment = timeline.moment
+        lock.unlock()
+        let pose = moment.view.pose * SimCapture.tremor(at: now)
+        let scene = self.scene
+        stills.async {
+            let buffer = Self.makeYCbCr(width: SimCapture.stillWidth, height: SimCapture.stillHeight) { luma, lumaStride, chroma, chromaStride in
+                scene.renderYCbCr(moment, pose: pose, intrinsics: SimCapture.stillIntrinsics,
+                                  width: SimCapture.stillWidth, height: SimCapture.stillHeight,
+                                  luma: luma, lumaStride: lumaStride, chroma: chroma, chromaStride: chromaStride)
+            }
+            guard let buffer else {
+                completion(nil, NSError(domain: "SimCapture", code: 1,
+                                        userInfo: [NSLocalizedDescriptionKey: "the simulated photo could not be made"]))
+                return
+            }
+            completion(SourceStill(pixelBuffer: buffer,
+                                   timestamp: now,
+                                   intrinsics: Self.matrix(SimCapture.stillIntrinsics),
+                                   imageResolution: CGSize(width: SimCapture.stillWidth, height: SimCapture.stillHeight),
+                                   transform: Self.matrix(SimCapture.arkitTransform(pose)),
+                                   trackingState: "normal",
+                                   exposureDuration: SimCapture.exposureSeconds,
+                                   iso: 100,
+                                   exposureOffset: 0), nil)
+        }
+    }
+
+    // MARK: The screen
+
+    private static let ciContext = CIContext()
+
+    /// A few times a second, and only when the picture changed: the picture
+    /// for the camera view, and the name of the script's moment.
+    private func publishPreview(_ moment: SimMoment, image: CVPixelBuffer, at time: TimeInterval) {
+        let key = drawnKey + moment.name
+        guard key != previewKey, time - lastPreview >= 0.2 || time < lastPreview else { return }
+        lastPreview = time
+        previewKey = key
+        // The picture turned upright, as the camera view shows it.
+        let upright = CIImage(cvPixelBuffer: image).oriented(.right)
+        guard let cgImage = Self.ciContext.createCGImage(upright, from: upright.extent) else { return }
+        let picture = UIImage(cgImage: cgImage)
+        let name = moment.name
+        DispatchQueue.main.async {
+            SimCaptureFeed.shared.picture = picture
+            SimCaptureFeed.shared.moment = name
+            SimCaptureFeed.note(.moment, name)
+        }
+    }
+
+    // MARK: Buffers
+
+    /// ARKit's displayTransform for the portrait 3:4 view: (x, y) → (1 − y, x).
+    static let toView = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 1, ty: 0)
+
+    static func matrix(_ k: Intrinsics) -> simd_float3x3 {
+        simd_float3x3(columns: (SIMD3<Float>(Float(k.fx), 0, 0),
+                                SIMD3<Float>(0, Float(k.fy), 0),
+                                SIMD3<Float>(Float(k.cx), Float(k.cy), 1)))
+    }
+
+    static func matrix(_ m: Mat4) -> simd_float4x4 {
+        let r = m.r
+        return simd_float4x4(columns: (SIMD4<Float>(Float(r.m00), Float(r.m10), Float(r.m20), 0),
+                                       SIMD4<Float>(Float(r.m01), Float(r.m11), Float(r.m21), 0),
+                                       SIMD4<Float>(Float(r.m02), Float(r.m12), Float(r.m22), 0),
+                                       SIMD4<Float>(Float(m.t.x), Float(m.t.y), Float(m.t.z), 1)))
+    }
+
+    private static let attributes: [String: Any] = [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
+
+    private static func makeBuffer(width: Int, height: Int, format: OSType) -> CVPixelBuffer? {
+        var created: CVPixelBuffer?
+        let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height, format,
+                                         attributes as CFDictionary, &created)
+        return status == kCVReturnSuccess ? created : nil
+    }
+
+    /// A camera picture: full-range two-plane YCbCr 4:2:0, BT.601, as the
+    /// back camera gives it.
+    static func makeYCbCr(width: Int, height: Int,
+                          draw: (UnsafeMutablePointer<UInt8>, Int, UnsafeMutablePointer<UInt8>, Int) -> Void) -> CVPixelBuffer? {
+        guard let buffer = makeBuffer(width: width, height: height,
+                                      format: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange) else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let luma = CVPixelBufferGetBaseAddressOfPlane(buffer, 0),
+              let chroma = CVPixelBufferGetBaseAddressOfPlane(buffer, 1) else { return nil }
+        draw(luma.assumingMemoryBound(to: UInt8.self), CVPixelBufferGetBytesPerRowOfPlane(buffer, 0),
+             chroma.assumingMemoryBound(to: UInt8.self), CVPixelBufferGetBytesPerRowOfPlane(buffer, 1))
+        CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_601_4, .shouldPropagate)
+        CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(buffer, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+        return buffer
+    }
+
+    static func makeDepth(_ meters: [Float]) -> CVPixelBuffer? {
+        let width = SimCapture.depthWidth, height = SimCapture.depthHeight
+        guard meters.count == width * height,
+              let buffer = makeBuffer(width: width, height: height, format: kCVPixelFormatType_DepthFloat32) else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        meters.withUnsafeBytes { source in
+            for row in 0..<height {
+                memcpy(base + row * stride, source.baseAddress! + row * width * 4, width * 4)
+            }
+        }
+        return buffer
+    }
+
+    static func makeConfidence(_ meters: [Float]) -> CVPixelBuffer? {
+        let width = SimCapture.depthWidth, height = SimCapture.depthHeight
+        guard meters.count == width * height,
+              let buffer = makeBuffer(width: width, height: height, format: kCVPixelFormatType_OneComponent8) else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let stride = CVPixelBufferGetBytesPerRow(buffer)
+        for row in 0..<height {
+            for column in 0..<width {
+                base[row * stride + column] = meters[row * width + column] > 0 ? 2 : 0
+            }
+        }
+        return buffer
+    }
+}
+
+/// What the camera view shows while a simulated session plays.
+final class SimCaptureFeed: ObservableObject {
+    static let shared = SimCaptureFeed()
+    @Published var picture: UIImage?
+    /// The script's moment ("page 1", "page 1 scanned", …): the UI test reads it.
+    @Published var moment = ""
+    /// What the page finder last answered (corners in the sensor's picture),
+    /// for the UI test's log.
+    @Published var finder = ""
+    /// What the flattener last said of a page, for the same log.
+    @Published var flatten = ""
+    private static var lastFinderNote: TimeInterval = 0
+
+    /// The screen's own record of the session: a line each time the moment,
+    /// the instruction, the pages in the strip or whether a scan is running
+    /// changes, with the time, in the order the screen changed. The UI test
+    /// checks this, not its own readings of the screen: on a slow machine
+    /// (CI's) those stalled for half a minute while scans and flattening ran,
+    /// and missed whole moments.
+    @Published var record = ""
+    private static var fields: [SimField: String] = [:]
+    private static var recordStart: TimeInterval?
+
+    /// Main queue.
+    static func note(_ field: SimField, _ value: String) {
+        guard SimCapturePlayer.isAsked, fields[field, default: ""] != value else { return }
+        fields[field] = value
+        let now = ProcessInfo.processInfo.systemUptime
+        let start = recordStart ?? now
+        recordStart = start
+        let line = String(format: "%.2f", now - start) + "\t" + SimField.allCases.map { fields[$0, default: ""] }.joined(separator: "\t")
+        shared.record += (shared.record.isEmpty ? "" : "\n") + line
+    }
+
+    /// From the page finder's queue; shown at most twice a second.
+    static func noteFinder(rectangles: Bool, found: String) {
+        let now = ProcessInfo.processInfo.systemUptime
+        DispatchQueue.main.async {
+            guard now - lastFinderNote >= 0.5 else { return }
+            lastFinderNote = now
+            shared.finder = (rectangles ? "rectangles " : "document ") + found
+        }
+    }
+
+    /// The flattener's last word on a page. Main queue.
+    static func noteFlatten(_ said: String) {
+        shared.flatten = said
+        NSLog("SimCapture: flatten: %@", said)
+    }
+}
+
+/// The simulated camera's picture, in place of ARKit's view; the placeholder
+/// when no session plays.
+struct SimCameraView: View {
+    @ObservedObject private var feed = SimCaptureFeed.shared
+
+    var body: some View {
+        if let picture = feed.picture {
+            ZStack(alignment: .topLeading) {
+                Image(uiImage: picture)
+                    .resizable()
+                    .accessibilityElement()
+                    .accessibilityLabel("Simulated camera: \(feed.moment)")
+                    .accessibilityValue(feed.finder + " | flatten: " + feed.flatten)
+                    .accessibilityIdentifier("simCamera")
+                // The record, for the UI test only: not to be seen.
+                Text("record")
+                    .font(.system(size: 2))
+                    .opacity(0.02)
+                    .accessibilityLabel("Simulated session record")
+                    .accessibilityValue(feed.record)
+                    .accessibilityIdentifier("simRecord")
+            }
+        } else {
+            Text("Camera (simulator)")
+                .font(.footnote)
+                .foregroundStyle(.white.opacity(0.6))
+        }
+    }
+}
+#endif
+
+#if DEBUG && targetEnvironment(simulator)
+/// What the simulated session's record keeps (SimCaptureFeed.note).
+enum SimField: CaseIterable {
+    case moment, cue, pages, scanning
+}
+
+extension View {
+    /// Notes a value the screen shows in the simulated session's record, and
+    /// "" when the view goes. Does nothing outside a simulated session.
+    func simNote(_ field: SimField, _ value: String) -> some View {
+        onAppear { SimCaptureFeed.note(field, value) }
+            .onChange(of: value) { _, new in SimCaptureFeed.note(field, new) }
+            .onDisappear { SimCaptureFeed.note(field, "") }
+    }
+}
+#else
+import SwiftUI
+
+enum SimField {
+    case moment, cue, pages, scanning
+}
+
+extension View {
+    /// Simulated sessions only (Debug simulator builds).
+    func simNote(_ field: SimField, _ value: String) -> some View { self }
+}
+#endif
