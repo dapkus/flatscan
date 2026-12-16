@@ -391,7 +391,7 @@ public func flattenCapture(folder: URL, still: RGB8Image, stillIndex: Int = 0,
     var maps: [Int: [Float]] = [:]
     var confs: [Int: [UInt8]] = [:]
     for rec in capture.manifest.depthFrames.prefix(options.analysis.maxFrames ?? Int.max) {
-        maps[rec.index] = try capture.depthMap(rec, scale: options.analysis.depthScale)
+        maps[rec.index] = try capture.depthMap(rec)
         if options.analysis.region.minConfidence > 0, let c = capture.confidenceMap(rec) { confs[rec.index] = c }
     }
     return try flattenCapture(manifest: capture.manifest, still: still, stillIndex: stillIndex, options: options,

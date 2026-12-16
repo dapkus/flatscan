@@ -1822,3 +1822,31 @@ a phone.
   picture of everything (6.5%), though its lines are straight (bend 0.55 to
   0.13 mm): two pages and slivers of the flaps are read as one.
 - **Version 0.8**: scans come out differently.
+
+## 2026-12-15: dead ends pruned
+
+The owner asked for code that is a dead end to go: experiments measured and not
+adopted, options off by default that nothing turns on, measuring-only hooks no
+tool uses. Each was removed whole (option, code, analyser flag, tests, doc
+mentions). They are in the history if wanted again: check out the commit named
+and look in the file named (each commit is the last that changed that file before
+the removal; da45d0a, the `main` this was merged with, holds them all). The app's and the eval loop's output is byte for
+byte the same (every dev picture, and `flatten.json` less its timings).
+
+| Removed | Was | Why it was a dead end | Last in (commit, file) |
+|---|---|---|---|
+| Crease length: `FoldFitOptions.flankWavelength`, `flankReach`, `ProfileBins.solveFlanks`; `SheetMeshOptions.creaseStrings`, `foldedChord`; `--flank`, `--mesh-opt creasestrings`; `CreaseLengthTests.swift` | Off since PR 25 | On real folded sheets it left the shortfall, grew a page already too large, handwriting read worse ("Paper lost at creases") | 512cbb5 `SmoothProfile.swift`, 9668501 `FoldFit.swift`, e361be5 `SheetMesh.swift`, 1c3557c `flatscan-analyze/main.swift`, 48cbf53 `CreaseLengthTests.swift` |
+| The net's extra settling rounds (`settleStretch`, `settleRounds`, `settleTimes` = 0) | Off | Cost half a second, seldom helped | e361be5 `SheetMesh.swift` |
+| Straight-piece trim: `TrimOptions.straighten` and its five settings, `straightEdge`, `TrimSide.asFound`; `--trim-straight` | Off since PR 29 | Hardly straightened the outline, moved pages the wrong way (12-15, "straight sheet edges") | 7bf3cd1 `Trim.swift` |
+| Edge straightening's broad part: `broadSmooth`, `broadMaxMove` (0), `broadFalloff`, `broadAboutLine`; `--edge-broad-move`, `--edge-broad-reach`, `--edge-broad-smooth`, `--edge-broad-about-picture`; `--edge-measure` (measuring only) | Off | Print 12 to 24 mm in does not follow the broad wander; it bent a rule 0.2 mm more. `EdgeStraightenReport.printShortened` stays (always 0) so `flatten.json` keeps its shape | 3d94bef `EdgeStraighten.swift`, 1c3557c `flatscan-analyze/main.swift` |
+| A given crease direction for the quick pass: `FoldFitOptions.creaseDirection` and its test | Oracle hook, nothing set it | With the true direction the steps stayed ("the crease direction in the quick pass") | 9668501 `FoldFit.swift`, 0e9a888 `FoldTests.swift` |
+| The depth multiplier: `AnalysisOptions.depthScale`, `Capture.depthMap(_:scale:)`, `--depth-scale` | Test flag, no value built in | The page's scale error goes by the sheet, not the phone ("where the page's scale error comes from") | 8aa94ab `Analysis.swift`, `Capture.swift`, `CaptureTests.swift` |
+| `--mesh-dump`, `--parallax-dump`, `ParallaxRelief.table()` | Debug dumps for drawing | No tool reads them | 1c3557c `flatscan-analyze/main.swift`, 1196f59 `ParallaxRelief.swift` |
+| `tools/edge_straighten` (Python prototype of the straight-sides step) | Evaluation only | The Swift step replaced it; its numbers are above (14 and 15 December) | 3bb0fe8 |
+
+Kept, though off or used only for measuring, because something still turns it
+on or work builds on it: parallax relief (the app's "Sharpen creases"
+setting), `--photo-relief`, crease witnesses and the cusp layer (the ends and
+folds work uses `--crease-opt kink=1`), `edgeBand` (its `edgeDrop` serves the
+lifted ends), `--sweep`, `--sheet-condition`, `--score-target`, and the sheet
+scorers in `tools/sheets`.

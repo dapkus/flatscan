@@ -21,12 +21,6 @@ public struct AnalysisOptions {
     public var roi: PixelRect? = nil
     /// Use only the first N depth frames.
     public var maxFrames: Int? = nil
-    /// Every depth reading is multiplied by this as it is read. 1 (the default) takes the
-    /// sensor's word. The phone's depth reads the page 2 to 3% too far at 25 to 35 cm, so the
-    /// page comes out that much too large in both directions (docs/HISTORY.md, 2026-12-15,
-    /// "where the page's scale error comes from"); a caller that has measured its own device
-    /// against a ruler may pass the correction here. No value is built in.
-    public var depthScale: Float = 1
     /// Height-field cell, meters; nil = the footprint of one depth pixel on the page.
     public var cellSize: Double? = nil
     /// Width of the rim of the page region left out of every fit, meters.
@@ -416,7 +410,7 @@ private func foldReport(_ fit: FoldFitResult, frame: PlaneFrame) -> FoldFitRepor
 /// Runs the analysis on a capture folder.
 public func analyzeCapture(_ capture: Capture, options: AnalysisOptions = AnalysisOptions()) throws -> AnalysisResult {
     try analyze(manifest: capture.manifest, options: options,
-                depth: { try capture.depthMap($0, scale: options.depthScale) }, confidence: { capture.confidenceMap($0) })
+                depth: { try capture.depthMap($0) }, confidence: { capture.confidenceMap($0) })
 }
 
 /// Runs the analysis on frames supplied by closures (used for in-memory synthetic data).
