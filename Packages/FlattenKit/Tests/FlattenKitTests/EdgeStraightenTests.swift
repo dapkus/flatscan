@@ -34,10 +34,8 @@ final class EdgeStraightenTests: XCTestCase {
 
     private func finish(_ page: (RGB8Image, FlattenLayout, [Vec2]), straighten: EdgeStraightenOptions?) -> (RGB8Image, PageFinish) {
         var image = page.0, layout = page.1
-        // The shift alone: the trim's own straight pieces off, and white painted outside
-        // the paper so that the gaps show.
+        // The shift alone, and white painted outside the paper so that the gaps show.
         var to = TrimOptions()
-        to.straighten = false
         to.paperFill = false
         let done = finishPagePicture(&image, layout: &layout, corners: page.2, creaseS: [], follow: true,
                                      trimOptions: to, whiteOutside: true, shading: nil,
@@ -67,10 +65,8 @@ final class EdgeStraightenTests: XCTestCase {
     func testAWavySideIsMadeStraightAndPrintFurtherInIsNotMoved() throws {
         let page = wavyPage()
         let (plain, _) = finish(page, straighten: nil)
-        // The fine wander alone: nothing further in than its reach moves.
-        var fineOnly = EdgeStraightenOptions()
-        fineOnly.broadMaxMove = 0
-        let (straight, done) = finish(page, straighten: fineOnly)
+        // Nothing further in than the shift's reach moves.
+        let (straight, done) = finish(page, straighten: EdgeStraightenOptions())
         XCTAssertEqual(straight.width, plain.width)
         XCTAssertEqual(straight.height, plain.height)
         let r = try XCTUnwrap(done.straightened)
@@ -98,70 +94,6 @@ final class EdgeStraightenTests: XCTestCase {
         for y in 0..<12 {
             for x in 100..<(straight.width - 100) {
                 XCTAssertGreaterThan(Int(straight.pixel(x, y).0), 200, "(\(x), \(y)) is \(straight.pixel(x, y))")
-            }
-        }
-        // With the broad wander carried in too (the default), the ruled line 30 mm down,
-        // straight to begin with, stays straight (this wave is too fine to reach it; what
-        // reaches it is the side's place as a whole, which moves the line as one) and
-        // moves by well under a millimetre.
-        let (full, fullDone) = finish(page, straighten: EdgeStraightenOptions())
-        XCTAssertTrue(try XCTUnwrap(fullDone.straightened).applied)
-        XCTAssertLessThan(whiteAlongTop(full), before / 4)
-        func lineRow(_ im: RGB8Image, _ x: Int) -> Double {
-            var sum = 0.0, wsum = 0.0
-            for y in inset..<(im.height / 2) {
-                let d = max(0, 200 - Double(im.pixel(x, y).0))
-                sum += d * Double(y); wsum += d
-            }
-            return wsum > 0 ? sum / wsum : -1
-        }
-        let xs = Array(stride(from: Int(0.03 * ppm), to: Int(0.25 * ppm), by: 37))
-        let was = xs.map { lineRow(plain, $0) }, now = xs.map { lineRow(full, $0) }
-        let wander = { (rows: [Double]) in wanderAboutLine(xs.map(Double.init), rows).most }
-        XCTAssertLessThanOrEqual(wander(now), wander(was) + 0.3)
-        for (a, b) in zip(was, now) { XCTAssertEqual(a, b, accuracy: 0.0006 * ppm) }
-    }
-
-    /// An edge bowed by a few millimetres over the whole side is the paper's shape gone
-    /// wrong over that span: the shift is carried well into the page and fades as a
-    /// smooth field does, and the most it moves is the two limits together.
-    func testABroadBowIsCarriedIntoThePage() {
-        var o = EdgeStraightenOptions()
-        o.broadMaxMove = 0.004
-        let mm = ppm / 1000
-        let length = 0.216 * ppm
-        var wander: [(along: Double, depth: Double)] = []
-        for j in 0...216 {
-            let u = Double(j) * 0.001
-            wander.append((u * ppm, 0.003 * sin(Double.pi * u / 0.216) * ppm))
-        }
-        let table = makeEdgeShiftTable(wander: wander, length: length, pixelsPerMeter: ppm, options: o)
-        // The edge comes (almost) all the way: 3 mm is within the limits.
-        XCTAssertEqual(table.shift(along: 108 * mm, depth: 0), 3 * mm, accuracy: 0.15 * mm)
-        // 20 mm in, a print line along the side is still moved by a good part of it,
-        // smoothly; past the broad reach by nothing.
-        let at20 = table.shift(along: 108 * mm, depth: 20 * mm)
-        XCTAssertGreaterThan(at20, 0.4 * mm)
-        XCTAssertLessThan(at20, 2 * mm)
-        XCTAssertEqual(table.shift(along: 108 * mm, depth: 60 * mm), 0)
-        var fine = o
-        fine.broadMaxMove = 0
-        let old = makeEdgeShiftTable(wander: wander, length: length, pixelsPerMeter: ppm, options: fine)
-        XCTAssertEqual(old.shift(along: 108 * mm, depth: 0), 2.5 * mm, accuracy: 0.05 * mm)
-        XCTAssertEqual(old.shift(along: 108 * mm, depth: 20 * mm), 0)
-        // A bow of 9 mm: no more than both limits together.
-        let deep = wander.map { ($0.along, $0.depth * 3) }
-        let capped = makeEdgeShiftTable(wander: deep, length: length, pixelsPerMeter: ppm, options: o)
-        XCTAssertLessThanOrEqual(capped.shift(along: 108 * mm, depth: 0), (2.5 + 4) * mm + 1e-6)
-        // Never folds, all the way in.
-        for t in [table, capped] {
-            for a in stride(from: 0.0, through: 216.0, by: 4) {
-                var last = -Double.infinity
-                for d in stride(from: 0.0, through: 60.0, by: 0.25) {
-                    let from = d * mm + t.shift(along: a * mm, depth: d * mm)
-                    XCTAssertGreaterThan(from, last, "folds at \(a) mm along, \(d) mm in")
-                    last = from
-                }
             }
         }
     }
@@ -199,16 +131,15 @@ final class EdgeStraightenTests: XCTestCase {
         XCTAssertLessThan(plan.report.sideStraightLeftMM[0], 0.3)
     }
 
-    /// Print running along a side a little way in decides how far in the side's broad
-    /// wander is carried: a rule that bows with the edge is straightened with it; a rule
-    /// that is straight while the edge bows is left straight.
+    /// Print running along a side a little way in holds the shift to it: a straight rule
+    /// within the shift's reach holds the side; one further in is out of its way.
     func testPrintAlongTheSideHoldsTheShiftToIt() throws {
         let m = Int((0.012 * ppm).rounded())
         let w = Int((0.2 * ppm).rounded()) + 2 * m, h = Int((0.15 * ppm).rounded()) + 2 * m
         let quad = [Vec2(Double(m), Double(m)), Vec2(Double(w - m), Double(m)),
                     Vec2(Double(w - m), Double(h - m)), Vec2(Double(m), Double(h - m))]
         func bow(_ x: Int) -> Double { 0.003 * ppm * sin(Double.pi * Double(x - m) / Double(w - 2 * m)) }
-        func run(follow: Double, at depth: Double = 0.012, broad: Bool = true) throws -> EdgeStraightenReport {
+        func run(follow: Double, at depth: Double) throws -> EdgeStraightenReport {
             var im = RGB8Image(width: w, height: h, fill: paper)
             for x in m..<(w - m) {
                 let y0 = Double(m) + depth * ppm + follow * bow(x)
@@ -222,26 +153,14 @@ final class EdgeStraightenTests: XCTestCase {
             }
             trim.sides[0].found = side.offsets.count
             let identity = [1.0, 0, 0, 0, 1, 0, 0, 0, 1]
-            var so = EdgeStraightenOptions()
-            if broad { so.broadMaxMove = 0.004 }
+            let so = EdgeStraightenOptions()
             return planEdgeStraightening(trim: trim, toPicture: identity, corners: quad, pixelsPerMeter: ppm,
                                          image: im, options: so).report
         }
-        let follows = try run(follow: 0.8)
-        XCTAssertTrue(follows.applied, follows.why)
-        XCTAssertEqual(follows.printSides, 1)
-        XCTAssertEqual(follows.printShortened + follows.printHeld, 0)
-        XCTAssertLessThan(follows.printLeftMM, follows.printMM * 0.7)
-        let straight = try run(follow: 0)
-        XCTAssertEqual(straight.printSides, 1)
-        XCTAssertEqual(straight.printShortened + straight.printHeld, 1)
-        XCTAssertLessThanOrEqual(straight.printLeftMM, straight.printMM + 0.03)
-        // The fine part alone (the default): a straight rule 6 mm in, where it still
-        // reaches, holds the side; one 20 mm in is out of its way.
-        let near = try run(follow: 0, at: 0.006, broad: false)
+        let near = try run(follow: 0, at: 0.006)
         XCTAssertEqual(near.printHeld, 1)
         XCTAssertFalse(near.applied)
-        let far = try run(follow: 0, at: 0.02, broad: false)
+        let far = try run(follow: 0, at: 0.02)
         XCTAssertTrue(far.applied, far.why)
         XCTAssertEqual(far.printHeld, 0)
     }
@@ -340,8 +259,7 @@ final class EdgeStraightenTests: XCTestCase {
     }
 
     func testTheShiftIsLimitedFadesOutAndNeverFolds() {
-        var o = EdgeStraightenOptions()
-        o.broadMaxMove = 0
+        let o = EdgeStraightenOptions()
         // An edge that bows 6 mm into the page over 100 mm of a 250 mm side.
         let length = 0.25 * ppm
         var wander: [(along: Double, depth: Double)] = []

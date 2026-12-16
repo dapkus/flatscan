@@ -94,27 +94,6 @@ public struct TrimOptions {
     /// or the paper's colour when the light is not evened), so that the picture is one
     /// clean sheet to its corners; off, it is painted white.
     public var paperFill = true
-    /// A sheet's edge is straight between its folds; the flattened picture may set the
-    /// panels' edges a little apart at a fold, but each is straight. So the edge found is
-    /// fitted with straight pieces (at most `straightPieces`, each `straightPiece` long at
-    /// least, meters), and the trim keeps to them. A piece may be moved in, by
-    /// `straightInset` at most (meters), so that the edge found lies outside it nearly
-    /// everywhere; off, since that moves the page's corners and so its size.
-    /// Off by default: on the dev set it moved the squared page enough to cost reading on
-    /// zigzag mail (+2.7 points of characters misread) and placement on sheets folded
-    /// across; the edge straightening of the finish (`FlattenOptions.straightenEdges`)
-    /// does this job after the squaring instead.
-    public var straighten = false
-    public var straightPieces = 3
-    public var straightPiece = 0.025
-    public var straightInset = 0.0
-    /// A side whose edge lies further than this from its pieces, on average (meters), is
-    /// not straight (a crumpled slip): it is left as found.
-    public var straightWander = 0.0005
-    /// Bare paper reaching past its straight piece, by this at most, is cut back to it
-    /// (meters). Never where it carries print, and never where the edge found lies
-    /// inside the piece (a notch): there the edge found stands.
-    public var straightCut = 0.003
     public init() {}
 }
 
@@ -140,15 +119,6 @@ public struct TrimSide: Equatable {
     public var overhang: [Double] = []
     /// Stations at which the overhang was still paper where the picture ends.
     public var overhangCut = 0
-    /// The edge as found, before it was laid on straight pieces (`TrimOptions.straighten`);
-    /// empty when it was not. The page's corners, and so its size and the squaring of
-    /// the picture, are taken from this: the straight pieces only decide what is
-    /// painted, never where the page's print goes.
-    public var asFound: [Double] = []
-
-    /// The offsets the page's corners are taken from.
-    var cornerOffsets: [Double] { asFound.count == offsets.count ? asFound : offsets }
-
     func offset(at u: Double) -> Double {
         guard !offsets.isEmpty else { return 0 }
         let f = u / spacing
@@ -188,7 +158,7 @@ public struct PageTrim: Equatable {
         // Side i runs from corner i to corner i + 1; corner i is where sides i − 1 and i meet.
         var lines: [(p: Vec2, d: Vec2)] = []
         for s in sides {
-            let m = max(0, s.offsets.max() ?? 0, s.cornerOffsets.max() ?? 0)
+            let m = max(0, s.offsets.max() ?? 0)
             lines.append((Vec2(s.a.x + s.n.x * m, s.a.y + s.n.y * m), s.d))
         }
         var out: [Vec2] = []
@@ -353,23 +323,14 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
                         offs[q] = stations - 1 - l <= o.bridgeStations ? ml : max(0, ml)
                     }
                 }
-                var asFound: [Double] = []
-                if o.straighten {
-                    asFound = offs
-                    offs = straightEdge(offs, profiles: profiles, v: v, innerSpan: innerSpan, spacing: spacing,
-                                        reach: out, inner: inn, table: sideTable, ppm: ppm, options: o)
-                    if offs == asFound { asFound = [] }
-                }
                 let inset = o.inset * ppm
                 func setIn(_ e: inout [Double]) {
                     let bridged = e
                     for j in 0..<stations where med[j] != nil || bridged[j] != 0 { e[j] = max(-inn, min(out, e[j] - inset)) }
                 }
                 setIn(&offs)
-                if !asFound.isEmpty { setIn(&asFound) }
                 side = TrimSide(a: a, d: d, n: n, length: len, spacing: spacing, offsets: offs, found: found, plainShare: plain,
                                 table: sideTable.map { [$0.0, $0.1, $0.2] } ?? [])
-                side!.asFound = asFound
             }
             sides.append(side ?? TrimSide(a: a, d: d, n: n, length: len, spacing: spacing, offsets: offs, found: found, plainShare: plain,
                                           table: sideTable.map { [$0.0, $0.1, $0.2] } ?? []))
@@ -410,8 +371,7 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
         }
         for si in 0..<4 {
             let s = trim.sides[si]
-            // From the edge as found: paper the straight pieces cut back is not overhang.
-            let edge = s.cornerOffsets
+            let edge = s.offsets
             let n = edge.count
             guard n >= 8, s.n.x != 0 || s.n.y != 0 else { continue }
             func at(_ j: Int, _ v: Double) -> (Double, Double, Double)? {
@@ -550,144 +510,6 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
             }
         }
     }
-}
-
-/// The edge along one side in straight pieces (see `TrimOptions.straighten`). `offs` is
-/// the edge's offset at every station (pixels, positive outwards), `profiles` what was
-/// read across the side at each, `v(k)` sample k's offset.
-///
-/// The pieces: every way of cutting the side into one to `straightPieces` runs, each at
-/// least `straightPiece` long and starting on a whole number of 5 mm steps, a line fitted
-/// to each run so as to make the sum of its distances to the edge least (a distance over
-/// 1.5 mm counts as 1.5 mm, so a tab or a torn corner does not pull the line). A further
-/// piece is taken only if it brings that sum down by more than 3 mm·cm (a bump or two
-/// does not; a step of a millimetre along the side does).
-///
-/// Then each piece is moved in until nine in ten of its stations lie on or outside it
-/// (by `straightInset` at most), and station by station paper past the piece is cut
-/// back to it when it is bare and stands out `straightCut` or less. Otherwise (print,
-/// a notch, a tab) the edge found stands.
-func straightEdge(_ offs: [Double], profiles: [[(Double, Double, Double)]?], v: (Int) -> Double, innerSpan: Int,
-                  spacing: Double, reach: Double, inner: Double, table: (Double, Double, Double)?, ppm: Double,
-                  options o: TrimOptions) -> [Double] {
-    let n = offs.count
-    // Paper that runs on to the end of the reach outwards (a curled corner) is not part of
-    // a straight side: it is neither fitted nor cut here (see `followOverhang`).
-    let beyond = offs.map { $0 >= reach - 0.0005 * ppm }
-    // Nor is one where the edge is past the reach either way at more than a few stations.
-    let lost = offs.filter { $0 >= reach - 0.0005 * ppm || $0 <= -inner + 0.0005 * ppm }.count
-    guard lost * 20 < n else { return offs }
-    // Nor one whose edge spans more than 5 mm in and out (a corner curled up, a lifted
-    // edge): that is not a straight side with a kink.
-    let spread = offs.sorted()
-    guard spread[n * 97 / 100] - spread[n * 3 / 100] <= 0.005 * ppm else { return offs }
-    let minRun = max(4, Int((o.straightPiece * ppm / spacing).rounded()))
-    guard n >= 2 * 4, o.straightPieces >= 1 else { return offs }
-    let cap = 0.0015 * ppm
-    let floorR = 0.0001 * ppm
-    /// A line a + b·j over stations lo..<hi, and the capped sum of distances to it.
-    func fit(_ lo: Int, _ hi: Int) -> (a: Double, b: Double, cost: Double) {
-        var w = (lo..<hi).map { beyond[$0] ? 0.0 : 1.0 }
-        var a = 0.0, b = 0.0
-        for _ in 0..<8 {
-            var sw = 0.0, sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0
-            for j in lo..<hi {
-                let q = w[j - lo], x = Double(j - lo)
-                sw += q; sx += q * x; sy += q * offs[j]; sxx += q * x * x; sxy += q * x * offs[j]
-            }
-            guard sw > 0 else { break }
-            let det = sw * sxx - sx * sx
-            if abs(det) < 1e-9 { a = sy / sw; b = 0 } else { b = (sw * sxy - sx * sy) / det; a = (sy - b * sx) / sw }
-            for j in lo..<hi {
-                let r = abs(offs[j] - a - b * Double(j - lo))
-                w[j - lo] = beyond[j] ? 0 : (r < cap ? 1 / max(r, floorR) : 0.01 / r)
-            }
-        }
-        var cost = 0.0
-        for j in lo..<hi where !beyond[j] { cost += min(cap, abs(offs[j] - a - b * Double(j - lo))) }
-        return (a, b, cost)
-    }
-    // Places a piece may start or end: every 5 mm, and the side's two ends.
-    let g = max(1, Int((0.005 * ppm / spacing).rounded()))
-    var knots = Array(stride(from: 0, to: n, by: g))
-    if knots.last! != n { knots.append(n) }
-    if knots.count >= 2, n - knots[knots.count - 2] < g / 2 + 1 { knots.remove(at: knots.count - 2) }
-    let K = knots.count
-    var segCost = [Double](repeating: .infinity, count: K * K)
-    for i in 0..<K {
-        for j in (i + 1)..<K where knots[j] - knots[i] >= minRun || (i == 0 && j == K - 1) {
-            segCost[i * K + j] = fit(knots[i], knots[j]).cost
-        }
-    }
-    // best[m][j]: least cost covering stations 0..<knots[j] with m + 1 pieces.
-    let M = o.straightPieces
-    var best = [[Double]](repeating: [Double](repeating: .infinity, count: K), count: M)
-    var from = [[Int]](repeating: [Int](repeating: -1, count: K), count: M)
-    for j in 1..<K { best[0][j] = segCost[j] }
-    if M > 1 {
-        for m in 1..<M {
-            for j in 1..<K {
-                for i in 1..<j where best[m - 1][i].isFinite && segCost[i * K + j].isFinite {
-                    let c = best[m - 1][i] + segCost[i * K + j]
-                    if c < best[m][j] { best[m][j] = c; from[m][j] = i }
-                }
-            }
-        }
-    }
-    let penalty = 0.0015 * ppm * (0.020 * ppm / spacing)
-    var m = 0
-    for q in 1..<M where best[q][K - 1] + Double(q) * penalty < best[m][K - 1] + Double(m) * penalty { m = q }
-    guard best[m][K - 1].isFinite else { return offs }
-    // A side that is not straight in a few pieces (a crumpled slip) is left as found.
-    let kept = beyond.filter { !$0 }.count
-    guard kept > 0, best[m][K - 1] / Double(kept) <= o.straightWander * ppm else { return offs }
-    var cuts = [K - 1]
-    var q = m, j = K - 1
-    while q > 0 { j = from[q][j]; cuts.insert(j, at: 0); q -= 1 }
-    cuts.insert(0, at: 0)
-    var line = [Double](repeating: 0, count: n)
-    let most = o.straightInset * ppm
-    for p in 0..<(cuts.count - 1) {
-        let lo = knots[cuts[p]], hi = knots[cuts[p + 1]]
-        let f = fit(lo, hi)
-        // In, so that nine in ten of the piece's stations lie on or outside it.
-        var r = (lo..<hi).filter { !beyond[$0] }.map { offs[$0] - f.a - f.b * Double($0 - lo) }
-        r.sort()
-        let shift = r.isEmpty ? 0 : max(-most, min(0, r[r.count / 10]))
-        for j in lo..<hi { line[j] = f.a + f.b * Double(j - lo) + shift }
-    }
-    // Station by station.
-    let cut = o.straightCut * ppm
-    /// Print between the piece and the edge found at station j: a sample there much
-    /// darker than the paper further in.
-    func inked(_ j: Int) -> Bool {
-        guard j >= 0, j < n, let p = profiles[j] else { return false }
-        var pc = (0.0, 0.0, 0.0)
-        for k in (p.count - innerSpan)..<p.count { pc.0 += p[k].0; pc.1 += p[k].1; pc.2 += p[k].2 }
-        pc = (pc.0 / Double(innerSpan), pc.1 / Double(innerSpan), pc.2 / Double(innerSpan))
-        let ref = pc.0 + pc.1 + pc.2
-        let outer = offs[j] - 0.0005 * ppm
-        for k in 0..<p.count where v(k) <= outer && v(k) >= line[j] - 0.0005 * ppm {
-            let c = p[k]
-            guard c.0 + c.1 + c.2 < 0.75 * ref else { continue }
-            // A mix of paper and table (a sample astride the paper's edge) is not print.
-            if let t = table {
-                let ax = (t.0 - pc.0, t.1 - pc.1, t.2 - pc.2)
-                let aa = max(1, ax.0 * ax.0 + ax.1 * ax.1 + ax.2 * ax.2)
-                let f = max(0, min(1, ((c.0 - pc.0) * ax.0 + (c.1 - pc.1) * ax.1 + (c.2 - pc.2) * ax.2) / aa))
-                let e = (pc.0 + f * ax.0, pc.1 + f * ax.1, pc.2 + f * ax.2)
-                if max(abs(c.0 - e.0), abs(c.1 - e.1), abs(c.2 - e.2)) <= o.tableTolerance { continue }
-            }
-            return true
-        }
-        return false
-    }
-    var out = offs
-    for j in 0..<n {
-        let d = offs[j] - line[j]
-        if !beyond[j], d >= 0, d <= cut, !(j - 1...j + 1).contains(where: inked) { out[j] = line[j] }
-    }
-    return out
 }
 
 /// Where table gives way to something else along one profile across a side. Samples run
@@ -1221,8 +1043,7 @@ extension PageTrim {
         guard sides.count == 4 else { return nil }
         var lines: [(p: Vec2, d: Vec2)] = []
         for s in sides {
-            // The edge as found: straight pieces laid on it must not move the corners.
-            let offsets = s.cornerOffsets
+            let offsets = s.offsets
             let n = offsets.count
             var slope = 0.0, level = offsets.first ?? 0
             if n >= 12 {

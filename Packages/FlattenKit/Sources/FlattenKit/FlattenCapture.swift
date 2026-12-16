@@ -391,7 +391,7 @@ public func flattenCapture(folder: URL, still: RGB8Image, stillIndex: Int = 0,
     var maps: [Int: [Float]] = [:]
     var confs: [Int: [UInt8]] = [:]
     for rec in capture.manifest.depthFrames.prefix(options.analysis.maxFrames ?? Int.max) {
-        maps[rec.index] = try capture.depthMap(rec, scale: options.analysis.depthScale)
+        maps[rec.index] = try capture.depthMap(rec)
         if options.analysis.region.minConfidence > 0, let c = capture.confidenceMap(rec) { confs[rec.index] = c }
     }
     return try flattenCapture(manifest: capture.manifest, still: still, stillIndex: stillIndex, options: options,
@@ -981,14 +981,15 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         // An outline that is not a rectangle once unfolded is doubtful: either a side is
         // wrong or the surface is.
         var conf = cp.confidence
-        if fp.worstAngleDeg > 3.5 || fp.sideMismatch > 0.04 {
+        let off = options.edges.without
+        if (fp.worstAngleDeg > 3.5 || fp.sideMismatch > 0.04), !off.contains("check-rectangle") {
             conf *= 0.8
             warnings.append(String(format: "The page outline is not a clean rectangle once unfolded (corners off square by up to %.0f°). An edge may be wrong.",
                                    fp.worstAngleDeg))
         }
         // Depth inside the outline that the folded sheet does not explain: the outline
         // probably takes in something beside the page, at another height.
-        if fit.residuals.rms > 0.004 {
+        if fit.residuals.rms > 0.004, !off.contains("check-one-sheet") {
             conf *= 0.4
             warnings.append(String(format: "The surface inside the outline is not one folded sheet (fit error %.0f mm). The outline may take in more than the page.",
                                    fit.residuals.rms * 1000))
@@ -1000,7 +1001,8 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                    cameraToWorld: poseFree ? Mat4.identity : (refRec.pose ?? .identity),
                                    band: options.edges.reliefBand)
         let t2 = now()
-        if sideThePageRunsPast(page: fp, model: model, depth: reading, still: image, intrinsics: k,
+        if !off.contains("check-runs-past"),
+           sideThePageRunsPast(page: fp, model: model, depth: reading, still: image, intrinsics: k,
                                worldToCamera: w2c, log: &edgeLog) != nil {
             conf *= 0.4
             warnings.append("The page seems to go on beyond the outline found. The outline may have stopped at a line printed on the page.")

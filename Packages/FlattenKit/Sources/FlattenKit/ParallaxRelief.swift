@@ -236,20 +236,6 @@ public struct ReliefField {
     /// photos at least, the farthest far enough away (`ParallaxOptions.witnessBaseline`).
     var namesHeights = false
 
-    /// One row per grid node: world x, y, z of the node on depth's surface, the
-    /// correction in metres, the plane's normal, and the node's column and row. For looking at the sheet outside the library.
-    public func table() -> [[Double]] {
-        var rows: [[Double]] = []
-        for j in 0..<grid.ny {
-            for i in 0..<grid.nx {
-                let a = grid.a0 + Double(i) * grid.cell, b = grid.b0 + Double(j) * grid.cell
-                let p = frame.toWorld(Vec3(a, b, base.v[j * grid.nx + i]))
-                rows.append([p.x, p.y, p.z, grid.v[j * grid.nx + i], frame.n.x, frame.n.y, frame.n.z, Double(i), Double(j)])
-            }
-        }
-        return rows
-    }
-
     /// Correction at a world point, metres along the plane's normal (toward the camera).
     public func delta(at p: Vec3) -> Double {
         let q = frame.toLocal(p)

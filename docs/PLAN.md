@@ -209,13 +209,10 @@ Behind a switch, and off:
 |---|---|---|
 | Parallax relief from the capture's other photos | App: "Sharpen creases from all photos (experimental, slower)"; CLI `--parallax` | No clear difference on ordinary mail; the other photos are taken at steady moments, so there is little baseline. Needs at least two other placed photos and 6 mm of motion |
 | Parallax and measured cusps only where the photos can measure (two or more, the farthest 12 mm away) | CLI `--photo-relief` (`reliefWhenPhotosMeasure`) | Crumpled sweeps placed better (1.53 to 1.34 mm) and no group's placement worse, but on sweep 233141 the relief draws a line of text a third taller at a fold and it reads worse; with the strip guard that line is right, but crumpled sweep 233435 is placed worse (1.40 to 1.49 mm) and sweep 233408 reads worse by Tesseract |
-| A multiplier on every depth reading | CLI `--depth-scale X` (`AnalysisOptions.depthScale`) | For trials only; no value is built in. The error it would correct belongs to the sheet, not the phone |
 | Readings beside a lifted edge raise the net only | CLI `--mesh-opt edgeband=20,edgelow=0.3` | The outline no longer lies past the paper, but placement is no better and a little worse on crumpled and folded sheets. Right ends alone cannot help: the low ends were offsetting the folds' lost length. To be judged only together with a fix for the folds; that pair is being built as one option |
 | Ends and folds together: lifted-edge readings as floors with a band that follows the drop, the sides read against the whole side, folds that lean | CLI `--ends-and-folds` | Across 1.16 to 0.79 mm, folded 1.57 to 1.31, thirds 1.15 to 1.07 and the page's span comes right, but two thirds sheets place worse (143718 0.80 to 1.19, 143837 0.86 to 1.00) and mail-flat reads 0.5 points worse by Tesseract. It sets the ends right and does not give the folds their length (HISTORY, 2026-12-15) |
 | Crease witnesses and the cusp layer where the photos cannot measure | CLI `--crease-witnesses` | Thirds and folded placement improve; reading gets worse on some pages. Cusps are now laid only where measured by photos: heights from kinks alone (`--crease-opt kink=1`) and cusps the photos alone show (`photoonly=1`) are for experiments |
 | Cross folds | Removed (was CLI `--cross`) | No gain on real scans; a crumpled page went astray; 1 better, 1 worse on held-out |
-| Crease length (`--flank 15`, `--mesh-opt creasestrings=1`) | CLI | On real folded sheets it left the shortfall, grew a page already too large, and handwriting read worse |
-| Straight-piece trim | CLI `--trim-straight` | Hardly straightens the outline; moved pages the wrong way |
 | Structured text (tables, headings, paragraphs) | Text tab: Layout (now the default), Markdown | Thresholds not tuned against Vision. Columns, spreads and side panels are read one after another (`ReadingOrder`, 2026-12-15); the .txt export is still one printed line per line |
 | Guided sweep | Manual "Sweep"; Scan mode on a rescan of a bent, crumpled or poor page | Records photos only. Flattening does not use them |
 | Sheet condition | none | Recorded in `capture.json`; nothing acts on it |
@@ -223,7 +220,11 @@ Behind a switch, and off:
 
 Tried and removed from the code: fine light evening (`EvenLight`), crease
 shadows (`CreaseShadows`), creases by light (`CreaseLight`), wrinkle ironing
-(UVDoc) and the non-LiDAR recorder. See HISTORY.md.
+(UVDoc), the non-LiDAR recorder, crease length (`--flank`, `creasestrings`),
+the straight-piece trim (`--trim-straight`), the edge straightening's broad
+part (`--edge-broad-move`), the depth multiplier (`--depth-scale`), a given
+crease direction for the quick pass (`FoldFitOptions.creaseDirection`) and the
+net's extra settling rounds. See HISTORY.md ("Dead ends pruned").
 
 ## Done since 14 December
 
@@ -251,7 +252,8 @@ request.
 - Page finding banded: 1.31 s to 1.12 s a page on the Mac, the same bytes
   (67).
 - Depth scale studied: the 2.5 to 3% oversize goes by the sheet, not the
-  phone; `--depth-scale` is a test flag only (68).
+  phone; `--depth-scale` was a test flag only (68; removed since, see
+  HISTORY.md).
 - Dead crease code and cross folds deleted (65).
 - The app no longer asks what the page is; labels are read from the photos
   on the Mac (71, version 0.4).
@@ -260,20 +262,114 @@ request.
   cone and a round coaster are not (version 0.7). The rules and their
   switches are in HISTORY, 15 December.
 
-## Running now
+## State at the pause, 15 December
 
-- **Ends and folds together**, as one option, off by default (branch
-  `claude/ends-and-folds`). This is also the work of giving fold height one
-  owner.
-- **Page edges on real scans** (branch `claude/page-edges-real`): the seven
-  failures listed below.
-- **Scan replay** (branch `claude/scan-replay`): the scan-judging logic moves
-  into FlattenKit so recorded scan logs can be replayed as tests.
-- **Screens in the simulator** (PR 70): CI screenshots of every screen.
-- **One paper tone** (branch `claude/one-paper-tone`): one estimate of paper
-  brightness where several now stand.
+Work paused on the evening of 15 December: half the week's token allowance
+went in half a day, most of it on seven helpers running at once. Main is at
+version 0.8 (page edges on real scans; reading order is 0.7; scan rules in
+FlattenKit, 0.6). Dead ends were pruned the same day (87, about 1,460 lines,
+the same bytes). Nothing is running.
 
-## Next, in order
+How to work from here (the owner agreed): one helper at a time; a strong
+model for diagnosis and design only; full runs on all scans before a merge,
+not during the work. `docs/STOCKTAKE.md`, section 6 (PR 91) says more.
+
+Parked pull requests, none to be merged as they stand:
+
+| PR | What | State |
+|---|---|---|
+| 83 | Simulated captures in the simulator | Test row query and clean store fixed. Read its checks, have the Mac confirm, merge. Simulator flatten speed is open. |
+| 86 | Apple's reader beside ours (`ours`, `apple`, `auto`, `hybrid`) | Off by default. Hybrid is a trade, not a win; see below. |
+| 89 | Split book spreads at the gutter | Draft. All four checks fail; never run. To be reshaped into the layout stage. |
+| 90 | Scan-start wait | Draft. Cause found and fixed in replay; not tested end to end, checks not read. |
+| 91 | Stock-take, rule switches, `tools/ablate.py` | Draft. The study is written; ablation run for 4 of 27 rules; byte check not run. |
+| 92 | Fold length from the paper's sides (`--fold-length`, off) | Draft. Built, not measured. |
+
+What the day's measurements said:
+
+- **Hybrid reader** (Apple's structure, our characters), 84 dev scans, text
+  as shown, ours to hybrid: reading-order errors on books 9.7% to 5.3%, on
+  booklets 11.0% to 4.8%; but characters wrong on plain target sheets 0% to
+  1.4-2.2%, receipts 7.7% to 11.5%, one mail table's rows whole 100% to 31%,
+  and 1.0 s to 1.6 s a page. It fails "no page worse". Use it only where a
+  page has figures, columns or two pages.
+- **Scan-start wait** (41 s and 24 s on two book scans): not flatness. The
+  "move closer" cue sat on its limits (about 10 photo pixels per mm, 80% of
+  the view) and each brief clear restarted its patience. Depth counted only
+  when the page check passed.
+- **Do gains carry to scans never worked on?** Old build of 14 December
+  against 0.8: outline error held out 1.54 to 1.24 mm (dev 1.59 to 1.46);
+  pages not found, held out 4 to 2 (dev 7 to 3). Worse: crumpled dev 1.59 to
+  1.75; handwriting dev characters wrong 27.3% to 30.8%. Neither is bisected.
+- **Other finders of the page** (Apple's document outline and foreground
+  mask): each is wrong on a known kind, but where the two agree they are
+  right. That is the case for propose-and-judge.
+- **The net is not inverted on books.** It agrees with raw depth to about
+  5 mm; the gutter is a valley. One flaw: on 155315 a standing panel is 77 mm
+  on the net, about 56 mm in raw depth.
+
+## On resume, in order
+
+1. **Merge what is nearly done.** PR 83 after its checks; PR 91 after a byte
+   check (it changes nothing by default); PR 90 after an end-to-end test on
+   the Mac and one phone scan of a book.
+2. **Score the new scans before any work on them** (the batch rule of the
+   stock-take). The owner was asked for: numbered instructions or a form, a
+   ruled table of ten or more rows, a two- or three-column page, a paperback
+   on a bare table with and without charts (hands off the button), a receipt
+   and a plain letter. Half go to held-out, unseen.
+3. **A layout stage between flattening and reading** (the owner's idea). It
+   takes the flat picture and the folds already measured and returns regions,
+   each with a kind and an order: split into pages at a gutter (a measured
+   fold with no print across it), split a page into blocks (text column,
+   table, figure, caption), send each block to the reader that suits it
+   (ours for plain text, hybrid where there are figures or columns), stitch
+   in reading order. When unsure it returns one block and today's path runs.
+   PR 89 is its first step and PR 86 supplies the readers; reshape both into
+   this, do not finish them as they are.
+4. **Stage 1 of the stock-take: the outline by one score.** All proposers in
+   one pool (our line search, the two Vision masks), agreement as evidence,
+   one judge, a thin margin marks "to check". Rules are switched off one at a
+   time as the score takes over, with the ablation table as the test. No new
+   finder rule in the old form meanwhile.
+5. **Book mode on a stand** (the owner's idea). The phone lies still above
+   the table: learn the bare table once, shoot when the scene is still and
+   differs from the last scan, ignore hands, a sound for each page and
+   another for a retake, run until stopped.
+6. **Two lenses for parallax** (an experiment). On a stand there is no hand
+   sweep. Shoot the wide and ultra-wide together and measure whether the
+   gutter and fold lengths come out truer than with depth alone. A powered
+   stand or slider is a later thought.
+7. **Fold length** (PR 92): score it; carry the 155315 panel flaw.
+8. **Bisect the two regressions** above (crumpled, handwriting).
+9. **Landscape** (the owner's request). Every screen works with the phone
+   held sideways: scanning, the page strip, the result and its text,
+   Documents, Settings. Scan rules and turning a page upright must not lean
+   on how the phone is held. Landscape joins the simulator screen tour.
+10. **Markdown** (the owner's request). The layout stage's blocks written as
+    Markdown: headings, paragraphs, lists, tables, a figure as a placeholder
+    with its caption. In the app, a formatted view of it in the Text tab, and
+    copy or share as a `.md` file, for a page or the whole document. It
+    follows item 3.
+
+Scans filed since the pause (book group, labels from the image, not yet
+scored or transcribed): 28 spreads from three more books, 14 dev and 14 held
+out. New in them: a book upside down to the camera, text wrapped around
+drawings, labelled diagrams, a figure holding a table, a tinted box filling a
+page, lists and footnotes, highlighter and a handwritten mark, a hand on the
+page, and shadows of the phone and hand. Still wanted: a receipt, a plain
+letter, a ruled table of ten or more rows, a page of two or three columns, a
+paperback scanned hands off.
+
+## Next, in order (as it stood before the pause)
+
+**Before more rules: [STOCKTAKE.md](STOCKTAKE.md)** (16 December). A count of
+the rules and what each one moves, why the design keeps needing new ones, and
+a staged path away from that: outlines chosen by one score over many proposed
+candidates, a judge of the result in place of a classifier of the page, and one
+model of depth's errors. Its measures (`tools/ablate.py`: scans moved per rule,
+scans that flip under noise) are to be kept with every change to page finding.
+Item 1 below is best done as its stage 1, not as more rules.
 
 1. **Page edges, what is left.** Five of the morning's seven failures and the
    three book failures are fixed (HISTORY, 15 December). Left:
