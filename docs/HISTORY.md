@@ -1993,3 +1993,24 @@ scorers in `tools/sheets`.
 - **Check.** Dev set, 98 scans, Linux, release: every `flattened.jpg` the same
   bytes as main; `flatten.json` the same with the timing fields left out (only
   `sheetMesh/*Seconds` and `sheetMesh/seconds` differ); 405 tests, none failing, as on main.
+
+## 2026-12-16: cleanup 5 and 6, no change to any picture
+
+- **Done.** The first-pass page search moved out of `flattenOnce` into
+  `findPage` (returns `PageOutline`, in `Stages/FindPage.swift`); taking the
+  page points, judging the page distance and lining the readings up moved into
+  `stackDepth` (returns `DepthStack`, in `Stages/StackDepth.swift`). Code moved
+  whole, in the same order; the one random stream (the page region's plane fit)
+  is drawn in the same place. `parallaxOn` and `creaseOn` still ride along in
+  the restart's options.
+- **Left in place.** The gather step (load, choose frames, pose mode) stays in
+  `flattenOnce`: the page search needs its results, and its warnings come first.
+  The motion check stays in the fold-fit block, because the "readings nearest
+  the photo" fallback is woven into it (row 7). The three hand-made
+  `DepthReading`s were not merged: the last one is built from the reading's pose
+  moved by the alignment, not the plain one, so `reading(band:)` waits for row 8/9.
+- **Check.** Dev set, 98 scans, Linux, release: every `flattened.jpg` the same
+  bytes as main (98 of 98); `flatten.json` the same with timings left out
+  (98 of 98); 405 tests, none failing. `tools/count_limits.py`: bare limits in
+  the driver 6, `flattenCapture` 26 lines; the stage-file limits are counted
+  where they now live as before.
