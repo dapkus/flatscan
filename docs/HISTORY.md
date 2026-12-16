@@ -1822,3 +1822,54 @@ a phone.
   picture of everything (6.5%), though its lines are straight (bend 0.55 to
   0.13 mm): two pages and slivers of the flaps are read as one.
 - **Version 0.8**: scans come out differently.
+
+## 2026-12-15: Apple's document reader, on trial beside ours
+
+- **Why.** Our reader orders lines and finds paragraphs, lists and tables
+  from boxes alone. It still errs on narrow columns on shared baselines, two
+  book spreads (7 to 10 % order error), chart labels in text, lone digits in
+  table cells, and nested lists. Apple's `RecognizeDocumentsRequest` (iOS 26)
+  gives its own paragraphs, lists and tables. Is it better, page by page?
+- **What.** A second reader path, off by default. `AppleDocumentReader.swift`
+  (app) runs the request the way up our reader picked and copies the result
+  into plain structs; FlattenKit's `DocumentReading` turns them into the
+  same blocks and plain text `TextLayout` makes (paragraphs joined, hyphens
+  closed the same way, table rows with tabs, list items with the page's
+  mark). Every line the request gave comes out once; a line it lists twice
+  (in the page's text and in a table or paragraph) is one line, and a row the
+  page's text gives whole while the table gives its cells is kept once. Tests
+  check that no character is added or dropped, but for hyphens closed and a
+  list mark the reader gave apart from its line. `ReaderChoice` is a rule for
+  Auto: Apple's structure only where both read the same characters (98 %
+  agreement), and the words only one read listed, lone figures apart.
+  Untuned, and off. It also records a sign that our own structure is
+  wrong on a page, a table whose cells are running prose (lines of a
+  paragraph whose edges line up), seen on a paperback with charts; not yet
+  used by the rule. Text the request puts in no paragraph, list or table (a
+  chart's labels) stays as lines of its own at its place in the request's
+  order, never joined to the body.
+- **Switches.** Manual mode "Text reader" (Ours, Apple, Auto); Scan mode
+  always ours. The eval: `--reader ours|apple|auto`, and `--score-text
+  shown` to score the text the person sees instead of the raw line order.
+  Version not changed: nothing the person sees changes.
+- **First scores and a third reader.** On the Mac, the text the person
+  sees (`--score-text shown`), misread / order error: chart spread 154222,
+  ours 9.95 / 50.78 %, Apple 13.16 / 29.34 %; text page 154432, ours
+  0.74 / 3.21 %, Apple 0.72 / 0.40 %; both about 2.4 s a page. Apple reads
+  pages one after the other, whole paragraphs, and keeps a chart apart, but
+  drops most chart labels, misreads some, and reads note numbers as junk
+  glued to the word. Ours reads the labels but weaves them into body lines
+  and makes a false table of prose. So `hybrid` (FlattenKit's
+  `HybridReading`): Apple's structure, our characters. Each of our lines is
+  matched by box to Apple's lines; our text is taken where the two read
+  alike (75 %), or alike at all (40 %) when Apple's line has characters our
+  page never shows or our reader was surer. Our lines Apple skipped go into
+  the paragraph, list item or table cell whose region holds them (an empty
+  cell gets one); our lines in no part, with Apple's own stray lines, are
+  grouped by nearness into figure blocks, never joined to the body. Every
+  line out is one a reader read. Counts per page go to the eval
+  (`vhybrid`). Untuned.
+- **Not known yet.** How the request orders columns and spreads; whether it
+  repeats table and list lines in the page's text; whether its boxes come
+  in the turned picture's frame (assumed, as for the line reader). The Mac
+  runs both readers on dev and decides.

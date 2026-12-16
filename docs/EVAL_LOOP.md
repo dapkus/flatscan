@@ -174,6 +174,30 @@ two files it needs, built for Mac Catalyst as `tools/app_reader`. That adds thre
   line per printed line, so its paragraphs and rows come from `docs/target/v2/sheetB-order.txt`, which holds
   the same lines marked by hand.
 
+Two switches choose what the `v` columns score (Mac only; each makes a run of its own, so the default's
+cache is left alone, and `--against` an `ours` baseline compares them):
+
+- `--reader ours|apple|auto|hybrid`. `ours` (default) is the app's reader as above. `apple` is Apple's document
+  reader (`RecognizeDocumentsRequest`, macOS 26), its paragraphs, lists and tables turned into our blocks
+  by FlattenKit's `DocumentReading`; it has no read-back, so `vcer0` is not given. `auto` reads with both
+  and keeps one per reading by FlattenKit's `ReaderChoice` (Apple's only where the two read the same
+  characters; untuned); the JSON keeps `vkept`, `vtrial` (agreement, each reader's seconds) and the words
+  only one read (`vapple_only`, `vours_only`, `vapple_only_figures`). `hybrid` takes the structure from
+  Apple's reader and the characters from ours (FlattenKit's `HybridReading`, untuned); `vhybrid` counts, for
+  the first reading, Apple's lines kept (`appleLines`), Apple's lines given our text (`oursForApple`), our
+  lines added to Apple's parts (`oursAdded`), our lines in no part, kept as figure blocks (`oursUnassigned`),
+  our lines not used (`oursUnused`), figure blocks, and all our lines. Sheet D is read by ours always.
+- `--score-text lines|shown`. `lines` (default) scores the reader's lines in reading order, as before.
+  `shown` scores the text the person sees in the Text tab and Copy text (`TextLayout`'s plain text:
+  paragraphs joined, hyphens closed, table rows one to a line with tabs, list items with their marks),
+  each line of it one scored line. False paragraph breaks, kept hyphens, joined list lines and empty
+  table cells show there and not in `lines`.
+
+`vsec` in the JSON, and the headline, give the reader's seconds a page. `vkinds` counts the blocks of
+each kind in the first reading (text a reader put in no paragraph, list or table, such as a chart's labels,
+is `line` or `figure`), and `vprose_table` the readings whose layout has a table of running prose
+(`ReaderChoice.tableOfProse`: lines of a paragraph cut into "cells", a wrong table).
+
 A Mac run also keeps every photo of a capture as the phone's JPEG, decoded by ImageIO as on
 the phone, in `cache-jpeg`. Linux keeps only the best photo, as PPM. That is why `--parallax`
 does its work only on a Mac, and why Mac and Linux scores differ.

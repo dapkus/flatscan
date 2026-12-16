@@ -474,6 +474,18 @@ Either way:
   flattened picture with the text laid over it unseen, so the PDF can be
   searched. Captures flattened by older builds have no text until Redo.
 - The reader is given pixels only, never the capture's tag or remarks.
+- A second reader is on trial: Apple's document reader (`RecognizeDocumentsRequest`,
+  iOS 26), which gives its own paragraphs, lists and tables. Manual mode's "Text
+  reader" chooses: Ours (the default), Apple, Auto (both; Apple's kept only where
+  the two read the same characters, by FlattenKit's `ReaderChoice`, untuned), or
+  Hybrid (Apple's structure with our characters, FlattenKit's `HybridReading`). Scan
+  mode always reads with ours. The page is still turned by our reader. Apple's
+  reading keeps its own line order and its blocks (`reader`, `blocks` and each
+  line's `block` in `ocr.json`); Apple and Auto record `readerTrial` (agreement,
+  seconds, words only one read). `AppleDocumentReader.swift` only calls Vision and
+  copies the result into FlattenKit's `DocumentReading` structs; the mapping to
+  blocks is FlattenKit's, tested on Linux. On the Mac, `tools/eval_loop.py
+  --reader apple` scores it (docs/EVAL_LOOP.md).
 
 Each capture is a folder under the app's `Documents/Captures/`. Copy the
 folders to the Mac with Finder (select the phone, open the Files tab, drag out

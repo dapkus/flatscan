@@ -942,6 +942,17 @@ struct ContentView: View {
     private var manualAfterRows: some View {
             Toggle("Flatten after capture", isOn: $model.flattenAfterCapture)
             Toggle("Sharpen creases from all photos (experimental, slower)", isOn: $model.finePass)
+            // Developer trial of Apple's document reader beside ours.
+            HStack {
+                Text("Text reader")
+                Picker("Text reader", selection: $model.textReader) {
+                    ForEach(TextReaderChoice.allCases) { choice in
+                        Text(choice.title).tag(choice)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+            .disabled(!TextReaderChoice.appleAvailable)
 
             copyFolderRow
 

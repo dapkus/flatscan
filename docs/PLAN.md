@@ -220,6 +220,7 @@ Behind a switch, and off:
 | Guided sweep | Manual "Sweep"; Scan mode on a rescan of a bent, crumpled or poor page | Records photos only. Flattening does not use them |
 | Sheet condition | none | Recorded in `capture.json`; nothing acts on it |
 | Start by itself | App switch | Off unless switched on |
+| Apple's document reader (paragraphs, lists, tables from Vision, iOS 26) | Manual mode "Text reader": Apple, Auto or Hybrid; eval `--reader apple\|auto\|hybrid` | On trial. First Mac scores on two chart pages: Apple orders pages and paragraphs better but drops most chart labels and garbles note numbers; ours keeps labels but weaves them into the body. Hybrid (Apple's structure, our characters) is built to combine them; none tuned |
 
 Tried and removed from the code: fine light evening (`EvenLight`), crease
 shadows (`CreaseShadows`), creases by light (`CreaseLight`), wrinkle ironing

@@ -46,6 +46,9 @@ struct TextLine: Codable {
     /// the turned picture from its top left. A slanted line's box is tall;
     /// its corners follow the slant. Absent before version 4.
     var corners: [Double]?
+    /// For a reading by Apple's document reader: the block of `blocks` the
+    /// line belongs to. Absent for our own reader.
+    var block: Int?
 }
 
 /// The count for one picture.
@@ -175,12 +178,36 @@ struct TextReading: Codable {
     /// made, to stand the page the way its print reads (or by hand). The
     /// boxes here fit the pictures as they now are. Absent: never turned.
     var turnedBy: Int?
+    /// "apple" when Apple's document reader made `lines` (in its own order)
+    /// and `blocks`; "hybrid" when Apple's structure holds our characters
+    /// (`HybridReading`). Absent: our own reader.
+    var reader: String?
+    /// Apple's document reader's blocks, as `TextLayout` writes them.
+    var blocks: [StoredBlock]?
+    /// The developer's trial of both readers (setting "Auto"): how far
+    /// they agreed and which was kept.
+    var readerTrial: ReaderTrial?
+
+    /// True when the lines and blocks are in Apple's document reader's order.
+    var isApple: Bool { reader == "apple" || reader == "hybrid" }
 
     /// The text in reading order, one line of print to a line: column by
     /// column, page by page, with a blank line between them. Pieces on one
     /// row of a column are joined on one line.
     var plainText: String {
-        TextReader.regions(lines).map { region in
+        if isApple {
+            // The reader's own order; a blank line between its blocks.
+            var out: [[TextLine]] = []
+            for line in lines {
+                if let last = out.last?.last, last.block == line.block {
+                    out[out.count - 1].append(line)
+                } else {
+                    out.append([line])
+                }
+            }
+            return out.map { $0.map { $0.text }.joined(separator: "\n") }.joined(separator: "\n\n")
+        }
+        return TextReader.regions(lines).map { region in
             region.map { row in row.map { $0.text }.joined(separator: "   ") }.joined(separator: "\n")
         }.joined(separator: "\n\n")
     }
@@ -188,7 +215,7 @@ struct TextReading: Codable {
     /// The lines in reading order. Readings saved before the order was
     /// worked out by columns have their lines across the page.
     var orderedLines: [TextLine] {
-        TextReader.regions(lines).flatMap { $0 }.flatMap { $0 }
+        isApple ? lines : TextReader.regions(lines).flatMap { $0 }.flatMap { $0 }
     }
 
     /// One sentence for the result screen.
@@ -243,6 +270,8 @@ enum TextReader {
     /// Seconds that must be left for the second reading, and for the plain one.
     private static let secondReadingNeeds = 12.0
     private static let plainReadingNeeds = 10.0
+    /// Seconds that must be left for Apple's document reader, when chosen.
+    private static let appleReadingNeeds = 10.0
 
     // The second look at small print.
 
@@ -400,6 +429,37 @@ enum TextReader {
                               lineRecovery: { secondsLeft() > recoveryNeeds && stillWanted() }) else {
             return nil
         }
+        // Apple's document reader, when the developer chose it (Manual mode
+        // only), the same way up as ours read the page.
+        let choice = TextReaderChoice.current
+        var apple: AppleDocumentReader.Reading?
+        var trial: ReaderTrial?
+        if choice != .ours, TextReaderChoice.appleAvailable, secondsLeft() > appleReadingNeeds, stillWanted() {
+            apple = AppleDocumentReader.read(pictureAt: captureFolder.appendingPathComponent(flattened),
+                                             turns: main.totals.turnsClockwise)
+        }
+        var useApple = false
+        var hybrid: HybridReading.Result?
+        if let apple, choice == .hybrid {
+            let made = AppleDocumentReader.hybrid(apple, ours: main.lines)
+            hybrid = made
+            let c = made.counts
+            trial = ReaderTrial(choice: choice.rawValue, kept: "hybrid", agreement: nil, appleSeconds: apple.seconds,
+                                appleOnly: [], oursOnly: [], appleOnlyFigures: [],
+                                hybrid: [c.documentLines, c.oursForDocument, c.oursAdded, c.oursUnassigned,
+                                         c.oursUnused, c.figures])
+        } else if let apple {
+            let verdict = ReaderChoice.pick(ours: main.lines.map { $0.text },
+                                            document: apple.result.lines.map { $0.text })
+            useApple = choice == .apple || verdict.useDocumentReader
+            trial = ReaderTrial(choice: choice.rawValue, kept: useApple ? "apple" : "ours",
+                                agreement: verdict.agreement, appleSeconds: apple.seconds,
+                                appleOnly: verdict.documentOnly, oursOnly: verdict.oursOnly,
+                                appleOnlyFigures: verdict.documentOnlyFigures)
+        } else if choice != .ours {
+            trial = ReaderTrial(choice: choice.rawValue, kept: "ours", agreement: nil, appleSeconds: nil,
+                                appleOnly: [], oursOnly: [], appleOnlyFigures: [])
+        }
         var others: [TextTotals] = []
         var passes = main.passes
         var plainOnly: [TextLine]?
@@ -422,10 +482,32 @@ enum TextReader {
             }
         }
         guard stillWanted() else { return nil }
-        let reading = TextReading(revision: main.revision, totals: main.totals, others: others,
+        var reading = TextReading(revision: main.revision, totals: main.totals, others: others,
                                   lines: main.lines, passes: passes, orientation: main.orientation,
                                   plainOnly: plainOnly, smallPrint: main.smallPrint,
                                   missingLines: main.missingLines)
+        reading.readerTrial = trial
+        if let hybrid, let apple {
+            let lines = AppleDocumentReader.textLines(hybrid.reading)
+            reading.engine = "Apple Vision RecognizeDocumentsRequest's structure with VNRecognizeTextRequest's lines (developer trial, HybridReading)"
+            reading.lines = lines
+            reading.totals = makeTotals(lines, source: main.totals.source,
+                                        seconds: main.totals.seconds + apple.seconds,
+                                        turns: main.totals.turnsClockwise)
+            reading.reader = "hybrid"
+            reading.blocks = hybrid.reading.document.blocks.map(StoredBlock.init)
+        } else if useApple, let apple {
+            let lines = AppleDocumentReader.textLines(apple.result)
+            reading.engine = "Apple Vision RecognizeDocumentsRequest (developer trial), lines and blocks in its own order; the way up from our reader"
+            reading.lines = lines
+            reading.totals = makeTotals(lines, source: main.totals.source,
+                                        seconds: main.totals.seconds + apple.seconds,
+                                        turns: main.totals.turnsClockwise)
+            reading.reader = "apple"
+            reading.blocks = apple.result.document.blocks.map(StoredBlock.init)
+            reading.smallPrint = nil
+            reading.missingLines = nil
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
@@ -449,7 +531,7 @@ enum TextReader {
 
     // MARK: Vision
 
-    private static func orientation(turnsClockwise: Int) -> CGImagePropertyOrientation {
+    static func orientation(turnsClockwise: Int) -> CGImagePropertyOrientation {
         switch ((turnsClockwise % 4) + 4) % 4 {
         case 1: return .right
         case 2: return .down
@@ -541,7 +623,7 @@ enum TextReader {
     /// "No turn" is kept unless another turn reads clearly better. Vision
     /// can read print that is upside down, so words and confidence alone do
     /// not tell 0 from 180; the way each line runs does, when Vision says.
-    private static func pickTurns(_ image: CGImage) -> (turns: Int, scores: [TurnScore]) {
+    static func pickTurns(_ image: CGImage) -> (turns: Int, scores: [TurnScore]) {
         var scores: [TurnScore] = []
         autoreleasepool {
             let longest = Double(max(image.width, image.height))
@@ -1104,7 +1186,7 @@ enum TextReader {
                         seconds: seconds, linesKept: 0)
     }
 
-    private static func makeTotals(_ lines: [TextLine], source: String, seconds: Double, turns: Int) -> TextTotals {
+    static func makeTotals(_ lines: [TextLine], source: String, seconds: Double, turns: Int) -> TextTotals {
         var words = 0
         var characters = 0
         var weighted = 0.0
