@@ -413,7 +413,6 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                            depth: (DepthFrameRecord) throws -> [Float],
                            confidence: (DepthFrameRecord) -> [UInt8]? = { _ in nil }) throws -> FlattenResult {
     func now() -> Double { ProcessInfo.processInfo.systemUptime }
-    var options = options
     let start = startedAt ?? now()
     var mark = start
     var timings = FlattenTimings()
@@ -421,6 +420,10 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     var warnings: [String] = []
     var notes: [String] = []
     let opt = options.analysis
+    // The two options this function turns on or off for this capture. `options` itself
+    // is not written; every later read takes these.
+    var parallaxOn = options.parallax.enabled
+    var creaseOn = options.mesh.crease.enabled
 
     guard let still = manifest.stills.first(where: { $0.index == stillIndex }) else {
         throw FlattenError.noStill(stillIndex)
@@ -790,11 +793,11 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     // Photos that can measure (`reliefWhenPhotosMeasure`): parallax relief, and with the
     // net the crease layer, run for this capture. Photos that cannot change nothing.
     var photosMeasure = false
-    if options.reliefWhenPhotosMeasure, !options.parallax.enabled, !borrowStillPose {
+    if options.reliefWhenPhotosMeasure, !parallaxOn, !borrowStillPose {
         let usable = extraStills.filter { $0.record.index != still.index && $0.record.pose != nil
             && $0.image.width == image.width && $0.image.height == image.height }.map(\.record)
         if photosCanMeasure(stills: [still] + usable, stillIndex: still.index, options: options.parallax) {
-            options.parallax.enabled = true
+            parallaxOn = true
             photosMeasure = true
             edgeLog.append(String(format: "photos: %d other photos, the farthest %.0f mm away by tracking, may measure the paper's height: they are compared",
                                   usable.count, (usable.compactMap { $0.pose.map { ($0.t - (still.pose?.t ?? $0.t)).length } }.max() ?? 0) * 1000))
@@ -807,9 +810,9 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     // With the crease layer on and parallax itself off, the photos are still compared
     // where they can name heights, for the cusps' heights alone (CuspHeight.swift): the
     // depth points are then left where depth has them.
-    let cuspHeightsOnly = !options.parallax.enabled && options.sheetMesh && options.mesh.crease.enabled && options.mesh.crease.layer
+    let cuspHeightsOnly = !parallaxOn && options.sheetMesh && creaseOn && options.mesh.crease.layer
         && options.mesh.crease.heightsFromPhotos
-    if options.parallax.enabled || cuspHeightsOnly, !extraStills.isEmpty, !borrowStillPose {
+    if parallaxOn || cuspHeightsOnly, !extraStills.isEmpty, !borrowStillPose {
         let t = now()
         progress?("comparing the photos")
         let f = max(1, Int((Double(image.width) / Double(max(1, options.parallax.workWidth))).rounded()))
@@ -823,6 +826,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         }
         let world = cells.points.map { l2w.transformPoint($0) }
         var parallaxOptions = options.parallax
+        parallaxOptions.enabled = parallaxOn
         if photosMeasure, parallaxOptions.maxLengthGain <= 0 { parallaxOptions.maxLengthGain = parallaxOptions.measuredLengthGain }
         if photosMeasure, parallaxOptions.maxStripStretch <= 0 { parallaxOptions.maxStripStretch = parallaxOptions.measuredStripStretch }
         if cuspHeightsOnly { parallaxOptions.minBaseline = max(parallaxOptions.minBaseline, parallaxOptions.witnessBaseline) }
@@ -833,7 +837,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             // Once placed, the photos must still name heights (two or more placed, the
             // farthest far enough away); if they do not, nothing of them is used.
             if made.report.used, let field = made.field, field.namesHeights {
-                if options.sheetMesh { options.mesh.crease.enabled = true }
+                if options.sheetMesh { creaseOn = true }
             } else {
                 made.field = nil
                 if made.report.used { made.report.reason = "the photos, once placed, are too near each other to measure the paper's height" }
@@ -901,7 +905,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             } else {
                 parallaxReport?.used = false
                 parallaxReport?.reason = made.report.reason ?? "no fold fit on the corrected surface"
-                if options.sheetMesh, photosMeasure { options.mesh.crease.enabled = false }
+                if options.sheetMesh, photosMeasure { creaseOn = false }
                 made.report.used = false
             }
         }
@@ -1013,6 +1017,8 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             // Not sure enough to crop to it. Start again on the whole depth region.
             let spent = now() - start
             var again = options
+            again.parallax.enabled = parallaxOn
+            again.mesh.crease.enabled = creaseOn
             again.edgeSearchFailed = true
             var result = try flattenCapture(manifest: manifest, still: image, stillIndex: stillIndex, options: again,
                                             extraStills: extraStills, progress: progress, startedAt: nil, depth: depth, confidence: confidence)
@@ -1041,8 +1047,10 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         let reading = DepthReading(depth: kept[ref].depth, width: refRec.depthWidth, height: refRec.depthHeight,
                                    intrinsics: refRec.depthIntrinsics(pixelCenterOffset: opt.pixelCenterOffset),
                                    cameraToWorld: toWorld, band: options.edges.reliefBand)
+        let singleReading = n <= 1 || options.mesh.singleReading
         var meshOptions = options.mesh
-        if n <= 1 { meshOptions.singleReading = true }
+        meshOptions.crease.enabled = creaseOn
+        meshOptions.singleReading = singleReading
         sheet = fitSheetMesh(model: model, page: fp, points: cells.points.map { l2w.transformPoint($0) },
                              weights: cells.weights, reading: reading, still: image, intrinsics: k,
                              worldToCamera: w2c, shrink: options.edges.shrink, fallOff: fit.fallOff, relief: reliefField, options: meshOptions)
@@ -1066,8 +1074,10 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     // Paper bows out past its straight outline only where the sheet is curled or folded.
     // On a sheet found lying flat (one panel, bulging under 5 mm), something darker past the outline is not the page in
     // shadow (see `overhangEndsAtADarkerStep`); on a bent one it may be.
+    let darkerStepEnds = options.trim.overhangEndsAtADarkerStep
+        && !(model.panelCount > 1 || (model.isCurved && abs(model.bulge) >= 0.005))
     var trimOptions = options.trim
-    if model.panelCount > 1 || (model.isCurved && abs(model.bulge) >= 0.005) { trimOptions.overhangEndsAtADarkerStep = false }
+    trimOptions.overhangEndsAtADarkerStep = darkerStepEnds
     var turn = flatPage?.rotation ?? 0
     if flatPage == nil {
         // No page outline: the fitted region's own axes follow its creases, which may lie
