@@ -414,11 +414,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                            confidence: (DepthFrameRecord) -> [UInt8]? = { _ in nil }) throws -> FlattenResult {
     func now() -> Double { ProcessInfo.processInfo.systemUptime }
     let start = startedAt ?? now()
-    var mark = start
-    var timings = FlattenTimings()
-    func lap() -> Double { let t = now(); defer { mark = t }; return t - mark }
-    var warnings: [String] = []
-    var notes: [String] = []
+    var runLog = RunLog(startedAt: start, progress: progress)
     let opt = options.analysis
     // The two options this function turns on or off for this capture. `options` itself
     // is not written; every later read takes these.
@@ -430,30 +426,30 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     }
 
     // MARK: load
-    if startedAt == nil { progress?("reading depth") }
+    if startedAt == nil { runLog.stage("reading depth") }
     let records = Array(manifest.depthFrames.prefix(opt.maxFrames ?? Int.max))
     guard !records.isEmpty else { throw FlattenError.noFrames }
     let (kept, _) = try loadDistinctFrames(records, depth: depth)
-    timings.load = lap()
+    runLog.timings.load = runLog.lap()
 
     // MARK: pose mode
     let selection = selectStackFrames(kept, source: manifest.source)
     var stackIdx = selection.stackIdx
     if selection.noneNormal {
-        warnings.append("Motion tracking was not normal for any depth reading, so nothing was stacked: one reading was used.")
+        runLog.warnings.append("Motion tracking was not normal for any depth reading, so nothing was stacked: one reading was used.")
     } else if selection.excludedForTracking > 0 {
-        notes.append("\(selection.excludedForTracking) depth reading(s) with limited motion tracking were left out.")
+        runLog.notes.append("\(selection.excludedForTracking) depth reading(s) with limited motion tracking were left out.")
     }
     // Trust the tracked pose only if every frame has one and the path is one a hand can make.
     let poseFree = !selection.hasPose || selection.poseImplausible
     if let pc = selection.poseCheck, pc.implausible {
-        warnings.append(String(format: "Motion tracking was not believable (the phone reported moving %.1f m in %.1f s), so it was ignored. The depth readings were lined up by their own shape instead, which cannot tell a moving phone from a moving page.",
+        runLog.warnings.append(String(format: "Motion tracking was not believable (the phone reported moving %.1f m in %.1f s), so it was ignored. The depth readings were lined up by their own shape instead, which cannot tell a moving phone from a moving page.",
                                pc.pathLength, pc.duration))
     }
     // Pose-free alignment needs three readings; with fewer, use the one nearest the photo.
     if poseFree && stackIdx.count < 3 {
         if stackIdx.count == 2 {
-            notes.append("Two depth readings without usable motion tracking cannot be stacked: one was used.")
+            runLog.notes.append("Two depth readings without usable motion tracking cannot be stacked: one was used.")
         }
     }
     // The reference reading is the one nearest the photo in time: the page is found in
@@ -465,13 +461,12 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     let borrowStillPose = poseFree || still.pose == nil
 
     // MARK: region
-    progress?("finding the page")
+    runLog.stage("finding the page")
     let k = still.intrinsics(forWidth: image.width, height: image.height, pixelCenterOffset: opt.pixelCenterOffset)
     var coarsePage: CoarsePage?
     var pageLookedFor = false
     var cutRegion: PageRegion?
     var edgeDebug: RGB8Image?
-    var edgeLog: [String] = []
     var edgeTime = 0.0
     if options.edgeSearchFailed { pageLookedFor = true }
     if options.findEdges && !options.edgeSearchFailed && opt.roi == nil {
@@ -503,7 +498,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                 guard let made = rectifyPhoto(still: image, intrinsics: k, worldToCamera: stillPose0.inverseRigid,
                                               plane: plane, pixelsPerMM: options.edges.pixelsPerMM, depth: reading,
                                               shrunk: &shrunk), let heights = made.heights else {
-                    if round == 0 { notes.append("The photo is too small to look for the page's edges in it.") }
+                    if round == 0 { runLog.notes.append("The photo is too small to look for the page's edges in it.") }
                     break
                 }
                 let rect = made.photo
@@ -511,11 +506,11 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                 var search = findPageOutline(rect: rect, heights: heights, options: options.edges,
                                              wantDebug: options.wantEdgeDebug,
                                              prior: options.edges.secondSearchKeepsTheFirst ? priorWorld?.map { rect.pixel(under: $0) } : nil)
-                edgeLog.append(round == 0 ? "on the plane of the middle of the view:" : "again, on the plane of the outline found:")
-                edgeLog += search.log
+                runLog.edgeLog.append(round == 0 ? "on the plane of the middle of the view:" : "again, on the plane of the outline found:")
+                runLog.edgeLog += search.log
                 search.log = []
                 if let b = best, (search.best?.confidence ?? 0) < (b.search.best?.confidence ?? 0) {
-                    edgeLog.append("the second search was no better; the first stands")
+                    runLog.edgeLog.append("the second search was no better; the first stands")
                     break
                 }
                 // The two searches see the same scene. Where they disagree, the usual
@@ -537,7 +532,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                     }
                     let a1 = area(one.cornersWorld), a2 = area(two.cornersWorld)
                     if worst > 0.006 && a2 < 0.92 * a1 {
-                        edgeLog.append(String(format: "the second search took a smaller outline (%.0f cm² against %.0f, corners up to %.0f mm apart); the first stands",
+                        runLog.edgeLog.append(String(format: "the second search took a smaller outline (%.0f cm² against %.0f, corners up to %.0f mm apart); the first stands",
                                               a2 * 1e4, a1 * 1e4, worst * 1000))
                         break
                     }
@@ -555,7 +550,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                 guard pts.count >= 200, let own = fitPlane(pts) else { break }
                 let tilt = acos(min(1, abs(own.normal.dot(plane.normal)))) * 180 / Double.pi
                 let shift = abs(own.signedDistance(rect.origin))
-                edgeLog.append(String(format: "the outline's own plane is tilted %.1f° and %.1f mm off", tilt, shift * 1000))
+                runLog.edgeLog.append(String(format: "the outline's own plane is tilted %.1f° and %.1f mm off", tilt, shift * 1000))
                 guard tilt > 1.0 || shift > 0.003 else { break }
                 plane = own
                 priorWorld = found.cornersWorld
@@ -579,12 +574,12 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                         coarsePage = found
                         cutRegion = cut
                     } else {
-                        edgeLog.append("the outline holds too few depth readings (\(cut.count)); not used")
+                        runLog.edgeLog.append("the outline holds too few depth readings (\(cut.count)); not used")
                     }
                 }
             }
         }
-        edgeTime = now() - mark
+        edgeTime = runLog.sinceLap()
     }
     let page: PageSetup
     do {
@@ -596,18 +591,18 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     }
     if coarsePage == nil && !page.region.usedROI {
         if pageLookedFor {
-            warnings.append("The page's edges were not found in the photo. The picture shows everything near the page, not the page alone, and folds may be found where the page ends.")
+            runLog.warnings.append("The page's edges were not found in the photo. The picture shows everything near the page, not the page alone, and folds may be found where the page ends.")
         } else {
-            notes.append("The page region comes from depth alone, with no edge finding. A page lying on a desk cannot be told from the desk, so the picture may take in the desk around it.")
+            runLog.notes.append("The page region comes from depth alone, with no edge finding. A page lying on a desk cannot be told from the desk, so the picture may take in the desk around it.")
         }
         if regionTouchesBorder(page.region) {
-            notes.append("The region reaches the edge of the depth image: it is probably more than the page, or the page is cut off.")
+            runLog.notes.append("The region reaches the edge of the depth image: it is probably more than the page, or the page is cut off.")
         }
     }
-    timings.region = lap()
+    runLog.timings.region = runLog.lap()
 
     // MARK: points
-    progress?(stackIdx.count > 1 ? "stacking \(stackIdx.count) readings" : "reading one depth frame")
+    runLog.stage(stackIdx.count > 1 ? "stacking \(stackIdx.count) readings" : "reading one depth frame")
     var frames: [[Vec3]] = []
     var framePoses: [Mat4] = []
     var timestamps: [Double] = []
@@ -627,7 +622,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         timestamps.append(kept[fi].rec.timestamp)
     }
     if sparse > 0 {
-        warnings.append("\(sparse) of \(stackIdx.count) depth readings did not line up with the page and were left out.")
+        runLog.warnings.append("\(sparse) of \(stackIdx.count) depth readings did not line up with the page and were left out.")
     }
     if poseFree && frames.count < 3 && frames.count > 1 {
         frames = [frames[refSlot]]; framePoses = [framePoses[refSlot]]; timestamps = [timestamps[refSlot]]
@@ -637,18 +632,18 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     if let v = verdict {
         let cm = v.medianDistance * 100, inches = v.medianDistance / 0.0254
         if v.distanceUnreliable && v.tooClose {
-            warnings.append(String(format: "The page was %.0f cm (%.0f in) from the phone. LiDAR depth is unreliable under %.0f cm, so the shape found may be wrong. 30–40 cm (12–16 in) works best.",
+            runLog.warnings.append(String(format: "The page was %.0f cm (%.0f in) from the phone. LiDAR depth is unreliable under %.0f cm, so the shape found may be wrong. 30–40 cm (12–16 in) works best.",
                                    cm, inches, CaptureLimits.minReliableDistance * 100))
         } else if v.distanceUnreliable {
-            warnings.append(String(format: "The page was %.0f cm (%.0f in) from the phone. Beyond %.0f cm LiDAR depth is too coarse for folds. 30–40 cm (12–16 in) works best.",
+            runLog.warnings.append(String(format: "The page was %.0f cm (%.0f in) from the phone. Beyond %.0f cm LiDAR depth is too coarse for folds. 30–40 cm (12–16 in) works best.",
                                    cm, inches, CaptureLimits.maxReliableDistance * 100))
         }
         if v.depthUnstable {
-            warnings.append(String(format: "The measured distance to the page jumped between readings (%.0f to %.0f mm): the depth is unreliable here, or something moved.",
+            runLog.warnings.append(String(format: "The measured distance to the page jumped between readings (%.0f to %.0f mm): the depth is unreliable here, or something moved.",
                                    v.minMM, v.maxMM))
         }
     }
-    timings.points = lap()
+    runLog.timings.points = runLog.lap()
 
     // MARK: align
     let toward = page.frame.toLocal(page.pose0.t)
@@ -659,7 +654,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     var stackFrames = frames
     var misfitWarning: String?
     if n >= 3 {
-        progress?("aligning \(n) readings")
+        runLog.stage("aligning \(n) readings")
         let alignOptions = poseFree ? poseFreeAlignOptions(opt.align) : opt.align
         var fa = fineAlign(frames: frames, grid: grid, stack: opt.stack, options: alignOptions)
         // A reading that still sits far from the others once lined up (a depth glitch, a
@@ -669,7 +664,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         let out = misfitFrames(misfits, keep: refSlot, options: opt.motion)
         let known = misfits.compactMap { $0 }
         if !known.isEmpty {
-            edgeLog.append(String(format: "readings sit %.2f mm (median) to %.2f mm (worst) from the stack once lined up; %d left out",
+            runLog.edgeLog.append(String(format: "readings sit %.2f mm (median) to %.2f mm (worst) from the stack once lined up; %d left out",
                                   median(known) * 1000, (known.max() ?? 0) * 1000, out.count))
         }
         if !out.isEmpty && n - out.count >= 3 {
@@ -686,10 +681,10 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         corrections = fa.corrections
         stackFrames = fa.frames
     }
-    timings.align = lap()
+    runLog.timings.align = runLog.lap()
 
     // MARK: fit
-    progress?("fitting the folds")
+    runLog.stage("fitting the folds")
     var fit: FoldFitResult?
     var cells: (points: [Vec3], weights: [Double]?) = (frames[refSlot], nil)
     if n >= 2 {
@@ -702,17 +697,17 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                          options: opt.motion,
                                          cameraPositions: poseFree ? nil : framePoses.map { page.frame.toLocal($0.t) })
             moved = motion.pageMoved
-            edgeLog.append(String(format: "burst check: shape change %.2f mm in time order, %.2f mm interleaved (ratio %.1f); shift %.1f mm in time order, %.1f mm interleaved; %@",
+            runLog.edgeLog.append(String(format: "burst check: shape change %.2f mm in time order, %.2f mm interleaved (ratio %.1f); shift %.1f mm in time order, %.1f mm interleaved; %@",
                                   motion.shapeChange * 1000, motion.control * 1000, motion.ratio,
                                   motion.rigidShift * 1000, motion.rigidControl * 1000, moved ? "flagged" : "not flagged"))
             if motion.phoneMoved {
-                edgeLog.append(String(format: "the phone moved %.0f mm about its mean position: shape change as read %.2f mm, %.2f mm once the part that follows the camera is taken out (flagged above %.2f mm); shift flagged above %.1f mm",
+                runLog.edgeLog.append(String(format: "the phone moved %.0f mm about its mean position: shape change as read %.2f mm, %.2f mm once the part that follows the camera is taken out (flagged above %.2f mm); shift flagged above %.1f mm",
                                       motion.cameraSpread * 1000, motion.shapeChangeAsRead * 1000, motion.shapeChange * 1000,
                                       motion.shapeFloor * 1000, motion.rigidFloor * 1000))
             }
             if moved {
                 // The numbers behind the warning, for whoever looks into it.
-                notes.append(String(format: "Burst check: the surface's shape differs by %.2f mm between the four quarters of the burst in time order, %.2f mm between quarters picked alternately (%.1f times; flagged above %.1f). Lining the readings up shifted a quarter by %.1f mm, alternate quarters by %.1f mm (flagged above %.1f mm and %.1f times).",
+                runLog.notes.append(String(format: "Burst check: the surface's shape differs by %.2f mm between the four quarters of the burst in time order, %.2f mm between quarters picked alternately (%.1f times; flagged above %.1f). Lining the readings up shifted a quarter by %.1f mm, alternate quarters by %.1f mm (flagged above %.1f mm and %.1f times).",
                                     motion.shapeChange * 1000, motion.control * 1000, motion.ratio, opt.motion.ratioThreshold,
                                     motion.rigidShift * 1000, motion.rigidControl * 1000,
                                     motion.rigidFloor * 1000, opt.motion.ratioThreshold))
@@ -745,7 +740,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                         stack: opt.stack, smoothingRadius: opt.align.smoothingRadius,
                                         options: opt.motion,
                                         cameraPositions: poseFree ? nil : subPoses.map { page.frame.toLocal($0.t) })
-            edgeLog.append(String(format: "burst check on the %d readings nearest the photo: shape change %.2f mm (ratio %.1f), shift %.1f mm; %@",
+            runLog.edgeLog.append(String(format: "burst check on the %d readings nearest the photo: shape change %.2f mm (ratio %.1f), shift %.1f mm; %@",
                                   m, again.shapeChange * 1000, again.ratio, again.rigidShift * 1000,
                                   again.pageMoved ? "flagged" : "not flagged"))
             if !again.pageMoved {
@@ -760,7 +755,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                     corrections = subCorr
                     framePoses = subPoses
                     timestamps = idx.map { timestamps[$0] }
-                    warnings.append("The depth readings disagree with each other: the page or the phone moved during the capture. Only the \(m) readings nearest the photo were used.")
+                    runLog.warnings.append("The depth readings disagree with each other: the page or the phone moved during the capture. Only the \(m) readings nearest the photo were used.")
                     n = m
                     moved = false
                 }
@@ -770,9 +765,9 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             // The window nearest the photo was used.
         } else if moved {
             // The burst is not one consistent view. Use the reading nearest the photo.
-            warnings.append("The depth readings disagree with each other: the page or the phone moved during the capture. Only the reading nearest the photo was used.")
+            runLog.warnings.append("The depth readings disagree with each other: the page or the phone moved during the capture. Only the reading nearest the photo was used.")
         } else {
-            if let w = misfitWarning { warnings.append(w) }
+            if let w = misfitWarning { runLog.warnings.append(w) }
             cells = (c.points, Optional(c.weights))
             fit = fitFoldModel(points: c.points, weights: c.weights, toward: toward, options: opt.fold)
         }
@@ -799,7 +794,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         if photosCanMeasure(stills: [still] + usable, stillIndex: still.index, options: options.parallax) {
             parallaxOn = true
             photosMeasure = true
-            edgeLog.append(String(format: "photos: %d other photos, the farthest %.0f mm away by tracking, may measure the paper's height: they are compared",
+            runLog.edgeLog.append(String(format: "photos: %d other photos, the farthest %.0f mm away by tracking, may measure the paper's height: they are compared",
                                   usable.count, (usable.compactMap { $0.pose.map { ($0.t - (still.pose?.t ?? $0.t)).length } }.max() ?? 0) * 1000))
         }
     }
@@ -814,7 +809,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         && options.mesh.crease.heightsFromPhotos
     if parallaxOn || cuspHeightsOnly, !extraStills.isEmpty, !borrowStillPose {
         let t = now()
-        progress?("comparing the photos")
+        runLog.stage("comparing the photos")
         let f = max(1, Int((Double(image.width) / Double(max(1, options.parallax.workWidth))).rounded()))
         var others: [ParallaxView] = []
         for e in extraStills where e.record.index != still.index && e.record.pose != nil
@@ -832,7 +827,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         if cuspHeightsOnly { parallaxOptions.minBaseline = max(parallaxOptions.minBaseline, parallaxOptions.witnessBaseline) }
         var made = parallaxRelief(reference: ParallaxView(gray: GrayImage(image, factor: f), k: k.binned(f), worldToCamera: w2c),
                                   others: others, points: world, options: parallaxOptions, pixelScale: Double(f),
-                                  log: { edgeLog.append($0) })
+                                  log: { runLog.edgeLog.append($0) })
         if photosMeasure {
             // Once placed, the photos must still name heights (two or more placed, the
             // farthest far enough away); if they do not, nothing of them is used.
@@ -891,11 +886,11 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                 // Relief only lengthens the surface; a refit that shrinks the sheet is the
                 // fold fit going astray (on a folded sheet it narrowed the page 2%).
                 if max(grew.0, grew.1) > allowed || min(grew.0, grew.1) < -options.parallax.shrinkSlack {
-                    edgeLog.append("parallax: " + said + ": paper does not stretch, and the relief is refused")
+                    runLog.edgeLog.append("parallax: " + said + ": paper does not stretch, and the relief is refused")
                     refit = nil
                     made.report.reason = "the relief changed the page's size more than it lengthens the paper"
                 } else {
-                    edgeLog.append("parallax: " + said)
+                    runLog.edgeLog.append("parallax: " + said)
                 }
             }
             if let again = refit {
@@ -909,15 +904,15 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                 made.report.used = false
             }
         }
-        edgeLog.append("parallax: " + (made.report.used
+        runLog.edgeLog.append("parallax: " + (made.report.used
             ? String(format: "used; %d photos, %d of %d patches, heights to %.2f mm, surface moved %.2f mm RMS, %.2f mm at most",
                      made.report.stills, made.report.kept, made.report.features, made.report.heightSigmaMM ?? 0,
                      made.report.changeRmsMM ?? 0, made.report.changeMaxMM ?? 0)
             : "not used: \(made.report.reason ?? "")"))
-        timings.parallax = ((now() - t) * 1000).rounded() / 1000
+        runLog.timings.parallax = ((now() - t) * 1000).rounded() / 1000
     }
     if let st = fit.smooth {
-        edgeLog.append(String(format: "profile: smooth curve %.2f mm against %.2f mm for %d flat panel%@ (score %.0f against %.0f; %.1f free parameters, waves down to %.0f mm, %d crease%@ kept sharp): %@",
+        runLog.edgeLog.append(String(format: "profile: smooth curve %.2f mm against %.2f mm for %d flat panel%@ (score %.0f against %.0f; %.1f free parameters, waves down to %.0f mm, %d crease%@ kept sharp): %@",
                               st.weightedRMS * 1000, st.panelsWeightedRMS * 1000, st.panels,
                               st.panels == 1 ? "" : "s", st.score, st.panelsScore, st.freedom,
                               st.wavelength * 1000, st.kinks, st.kinks == 1 ? "" : "s",
@@ -934,7 +929,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             let v = bins[k]!.sorted()
             return String(format: "%d:%.1f", k * 5, v[v.count / 2] * 1000)
         }.joined(separator: " ")
-        edgeLog.append("DBG profile mm (across folds : height): " + line)
+        runLog.edgeLog.append("DBG profile mm (across folds : height): " + line)
         // The same every 2 mm (about a depth pixel), with the model's height beside it.
         var fine: [Int: [Double]] = [:]
         for p in cells.points {
@@ -947,19 +942,19 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             let f = (a - m.alphas[k]) / (m.alphas[k + 1] - m.alphas[k])
             return m.betas[k] + f * (m.betas[k + 1] - m.betas[k])
         }
-        edgeLog.append("DBG profile fine mm (across : height : model): " + fine.keys.sorted().map { k -> String in
+        runLog.edgeLog.append("DBG profile fine mm (across : height : model): " + fine.keys.sorted().map { k -> String in
             let v = fine[k]!.sorted()
             return String(format: "%d:%.2f:%.2f", k * 2 + 1, v[v.count / 2] * 1000, modelHeight(Double(k) * 0.002 + 0.001) * 1000)
         }.joined(separator: " "))
-        edgeLog.append("DBG model creases at mm: " + m.creaseVertices.map { String(format: "%.0f", m.alphas[$0] * 1000) }.joined(separator: " "))
-        edgeLog.append("DBG model knots: " + zip(m.alphas, m.betas).map { String(format: "%.0f:%.1f", $0 * 1000, $1 * 1000) }.joined(separator: " "))
+        runLog.edgeLog.append("DBG model creases at mm: " + m.creaseVertices.map { String(format: "%.0f", m.alphas[$0] * 1000) }.joined(separator: " "))
+        runLog.edgeLog.append("DBG model knots: " + zip(m.alphas, m.betas).map { String(format: "%.0f:%.1f", $0 * 1000, $1 * 1000) }.joined(separator: " "))
     }
     let mode: FlattenPoseMode = n == 1 ? .singleFrame : (poseFree ? .poseFree : .tracked)
     if mode == .poseFree && !selection.poseImplausible {
-        notes.append("This capture has no motion tracking: the depth readings were lined up by their own shape.")
+        runLog.notes.append("This capture has no motion tracking: the depth readings were lined up by their own shape.")
     }
     for c in fit.fallOff {
-        edgeLog.append(String(format: "fold fit: the depth at one end of the sheet falls away from a lifted edge (it read as a panel %.0f mm wide folded %.0f° down); it is left out and the panel before it carries on to the sheet's end", c.width * 1000, c.angleDeg))
+        runLog.edgeLog.append(String(format: "fold fit: the depth at one end of the sheet falls away from a lifted edge (it read as a panel %.0f mm wide folded %.0f° down); it is left out and the panel before it carries on to the sheet's end", c.width * 1000, c.angleDeg))
     }
     let model = fit.model.transformed(by: l2w)
     if borrowStillPose {
@@ -967,7 +962,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         // In an AVFoundation capture each photo comes with its own depth map: same
         // camera position, nothing assumed.
         if dt > 0.001 {
-            warnings.append(String(format: "The photo was placed as if taken from the same spot as the depth reading nearest in time (%.0f ms apart), because there is no trusted motion tracking to say otherwise. If the phone moved in between, folds are drawn in the wrong place.",
+            runLog.warnings.append(String(format: "The photo was placed as if taken from the same spot as the depth reading nearest in time (%.0f ms apart), because there is no trusted motion tracking to say otherwise. If the phone moved in between, folds are drawn in the wrong place.",
                                    dt * 1000))
         }
     }
@@ -977,10 +972,10 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     if let cp = coarsePage {
         let t = now()
         let fp = refinePageInFlat(coarse: cp, eye: w2c.inverseRigid.t, model: model, still: image, intrinsics: k,
-                                  worldToCamera: w2c, wideSearch: options.edges.wideSideSearch, log: &edgeLog)
+                                  worldToCamera: w2c, wideSearch: options.edges.wideSideSearch, log: &runLog.edgeLog)
         flatPage = fp
         edgeTime += now() - t
-        edgeLog.append(String(format: "outline unfolded: %.0f × %.0f mm, corners off square by %.2f°, opposite sides differ by %.2f%%",
+        runLog.edgeLog.append(String(format: "outline unfolded: %.0f × %.0f mm, corners off square by %.2f°, opposite sides differ by %.2f%%",
                               fp.lengthAlongS * 1000, fp.lengthAlongT * 1000, fp.worstAngleDeg, fp.sideMismatch * 100))
         // An outline that is not a rectangle once unfolded is doubtful: either a side is
         // wrong or the surface is.
@@ -988,14 +983,14 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         let off = options.edges.without
         if (fp.worstAngleDeg > 3.5 || fp.sideMismatch > 0.04), !off.contains("check-rectangle") {
             conf *= 0.8
-            warnings.append(String(format: "The page outline is not a clean rectangle once unfolded (corners off square by up to %.0f°). An edge may be wrong.",
+            runLog.warnings.append(String(format: "The page outline is not a clean rectangle once unfolded (corners off square by up to %.0f°). An edge may be wrong.",
                                    fp.worstAngleDeg))
         }
         // Depth inside the outline that the folded sheet does not explain: the outline
         // probably takes in something beside the page, at another height.
         if fit.residuals.rms > 0.004, !off.contains("check-one-sheet") {
             conf *= 0.4
-            warnings.append(String(format: "The surface inside the outline is not one folded sheet (fit error %.0f mm). The outline may take in more than the page.",
+            runLog.warnings.append(String(format: "The surface inside the outline is not one folded sheet (fit error %.0f mm). The outline may take in more than the page.",
                                    fit.residuals.rms * 1000))
         }
         // The page going on beyond a side: that side is a line on the page, not its edge.
@@ -1007,9 +1002,9 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         let t2 = now()
         if !off.contains("check-runs-past"),
            sideThePageRunsPast(page: fp, model: model, depth: reading, still: image, intrinsics: k,
-                               worldToCamera: w2c, log: &edgeLog) != nil {
+                               worldToCamera: w2c, log: &runLog.edgeLog) != nil {
             conf *= 0.4
-            warnings.append("The page seems to go on beyond the outline found. The outline may have stopped at a line printed on the page.")
+            runLog.warnings.append("The page seems to go on beyond the outline found. The outline may have stopped at a line printed on the page.")
         }
         edgeTime += now() - t2
         pageConfidence = (conf * 100).rounded() / 100
@@ -1023,7 +1018,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             var result = try flattenCapture(manifest: manifest, still: image, stillIndex: stillIndex, options: again,
                                             extraStills: extraStills, progress: progress, startedAt: nil, depth: depth, confidence: confidence)
             result.edgeDebug = edgeDebug
-            result.edgeLog = edgeLog + [String(format: "the outline did not hold up once the page was unfolded (confidence %.2f); not used", conf)]
+            result.edgeLog = runLog.edgeLog + [String(format: "the outline did not hold up once the page was unfolded (confidence %.2f); not used", conf)]
             result.summary.timings.region = ((result.summary.timings.region + spent) * 1000).rounded() / 1000
             result.summary.timings.total = ((result.summary.timings.total + spent) * 1000).rounded() / 1000
             result.summary.timings.edges = (spent * 1000).rounded() / 1000
@@ -1032,12 +1027,12 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     }
     let plane = options.makePlain
         ? singlePlaneModel(points: cells.points, weights: cells.weights, like: fit.model, toward: toward) : nil
-    timings.fit = lap()
+    runLog.timings.fit = runLog.lap()
 
     // MARK: the fine net
     var sheet: SheetMeshFit?
     if options.sheetMesh, let fp = flatPage {
-        progress?("settling the sheet")
+        runLog.stage("settling the sheet")
         let slot = min(refSlot, framePoses.count - 1)
         var toWorld = framePoses[slot]
         if let corr = corrections, slot < corr.count {
@@ -1056,13 +1051,13 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                              worldToCamera: w2c, shrink: options.edges.shrink, fallOff: fit.fallOff, relief: reliefField, options: meshOptions)
         if let m = sheet {
             flatPage = m.page
-            edgeLog.append(contentsOf: m.log)
+            runLog.edgeLog.append(contentsOf: m.log)
         }
-        timings.mesh = ((lap()) * 1000).rounded() / 1000
+        runLog.timings.mesh = ((runLog.lap()) * 1000).rounded() / 1000
     }
 
     // MARK: flatten
-    progress?("flattening the photo")
+    runLog.stage("flattening the photo")
     var dpi = options.dpi
     // With the page found the picture is the page and a little more, turned so its sides
     // run along the picture's. Otherwise it is the fitted region and a wider margin.
@@ -1119,7 +1114,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         dpi = max(10, dpi)
         layout = makeFlattenLayout(model: model, bounds: shown, dpi: dpi, margin: workMargin,
                                    intrinsics: k, worldToCamera: w2c, rotation: turn)
-        notes.append(String(format: "The region is large (%.0f × %.0f cm), so the picture was made at %.0f DPI instead of %.0f.",
+        runLog.notes.append(String(format: "The region is large (%.0f × %.0f cm), so the picture was made at %.0f DPI instead of %.0f.",
                             shown.length * 100, shown.width * 100, dpi, options.dpi))
     }
     var flattened = sheet.map {
@@ -1156,7 +1151,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                     flattenImageInBands(mesh: $0.mesh, layout: layout, still: image, intrinsics: k, worldToCamera: w2c, background: options.background)
                 } ?? flattenImage(model: model, layout: layout, still: image, intrinsics: k, worldToCamera: w2c,
                                   background: options.background)
-                edgeLog.append("trim: the paper runs past the picture on \(sidesCut) side\(sidesCut == 1 ? "" : "s") (a curled or lifted edge); the picture was made again with \(Int(more * 1000)) mm more room there")
+                runLog.edgeLog.append("trim: the paper runs past the picture on \(sidesCut) side\(sidesCut == 1 ? "" : "s") (a curled or lifted edge); the picture was made again with \(Int(more * 1000)) mm more room there")
             }
         }
     }
@@ -1184,26 +1179,26 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                         cusps: (sheet?.summary.creases ?? []).contains { $0.applied && $0.depthAtMM < 0 }))
         edgeStraighten = done.straightened
         if let r = done.straightened {
-            edgeLog.append(r.applied
+            runLog.edgeLog.append(r.applied
                 ? String(format: "sides straightened: %d of 4, wander %.2f mm to %.2f mm, largest shift %.2f mm; outline %.2f mm to %.2f mm; %d stations held by table", r.sides, r.wanderMM, r.leftMM, r.peakMoveMM, r.outlineMM, r.outlineLeftMM, r.heldStations)
                 : "sides not straightened: \(r.why)")
         }
         if let r = done.shading {
-            edgeLog.append("light evened over \(r.panels) panels (creases moved to a jump in brightness: \(r.creasesMoved), added at one: \(r.creasesAdded)); paper was at \(r.paperLevels)")
+            runLog.edgeLog.append("light evened over \(r.panels) panels (creases moved to a jump in brightness: \(r.creasesMoved), added at one: \(r.creasesAdded)); paper was at \(r.paperLevels)")
         }
-        edgeLog.append(contentsOf: done.notes)
-        edgeLog.append("trim: the paper's edge was seen at \(done.edgeStations) of \(done.stations) stations along the sides")
+        runLog.edgeLog.append(contentsOf: done.notes)
+        runLog.edgeLog.append("trim: the paper's edge was seen at \(done.edgeStations) of \(done.stations) stations along the sides")
         if done.overhangSides > 0 {
-            edgeLog.append(String(format: "trim: paper runs past the outline on %d side%@, %.1f mm at most; it is kept", done.overhangSides, done.overhangSides == 1 ? "" : "s", done.overhangMost * 1000))
-            notes.append(String(format: "The paper bows out past its straight outline (a curled or lifted edge), by up to %.0f mm. That part is kept, so the picture is a little larger than the page.", done.overhangMost * 1000))
+            runLog.edgeLog.append(String(format: "trim: paper runs past the outline on %d side%@, %.1f mm at most; it is kept", done.overhangSides, done.overhangSides == 1 ? "" : "s", done.overhangMost * 1000))
+            runLog.notes.append(String(format: "The paper bows out past its straight outline (a curled or lifted edge), by up to %.0f mm. That part is kept, so the picture is a little larger than the page.", done.overhangMost * 1000))
         }
         if let f = done.scale {
             scaledToPaper = [(f.x * 1e4).rounded() / 1e4, (f.y * 1e4).rounded() / 1e4]
-            edgeLog.append(String(format: "picture stretched to the paper's size: %.3f across, %.3f down", f.x, f.y))
+            runLog.edgeLog.append(String(format: "picture stretched to the paper's size: %.3f across, %.3f down", f.x, f.y))
         }
         if let q = done.squared {
             squared = [(q.angle * 100).rounded() / 100, (q.sides * 100).rounded() / 100]
-            edgeLog.append(String(format: "page squared: its corners were up to %.1f° off, opposite sides up to %.1f%% apart", q.angle, q.sides))
+            runLog.edgeLog.append(String(format: "page squared: its corners were up to %.1f° off, opposite sides up to %.1f%% apart", q.angle, q.sides))
         }
         // The net held the print's lines straight itself; the polish still looks, and
         // changes nothing unless the lines come out measurably straighter.
@@ -1221,21 +1216,21 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             polishInk = ink
             for p in report.passes {
                 let which = p.linesRunAlongX ? "across the picture" : "down the picture"
-                edgeLog.append(p.applied
+                runLog.edgeLog.append(p.applied
                     ? String(format: "print straightened by its own lines (%d lines %@): bend %.2f mm to %.2f mm, largest shift %.2f mm", p.linesUsed, which, p.bendBefore, p.bendAfter, p.peakShiftMM)
                     : "print not straightened by lines \(which): \(p.why)")
             }
-            edgeLog.append(String(format: "straightening by the print took %.2f s", now() - t0))
+            runLog.edgeLog.append(String(format: "straightening by the print took %.2f s", now() - t0))
         }
     }
-    timings.flatten = lap()
+    runLog.timings.flatten = runLog.lap()
 
     // MARK: plain
     var plainImage: RGB8Image?
     var plainLayout: FlattenLayout?
     var plainModel: FoldModel?
     if let p = plane {
-        progress?("making the plain version")
+        runLog.stage("making the plain version")
         let pm = p.model.transformed(by: l2w)
         let b = FlatBounds(sMin: shown.sMin - margin, sMax: shown.sMax + margin,
                            tMin: shown.tMin - margin, tMax: shown.tMax + margin)
@@ -1247,8 +1242,8 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         plainLayout = pl
         plainModel = pm
     }
-    timings.plain = lap()
-    timings.total = now() - start
+    runLog.timings.plain = runLog.lap()
+    runLog.timings.total = now() - start
 
     // MARK: the page, for the summary
     var pageWidthMM: Double?, pageHeightMM: Double?, paperSize: String?
@@ -1265,7 +1260,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             paperShapeMM = [(shape.short * 1e4).rounded() / 10, (shape.long * 1e4).rounded() / 10]
         }
         if fp.refinedSides < 4 {
-            notes.append("\(4 - fp.refinedSides) of the page's 4 edges could not be sharpened in the unfolded picture and are placed roughly.")
+            runLog.notes.append("\(4 - fp.refinedSides) of the page's 4 edges could not be sharpened in the unfolded picture and are placed roughly.")
         }
         // Corners clockwise as the picture shows them, from its top-left.
         var ring = fp.corners
@@ -1298,19 +1293,19 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         }
         if corners.count == 4 { pageCorners = corners; pageOutline = outline }
     }
-    if pageLookedFor { timings.edges = edgeTime }
+    if pageLookedFor { runLog.timings.edges = edgeTime }
 
     if sheet != nil {
-        notes.append("The page was flattened through a fine net settled on the depth readings (a prototype). It follows curl in two directions and a lifted corner as far as the depth sensor sees them; wrinkles finer than a centimetre are not unrolled, and lens distortion is not corrected.")
+        runLog.notes.append("The page was flattened through a fine net settled on the depth readings (a prototype). It follows curl in two directions and a lifted corner as far as the depth sensor sees them; wrinkles finer than a centimetre are not unrolled, and lens distortion is not corrected.")
     } else {
-    notes.append("The page is modelled as bent along one direction only: straight, parallel folds (four panels at most) or a smooth curve with straight rulings. Curl in two directions, a single lifted corner and wrinkles are not unrolled, and lens distortion is not corrected.")
+    runLog.notes.append("The page is modelled as bent along one direction only: straight, parallel folds (four panels at most) or a smooth curve with straight rulings. Curl in two directions, a single lifted corner and wrinkles are not unrolled, and lens distortion is not corrected.")
     }
 
     func r3(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
-    timings.load = r3(timings.load); timings.region = r3(timings.region); timings.points = r3(timings.points)
-    timings.align = r3(timings.align); timings.fit = r3(timings.fit); timings.flatten = r3(timings.flatten)
-    timings.plain = r3(timings.plain); timings.total = r3(timings.total)
-    timings.edges = timings.edges.map(r3)
+    runLog.timings.load = r3(runLog.timings.load); runLog.timings.region = r3(runLog.timings.region); runLog.timings.points = r3(runLog.timings.points)
+    runLog.timings.align = r3(runLog.timings.align); runLog.timings.fit = r3(runLog.timings.fit); runLog.timings.flatten = r3(runLog.timings.flatten)
+    runLog.timings.plain = r3(runLog.timings.plain); runLog.timings.total = r3(runLog.timings.total)
+    runLog.timings.edges = runLog.timings.edges.map(r3)
     // Crease positions count from the page's edge when it was found, else from the edge
     // of the fitted region. The page may be turned a little against the creases, so
     // measure where each crease crosses the page's middle.
@@ -1339,7 +1334,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
         poseMode: mode, stillPoseTracked: !borrowStillPose,
         framesUsed: n, frameCount: manifest.depthFrames.count,
         medianPageDistanceM: verdict.map { ($0.medianDistance * 1e4).rounded() / 1e4 },
-        timings: timings, warnings: warnings, notes: notes,
+        timings: runLog.timings, warnings: runLog.warnings, notes: runLog.notes,
         pageFound: pageLookedFor ? (pageCorners != nil) : nil,
         pageWidthMM: pageWidthMM, pageHeightMM: pageHeightMM, pageConfidence: pageConfidence,
         paperSize: paperSize, paperShape: paperShape, paperShapeMM: paperShapeMM,
@@ -1366,7 +1361,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
     }
     return FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,
                          summary: summary, model: model, plainModel: plainModel, worldToCamera: w2c,
-                         edgeDebug: edgeDebug, edgeLog: edgeLog, mesh: sheet?.mesh, relief: reliefField)
+                         edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, mesh: sheet?.mesh, relief: reliefField)
 }
 
 /// True when a good part of the frame's border belongs to the region: the surface found
