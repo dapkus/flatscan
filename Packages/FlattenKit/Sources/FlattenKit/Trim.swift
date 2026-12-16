@@ -67,6 +67,18 @@ public struct TrimOptions {
     public var overhangInk = 0.006
     /// Overhang that does not reach a corner may stand out this far at most, meters.
     public var overhangLoose = 0.008
+    /// Paper that runs on past the edge looks the same just past it as just inside it.
+    /// A station where the picture is under `overhangDarkerShare` as bright just past the
+    /// trimmed edge as just inside it is the page's end, and no overhang is followed
+    /// from it (a dark table in another light than where its colour was read would
+    /// otherwise pass for paper next to a page's light rim).
+    /// The flattener leaves this off for a sheet that is curled or folded, whose paper
+    /// past the outline can lie in shadow.
+    public var overhangEndsAtADarkerStep = true
+    public var overhangDarkerShare = 0.8
+    /// …and darker by at least this much a channel (of 255): on a dim page the share alone
+    /// is within the picture's noise.
+    public var overhangDarkerLevels = 33.0
     /// The trimmed edge is a line through stations; the paper's own edge wanders a
     /// little about it, and its last pixels are part table. From the trimmed edge
     /// inwards, what is still table (or part table) is given the paper's colour, as far
@@ -380,7 +392,8 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
             }
             guard lums.count >= 8 else { continue }
             lums.sort(); tints.sort()
-            let pageL = lums[lums.count * 3 / 4]
+            let rimL = lums[lums.count * 3 / 4]
+            let pageL = rimL
             // Paper past the edge must look like the page: as bright for the most part,
             // and no more coloured (a second surface under the page, wood say, is not it).
             let pageTint = tints[tints.count / 2]
@@ -407,7 +420,29 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
             guard looked >= 8, Double(shows) >= o.overhangTableShare * Double(looked) else { continue }
             var ext = [Double?](repeating: nil, count: n)
             var cut = [Bool](repeating: false, count: n)
-            for j in 0..<n {
+            // Paper that runs on looks the same just past the edge as just inside it. Where
+            // the picture turns clearly darker across the edge, the page ends there: what
+            // lies beyond is something else (a table in another light than where its
+            // colour was read, say), however like paper its brightness.
+            var stepAtEdge = [Bool](repeating: false, count: n)
+            if o.overhangEndsAtADarkerStep {
+                // The brighter quarter of what lies within 6 mm: print on paper (words, a
+                // few millimetres of dark) leaves it the paper's brightness.
+                func bright(_ j: Int, from a: Double, to b: Double) -> Double? {
+                    var l: [Double] = []
+                    var v = a
+                    while v <= b { if let c = at(j, v) { l.append(c.0 + c.1 + c.2) }; v += step }
+                    guard l.count >= 4 else { return nil }
+                    l.sort()
+                    return l[l.count * 3 / 4]
+                }
+                let a = 0.0005 * ppm, b = 0.0065 * ppm
+                for j in 0..<n {
+                    if let inside = bright(j, from: edge[j] - b, to: edge[j] - a), let outside = bright(j, from: edge[j] + a, to: edge[j] + b),
+                       outside < o.overhangDarkerShare * inside, inside - outside >= 3 * o.overhangDarkerLevels { stepAtEdge[j] = true }
+                }
+            }
+            for j in 0..<n where !stepAtEdge[j] {
                 let start = edge[j]
                 // The edge is the last sample that looks like paper. Print on it is let
                 // by (a few millimetres of dark), but a long stretch that is neither
