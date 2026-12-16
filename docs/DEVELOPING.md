@@ -2,9 +2,9 @@
 
 ## Where things stand
 
-FlatScan is still counted as Phase 0, a feasibility spike: the go or no-go on
-the method is not made, though the app now scans, flattens, reads and builds
-documents. [PLAN.md](PLAN.md) says what is on, what is off and what is open;
+Phase 0, the feasibility spike, is complete: the decision is to go on with
+modelling the page from depth and photo evidence and rendering it flat. The app
+scans, flattens, reads and builds documents. [PLAN.md](PLAN.md) says what is on, what is off and what is open;
 [HISTORY.md](HISTORY.md) says what was tried. Keep PLAN.md current as work
 lands and move finished stories to HISTORY.md.
 
@@ -12,7 +12,7 @@ lands and move finished stories to HISTORY.md.
 
 | Path | Contents |
 |------|----------|
-| `App/` | `FlatScanCapture`, the Phase 0 capture app. `project.yml` defines the Xcode project. |
+| `App/` | `FlatScanCapture`, the iPhone scanner. `project.yml` defines the Xcode project. |
 | `Packages/FlattenKit/` | Pure Swift package: the math, and a tool that analyses captures. See its [README](../Packages/FlattenKit/README.md). |
 | `docs/` | Spec, plan, history, and the [capture format](CAPTURE_FORMAT.md). |
 | `infra/` | CloudFormation template for the bucket that test captures are uploaded to. |
@@ -722,7 +722,7 @@ Fix a red build. Do not skip it.
 - Never rotate rasters in the capture app. They stay in sensor orientation.
 - Follow the conventions in the format doc: matrices are row-major, camera
   axes are +x right, +y down, +z forward.
-- Keep the Phase 0 capture code. It becomes the app's developer mode later.
+- Keep the original capture code. It becomes the app's developer mode later.
 - Keep [PLAN.md](PLAN.md) current when work lands; move finished stories and
   failed ideas to [HISTORY.md](HISTORY.md).
 - The printed target is for evaluation only. The scorers live in `FlattenEval`,
