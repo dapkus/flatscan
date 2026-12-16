@@ -174,6 +174,22 @@ final class ScreensUITests: XCTestCase {
             pause(1.5)
             XCTAssertTrue(documentBar.waitForExistence(timeout: 5),
                           "The page's Done did not go back to the Document screen (\(sizeName) text)")
+
+            // A book's spread, cut into two pages (pages 3 and 4): each is a page,
+            // with "Join pages" to show them as one.
+            let spreadPage = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page 3'"))
+            if spreadPage.firstMatch.waitForExistence(timeout: 5) {
+                tapFirstHittable(spreadPage, what: "the document's Page 3")
+                pause(2)
+                shot("spread-page")
+                let join = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Join pages'"))
+                XCTAssertTrue(join.allElementsBoundByIndex.contains { $0.isHittable },
+                              "No Join pages on a page of a cut spread (\(sizeName) text)")
+                tapFirstHittable(app.navigationBars.buttons.matching(labelled("Done")), what: "the spread page's Done")
+                pause(1.5)
+            } else {
+                XCTFail("No Page 3 (the sample spread's left page) in the document")
+            }
         } else {
             XCTFail("No Page 1 in the document")
         }

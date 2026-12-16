@@ -79,7 +79,10 @@ struct FlattenResultView: View {
     @State private var makingPDF = false
     @State private var pdfFailed = false
 
-    private var name: String { captureFolder.lastPathComponent }
+    /// The capture this page comes from: the folder itself, or for one page of
+    /// a cut spread, the capture folder holding it.
+    private var capture: URL { SpreadFiles.captureFolder(ofPage: captureFolder) }
+    private var name: String { capture.lastPathComponent }
 
     private var redoing: Bool { model.flatteningName == name }
 
@@ -463,7 +466,7 @@ struct FlattenResultView: View {
 
     private func redo() {
         guard !redoing else { return }
-        model.flatten(captureFolder: captureFolder, copyAfter: false)
+        model.flatten(captureFolder: capture, copyAfter: false)
     }
 }
 

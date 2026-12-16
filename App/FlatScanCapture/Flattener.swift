@@ -220,6 +220,8 @@ enum Flattener {
             // Given up meanwhile: write nothing, the folder may be being zipped.
             if state.isFinished { throw FlattenerError.timedOut }
             progress("saving")
+            // Pages cut from an earlier run of this capture would not match the new picture.
+            SpreadFiles.removePages(captureFolder)
             let flattenedURL = captureFolder.appendingPathComponent(FlattenFiles.flattened)
             let plainURL = captureFolder.appendingPathComponent(FlattenFiles.plain)
             guard let flattenedData = jpegData(flattened.rotatedClockwise(), colorSpace: photo.colorSpace, dpi: result.summary.dpi) else {
@@ -241,6 +243,8 @@ enum Flattener {
             try encoder.encode(summary).write(to: captureFolder.appendingPathComponent(FlattenFiles.summary),
                                               options: .atomic)
             var report = makeReport(summary)
+            // The whole picture as saved; it changes if the page is stood upright.
+            var savedWhole = flattened.rotatedClockwise()
 
             // Last: read the print. It is skipped when time is short, and never
             // fails the flattening; the pictures are saved by now.
@@ -271,6 +275,7 @@ enum Flattener {
                         }
                         if let data = jpegData(upright, colorSpace: photo.colorSpace, dpi: result.summary.dpi),
                            (try? data.write(to: flattenedURL, options: .atomic)) != nil {
+                            savedWhole = upright
                             if let uprightPlain,
                                let plainData = jpegData(uprightPlain, colorSpace: photo.colorSpace, dpi: result.summary.dpi) {
                                 try? plainData.write(to: plainURL, options: .atomic)
@@ -295,6 +300,17 @@ enum Flattener {
                 // Text from an earlier run would not match the new picture.
                 try? FileManager.default.removeItem(at: captureFolder.appendingPathComponent(TextFiles.ocr))
                 try? FileManager.default.removeItem(at: captureFolder.appendingPathComponent(TextFiles.text))
+            }
+            // A bound spread, its gutter running down the page as it now stands: its two
+            // pages, each saved and read on its own. The whole spread stays as saved.
+            if summary.spread?.splitsSideBySide == true, !state.isFinished {
+                progress("cutting the spread into two pages")
+                let made = SpreadPages.make(captureFolder: captureFolder, whole: savedWhole, colorSpace: photo.colorSpace,
+                                            secondsLeft: { timeoutSeconds - 15 - (ProcessInfo.processInfo.systemUptime - began) },
+                                            stillWanted: { !state.isFinished })
+                if made {
+                    report.details.insert("A book's two pages: cut at the gutter into two pages. \"Join pages\" shows them as one.", at: 0)
+                }
             }
             return report
         }
@@ -386,11 +402,13 @@ enum Flattener {
                 display.report = report
                 stillFile = report.stillFile
             }
-            if stillFile == nil, let capture = try? FlattenKit.Capture(folder: captureFolder) {
+            // One page of a cut spread: the photo is the capture's.
+            let photoFolder = SpreadFiles.captureFolder(ofPage: captureFolder)
+            if stillFile == nil, let capture = try? FlattenKit.Capture(folder: photoFolder) {
                 stillFile = capture.manifest.stills.first?.imageFile
             }
             if let stillFile {
-                display.photo = photoForDisplay(captureFolder.appendingPathComponent(stillFile))
+                display.photo = photoForDisplay(photoFolder.appendingPathComponent(stillFile))
             }
             DispatchQueue.main.async { completion(display) }
         }
@@ -415,7 +433,7 @@ enum Flattener {
 
     /// Decodes an image file to 8-bit RGB in the orientation it is stored in
     /// (sensor orientation for a capture's photos: no EXIF rotation is applied).
-    private static func decodeRGB(_ url: URL) -> (image: FlattenKit.RGB8Image, colorSpace: CGColorSpace)? {
+    static func decodeRGB(_ url: URL) -> (image: FlattenKit.RGB8Image, colorSpace: CGColorSpace)? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
         let width = cgImage.width
@@ -463,7 +481,7 @@ enum Flattener {
         return (image, colorSpace)
     }
 
-    private static func jpegData(_ image: FlattenKit.RGB8Image, colorSpace: CGColorSpace, dpi: Double) -> Data? {
+    static func jpegData(_ image: FlattenKit.RGB8Image, colorSpace: CGColorSpace, dpi: Double) -> Data? {
         let width = image.width
         let height = image.height
         guard width > 0, height > 0 else { return nil }

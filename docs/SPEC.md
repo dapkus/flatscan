@@ -36,7 +36,10 @@ what is built, as of 2026-12-15. The [plan](PLAN.md) says where things stand; th
 - Phones without LiDAR (the app says a LiDAR iPhone or iPad is needed).
 - App Store release and polish, until flattening is proven. Personal use
   first.
-- Bound books (two-page spreads, gutter shadows). Possible later.
+- Bound books beyond the basics: the gutter's own curve and shadow are not
+  corrected. *As built (version 0.9):* an open book's spread is found and cut
+  at its gutter into two pages, left then right, each read and exported as a
+  page; "Join pages" keeps a spread as one picture.
 - Accounts, sync servers, or any backend of our own.
 - Torn or crumpled paper reconstructed to perfection. We improve it; we do not
   promise to fix it.

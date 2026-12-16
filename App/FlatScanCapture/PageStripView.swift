@@ -55,14 +55,14 @@ struct PageThumb: View {
                 .padding(2)
         }
         .clipShape(RoundedRectangle(cornerRadius: 4))
-        .task(id: "\(page.capture) \(documents.thumbGeneration) \(look.rawValue)") {
-            let plain = DocumentStore.thumbnail(documentID: documentID, capture: page.capture)
+        .task(id: "\(page.thumbKey) \(documents.thumbGeneration) \(look.rawValue)") {
+            let plain = DocumentStore.thumbnail(documentID: documentID, capture: page.thumbKey)
             guard let plain, look != .original else {
                 image = plain
                 return
             }
             // The look, worked out on the small picture, off the main thread.
-            let folder = DocumentStore.captureFolder(page.capture)
+            let folder = page.folder
             let chosen = look
             let made = await withCheckedContinuation { (done: CheckedContinuation<UIImage?, Never>) in
                 DispatchQueue.global(qos: .utility).async {
@@ -217,11 +217,11 @@ struct PageSheet: View {
 
     @ViewBuilder
     private func content(_ page: DocumentPage) -> some View {
-        let folder = DocumentStore.captureFolder(page.capture)
+        let folder = page.folder
         if FileManager.default.fileExists(atPath: folder.path) {
             FlattenResultView(captureFolder: folder,
                               look: documents.document(target.documentID)?.pageLook(page) ?? .original)
-                .id(page.capture)
+                .id(page.thumbKey)
         } else {
             NavigationStack {
                 Text("This page's scan is no longer on the phone. Scan it again, or delete the page.")
@@ -261,6 +261,36 @@ struct PageSheet: View {
             .padding(.horizontal)
             .padding(.vertical, 6)
             .background(.bar)
+        }
+    }
+
+    /// On a page of a book cut in two, "Join pages" shows the spread as one
+    /// page; on a spread shown whole, "Split pages" cuts it in two again.
+    /// Nothing on any other page.
+    @ViewBuilder
+    private func spreadControl(_ page: DocumentPage, target shown: PageTarget) -> some View {
+        if page.state == .done {
+            if page.spreadPage != nil {
+                Button {
+                    // The joined spread keeps the id of the first of its pages.
+                    if let first = documents.document(target.documentID)?.pages.first(where: { $0.capture == page.capture }) {
+                        pageID = first.id
+                    }
+                    documents.setJoined(true, for: shown)
+                } label: {
+                    Label("Join pages", systemImage: "rectangle.split.2x1.slash")
+                }
+                .accessibilityHint("Shows the book's two pages as one picture")
+            } else if documents.splitting.contains(page.capture) {
+                ProgressView()
+            } else if SpreadFiles.canSplit(page.folder) {
+                Button {
+                    documents.setJoined(false, for: shown)
+                } label: {
+                    Label("Split pages", systemImage: "rectangle.split.2x1")
+                }
+                .accessibilityHint("Cuts the book's spread at the gutter into two pages")
+            }
         }
     }
 
@@ -311,6 +341,7 @@ struct PageSheet: View {
         .disabled(index == pages.count - 1)
         .accessibilityLabel("Next page")
         let delete = Button("Delete", role: .destructive) { confirmingDelete = true }
+        let spreadButton = spreadControl(page, target: shown)
         // Each row on one line when it fits; at large text sizes it is
         // stacked rather than cut to "…".
         return VStack(spacing: 6) {
@@ -318,12 +349,16 @@ struct PageSheet: View {
                 HStack {
                     status
                     Spacer()
+                    spreadButton
                     lookMenu
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     status
                         .fixedSize(horizontal: false, vertical: true)
-                    lookMenu
+                    HStack {
+                        spreadButton
+                        lookMenu
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

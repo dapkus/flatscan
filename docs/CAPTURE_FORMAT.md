@@ -312,6 +312,15 @@ The app also writes these. Readers may use them but must not need them.
   thermal state when the capture began: "nominal", "fair", "serious" or "critical". Recorded only: the
   depth sensor reads the page 2 to 3% too far (HISTORY.md, 2026-12-15, "where the page's scale error
   comes from"), and this is to tell whether that moves with a warm phone. Old captures lack it.
+- Results the app adds beside the capture (not part of the format; readers
+  ignore them): `flattened.jpg`, `plain.jpg`, `flatten.json`, `ocr.json`,
+  `text.txt`. From version 0.9 `flatten.json` may carry `spread`, the decision
+  on whether the page is a book's two-page spread and where its gutter is
+  (`SpreadReport` in FlattenKit's `Spread.swift`). When it was cut, the two
+  pages are in `spread-page1/` and `spread-page2/` (left, then right), each
+  with its own `flattened.jpg`, `flatten.json`, `ocr.json` and `text.txt`; the
+  whole spread stays as it was. `spread.json` holds `{"joined": true}` when the
+  person chose to keep the spread as one page.
 
 ## Size
 

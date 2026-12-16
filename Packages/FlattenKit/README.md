@@ -45,6 +45,7 @@ only and the app does not link it. `flatscan-analyze` is the tool.
 | `LightMap.swift` | Luminance of every pixel, and the mean light in a window round each |
 | `LineScore.swift` | A yardstick for any printed page: how straight and how parallel its lines of print are, and how straight its margin |
 | `Analysis.swift` | The whole measurement for one capture, and the report |
+| `Spread.swift` | Whether a flattened picture is a bound book's two pages, where the gutter runs, and the two page pictures cut from it |
 | `FlattenCapture.swift` | `flattenCapture`, the lean path the phone app runs: one capture and one photo in; the flattened picture, the single-plane picture, numbers and warnings out |
 
 `Sources/FlattenEval/TargetScore.swift` is the other yardstick: it finds the dots
@@ -198,6 +199,19 @@ line candidates in colour and the outline in green (red when it was not
 trusted). It also prints what the search saw. `--no-edges` turns edge finding
 off. `--roi x,y,w,h` (depth pixels) also turns it off: the rectangle is taken
 as the page.
+
+### A book's two pages
+
+After flattening, `findSpread` decides whether the picture is a bound book
+open at two pages. It looks for one valley fold running the full height
+between 35% and 65% of the long side, with paper on both sides, no other
+strong fold, and in the picture a quiet band with no print across it where
+the two pages meet. It splits only when every sign agrees; when unsure the
+picture stays one page. `--lean` then also writes `flattened-page1` and
+`flattened-page2` (left, then right) and `spread.json`, and prints the
+decision on the `spread:` lines. The whole picture is written as before.
+`--spread-off` turns the decision off; `--spread-opt name=value,...` changes
+its thresholds for a trial (the names are in `SpreadOptions.set`).
 
 ## Make a synthetic capture
 

@@ -78,6 +78,10 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         do not hold the straightening to the print along the sides
       --paper NAME      with --mesh: the paper is letter, a4 or legal; its sides are held
                         that shape apart
+      (with --lean, a bound spread is looked for after flattening: spread.json says what was
+                        found, and when it splits, flattened-page1 and flattened-page2 are its two pages;
+                        flattened.* is the whole spread as before. --spread-off skips the look;
+                        --spread-opt name=value,... sets SpreadOptions by the names in SpreadOptions.set)
       --score-target    with --lean (implied): the capture is of the printed dot target
                         (docs/target). Scores the flattened picture, the single-plane one and
                         the photo with its four page corners pulled square (no depth), by how
@@ -130,7 +134,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--ends-and-folds", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-broad-about-picture", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--ends-and-folds", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-broad-about-picture", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--spread-off", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -548,6 +552,13 @@ if flags["--lean"] != nil || wantTarget || wantLines {
             }
         }
         fo.wantEdgeDebug = flags["--edge-debug"] != nil
+        if flags["--spread-off"] != nil { fo.spread.enabled = false }
+        if let list = flags["--spread-opt"] {
+            for pair in list.split(separator: ",") {
+                let kv = pair.split(separator: "=").map(String.init)
+                guard kv.count == 2, let v = Double(kv[1]), fo.spread.set(kv[0], v) else { fail("--spread-opt: cannot read '\(pair)'") }
+            }
+        }
         let r = try flattenCapture(folder: folder, still: image!, stillIndex: index, options: fo,
                                    extraStills: extraStills, progress: { print("  ... \($0)") })
         for line in r.edgeLog where line.hasPrefix("parallax") { print("  \(line)") }
@@ -562,6 +573,22 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         try enc.encode(r.summary).write(to: outDir.appendingPathComponent("flatten.json"))
+        // A bound spread: its two pages beside the whole (extra files; the whole is unchanged).
+        for (k, page) in r.spreadPages.enumerated() {
+            try ImageFiles.save(page, to: outDir.appendingPathComponent("flattened-page\(k + 1)." + ImageFiles.outputExtension))
+        }
+        if let sp = r.summary.spread {
+            try enc.encode(sp).write(to: outDir.appendingPathComponent("spread.json"))
+            print(String(format: "  spread: %@, confidence %.2f, gutter at %.1f mm (%.0f%%) along %@; valley %.1f mm on %.0f%%, other fold %.1f mm, clear band %.1f mm, ink across %.3f, lines %@, gutter darker %.3f",
+                         sp.split ? "SPLIT" : "one page", sp.confidence, sp.gutterMM, sp.gutterShare * 100, sp.axis,
+                         sp.valleyDepthMM, sp.fullHeightShare * 100, sp.otherFoldMM, sp.corridorMM, sp.corridorInk,
+                         sp.linesAcross.joined(separator: "/"), sp.gutterDarker))
+            print(String(format: "  spread gutter: depth put it at %.1f mm; pages [%d, %d) and [%d, %d) of %d px; outer sides trimmed %.1f and %.1f mm",
+                         sp.valleyAtMM, sp.firstStart, sp.firstEnd, sp.secondStart, sp.secondEnd, sp.extent,
+                         sp.outerTrimMM[0], sp.outerTrimMM[1]))
+            if sp.split { print("  spread pages: \(sp.firstMM) and \(sp.secondMM) mm") }
+            print("  spread why: " + sp.reasons.joined(separator: "; "))
+        }
         let s = r.summary, t = s.timings
         if let path = flags["--edge-debug"] {
             for line in r.edgeLog { print("  edges: \(line)") }
