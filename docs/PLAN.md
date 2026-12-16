@@ -337,6 +337,7 @@ stage.
 - **One owner for each shared judgement** ("is this paper", "how sure is
   depth here", fold height) where several now each keep a limit.
 - The count of bare limits per stage is recorded before and after.
+- The design, the records and the ordered list of pull requests: `docs/STAGES.md`.
 
 *Then new work*, as numbered below, with item 3 (the layout stage) built as
 the first stage with a clean boundary, and item 4 shrinking the page
