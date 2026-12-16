@@ -298,6 +298,10 @@ public struct CaptureManifest: Codable, Equatable {
     /// well apart on the page's plane, for reading height by parallax. Nil in older
     /// captures and when none was asked for. Nothing in the flattening reads it yet.
     public var sweep: CaptureSweep? = nil
+    /// The phone's raw motion readings, when the capture has them (`motion.bin`).
+    /// Nil in older captures and where the phone gave none. Nothing in the
+    /// flattening reads it.
+    public var motion: CaptureMotion? = nil
 
     public init(formatVersion: Int = 1, source: String, label: String, notes: String = "",
                 createdAt: String, deviceModel: String, systemVersion: String,
@@ -313,7 +317,7 @@ public struct CaptureManifest: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case formatVersion, source, label, notes, createdAt, deviceModel, systemVersion, depthFrames, stills
-        case settings, warnings, stats, depthEncoding, paper, sweep
+        case settings, warnings, stats, depthEncoding, paper, sweep, motion
     }
 
     public init(from decoder: Decoder) throws {
@@ -333,6 +337,7 @@ public struct CaptureManifest: Codable, Equatable {
         stats = (try? c.decodeIfPresent(CaptureStats.self, forKey: .stats)) ?? nil
         paper = (try? c.decodeIfPresent(String.self, forKey: .paper)) ?? nil
         sweep = (try? c.decodeIfPresent(CaptureSweep.self, forKey: .sweep)) ?? nil
+        motion = (try? c.decodeIfPresent(CaptureMotion.self, forKey: .motion)) ?? nil
         // Not an extra: a wrong guess here would misread every depth file, so a name
         // this reader does not know is an error.
         if let name = try c.decodeIfPresent(String.self, forKey: .depthEncoding) {
@@ -363,6 +368,7 @@ public struct CaptureManifest: Codable, Equatable {
         try c.encodeIfPresent(stats, forKey: .stats)
         try c.encodeIfPresent(paper, forKey: .paper)
         try c.encodeIfPresent(sweep, forKey: .sweep)
+        try c.encodeIfPresent(motion, forKey: .motion)
     }
 
     public static func decode(from data: Data) throws -> CaptureManifest {
@@ -392,6 +398,75 @@ public struct CaptureSweep: Codable, Equatable {
     public var endedBy: String?
 }
 
+/// The capture's `motion` block (see docs/CAPTURE_FORMAT.md): where the raw
+/// motion file is and how its rows are laid out. Recorded only.
+public struct CaptureMotion: Codable, Equatable {
+    public var file: String
+    public var requestedHz: Double
+    public var sampleCount: Int
+    /// Names of the numbers of one row, in order.
+    public var fields: [String]
+    public var encoding: String
+    /// "bootSeconds (ARFrame.timestamp)": `t` is on the clock of the depth and
+    /// still `timestamp`s.
+    public var clock: String
+
+    public init(file: String, requestedHz: Double, sampleCount: Int, fields: [String],
+                encoding: String, clock: String) {
+        self.file = file; self.requestedHz = requestedHz; self.sampleCount = sampleCount
+        self.fields = fields; self.encoding = encoding; self.clock = clock
+    }
+
+    /// The layout the app writes: `motionFields`, Float64 little-endian rows.
+    public static let rowEncoding = "float64le_rows"
+    public static let rowFields = ["t", "rx", "ry", "rz", "ax", "ay", "az",
+                                   "gx", "gy", "gz", "qw", "qx", "qy", "qz"]
+}
+
+/// One reading of the phone's motion sensors.
+public struct RawMotionSample: Equatable {
+    /// Seconds since the phone booted (the clock of `ARFrame.timestamp`).
+    public var t: Double
+    /// Radians a second.
+    public var rotationRate: [Double]
+    /// g, gravity taken out.
+    public var userAcceleration: [Double]
+    /// g, the direction of gravity in the phone's frame.
+    public var gravity: [Double]
+    /// Attitude, w x y z.
+    public var attitude: [Double]
+}
+
+/// Reads a motion file written in the layout `CaptureMotion.rowFields` names
+/// (Float64 little-endian rows, no header). Throws if the layout is not the one
+/// this reader knows or the file's size does not fit its rows.
+public func readMotionFile(_ url: URL, record: CaptureMotion) throws -> [RawMotionSample] {
+    guard record.encoding == CaptureMotion.rowEncoding, record.fields == CaptureMotion.rowFields else {
+        throw CaptureError.badManifest("unknown motion layout")
+    }
+    guard let data = try? Data(contentsOf: url) else { throw CaptureError.badManifest("cannot read the motion file") }
+    let width = record.fields.count
+    guard data.count % (width * 8) == 0 else {
+        throw CaptureError.badManifest("motion file is not whole rows")
+    }
+    let count = data.count / (width * 8)
+    var samples: [RawMotionSample] = []
+    samples.reserveCapacity(count)
+    var row = [Double](repeating: 0, count: width)
+    for i in 0..<count {
+        for j in 0..<width {
+            let at = (i * width + j) * 8
+            var bits: UInt64 = 0
+            for b in 0..<8 { bits |= UInt64(data[data.startIndex + at + b]) << UInt64(8 * b) }
+            row[j] = Double(bitPattern: bits)
+        }
+        samples.append(RawMotionSample(t: row[0], rotationRate: Array(row[1...3]),
+                                    userAcceleration: Array(row[4...6]),
+                                    gravity: Array(row[7...9]), attitude: Array(row[10...13])))
+    }
+    return samples
+}
+
 /// A capture folder on disk.
 public struct Capture {
     public let folder: URL
@@ -410,6 +485,14 @@ public struct Capture {
         try readDepthFile(folder.appendingPathComponent(frame.depthFile),
                           width: frame.depthWidth, height: frame.depthHeight,
                           encoding: manifest.depthEncoding)
+    }
+
+    /// The motion readings, oldest first. Nil when the capture has none; throws
+    /// when the file is named but cannot be read. Recorded only: nothing in the
+    /// flattening uses it.
+    public func motionSamples() throws -> [RawMotionSample]? {
+        guard let record = manifest.motion else { return nil }
+        return try readMotionFile(folder.appendingPathComponent(record.file), record: record)
     }
 
     /// Nil when the frame has no confidence file or it cannot be read.
