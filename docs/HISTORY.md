@@ -1899,6 +1899,13 @@ scorers in `tools/sheets`.
   held still, so the flattener took the readings for one and stacked
   nothing ("the phone or the page moved"); it now draws the depth, with
   fresh noise, every frame. The UI test logs what the flattener said.
+- **CI's slow runner.** There the test once failed ("Scanned. Turn the
+  page" never said, page 2 seen during "page 1"), yet the scan names show
+  both pages scanned 11 s apart and both flattened good: the test's
+  readings of the screen stalled from 9 s to 45 s and missed the moments in
+  between. The app now keeps its own record of the screen in a simulated
+  session (moment, instruction, pages, scan running, each change with its
+  time) and the test checks that, with the same limits.
 - **Limits.** Synthetic depth is far cleaner than LiDAR, the picture has no
   blur, glare or shadow, the page is flat, and photos are 1920 × 1440. It
   tests the flow and the rules, not flattening quality.

@@ -255,6 +255,7 @@ final class SimCapturePlayer: StillSource {
         DispatchQueue.main.async {
             SimCaptureFeed.shared.picture = picture
             SimCaptureFeed.shared.moment = name
+            SimCaptureFeed.note(.moment, name)
         }
     }
 
@@ -350,6 +351,27 @@ final class SimCaptureFeed: ObservableObject {
     @Published var flatten = ""
     private static var lastFinderNote: TimeInterval = 0
 
+    /// The screen's own record of the session: a line each time the moment,
+    /// the instruction, the pages in the strip or whether a scan is running
+    /// changes, with the time, in the order the screen changed. The UI test
+    /// checks this, not its own readings of the screen: on a slow machine
+    /// (CI's) those stalled for half a minute while scans and flattening ran,
+    /// and missed whole moments.
+    @Published var record = ""
+    private static var fields: [SimField: String] = [:]
+    private static var recordStart: TimeInterval?
+
+    /// Main queue.
+    static func note(_ field: SimField, _ value: String) {
+        guard SimCapturePlayer.isAsked, fields[field, default: ""] != value else { return }
+        fields[field] = value
+        let now = ProcessInfo.processInfo.systemUptime
+        let start = recordStart ?? now
+        recordStart = start
+        let line = String(format: "%.2f", now - start) + "\t" + SimField.allCases.map { fields[$0, default: ""] }.joined(separator: "\t")
+        shared.record += (shared.record.isEmpty ? "" : "\n") + line
+    }
+
     /// From the page finder's queue; shown at most twice a second.
     static func noteFinder(rectangles: Bool, found: String) {
         let now = ProcessInfo.processInfo.systemUptime
@@ -374,17 +396,54 @@ struct SimCameraView: View {
 
     var body: some View {
         if let picture = feed.picture {
-            Image(uiImage: picture)
-                .resizable()
-                .accessibilityElement()
-                .accessibilityLabel("Simulated camera: \(feed.moment)")
-                .accessibilityValue(feed.finder + " | flatten: " + feed.flatten)
-                .accessibilityIdentifier("simCamera")
+            ZStack(alignment: .topLeading) {
+                Image(uiImage: picture)
+                    .resizable()
+                    .accessibilityElement()
+                    .accessibilityLabel("Simulated camera: \(feed.moment)")
+                    .accessibilityValue(feed.finder + " | flatten: " + feed.flatten)
+                    .accessibilityIdentifier("simCamera")
+                // The record, for the UI test only: not to be seen.
+                Text("record")
+                    .font(.system(size: 2))
+                    .opacity(0.02)
+                    .accessibilityLabel("Simulated session record")
+                    .accessibilityValue(feed.record)
+                    .accessibilityIdentifier("simRecord")
+            }
         } else {
             Text("Camera (simulator)")
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.6))
         }
     }
+}
+#endif
+
+#if DEBUG && targetEnvironment(simulator)
+/// What the simulated session's record keeps (SimCaptureFeed.note).
+enum SimField: CaseIterable {
+    case moment, cue, pages, scanning
+}
+
+extension View {
+    /// Notes a value the screen shows in the simulated session's record, and
+    /// "" when the view goes. Does nothing outside a simulated session.
+    func simNote(_ field: SimField, _ value: String) -> some View {
+        onAppear { SimCaptureFeed.note(field, value) }
+            .onChange(of: value) { _, new in SimCaptureFeed.note(field, new) }
+            .onDisappear { SimCaptureFeed.note(field, "") }
+    }
+}
+#else
+import SwiftUI
+
+enum SimField {
+    case moment, cue, pages, scanning
+}
+
+extension View {
+    /// Simulated sessions only (Debug simulator builds).
+    func simNote(_ field: SimField, _ value: String) -> some View { self }
 }
 #endif

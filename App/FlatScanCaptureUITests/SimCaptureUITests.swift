@@ -10,6 +10,10 @@
 // page has changed; both pages land in the strip and are flattened; the
 // document opens from Documents and its PDF can be saved. Screenshots and the
 // screen's controls go to the test result, as in the screen tour.
+//
+// The timing checks use the app's own record of the screen (moment, cue,
+// pages, scan running, each change with its time), read once at the end: the
+// test's own readings of the screen can stall on a slow machine.
 
 import XCTest
 
@@ -90,6 +94,23 @@ final class SimCaptureUITests: XCTestCase {
             pause(0.3)
         }
         shot("two-pages")
+
+        // The checks read the app's own record of what the screen showed and
+        // when (SimCaptureFeed.record), not the readings above: on CI's slow
+        // machine those stalled for over half a minute while both pages were
+        // scanned, and missed whole moments. The readings stay in the log.
+        let recordElement = app.descendants(matching: .any).matching(identifier: "simRecord").firstMatch
+        let recorded = Self.parseRecord(recordElement.exists ? (recordElement.value as? String ?? "") : "")
+        if recorded.isEmpty {
+            XCTFail("The app kept no record of the session; checking the test's own readings")
+        } else {
+            note("The app's record (seconds, moment, instruction, pages, scan running):")
+            for r in recorded {
+                note(String(format: "%6.2f s  %@  |  %@  |  pages %d  |  %@", r.seconds, r.moment, r.cue, r.pages, r.scanning ? "scanning" : ""))
+            }
+            seen = recorded.map { Seen(seconds: $0.seconds, moment: $0.moment, cue: $0.cue, pages: $0.pages) }
+            everEnded = everEnded || recorded.contains { $0.scanning }
+        }
 
         // The cues, in order.
         XCTAssertTrue(seen.contains { $0.moment == "no page" && $0.cue.contains("Point at the page") },
@@ -232,6 +253,23 @@ final class SimCaptureUITests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    private struct Recorded {
+        var seconds: Double
+        var moment: String
+        var cue: String
+        var pages: Int
+        var scanning: Bool
+    }
+
+    /// The app's record: a line per change, "seconds\tmoment\tcue\tpages\tscanning".
+    private static func parseRecord(_ text: String) -> [Recorded] {
+        text.split(separator: "\n").compactMap { line in
+            let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard f.count == 5, let seconds = Double(f[0]) else { return nil }
+            return Recorded(seconds: seconds, moment: f[1], cue: f[2], pages: Int(f[3]) ?? 0, scanning: f[4] == "yes")
+        }
+    }
 
     /// "Done, 2 pages" → 2.
     private static func pageCount(_ label: String) -> Int {
