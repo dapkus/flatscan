@@ -210,12 +210,15 @@ The app also writes these. Readers may use them but must not need them.
   "Start by itself" on: 1 while a start by itself was allowed, 0 while it
   waited for the page to leave the view after the last scan; null otherwise).
   A missing value is null. `idle` holds the last readings before the scan (at
-  most 30, about three seconds at ten a second, none from before the previous
+  most 600, about a minute at ten a second, so a long wait is there whole; at
+  most 30, three seconds, before version 0.10; none from before the previous
   scan ended); `idleCues` each change of the live cue then (`seconds`,
   `text`); `rows` every frame of the scan (at most 1,200); `stillRows`, for
   each photo in the order the rules heard of it, the row of the last frame
   before; `autoStartOn` true when "Start by itself" was on. Values are rounded
-  (distance to 0.1 mm, shares to 0.001). About 30 KB for a 4 s scan. The
+  (distance to 0.1 mm, shares to 0.001, `extent` to 0.0001 from version 0.10,
+  so a value at the 0.80 limit shows which side it was on). About 30 KB for a
+  4 s scan, up to about 60 KB more for a minute's wait. The
   `armed` column: 0 while waiting, after the last scan, for a new page (from
   version 0.6: out of view for a second, the picture inside the outline
   changed, the outline moved and settled, or the phone moved and came back;
@@ -224,13 +227,18 @@ The app also writes these. Readers may use them but must not need them.
   page first outlined (after the last scan) to the start or the tap.
   `seconds` is that time; `unmetSeconds` the seconds of it each start
   condition was unmet: `outline` (Vision saw no page), `page`, `steady`,
-  `depth` (the checks), `armed` (a scan had just ended; waiting for another
+  `depth` (the checks; before version 0.10 `depth` was counted unmet whenever
+  `page` was, so the two read the same; now it is depth alone: normal
+  tracking and 60 % of the map valid), `armed` (a scan had just ended; waiting for another
   page), `approaching` (the phone still coming closer); `breaks` how many
   times a new set of conditions went unmet; `started` "auto" (the page check
   held 0.6 s, short breaks forgiven), "fallback" (the phone still with a page
   outlined for 3 s) or absent (a tap); `rearmedBy`, after the last scan, what
   showed a new page ("gone", "picture", "place", "moved"); `autoStartOn`.
-  Absent when no page was
+  From version 0.10, `pageUnmetSeconds` splits `unmetSeconds.page` by why:
+  `noOutline`, `near` ("Move back a little"), `edge` (not all in view), `far`,
+  `small` (by area), `pixels` ("Move closer" for fine print: under 10 photo
+  pixels to the millimeter), `other`. Absent when no page was
   outlined before the scan.
 - Top level: `bestStillIndex`, the sharpest photo (`scan.bestStillIndex`),
   written when the scan ended itself. The app flattens from it; without it, from the

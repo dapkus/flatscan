@@ -49,11 +49,19 @@ public struct ScanRuleTuning: Equatable, Sendable {
     public var focusPatienceSeconds: Double = 1.5
     public var minPixelsPerMM: Float = 10
     public var closerRoomShare: Float = 0.80
+    /// Once "Move closer" is said for the page's pixels, the page must span
+    /// this much of the view (not closerRoomShare) for the span alone to clear
+    /// it: a span hovering at 80 % made the cue come and go reading by reading.
+    public var closerRoomClearShare: Float = 0.82
     public var closerBeyondMeters: Float = 0.28
     public var coarseClearFactor: Float = 1.05
     public var nearClearMeters: Float = 0.27
     public var resolutionPatienceSeconds: Double = 1.5
-    public var resolutionIdlePatienceSeconds: Double = 4
+    public var resolutionIdlePatienceSeconds: Double = 2.5
+    /// Before a scan, "Move closer" for the page's pixels: a break shorter than
+    /// this (the distance or the page's span hovering at a limit) does not
+    /// start its patience over.
+    public var coarseGraceSeconds: Double = 1.0
     public var depthFrames = 30
     public var secondViewOthers = 2
     public var secondViewBaselineMeters: Float = 0.006
@@ -405,12 +413,14 @@ public enum ScanRules {
     /// few photo pixels to the millimeter for fine print. Once said
     /// (`resolutionCueSeconds` > 0) it clears a little above the limit.
     public static func tooCoarse(_ reading: FrameReading, tuning: ScanRuleTuning) -> Bool {
+        // Once said, it clears a little beyond each limit, not at it.
+        let said = reading.resolutionCueSeconds > 0
+        let room = said ? tuning.closerRoomClearShare : tuning.closerRoomShare
         guard let outline = reading.outline, outline.found,
-              outline.extentShare > 0, outline.extentShare < tuning.closerRoomShare,
+              outline.extentShare > 0, outline.extentShare < room,
               let meters = reading.depth?.medianMeters, meters > tuning.closerBeyondMeters,
               let density = pixelsPerMM(reading) else { return false }
-        let limit = reading.resolutionCueSeconds > 0
-            ? tuning.minPixelsPerMM * tuning.coarseClearFactor : tuning.minPixelsPerMM
+        let limit = said ? tuning.minPixelsPerMM * tuning.coarseClearFactor : tuning.minPixelsPerMM
         return density < limit
     }
 
@@ -432,7 +442,10 @@ public enum ScanRules {
         var distance = tuning.defaultDistanceMeters
         if let depth = reading.depth, let median = depth.medianMeters {
             distance = median
-            if page.met, reading.trackingNormal, depth.validShare >= tuning.pageValidShare {
+            // Depth present and trusted: normal tracking and enough of the
+            // middle of the map valid. Not the page check, and not flatness
+            // (a curled book is far from one plane and scans well).
+            if reading.trackingNormal, depth.validShare >= tuning.pageValidShare {
                 snapshot.met.insert(.depth)
             }
         }
@@ -500,8 +513,11 @@ public struct ScanIdle {
     private var lastOutlinedAt: TimeInterval?
     /// After a scan: whether a new page has come into view.
     private var pageChange: PageChangeWatch
-    /// Since when "Move closer" has stood for the page's size in pixels.
+    /// Since when "Move closer" has stood for the page's size in pixels, and
+    /// the last reading it held on (breaks shorter than coarseGraceSeconds
+    /// do not start its patience over).
     private var coarseSince: TimeInterval?
+    private var coarseLastAt: TimeInterval?
     /// The page's distance over the last moment, so "Start by itself" waits
     /// while the phone is still coming closer.
     private var approachWatch: ApproachWatch
@@ -550,6 +566,7 @@ public struct ScanIdle {
     /// A scan is running: what was held for the live reading starts afresh.
     public mutating func scanFrame() {
         coarseSince = nil
+        coarseLastAt = nil
         approachWatch.reset()
         cueHold.reset()
     }
@@ -568,17 +585,28 @@ public struct ScanIdle {
         let time = reading.timestamp
         // "Move closer" for the page's size in pixels stands only so long.
         // While it stands it clears a little above the limit (the
-        // time, being over zero, tells the judge it stands).
+        // time, being over zero, tells the judge it stands). Its patience
+        // counts from when it was first said for this page: a page whose
+        // distance or span hovers at a limit clears it for a reading or two
+        // now and then, and that does not start it over (it did: 154222
+        // waited at 9.9 to 10.07 pixels to the millimeter, 79 to 80 % of the
+        // view). Only a clear lasting coarseGraceSeconds does.
+        reading.resolutionCueSeconds = 0
         if let since = coarseSince, time >= since {
             reading.resolutionCueSeconds = max(0.001, time - since)
         }
+        if let last = coarseLastAt, time < last || time - last > tuning.coarseGraceSeconds {
+            coarseSince = nil
+            coarseLastAt = nil
+            reading.resolutionCueSeconds = 0
+        }
         if ScanRules.tooCoarse(reading, tuning: tuning) {
-            if coarseSince == nil || time < (coarseSince ?? 0) {
+            if coarseSince == nil {
                 coarseSince = time
                 reading.resolutionCueSeconds = 0
             }
-        } else {
-            coarseSince = nil
+            coarseLastAt = time
+        } else if coarseSince == nil {
             reading.resolutionCueSeconds = 0
         }
         approachWatch.add(time: time, meters: reading.depth?.medianMeters)
@@ -604,13 +632,32 @@ public struct ScanIdle {
         screen.cue = cueHold.update(screen.cue, time: time)
         let start = considerAutoStart(screen, pageSeen: pageSeen, approaching: approachWatch.approaching,
                                       at: time)
-        noteWait(screen, pageSeen: pageSeen, at: time, started: start)
+        noteWait(screen, pageSeen: pageSeen, at: time, started: start,
+                 pageWhy: screen.met.contains(.page) ? nil : ScanIdle.pageWhy(reading, tuning: tuning))
         recent.add(reading, cue: screen.cue, armed: autoStartEnabled ? autoArmed || start != nil : nil)
         return (screen, start != nil)
     }
 
     /// Said while "Start by itself" waits for another page after a scan.
     public static let scannedCue = "Scanned. Turn the page, or tap to scan again"
+
+    /// Why the page check is unmet on a reading, for the record of the wait:
+    /// "noOutline" (Vision sees no page), "near", "edge" (not all in view),
+    /// "far", "small" (small in the view, by area), "pixels" (too few photo
+    /// pixels to the millimeter for fine print), or "other".
+    static func pageWhy(_ reading: FrameReading, tuning: ScanRuleTuning) -> String {
+        guard let outline = reading.outline, outline.found else { return "noOutline" }
+        let meters = reading.depth?.medianMeters
+        if let meters, ScanRules.tooNear(meters, latched: reading.nearLatched, tuning: tuning) { return "near" }
+        if outline.touchesEdge { return "edge" }
+        if let meters, meters > tuning.farMeters { return "far" }
+        if ScanDistance.asksCloserForArea(areaShare: outline.areaShare, extentShare: outline.extentShare,
+                                          meters: meters, minAreaShare: tuning.outlineMinAreaShare,
+                                          roomShare: tuning.closerRoomShare,
+                                          beyondMeters: tuning.outlineCloserBeyondMeters) { return "small" }
+        if ScanRules.tooCoarse(reading, tuning: tuning) { return "pixels" }
+        return "other"
+    }
 
     /// Starts a scan by itself when that is on and Vision has seen the page,
     /// whole and still, for long enough, and the phone is no longer coming
@@ -664,7 +711,8 @@ public struct ScanIdle {
     /// Adds this reading to the record of the wait: from when the page was
     /// first outlined after the last scan, the time each start condition was
     /// unmet, until a scan starts.
-    private mutating func noteWait(_ screen: ScanScreen, pageSeen: Bool, at time: TimeInterval, started: String?) {
+    private mutating func noteWait(_ screen: ScanScreen, pageSeen: Bool, at time: TimeInterval, started: String?,
+                                   pageWhy: String?) {
         guard !waitFrozen else { return }
         if wait.firstSeen == nil {
             guard pageSeen else { return }
@@ -683,6 +731,9 @@ public struct ScanIdle {
         if autoStartEnabled, approachWatch.approaching { unmet.append("approaching") }
         for name in unmet {
             wait.unmetSeconds[name, default: 0] += step
+        }
+        if let pageWhy {
+            wait.pageUnmetSeconds[pageWhy, default: 0] += step
         }
         if !unmet.isEmpty, unmet != wait.lastUnmet {
             wait.breaks += 1
@@ -707,6 +758,9 @@ public struct ScanWait: Codable, Equatable, Sendable {
     /// checks), "armed" (a scan just ended; waiting for another page),
     /// "approaching" (the phone still coming closer).
     public var unmetSeconds: [String: Double] = [:]
+    /// The seconds of `unmetSeconds["page"]` by reason (ScanIdle.pageWhy):
+    /// "noOutline", "near", "edge", "far", "small", "pixels", "other".
+    public var pageUnmetSeconds: [String: Double] = [:]
     /// How many times the set of unmet conditions changed to a new non-empty
     /// set: a rough count of the hold being broken.
     public var breaks = 0
@@ -724,7 +778,19 @@ public struct ScanWait: Codable, Equatable, Sendable {
     public init() {}
 
     enum CodingKeys: String, CodingKey {
-        case seconds, unmetSeconds, breaks, started, rearmedBy, autoStartOn
+        case seconds, unmetSeconds, pageUnmetSeconds, breaks, started, rearmedBy, autoStartOn
+    }
+
+    // Written out so that a record from before `pageUnmetSeconds` still reads.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        seconds = try c.decodeIfPresent(Double.self, forKey: .seconds) ?? 0
+        unmetSeconds = try c.decodeIfPresent([String: Double].self, forKey: .unmetSeconds) ?? [:]
+        pageUnmetSeconds = try c.decodeIfPresent([String: Double].self, forKey: .pageUnmetSeconds) ?? [:]
+        breaks = try c.decodeIfPresent(Int.self, forKey: .breaks) ?? 0
+        started = try c.decodeIfPresent(String.self, forKey: .started)
+        rearmedBy = try c.decodeIfPresent(String.self, forKey: .rearmedBy)
+        autoStartOn = try c.decodeIfPresent(Bool.self, forKey: .autoStartOn) ?? false
     }
 }
 
@@ -1348,8 +1414,9 @@ public struct ScanTrace: Codable, Equatable {
         "degPerS", "mmPerS", "exposure", "focal", "stillScale", "luma", "blown",
         "soft", "near", "tracking", "coarseSeconds", "armed",
     ]
-    /// Readings before the scan kept: about three seconds at ten a second.
-    public static let idleRows = 30
+    /// Readings before the scan kept: about a minute at ten a second, so that
+    /// a long wait can be replayed whole (three seconds until version 0.10).
+    public static let idleRows = 600
     /// Frames of the scan kept: twenty seconds at sixty a second.
     public static let maxRows = 1200
 
@@ -1416,7 +1483,7 @@ public struct ScanTrace: Codable, Equatable {
                 round(r.depth?.validShare, 1000),
                 round(r.depth?.planeResidualMM, 100),
                 outline,
-                r.outline.flatMap { $0.found ? round($0.extentShare, 1000) : nil },
+                r.outline.flatMap { $0.found ? round($0.extentShare, 10000) : nil },
                 r.outline.flatMap { $0.found ? flag($0.touchesEdge) : nil },
                 round(r.motion?.angularDegreesPerSecond, 100),
                 round(r.motion?.translationMMPerSecond, 100),
