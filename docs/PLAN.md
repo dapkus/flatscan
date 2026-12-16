@@ -342,6 +342,24 @@ What the day's measurements said:
    stand or slider is a later thought.
 7. **Fold length** (PR 92): score it; carry the 155315 panel flaw.
 8. **Bisect the two regressions** above (crumpled, handwriting).
+9. **Landscape** (the owner's request). Every screen works with the phone
+   held sideways: scanning, the page strip, the result and its text,
+   Documents, Settings. Scan rules and turning a page upright must not lean
+   on how the phone is held. Landscape joins the simulator screen tour.
+10. **Markdown** (the owner's request). The layout stage's blocks written as
+    Markdown: headings, paragraphs, lists, tables, a figure as a placeholder
+    with its caption. In the app, a formatted view of it in the Text tab, and
+    copy or share as a `.md` file, for a page or the whole document. It
+    follows item 3.
+
+Scans filed since the pause (book group, labels from the image, not yet
+scored or transcribed): 28 spreads from three more books, 14 dev and 14 held
+out. New in them: a book upside down to the camera, text wrapped around
+drawings, labelled diagrams, a figure holding a table, a tinted box filling a
+page, lists and footnotes, highlighter and a handwritten mark, a hand on the
+page, and shadows of the phone and hand. Still wanted: a receipt, a plain
+letter, a ruled table of ten or more rows, a page of two or three columns, a
+paperback scanned hands off.
 
 ## Next, in order (as it stood before the pause)
 
