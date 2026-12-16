@@ -406,16 +406,10 @@ public struct Capture {
         manifest = try CaptureManifest.decode(from: data)
     }
 
-    /// `scale` multiplies every reading (`AnalysisOptions.depthScale`); 1 leaves the file's
-    /// values as they are. Readings that are not finite or not above zero stay "no reading".
-    public func depthMap(_ frame: DepthFrameRecord, scale: Float = 1) throws -> [Float] {
-        var map = try readDepthFile(folder.appendingPathComponent(frame.depthFile),
-                                    width: frame.depthWidth, height: frame.depthHeight,
-                                    encoding: manifest.depthEncoding)
-        if scale != 1, scale.isFinite, scale > 0 {
-            for i in map.indices { map[i] *= scale }
-        }
-        return map
+    public func depthMap(_ frame: DepthFrameRecord) throws -> [Float] {
+        try readDepthFile(folder.appendingPathComponent(frame.depthFile),
+                          width: frame.depthWidth, height: frame.depthHeight,
+                          encoding: manifest.depthEncoding)
     }
 
     /// Nil when the frame has no confidence file or it cannot be read.

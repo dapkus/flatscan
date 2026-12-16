@@ -95,6 +95,8 @@ enum DocumentExporter {
         // Each page's picture in its look. A look that cannot be made leaves
         // the page as flattened, and says so.
         var withoutLook: [Int] = []
+        // Pages whose picture could not be read, when others were made.
+        var missing: [Int] = []
         func picture(_ entry: (number: Int, folder: URL, look: ScanLook)) -> URL {
             let flattened = entry.folder.appendingPathComponent(FlattenFiles.flattened)
             guard entry.look != .original else { return flattened }
@@ -106,15 +108,19 @@ enum DocumentExporter {
         case .pdf:
             let target = folder.appendingPathComponent(base + ".pdf")
             let pages = ready.map { entry in
-                (picture: picture(entry),
+                (number: entry.number,
+                 picture: picture(entry),
                  reading: TextReader.load(captureFolder: entry.folder))
             }
-            if SearchablePDF.writeDocument(pages: pages, to: target) > 0 {
+            let written = SearchablePDF.writeDocument(pages: pages, to: target)
+            if written.written > 0 {
                 result.urls = [target]
+                missing = written.failed
             } else {
                 result.note = "The PDF could not be made."
             }
         case .jpegs:
+            var failed: [Int] = []
             for entry in ready {
                 let name = ready.count == 1 && document.pages.count == 1
                     ? base + ".jpg" : String(format: "%@-%02d.jpg", base, entry.number)
@@ -122,10 +128,11 @@ enum DocumentExporter {
                 let turns = TextReader.load(captureFolder: entry.folder)?.totals.turnsClockwise ?? 0
                 let source = picture(entry)
                 let done = autoreleasepool { writeJPEG(from: source, turnsClockwise: turns, to: target) }
-                if done { result.urls.append(target) }
+                if done { result.urls.append(target) } else { failed.append(entry.number) }
             }
-            if result.urls.isEmpty { result.note = "The pictures could not be made." }
+            if result.urls.isEmpty { result.note = "The pictures could not be made." } else { missing = failed }
         case .pngs:
+            var failed: [Int] = []
             for entry in ready {
                 let name = ready.count == 1 && document.pages.count == 1
                     ? base + ".png" : String(format: "%@-%02d.png", base, entry.number)
@@ -134,9 +141,9 @@ enum DocumentExporter {
                 let source = picture(entry)
                 // One page decoded and encoded at a time.
                 let done = autoreleasepool { writePNG(from: source, turnsClockwise: turns, to: target) }
-                if done { result.urls.append(target) }
+                if done { result.urls.append(target) } else { failed.append(entry.number) }
             }
-            if result.urls.isEmpty { result.note = "The pictures could not be made." }
+            if result.urls.isEmpty { result.note = "The pictures could not be made." } else { missing = failed }
         case .text, .markdown:
             // Plain text is the page's lines as read, in reading order
             // (column by column, page by page). The page's shape
@@ -145,10 +152,12 @@ enum DocumentExporter {
             // real pages.
             let asMarkdown = kind == .markdown
             var parts: [String] = []
+            var noText: [Int] = []
             for entry in ready {
                 let reading = TextReader.load(captureFolder: entry.folder)
                 let text = ((asMarkdown ? reading?.markdown : reading?.plainText) ?? "")
                     .trimmingCharacters(in: .newlines)
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { noText.append(entry.number) }
                 if document.pages.count > 1 {
                     parts.append((asMarkdown ? "<!-- Page \(entry.number) -->\n\n" : "--- Page \(entry.number) ---\n\n") + text)
                 } else {
@@ -156,9 +165,14 @@ enum DocumentExporter {
                 }
             }
             let whole = parts.joined(separator: "\n\n") + "\n"
-            if whole.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if noText.count == ready.count {
                 result.note = "No text was read from these pages."
                 return result
+            }
+            if !noText.isEmpty {
+                let list = noText.map(String.init).joined(separator: ", ")
+                let words = noText.count == 1 ? "Page \(list) had no text." : "Pages \(list) had no text."
+                result.note = [result.note, words].compactMap { $0 }.joined(separator: " ")
             }
             let target = folder.appendingPathComponent(base + (asMarkdown ? ".md" : ".txt"))
             if (try? Data(whole.utf8).write(to: target, options: .atomic)) != nil {
@@ -166,6 +180,12 @@ enum DocumentExporter {
             } else {
                 result.note = "The text could not be saved."
             }
+        }
+        if !missing.isEmpty {
+            let list = missing.map(String.init).joined(separator: ", ")
+            let words = missing.count == 1 ? "Page \(list) could not be made and is missing from the export."
+                                           : "Pages \(list) could not be made and are missing from the export."
+            result.note = [result.note, words].compactMap { $0 }.joined(separator: " ")
         }
         if !withoutLook.isEmpty {
             let list = withoutLook.map(String.init).joined(separator: ", ")
