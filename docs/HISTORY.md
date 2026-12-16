@@ -2014,3 +2014,16 @@ scorers in `tools/sheets`.
   (98 of 98); 405 tests, none failing. `tools/count_limits.py`: bare limits in
   the driver 6, `flattenCapture` 26 lines; the stage-file limits are counted
   where they now live as before.
+
+## 2026-12-16: motion readings kept with each scan
+
+- **Why.** The sensor reads its rows one after another, so a moving hand bends the
+  picture a little (rolling shutter). Correcting it needs the phone's motion, and a scan
+  taken without it can never be corrected. So it is kept now and not used yet.
+- **Done.** While a scan runs the phone's device motion is read at 100 Hz on its own
+  queue (the last 120 s kept) and written as `motion.bin` beside the capture, named in
+  `capture.json` as `motion`: rotation rate, user acceleration, gravity and attitude,
+  on the same clock as the frame timestamps. FlattenKit reads it back (`Capture.motionSamples()`);
+  nothing in the flattening uses it. It is in the zip with the rest and is kept when a
+  scan's raw part is trimmed. No change to any picture.
+- **Not tried.** Not built or run on a phone from here (no Xcode).
