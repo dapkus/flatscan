@@ -108,7 +108,7 @@ struct ShapeSceneView: UIViewRepresentable {
 
         override init() {
             super.init()
-            // Matte white paper, lit from both sides.
+            // Matte white paper; both faces drawn (the back has only the ambient light).
             material.lightingModel = .lambert
             material.diffuse.contents = UIColor(white: 0.97, alpha: 1)
             material.isDoubleSided = true
@@ -126,19 +126,21 @@ struct ShapeSceneView: UIViewRepresentable {
             scene.rootNode.addChildNode(cameraNode)
             scene.rootNode.addChildNode(sheetNode)
 
-            // One soft key light from above and the left, and a low ambient fill.
+            // One key light from the left, low (about 30 degrees over the sheet) so a
+            // bow or fold shades across the page, and a low ambient fill. Higher, as
+            // first set, the paper came out evenly white and a 12 mm bow barely showed.
             let key = SCNNode()
             key.light = SCNLight()
             key.light?.type = .directional
-            key.light?.intensity = 850
+            key.light?.intensity = 1300
             key.light?.color = UIColor.white
-            key.position = SCNVector3(-0.6, 1.0, 0.5)
+            key.position = SCNVector3(-1.0, 0.6, 0.3)
             key.look(at: SCNVector3Zero)
             scene.rootNode.addChildNode(key)
             let fill = SCNNode()
             fill.light = SCNLight()
             fill.light?.type = .ambient
-            fill.light?.intensity = 300
+            fill.light?.intensity = 200
             fill.light?.color = UIColor.white
             scene.rootNode.addChildNode(fill)
         }
@@ -157,10 +159,9 @@ struct ShapeSceneView: UIViewRepresentable {
                                             vectorCount: count, usesFloatComponents: true,
                                             componentsPerVector: 3, bytesPerComponent: 4,
                                             dataOffset: 0, dataStride: 12)
-            // SceneKit's texture coordinates run up from the bottom of the picture.
-            var flipped = shape.uvs
-            for k in stride(from: 1, to: flipped.count, by: 2) { flipped[k] = 1 - flipped[k] }
-            let uvs = SCNGeometrySource(data: Self.data(flipped), semantic: .texcoord,
+            // SceneKit's texture coordinates, like the shape's, start at the picture's
+            // top left with v growing down (seen in the simulator): no flip.
+            let uvs = SCNGeometrySource(data: Self.data(shape.uvs), semantic: .texcoord,
                                         vectorCount: count, usesFloatComponents: true,
                                         componentsPerVector: 2, bytesPerComponent: 4,
                                         dataOffset: 0, dataStride: 8)
@@ -217,16 +218,19 @@ struct ShapeSceneView: UIViewRepresentable {
             ints.withUnsafeBufferPointer { Data(buffer: $0) }
         }
 
-        /// The picture no larger than 2048 pixels a side, which any phone's GPU takes.
+        /// The picture drawn afresh as a plain 8-bit RGB bitmap, upright, no larger than
+        /// 2048 pixels a side, which any phone's GPU takes. Always drawn: a JPEG as
+        /// loaded can be in a pixel format Metal refuses (SceneKit then stops the app),
+        /// and SceneKit ignores a UIImage's orientation.
         private static func small(_ image: UIImage) -> UIImage {
             let longest = max(image.size.width, image.size.height) * image.scale
-            guard longest > 2048 else { return image }
-            let factor = 2048 / longest
-            let size = CGSize(width: (image.size.width * image.scale * factor).rounded(),
-                              height: (image.size.height * image.scale * factor).rounded())
+            let factor = min(1, 2048 / max(longest, 1))
+            let size = CGSize(width: max(1, (image.size.width * image.scale * factor).rounded()),
+                              height: max(1, (image.size.height * image.scale * factor).rounded()))
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             format.opaque = true
+            format.preferredRange = .standard
             return UIGraphicsImageRenderer(size: size, format: format).image { _ in
                 image.draw(in: CGRect(origin: .zero, size: size))
             }

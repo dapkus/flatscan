@@ -2029,3 +2029,10 @@ scorers in `tools/sheets`.
   only changes the texture, and the tab follows it. Old pages have no file and
   no tab. Tested in `PageShapeTests`; the drawing is SceneKit and was not run
   on a phone.
+- **Seen in the simulator.** The sample page and a simulated two-page scan, on a
+  402- and a 375-point-wide phone. Fixed there: Printed stopped the app (SceneKit
+  was given the JPEG as loaded, in a pixel format Metal refuses; the picture is
+  now always drawn afresh); the picture was upside down (no v flip is needed);
+  a page saved turned showed sideways (the sheet now turns with its picture, so
+  its top is at the far edge); and the key light is lower, as a 12 mm bow barely
+  shaded before. Double-tap resets the view; the five tabs fit at 375 points.

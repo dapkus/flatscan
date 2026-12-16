@@ -56,8 +56,28 @@ enum PageShapeFile {
         }
         let soup = shape.triangleSoup(quarterTurnsClockwise: turns)
         let e = shape.extent
-        return ShapeGeometry(positions: soup.positions, normals: soup.normals, uvs: soup.uvs,
-                             widthMM: e.x * 1000, depthMM: e.z * 1000, reliefMM: e.y * 1000)
+        // Turn the sheet with its picture, about the axis out of its face, so the
+        // picture's top is at the far edge (-z) as the view first shows it. A quarter
+        // turn clockwise, seen from the face, takes (x, z) to (-z, x).
+        let n = ((turns % 4) + 4) % 4
+        let positions = turnedFlat(soup.positions, quarterTurns: n)
+        let normals = turnedFlat(soup.normals, quarterTurns: n)
+        let sideways = n % 2 == 1
+        return ShapeGeometry(positions: positions, normals: normals, uvs: soup.uvs,
+                             widthMM: (sideways ? e.z : e.x) * 1000,
+                             depthMM: (sideways ? e.x : e.z) * 1000, reliefMM: e.y * 1000)
+    }
+
+    /// x, y, z triples turned `quarterTurns` quarter turns clockwise about y.
+    private static func turnedFlat(_ xyz: [Float], quarterTurns n: Int) -> [Float] {
+        guard n > 0 else { return xyz }
+        var out = xyz
+        for k in stride(from: 0, to: out.count - 2, by: 3) {
+            var x = out[k], z = out[k + 2]
+            for _ in 0..<n { (x, z) = (-z, x) }
+            out[k] = x; out[k + 2] = z
+        }
+        return out
     }
 
     #if DEBUG && targetEnvironment(simulator)
