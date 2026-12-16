@@ -470,14 +470,14 @@ final class ScanReplayTests: XCTestCase {
     /// print: at 29.1 to 29.7 cm this spread had 9.82 to 10.07 photo pixels to
     /// the millimeter against the 10 asked, and it spanned 79.3 to 80.0 % of
     /// the view against the 80 % beyond which the cue is not said. Both hover
-    /// at their limits, so the cue came and went: before version 0.9 each
+    /// at their limits, so the cue came and went: before version 0.10 each
     /// reading that cleared it started its patience (4 s) over, so it never
     /// gave way. Depth was unmet exactly as long as the page because the depth
     /// check was counted only on readings with the page check met. Steady was
     /// unmet only while the phone moved (4.1 to 4.5 px of smear, 3 rows, as the
     /// person came 2 cm closer, as asked): steadiness is judged reading by
     /// reading from the phone's motion, and nothing about the page resets it.
-    /// The other 20 s of the wait are not in the trace; from version 0.9 the
+    /// The other 20 s of the wait are not in the trace; from version 0.10 the
     /// trace keeps the whole wait.
     func testCurledSpreadOnABook154222() {
         // Row -2.65 s: the trace rounded its extent to 0.800; the recorded cue

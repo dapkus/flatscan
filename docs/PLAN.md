@@ -472,7 +472,7 @@ beyond that only the owner's phone checks it. The plan:
   Check on the phone (a book, page after page, "Start by itself" on; the same
   page held a long while; a hand passing over) and read `scan.wait`. The
   thumbnail line (0.45) was set on preview frames, not on live idle frames.
-- Version 0.9: a curled book waited 24 and 41 s to start by itself. Not
+- Version 0.10: a curled book waited 24 and 41 s to start by itself. Not
   flatness: "Move closer" for fine print sat at its limits (10 pixels to
   the millimeter, 80 % of the view), and each reading that cleared it
   started its patience over. Its patience now runs from its first saying

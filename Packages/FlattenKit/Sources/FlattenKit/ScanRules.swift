@@ -1409,7 +1409,7 @@ public struct ScanTrace: Codable, Equatable {
         "soft", "near", "tracking", "coarseSeconds", "armed",
     ]
     /// Readings before the scan kept: about a minute at ten a second, so that
-    /// a long wait can be replayed whole (three seconds until version 0.9).
+    /// a long wait can be replayed whole (three seconds until version 0.10).
     public static let idleRows = 600
     /// Frames of the scan kept: twenty seconds at sixty a second.
     public static let maxRows = 1200
