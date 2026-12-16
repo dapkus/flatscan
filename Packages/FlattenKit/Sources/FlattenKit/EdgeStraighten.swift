@@ -9,22 +9,15 @@ import Foundation
 // therefore moved onto the picture's own straight side, by a shift across that side
 // that fades to nothing a little way into the page.
 //
-// The edge's wander comes in two kinds. Fine wander (a nick, the trim's own jitter, a
-// few millimetres of wave) is the edge's alone: print 12 to 24 mm in does not follow it
-// (tools/edge_straighten), so its shift is gone `falloff` into the page. Broad wander (a
-// side bowed, or pulled in towards a corner, over tens of millimetres) is the unfolding
-// gone wrong over that span, and the print near the edge with it, if the unfolding is
-// to blame; its shift can be carried further in, fading as a smooth field of that
-// breadth does, so that the page inside moves with its edge as one. On the dev
-// captures that did not pay (print 12 to 24 mm in mostly does not follow even the
-// broad wander: the outline's own error, not the page's), so it is off by default
-// (`broadMaxMove`). Print is the judge either way: where print runs along a side where
-// the shift reaches (text lines, a rule, a margin), it must come out as straight as it
-// was or straighter, or the broad part is dropped, or the side left as it is. So:
+// The edge's wander (a nick, the trim's own jitter, a few millimetres of wave) is the
+// edge's alone: print 12 to 24 mm in does not follow it, so its shift is gone `falloff`
+// into the page. (Carrying a side's broad wander further in was tried and did not pay;
+// see docs/HISTORY.md.) Print is the judge: where print runs along a side where the
+// shift reaches (text lines, a rule, a margin), it must come out as straight as it was
+// or straighter, or the side is left as it is. So:
 //
 //   · the shift is gone `falloff` into the page (12 mm) and moves the edge by at most
-//     `maxMove`; with the broad part on, that reaches `broadFalloff` (a quarter of the
-//     page's shorter side at most) and moves the edge by at most `broadMaxMove` more;
+//     `maxMove`;
 //   · a side whose edge the trim did not see, or past which paper was kept (a curled
 //     corner), is left as it is;
 //   · a page the photo does not hold whole is left as it is: where the photo ends at
@@ -48,31 +41,14 @@ public struct EdgeStraightenOptions {
     /// The edge's wander is smoothed over this before use, meters: a nick or a torn
     /// notch is not chased.
     public var smooth = 0.002
-    /// The smoothing grows by this much per meter of depth into the page: fine wander
-    /// dies out sooner than broad wander.
+    /// The smoothing grows by this much per meter of depth into the page.
     public var spread = 0.5
     /// A side on which fewer stations than this share saw the paper's edge is left.
     public var minFoundShare = 0.75
     /// A side that wanders less than this, RMS, is left: there is nothing to gain, meters.
     public var minWander = 0.00025
-    /// The edge's broad wander: smoothed over this (meters, a bell curve's width), moved
-    /// by at most `broadMaxMove` on top of the fine wander's `maxMove`, and carried this
-    /// far in (at most a quarter of the page's shorter side). Zero turns it off.
-    /// Off: on the dev captures it straightened the outline a little more than the fine
-    /// part alone (0.64 mm RMS left against 0.72) and moved print placement on sheets A
-    /// and C by no more than noise, but bent one printed rule 18 mm in by a further
-    /// 0.2 mm (tools/edge_straighten/README.md).
-    public var broadSmooth = 0.012
-    public var broadMaxMove = 0.0
-    public var broadFalloff = 0.05
-    /// The broad part is the wander about the side's own best line (its place and lean,
-    /// which the squaring set, fade within `falloff`), not about the picture's side.
-    /// About the picture's side, carrying the side's place in moved print on sheets A
-    /// and C by up to 0.1 mm and lost two pages' corner markers.
-    public var broadAboutLine = true
     /// Print running along a side where the shift reaches (from 3 mm in) must not come
-    /// out less straight: the broad part is dropped, or the side left as it is, when it
-    /// would. `printSlack`,
+    /// out less straight: the side is left as it is when it would. `printSlack`,
     /// meters, is what counts as no worse; `printCover` the share of the side the print
     /// must be read along for the check to speak.
     public var printCheck = true
@@ -126,8 +102,9 @@ public struct EdgeStraightenReport: Codable, Equatable {
     public var sideStraightMM = [-1.0, -1.0, -1.0, -1.0]
     public var sideStraightLeftMM = [-1.0, -1.0, -1.0, -1.0]
     /// Sides along which print running a little way in was read; of them, those on
-    /// which the shift was kept to the edge (the print did not follow the edge's broad
-    /// wander) and those left as they were (moving them made the print less straight).
+    /// which the shift was kept to the edge (always 0 since the broad part was removed;
+    /// kept so that flatten.json keeps its shape) and those left as they were (moving
+    /// them made the print less straight).
     /// The print's wander about its best line, RMS over those sides, before and after, mm.
     public var printSides = 0
     public var printShortened = 0
@@ -209,15 +186,14 @@ func smoothedRow(_ v: [Double], sigma: Double) -> [Double] {
 /// picture: places along the side and how deep inside the side the edge is there
 /// (negative: outside), pixels. `length` is the side's length in pixels.
 func makeEdgeShiftTable(wander: [(along: Double, depth: Double)], length: Double, pixelsPerMeter ppm: Double,
-                        options o: EdgeStraightenOptions, broadLimit: Double = .infinity) -> EdgeShiftTable {
+                        options o: EdgeStraightenOptions) -> EdgeShiftTable {
     var table = EdgeShiftTable()
     let pairs = wander.sorted { $0.along < $1.along }
     guard pairs.count >= 2, length > 1, ppm > 0 else { return table }
     let cell = max(1, o.cell * ppm)
     let cols = Int((length / cell).rounded(.up)) + 1
     let reach = max(cell, o.falloff * ppm)
-    let broadReach = o.broadMaxMove > 0 ? max(reach, min(o.broadFalloff * ppm, broadLimit)) : reach
-    let rows = Int((broadReach / cell).rounded(.up)) + 2
+    let rows = Int((reach / cell).rounded(.up)) + 2
     let most = max(0, o.maxMove * ppm)
     // The edge's place at each column, between the stations either side; the ends hold.
     var profile = [Double](repeating: 0, count: cols)
@@ -234,29 +210,7 @@ func makeEdgeShiftTable(wander: [(along: Double, depth: Double)], length: Double
         }
         profile[c] = v
     }
-    // The edge's broad wander (a side bowed over tens of millimetres) is the paper's
-    // own shape gone wrong over that span, and the print near it with it; it is carried
-    // further in, fading as a smooth (harmonic) shift of that breadth does. What is left
-    // (the side's straight line, where the squaring put it, and the fine wander, the
-    // edge's own) fades within `falloff`, as before.
-    let broadMost = max(0, o.broadMaxMove * ppm)
-    var broad = [Double](repeating: 0, count: cols)
-    if broadMost > 0, o.broadSmooth > 0, cols > 2 {
-        let lo = max(0, min(cols - 1, Int((pairs[0].along / cell).rounded(.up))))
-        let hi = max(lo, min(cols - 1, Int((pairs[pairs.count - 1].along / cell).rounded(.down))))
-        var line = (a: 0.0, b: 0.0)
-        if hi > lo, o.broadAboutLine {
-            let m = Double(hi - lo + 1)
-            let mx = Double(lo + hi) / 2, my = profile[lo...hi].reduce(0, +) / m
-            var sxx = 0.0, sxy = 0.0
-            for c in lo...hi { sxx += (Double(c) - mx) * (Double(c) - mx); sxy += (Double(c) - mx) * (profile[c] - my) }
-            let b = sxx > 0 ? sxy / sxx : 0
-            line = (my - b * mx, b)
-        }
-        let bow = (0..<cols).map { profile[$0] - (line.a + line.b * Double(min(hi, max(lo, $0)))) }
-        broad = smoothedRow(bow, sigma: o.broadSmooth * ppm / cell).map { max(-broadMost, min(broadMost, $0)) }
-    }
-    let fine = (0..<cols).map { max(-most, min(most, profile[$0] - broad[$0])) }
+    let fine = (0..<cols).map { max(-most, min(most, profile[$0])) }
     var values = [Double](repeating: 0, count: rows * cols)
     for r in 0..<(rows - 1) {
         let depth = Double(r) * cell
@@ -266,13 +220,6 @@ func makeEdgeShiftTable(wander: [(along: Double, depth: Double)], length: Double
             let sigma = (o.smooth * ppm * o.smooth * ppm + o.spread * depth * o.spread * depth).squareRoot() / cell
             let row = smoothedRow(fine, sigma: sigma)
             for c in 0..<cols { values[r * cols + c] = row[c] * weight }
-        }
-        if broadMost > 0, depth < broadReach {
-            let tb = max(0, 1 - depth / broadReach)
-            let wb = tb * tb * (3 - 2 * tb)
-            let sigma = (o.spread * depth) / cell
-            let row = smoothedRow(broad, sigma: sigma)
-            for c in 0..<cols { values[r * cols + c] += row[c] * wb }
         }
     }
     // Never fold the picture: where a pixel is read from must move inwards with depth.
@@ -512,11 +459,6 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         report.why = "the page is too small"
         return (nil, report)
     }
-    let broadLimit = min(width, height) / 4
-    if o.broadMaxMove > 0 {
-        let b = max(o.falloff * ppm, min(o.broadFalloff * ppm, broadLimit))
-        field.reach = max(field.reach, (Double(Int((b / cell).rounded(.up))) + 1) * cell)
-    }
     var before = 0.0, after = 0.0, count = 0, peak = 0.0
     var allBefore = 0.0, allAfter = 0.0, allCount = 0
     var unseen = 0, kept = 0, heldSides = 0
@@ -582,12 +524,11 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         if heldHere || wander.count < 8 { heldSides += 1; still(); continue }
         let rms = (wander.reduce(0) { $0 + $1.depth * $1.depth } / Double(wander.count)).squareRoot()
         if rms < o.minWander * ppm { still(); continue }
-        var table = makeEdgeShiftTable(wander: wander, length: across ? width : height, pixelsPerMeter: ppm, options: o,
-                                       broadLimit: broadLimit)
+        let table = makeEdgeShiftTable(wander: wander, length: across ? width : height, pixelsPerMeter: ppm, options: o)
         guard table.cols > 0 else { still(); continue }
         // Print running along the side a little way in must come out as straight as it
         // was, or straighter: the shift is carried in only as far as the print agrees.
-        let reachIn = (o.broadMaxMove > 0 ? max(o.falloff, min(o.broadFalloff, broadLimit / ppm)) : o.falloff) + 0.002
+        let reachIn = o.falloff + 0.002
         if o.printCheck, let im = image,
            let pr = printAlongSide(im, side: s, pixelsPerMeter: ppm, near: 0.003, far: min(0.04, reachIn)) {
             var pa: [Double] = [], pd: [Double] = []
@@ -606,24 +547,12 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
                 func after(_ t: EdgeShiftTable) -> (rms: Double, most: Double) {
                     wanderAboutLine(pa, pa.indices.map { pd[$0] - t.shift(along: pa[$0], depth: pd[$0]) })
                 }
-                var fineOnly = o
-                fineOnly.broadMaxMove = 0
-                let candidates = o.broadMaxMove > 0
-                    ? [table, makeEdgeShiftTable(wander: wander, length: across ? width : height, pixelsPerMeter: ppm,
-                                                 options: fineOnly)]
-                    : [table]
                 let rmsSlack = o.printSlack * ppm, mostSlack = 2 * o.printSlack * ppm
-                var chosen: (EdgeShiftTable, (rms: Double, most: Double))?
-                for t in candidates {
-                    let a = after(t)
-                    if a.rms <= before.rms + rmsSlack, a.most <= before.most + mostSlack { chosen = (t, a); break }
-                }
+                let shifted = after(table)
                 report.printSides += 1
                 report.printMM += before.rms * before.rms
-                if let c = chosen {
-                    if c.0.rows != table.rows || c.0.values != table.values { report.printShortened += 1 }
-                    table = c.0
-                    report.printLeftMM += c.1.rms * c.1.rms
+                if shifted.rms <= before.rms + rmsSlack, shifted.most <= before.most + mostSlack {
+                    report.printLeftMM += shifted.rms * shifted.rms
                 } else {
                     report.printHeld += 1
                     report.printLeftMM += before.rms * before.rms

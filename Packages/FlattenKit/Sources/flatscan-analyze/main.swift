@@ -11,8 +11,6 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --out dir         where to write report.json, report.txt and the flattened page
                         (default: <capture-folder>/analysis)
       --max-frames n    use only the first n depth frames
-      --depth-scale X   multiply every depth reading by X (default 1: the sensor's word; a trial
-                        value for one phone is 0.974, see docs/HISTORY.md)
       --max-panels n    most panels the tier-2 fit may use (default 4)
       --dpi n           resolution of the flattened page (default 150)
       --max-pixels n    most pixels in the flattened page before the DPI is lowered (default 6000000)
@@ -45,8 +43,6 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         with bent flanks (see CreaseWitness.swift); --no-crease-witnesses turns it off.
                         --crease-opt band=MM,window=MM,gain=X,min=MM,most=MM,blur=MM,move=MM,agree=MM,sides=0|1
       --smooth-gain X   with --lean: use the curve when its fit error is under X times the panels' (default 1: the score decides)
-      --flank MM        with --lean: beside a crease the smooth curve keeps sharp, the paper may roll
-                        up to the crease in waves this short (default 0: one smoothing everywhere; 15 is a trial value)
       --no-square       with --lean: do not warp the page to a true rectangle
       --no-polish       with --lean: do not straighten the print by its own lines
       --shape NAME      with --synthetic: cone (one corner lifted by --lift-mm, default 40),
@@ -60,7 +56,7 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         photos to find the fine relief depth blurs away (a book's gutter, a
                         sharp crease) from how the print shifts between them. Needs the
                         phone to have moved 6 mm or more. (--parallax-opt floor=MM, default 1.5: drop corrections smaller; length=PCT: most the relief may lengthen the surface (default 0, no limit); strip=SHARE: most the relief may lengthen any strip (default 0, no limit; 0.1 with --photo-relief); stripwidth=MM, default 5; detail=MM, default
-                        40: keep only relief finer than this; --parallax-dump FILE)
+                        40: keep only relief finer than this)
       --photo-relief    with --lean: when the capture's other photos can measure the paper's
                         height (two or more, the farthest 12 mm or more away), run --parallax and, with --mesh,
                         the crease layer with measured cusps only; otherwise neither (--no-photo-relief turns it off).
@@ -69,15 +65,7 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         left in the flattened picture, from its shading and its print (a report only)
       --no-straighten-edges  with --lean: leave the trimmed sides as found (the sides are
                         moved onto straight lines by default, see EdgeStraighten.swift)
-      --trim-straight   with --lean: lay the trimmed edge on straight pieces (TrimOptions.straighten)
       --no-seams        with --lean: do not even the light across fold seams (SeamLight.swift)
-      --edge-measure    with --no-straighten-edges: still report how far the trimmed sides
-                        wander from straight (the straightening's plan, nothing moved)
-      --edge-broad-move MM, --edge-broad-reach MM, --edge-broad-smooth MM
-                        the straightening's broad part: most it moves, how far in it reaches,
-                        how broad (EdgeStraightenOptions; off unless --edge-broad-move is given, 4 was tried)
-      --edge-broad-about-picture
-                        the broad part is the side's wander about the picture's side
       --edge-no-print-check
                         do not hold the straightening to the print along the sides
       --paper NAME      with --mesh: the paper is letter, a4 or legal; its sides are held
@@ -134,7 +122,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--one-grow-rule", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--ends-and-folds", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--trim-straight", "--no-seams", "--edge-measure", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-broad-about-picture", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--one-grow-rule", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--ends-and-folds", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--no-seams", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -306,7 +294,6 @@ if let s = flags["--roi"] {
     options.roi = PixelRect(x: p[0], y: p[1], width: p[2], height: p[3])
 }
 if let v = int("--max-frames") { options.maxFrames = max(1, v) }
-if let v = double("--depth-scale"), v > 0 { options.depthScale = Float(v) }
 if let v = int("--max-panels") { options.fold.maxPanels = max(1, v) }
 if let v = double("--cell-mm") { options.cellSize = v / 1000 }
 if let v = int("--min-confidence") { options.region.minConfidence = UInt8(max(0, min(255, v))) }
@@ -405,23 +392,11 @@ if flags["--lean"] != nil || wantTarget || wantLines {
             }
         }
         if let g = double("--smooth-gain") { fo.analysis.fold.smoothGain = g }
-        if let f = double("--flank") { fo.analysis.fold.flankWavelength = max(0, f) / 1000 }
         if flags["--no-square"] != nil { fo.squarePage = false }
         if flags["--no-polish"] != nil { fo.polishLines = false }
         if flags["--mesh"] != nil { fo.sheetMesh = true }
-        if flags["--trim-straight"] != nil { fo.trim.straighten = true }
         if flags["--no-seams"] != nil { fo.shading.evenSeams = false }
         if flags["--no-straighten-edges"] != nil { fo.straightenEdges = false }
-        if flags["--edge-measure"] != nil, !fo.straightenEdges {
-            // Measure the sides' wander only: the plan is made, nothing is moved.
-            fo.straightenEdges = true
-            fo.edgeStraighten.maxMove = 0
-            fo.edgeStraighten.broadMaxMove = 0
-        }
-        if let v = double("--edge-broad-move") { fo.edgeStraighten.broadMaxMove = max(0, v) / 1000 }
-        if let v = double("--edge-broad-reach") { fo.edgeStraighten.broadFalloff = max(0, v) / 1000 }
-        if let v = double("--edge-broad-smooth") { fo.edgeStraighten.broadSmooth = max(0, v) / 1000 }
-        if flags["--edge-broad-about-picture"] != nil { fo.edgeStraighten.broadAboutLine = false }
         if flags["--edge-no-print-check"] != nil { fo.edgeStraighten.printCheck = false }
         var extraStills: [ExtraStill] = []
         if flags["--parallax"] != nil { fo.parallax.enabled = true }
@@ -538,7 +513,6 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "gatefew": fo.mesh.gateFewLoud = v; fo.mesh.gateManyLoud = max(fo.mesh.gateManyLoud, v + 0.01)
                 case "gatemany": fo.mesh.gateManyLoud = v
                 case "polish": fo.mesh.polishAfter = v != 0
-                case "creasestrings": fo.mesh.creaseStrings = v != 0
                 default: fail("--mesh-opt: no option '\(kv[0])'")
                 }
             }
@@ -564,10 +538,6 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         let r = try flattenCapture(folder: folder, still: image!, stillIndex: index, options: fo,
                                    extraStills: extraStills, progress: { print("  ... \($0)") })
         for line in r.edgeLog where line.hasPrefix("parallax") { print("  \(line)") }
-        if let path = flags["--parallax-dump"], let f = r.relief {
-            let text = f.table().map { $0.map { String(format: "%.5f", $0) }.joined(separator: " ") }.joined(separator: "\n")
-            try text.write(to: URL(fileURLWithPath: path), atomically: true, encoding: .utf8)
-        }
         if let pt = r.summary.timings.parallax { print(String(format: "  parallax took %.2f s", pt)) }
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
         try ImageFiles.save(r.flattened, to: outDir.appendingPathComponent("flattened." + ImageFiles.outputExtension))
@@ -600,21 +570,6 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                      t.load, t.region, t.points, t.align, t.fit, t.flatten, t.plain, t.total, decodeTime))
         if let m = s.sheetMesh {
             print("  mesh: \(m.nodes) nodes, \(m.rounds) rounds, \(m.seconds) s; depth points \(m.startRmsMM) -> \(m.residualRmsMM) mm from the surface; \(m.grownPoints) points beyond the outline; sides moved (mm) \(m.sidesMovedMM); stretch \(m.worstStretchPercent)%; picture moved \(m.pictureShiftRmsMM) mm RMS, \(m.pictureShiftMaxMM) mm at most")
-        }
-        if let path = flags["--mesh-dump"], let m = r.mesh,
-           let entry = capture.manifest.stills.first(where: { $0.index == index }) {
-            // The net as numbers, for drawing: each node in world metres and in photo pixels.
-            let k = entry.intrinsics(forWidth: image!.width, height: image!.height, pixelCenterOffset: fo.analysis.pixelCenterOffset)
-            var world: [[Double]] = [], pixel: [[Double]] = []
-            for n in m.nodes {
-                world.append([n.x, n.y, n.z])
-                let uv = k.project(r.worldToCamera.transformPoint(n))
-                pixel.append(uv.map { [$0.x, $0.y] } ?? [-1, -1])
-            }
-            let dump: [String: Any] = ["nx": m.nx, "ny": m.ny, "spacing": m.spacing, "world": world, "pixel": pixel,
-                                       "photoWidth": image!.width, "photoHeight": image!.height]
-            try JSONSerialization.data(withJSONObject: dump).write(to: URL(fileURLWithPath: path))
-            print("  mesh: wrote \(path)")
         }
         if flags["--wrinkles"] != nil {
             if let wr = s.wrinkles {
