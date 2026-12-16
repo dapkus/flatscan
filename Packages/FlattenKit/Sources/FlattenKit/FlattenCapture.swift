@@ -501,225 +501,30 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     // MARK: region
     runLog.stage("finding the page")
     let k = still.intrinsics(forWidth: image.width, height: image.height, pixelCenterOffset: opt.pixelCenterOffset)
-    var coarsePage: CoarsePage?
-    var pageLookedFor = false
-    var cutRegion: PageRegion?
-    var edgeDebug: RGB8Image?
-    var edgeTime = 0.0
-    if options.edgeSearchFailed { pageLookedFor = true }
-    if options.findEdges && !options.edgeSearchFailed && opt.roi == nil {
-        // The photo's place for now: its own pose, or the reference reading's. Fine
-        // alignment moves it by a millimetre or two later, which the outline can stand.
-        let refRec = kept[ref].rec
-        let k0 = refRec.depthIntrinsics(pixelCenterOffset: opt.pixelCenterOffset)
-        let pose0 = poseFree ? Mat4.identity : (refRec.pose ?? .identity)
-        let stillPose0 = borrowStillPose ? pose0 : (still.pose ?? pose0)
-        if let region0 = findPageRegion(depth: kept[ref].depth, confidence: confidence(refRec), width: refRec.depthWidth,
-                                        height: refRec.depthHeight, intrinsics: k0, roi: nil,
-                                        options: opt.region, seed: opt.seed) {
-            // The region's plane is in the reference camera's space.
-            let n = pose0.transformDirection(region0.plane.normal)
-            let onPlane = pose0.transformPoint(region0.plane.normal * (-region0.plane.d))
-            // Two rounds at most. The first plane is fitted to the middle of the view, which
-            // may hold more than the page (a frame beside it, the wall behind it). Once an
-            // outline is found, the plane of the depth readings inside it is the page's own,
-            // and if that differs the search is run again on it.
-            var plane = Plane(normal: n, point: onPlane)
-            var best: (search: PageSearch, rect: RectifiedPhoto, heights: HeightMap)?
-            var shrunk: (factor: Int, image: RGB8Image)?
-            // The outline of the first round, in the world: the second round places it,
-            // and does not choose again.
-            var priorWorld: [Vec3]?
-            for round in 0..<2 {
-                let reading = DepthReading(depth: kept[ref].depth, width: refRec.depthWidth, height: refRec.depthHeight,
-                                           intrinsics: k0, cameraToWorld: pose0, band: options.edges.reliefBand)
-                guard let made = rectifyPhoto(still: image, intrinsics: k, worldToCamera: stillPose0.inverseRigid,
-                                              plane: plane, pixelsPerMM: options.edges.pixelsPerMM, depth: reading,
-                                              shrunk: &shrunk), let heights = made.heights else {
-                    if round == 0 { runLog.notes.append("The photo is too small to look for the page's edges in it.") }
-                    break
-                }
-                let rect = made.photo
-                pageLookedFor = true
-                var search = findPageOutline(rect: rect, heights: heights, options: options.edges,
-                                             wantDebug: options.wantEdgeDebug,
-                                             prior: options.edges.secondSearchKeepsTheFirst ? priorWorld?.map { rect.pixel(under: $0) } : nil)
-                runLog.edgeLog.append(round == 0 ? "on the plane of the middle of the view:" : "again, on the plane of the outline found:")
-                runLog.edgeLog += search.log
-                search.log = []
-                if let b = best, (search.best?.confidence ?? 0) < (b.search.best?.confidence ?? 0) {
-                    runLog.edgeLog.append("the second search was no better; the first stands")
-                    break
-                }
-                // The two searches see the same scene. Where they disagree, the usual
-                // reason is a whole page against the page cut short at a line of print:
-                // the two score within a few hundredths of each other, and which one a
-                // search takes can turn on noise in the photo. So the second search may
-                // place the first one's outline better, or find a larger one; it may not
-                // replace an outline the first search was as sure of as it gets with a
-                // clearly smaller one. (An unsure first outline that is too large, a page
-                // and what lies beyond its end, is still put right by the second search.)
-                if options.edges.secondSearchKeepsTheFirst, let b = best, let one = b.search.page, one.confidence >= 1,
-                   let two = search.best {
-                    func area(_ c: [Vec3]) -> Double {
-                        0.5 * ((c[2] - c[0]).cross(c[3] - c[1])).length
-                    }
-                    var worst = 0.0
-                    for p in one.cornersWorld {
-                        worst = max(worst, two.cornersWorld.map { ($0 - p).length }.min() ?? 0)
-                    }
-                    let a1 = area(one.cornersWorld), a2 = area(two.cornersWorld)
-                    if worst > 0.006 && a2 < 0.92 * a1 {
-                        runLog.edgeLog.append(String(format: "the second search took a smaller outline (%.0f cm² against %.0f, corners up to %.0f mm apart); the first stands",
-                                              a2 * 1e4, a1 * 1e4, worst * 1000))
-                        break
-                    }
-                }
-                best = (search, rect, heights)
-                guard round == 0, let found = search.best, found.confidence >= 0.3 else { break }
-                // The page's own plane.
-                let inside = depthMask(inside: found.cornersPixel, heights: heights,
-                                       shrink: options.edges.shrink * rect.pixelsPerMeter)
-                var pts: [Vec3] = []
-                let dw = refRec.depthWidth
-                for i in inside.indices where inside[i] && region0.mask[i] {
-                    pts.append(pose0.transformPoint(k0.lift(u: Double(i % dw), v: Double(i / dw), depth: Double(kept[ref].depth[i]))))
-                }
-                guard pts.count >= 200, let own = fitPlane(pts) else { break }
-                let tilt = acos(min(1, abs(own.normal.dot(plane.normal)))) * 180 / Double.pi
-                let shift = abs(own.signedDistance(rect.origin))
-                runLog.edgeLog.append(String(format: "the outline's own plane is tilted %.1f° and %.1f mm off", tilt, shift * 1000))
-                guard tilt > 1.0 || shift > 0.003 else { break }
-                plane = own
-                priorWorld = found.cornersWorld
-            }
-            if let b = best {
-                edgeDebug = b.search.debug
-                if let found = b.search.page {
-                    // The depth region, cut down to the outline.
-                    let inside = depthMask(inside: found.cornersPixel, heights: b.heights,
-                                           shrink: options.edges.shrink * b.rect.pixelsPerMeter)
-                    var cut = region0
-                    cut.count = 0
-                    let band = Float(options.edges.reliefBand)
-                    for i in cut.mask.indices {
-                        // Inside the outline a folded page may stand further off the plane
-                        // than the depth-only region allows.
-                        cut.mask[i] = inside[i] && (cut.mask[i] || abs(b.heights.above[i]) <= band)
-                        if cut.mask[i] { cut.count += 1 }
-                    }
-                    if cut.count >= 200 {
-                        coarsePage = found
-                        cutRegion = cut
-                    } else {
-                        runLog.edgeLog.append("the outline holds too few depth readings (\(cut.count)); not used")
-                    }
-                }
-            }
-        }
-        edgeTime = runLog.sinceLap()
-    }
-    let page: PageSetup
-    do {
-        page = try setUpPage(reference: kept[ref], confidence: confidence(kept[ref].rec), poseFree: poseFree,
-                             options: opt, region: cutRegion)
-    } catch AnalysisError.noPage {
-        throw FlattenError.noPage(opt.roi == nil ? "no surface near the middle of the view"
-                                                 : "no surface inside the given rectangle")
-    }
-    if coarsePage == nil && !page.region.usedROI {
-        if pageLookedFor {
-            runLog.warnings.append("The page's edges were not found in the photo. The picture shows everything near the page, not the page alone, and folds may be found where the page ends.")
-        } else {
-            runLog.notes.append("The page region comes from depth alone, with no edge finding. A page lying on a desk cannot be told from the desk, so the picture may take in the desk around it.")
-        }
-        if regionTouchesBorder(page.region) {
-            runLog.notes.append("The region reaches the edge of the depth image: it is probably more than the page, or the page is cut off.")
-        }
-    }
-    runLog.timings.region = runLog.lap()
+    let outline = try findPage(options: options, still: still, image: image, k: k, kept: kept, ref: ref,
+                               poseFree: poseFree, borrowStillPose: borrowStillPose,
+                               confidence: confidence, runLog: &runLog)
+    let coarsePage = outline.coarse
+    let page = outline.page
+    let pageLookedFor = outline.lookedFor
+    let edgeDebug = outline.debug
+    var edgeTime = outline.edgeSeconds
 
     // MARK: points
-    runLog.stage(stackIdx.count > 1 ? "stacking \(stackIdx.count) readings" : "reading one depth frame")
-    var frames: [[Vec3]] = []
-    var framePoses: [Mat4] = []
-    var timestamps: [Double] = []
-    var depthsMM: [Double] = []
-    var refSlot = 0
-    var sparse = 0
-    for fi in stackIdx {
-        let got = pagePoints(of: kept[fi], isReference: fi == ref, page: page, confidence: confidence(kept[fi].rec),
-                             poseFree: poseFree, options: opt, wantMask: false)
-        if let d = got.meanDepth { depthsMM.append(d * 1000) }
-        // A reading that hardly touches the page (a depth jump, or a pose far off) adds
-        // nothing to the stack.
-        if fi != ref && got.points.count < CaptureLimits.minFramePoints { sparse += 1; continue }
-        if fi == ref { refSlot = frames.count }
-        frames.append(got.points)
-        framePoses.append(got.pose)
-        timestamps.append(kept[fi].rec.timestamp)
-    }
-    if sparse > 0 {
-        runLog.warnings.append("\(sparse) of \(stackIdx.count) depth readings did not line up with the page and were left out.")
-    }
-    if poseFree && frames.count < 3 && frames.count > 1 {
-        frames = [frames[refSlot]]; framePoses = [framePoses[refSlot]]; timestamps = [timestamps[refSlot]]
-        refSlot = 0
-    }
-    let verdict = assessPageDepth(depthsMM)
-    if let v = verdict {
-        let cm = v.medianDistance * 100, inches = v.medianDistance / 0.0254
-        if v.distanceUnreliable && v.tooClose {
-            runLog.warnings.append(String(format: "The page was %.0f cm (%.0f in) from the phone. LiDAR depth is unreliable under %.0f cm, so the shape found may be wrong. 30–40 cm (12–16 in) works best.",
-                                   cm, inches, CaptureLimits.minReliableDistance * 100))
-        } else if v.distanceUnreliable {
-            runLog.warnings.append(String(format: "The page was %.0f cm (%.0f in) from the phone. Beyond %.0f cm LiDAR depth is too coarse for folds. 30–40 cm (12–16 in) works best.",
-                                   cm, inches, CaptureLimits.maxReliableDistance * 100))
-        }
-        if v.depthUnstable {
-            runLog.warnings.append(String(format: "The measured distance to the page jumped between readings (%.0f to %.0f mm): the depth is unreliable here, or something moved.",
-                                   v.minMM, v.maxMM))
-        }
-    }
-    runLog.timings.points = runLog.lap()
-
-    // MARK: align
-    let toward = page.frame.toLocal(page.pose0.t)
-    let grid = page.grid
-    let pivot = grid.center
+    let stack = stackDepth(kept: kept, stackIdx: stackIdx, ref: ref, page: page, confidence: confidence,
+                           poseFree: poseFree, borrowStillPose: borrowStillPose, options: opt, runLog: &runLog)
+    var frames = stack.framePoints
+    var framePoses = stack.framePoses
+    var timestamps = stack.timestamps
+    var refSlot = stack.refSlot
+    let verdict = stack.depthVerdict
+    let toward = stack.toward
+    let grid = stack.grid
+    let pivot = stack.pivot
     var n = frames.count
-    var corrections: [RigidCorrection]?
-    var stackFrames = frames
-    var misfitWarning: String?
-    if n >= 3 {
-        runLog.stage("aligning \(n) readings")
-        let alignOptions = poseFree ? poseFreeAlignOptions(opt.align) : opt.align
-        var fa = fineAlign(frames: frames, grid: grid, stack: opt.stack, options: alignOptions)
-        // A reading that still sits far from the others once lined up (a depth glitch, a
-        // pose that jumped) is left out, and the rest are lined up again without it.
-        let misfits = frameMisfits(frames: fa.frames, grid: grid, stack: opt.stack,
-                                   smoothingRadius: opt.align.smoothingRadius, blockCells: opt.motion.blockCells)
-        let out = misfitFrames(misfits, keep: refSlot, options: opt.motion)
-        let known = misfits.compactMap { $0 }
-        if !known.isEmpty {
-            runLog.edgeLog.append(String(format: "readings sit %.2f mm (median) to %.2f mm (worst) from the stack once lined up; %d left out",
-                                  median(known) * 1000, (known.max() ?? 0) * 1000, out.count))
-        }
-        if !out.isEmpty && n - out.count >= 3 {
-            let drop = Set(out)
-            let keepIdx = (0..<n).filter { !drop.contains($0) }
-            refSlot = keepIdx.firstIndex(of: refSlot) ?? 0
-            frames = keepIdx.map { frames[$0] }
-            framePoses = keepIdx.map { framePoses[$0] }
-            timestamps = keepIdx.map { timestamps[$0] }
-            n = frames.count
-            fa = fineAlign(frames: frames, grid: grid, stack: opt.stack, options: alignOptions)
-            misfitWarning = "\(out.count) of \(n + out.count) depth readings did not fit the others and were left out."
-        }
-        corrections = fa.corrections
-        stackFrames = fa.frames
-    }
-    runLog.timings.align = runLog.lap()
+    var corrections = stack.corrections
+    var stackFrames = stack.alignedPoints
+    let misfitWarning = stack.misfitWarning
 
     // MARK: fit
     runLog.stage("fitting the folds")
