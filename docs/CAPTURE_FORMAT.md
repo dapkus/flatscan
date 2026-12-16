@@ -1,6 +1,6 @@
 # Capture Format (v2)
 
-The Phase 0 capture app writes this. The analysis tools read it. Change it
+FlatScanCapture writes this. The analysis tools read it. Change it
 only by changing both, and bump `formatVersion`.
 
 Version 2 adds `depthEncoding`, and the app now stores depth as 16-bit
@@ -16,6 +16,7 @@ One capture is one folder. One capture is one burst of one page.
   conf_0000.bin       one per depth frame, if the source gives confidence
   image_0000.jpg      one per still (fewer than depth frames)
   preview_0000.jpg    optional small video-frame image per depth frame
+  motion.bin          optional, the phone's raw motion readings (see below)
 ```
 
 ## Binary files
@@ -315,6 +316,15 @@ The app also writes these. Readers may use them but must not need them.
   scan's judge, so `bestStillIndex` stays a photo of the scan itself. During a
   sweep depth frames are kept at about ten a second. The flattener does not use
   any of this yet. Old captures lack it.
+- Top level (ARKit, on a phone): `motion`, the raw motion readings kept beside the scan,
+  for correcting rolling shutter later. Recorded only: the flattener does not read it. Absent
+  in the simulator, in simulated sessions and in older captures. Keys: `file` ("motion.bin"),
+  `requestedHz` (100; the real rate is in the timestamps), `sampleCount`, `fields`, `encoding`
+  ("float64le_rows") and `clock`. `motion.bin` has no header: rows of 14 little-endian
+  Float64 in the order of `fields`: `t` (seconds since the phone booted, the clock of
+  `ARFrame.timestamp`, so the same as every depth and still `timestamp`), `rx ry rz`
+  (rotation rate, rad/s), `ax ay az` (user acceleration, g), `gx gy gz` (gravity, g),
+  `qw qx qy qz` (attitude). The last 120 s at most are kept.
 - Still: `exposureOffset` is now written (it was measured but left out before).
 - Top level: `appBuild` (the app's build number, from build 29) and `thermalState`, the phone's
   thermal state when the capture began: "nominal", "fair", "serious" or "critical". Recorded only: the

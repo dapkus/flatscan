@@ -3,12 +3,17 @@
 Read [SPEC.md](SPEC.md) first. What was tried and dropped, with numbers, is
 in [HISTORY.md](HISTORY.md). This file says what is true now.
 
-Where this stands (2026-12-15, version 0.4): still Phase 0 by the checklist,
-with much of Phases 1 and 2 built around it. The go or no-go on the method is
-not made. The app flattens on the phone, reads the print, and builds
-multi-page documents. Folded mail is close. Crumpled paper is not solved.
-Finding the page's edge is now the top quality problem. What comes next, in
-order, is under [Next](#next-in-order).
+**Phase 0 is complete: go (owner's decision, 2026-12-15).** LiDAR depth joined
+with clues from the photos (parallax between views, shadows near a fold) gives
+the shape of the page, and the photo is rendered flat from it. Which clues help
+depends on the capture, and each technique must still earn its place in the
+default path under the test below.
+
+Where this stands (2026-12-16, version 0.10): much of Phases 1 and 2 is built.
+The app flattens on the phone, reads the print, and builds multi-page
+documents. Folded mail is close. Crumpled paper is still hard. Finding the
+page's edge is the top quality problem. What comes next, in order, is under
+[On resume, in order](#on-resume-in-order).
 
 ## What "good" means (set 2026-12-14)
 
@@ -607,10 +612,9 @@ measured.
    gets the rectangle around it; white on white with no depth step is not
    found; an outline kink is not used to locate creases; edge evidence is not
    stacked over the burst.
-9. **Phase status.** Phase 0 is open: the test set now has half folds, curls, zigzags and
-   crumpled sheets, but the tri-fold
-   exit test (straight text lines across both folds) is not formally passed,
-   and the go or no-go is not decided. Phase 1's exit test (ten pages of mail
+9. **Phase status.** Phase 0 closed with a go on 2026-12-15. The tri-fold
+   check (straight text lines across both folds) stays as a measure of
+   quality; it is not formally passed and no longer gates anything. Phase 1's exit test (ten pages of mail
    to one PDF in iCloud Drive in under a minute) has not been timed. Phase 2
    items built: tier 3 curves, text recognition with searchable PDF, plain
    text, rotate and stand upright. Phase 3 (tier 4, the v3 list) and Phase 4
