@@ -262,20 +262,88 @@ request.
   cone and a round coaster are not (version 0.7). The rules and their
   switches are in HISTORY, 15 December.
 
-## Running now
+## State at the pause, 15 December
 
-- **Ends and folds together**, as one option, off by default (branch
-  `claude/ends-and-folds`). This is also the work of giving fold height one
-  owner.
-- **Page edges on real scans** (branch `claude/page-edges-real`): the seven
-  failures listed below.
-- **Scan replay** (branch `claude/scan-replay`): the scan-judging logic moves
-  into FlattenKit so recorded scan logs can be replayed as tests.
-- **Screens in the simulator** (PR 70): CI screenshots of every screen.
-- **One paper tone** (branch `claude/one-paper-tone`): one estimate of paper
-  brightness where several now stand.
+Work paused on the evening of 15 December: half the week's token allowance
+went in half a day, most of it on seven helpers running at once. Main is at
+version 0.8 (page edges on real scans; reading order is 0.7; scan rules in
+FlattenKit, 0.6). Dead ends were pruned the same day (87, about 1,460 lines,
+the same bytes). Nothing is running.
 
-## Next, in order
+How to work from here (the owner agreed): one helper at a time; a strong
+model for diagnosis and design only; full runs on all scans before a merge,
+not during the work. `docs/STOCKTAKE.md`, section 6 (PR 91) says more.
+
+Parked pull requests, none to be merged as they stand:
+
+| PR | What | State |
+|---|---|---|
+| 83 | Simulated captures in the simulator | Test row query and clean store fixed. Read its checks, have the Mac confirm, merge. Simulator flatten speed is open. |
+| 86 | Apple's reader beside ours (`ours`, `apple`, `auto`, `hybrid`) | Off by default. Hybrid is a trade, not a win; see below. |
+| 89 | Split book spreads at the gutter | Draft. All four checks fail; never run. To be reshaped into the layout stage. |
+| 90 | Scan-start wait | Draft. Cause found and fixed in replay; not tested end to end, checks not read. |
+| 91 | Stock-take, rule switches, `tools/ablate.py` | Draft. The study is written; ablation run for 4 of 27 rules; byte check not run. |
+| 92 | Fold length from the paper's sides (`--fold-length`, off) | Draft. Built, not measured. |
+
+What the day's measurements said:
+
+- **Hybrid reader** (Apple's structure, our characters), 84 dev scans, text
+  as shown, ours to hybrid: reading-order errors on books 9.7% to 5.3%, on
+  booklets 11.0% to 4.8%; but characters wrong on plain target sheets 0% to
+  1.4-2.2%, receipts 7.7% to 11.5%, one mail table's rows whole 100% to 31%,
+  and 1.0 s to 1.6 s a page. It fails "no page worse". Use it only where a
+  page has figures, columns or two pages.
+- **Scan-start wait** (41 s and 24 s on two book scans): not flatness. The
+  "move closer" cue sat on its limits (about 10 photo pixels per mm, 80% of
+  the view) and each brief clear restarted its patience. Depth counted only
+  when the page check passed.
+- **Do gains carry to scans never worked on?** Old build of 14 December
+  against 0.8: outline error held out 1.54 to 1.24 mm (dev 1.59 to 1.46);
+  pages not found, held out 4 to 2 (dev 7 to 3). Worse: crumpled dev 1.59 to
+  1.75; handwriting dev characters wrong 27.3% to 30.8%. Neither is bisected.
+- **Other finders of the page** (Apple's document outline and foreground
+  mask): each is wrong on a known kind, but where the two agree they are
+  right. That is the case for propose-and-judge.
+- **The net is not inverted on books.** It agrees with raw depth to about
+  5 mm; the gutter is a valley. One flaw: on 155315 a standing panel is 77 mm
+  on the net, about 56 mm in raw depth.
+
+## On resume, in order
+
+1. **Merge what is nearly done.** PR 83 after its checks; PR 91 after a byte
+   check (it changes nothing by default); PR 90 after an end-to-end test on
+   the Mac and one phone scan of a book.
+2. **Score the new scans before any work on them** (the batch rule of the
+   stock-take). The owner was asked for: numbered instructions or a form, a
+   ruled table of ten or more rows, a two- or three-column page, a paperback
+   on a bare table with and without charts (hands off the button), a receipt
+   and a plain letter. Half go to held-out, unseen.
+3. **A layout stage between flattening and reading** (the owner's idea). It
+   takes the flat picture and the folds already measured and returns regions,
+   each with a kind and an order: split into pages at a gutter (a measured
+   fold with no print across it), split a page into blocks (text column,
+   table, figure, caption), send each block to the reader that suits it
+   (ours for plain text, hybrid where there are figures or columns), stitch
+   in reading order. When unsure it returns one block and today's path runs.
+   PR 89 is its first step and PR 86 supplies the readers; reshape both into
+   this, do not finish them as they are.
+4. **Stage 1 of the stock-take: the outline by one score.** All proposers in
+   one pool (our line search, the two Vision masks), agreement as evidence,
+   one judge, a thin margin marks "to check". Rules are switched off one at a
+   time as the score takes over, with the ablation table as the test. No new
+   finder rule in the old form meanwhile.
+5. **Book mode on a stand** (the owner's idea). The phone lies still above
+   the table: learn the bare table once, shoot when the scene is still and
+   differs from the last scan, ignore hands, a sound for each page and
+   another for a retake, run until stopped.
+6. **Two lenses for parallax** (an experiment). On a stand there is no hand
+   sweep. Shoot the wide and ultra-wide together and measure whether the
+   gutter and fold lengths come out truer than with depth alone. A powered
+   stand or slider is a later thought.
+7. **Fold length** (PR 92): score it; carry the 155315 panel flaw.
+8. **Bisect the two regressions** above (crumpled, handwriting).
+
+## Next, in order (as it stood before the pause)
 
 1. **Page edges, what is left.** Five of the morning's seven failures and the
    three book failures are fixed (HISTORY, 15 December). Left:
