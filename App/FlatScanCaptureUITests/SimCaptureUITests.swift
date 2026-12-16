@@ -1,0 +1,317 @@
+// A whole scanning session in the simulator, with no camera: the app is
+// launched with -simCapture two-pages (SimCapturePlayer.swift), which plays a
+// made-up session through the recorder's own code: the camera over an empty
+// table, then coming closer over page 1 and held still; page 1 turned in
+// place to page 2. "Start by itself" is on; nothing here taps the shutter.
+//
+// Checked: the instruction says "Point at the page" with no page in view, says
+// "Hold still to scan" only shortly before a scan starts, and says the page
+// was scanned after it; each scan starts by itself; the second only once the
+// page has changed; both pages land in the strip and are flattened; the
+// document opens from Documents and its PDF can be saved. Screenshots and the
+// screen's controls go to the test result, as in the screen tour.
+//
+// The timing checks use the app's own record of the screen (moment, cue,
+// pages, scan running, each change with its time), read once at the end: the
+// test's own readings of the screen can stall on a slow machine.
+
+import XCTest
+
+final class SimCaptureUITests: XCTestCase {
+    private var app: XCUIApplication!
+    private var shotNumber = 0
+    private var log: [String] = []
+    private var started = Date()
+
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = true
+    }
+
+    /// One reading of the screen.
+    private struct Seen {
+        var seconds: Double
+        var moment: String
+        var cue: String
+        var pages: Int
+    }
+
+    func testTwoPagesScanThemselves() {
+        app = XCUIApplication()
+        app.launchArguments = ["-simCapture", "two-pages"]
+        app.launch()
+        started = Date()
+
+        let camera = app.descendants(matching: .any).matching(identifier: "simCamera").firstMatch
+        guard camera.waitForExistence(timeout: 40) else {
+            XCTFail("The simulated camera never showed a picture")
+            shot("no-camera")
+            finish()
+            return
+        }
+        let cue = app.descendants(matching: .any).matching(identifier: "scanCue").firstMatch
+        let done = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Done, '")).firstMatch
+        let shutter = app.buttons.matching(NSPredicate(format: "label == 'Shutter' OR label == 'End scan'")).firstMatch
+
+        // Watch the screen until page 2 has been scanned and a few seconds
+        // more have passed with no further scan.
+        var seen: [Seen] = []
+        var shotMoments = Set<String>()
+        var shotCues = Set<String>()
+        var secondAt: Double?
+        var everEnded = false
+        let end = Date().addingTimeInterval(300)
+        while Date() < end {
+            let moment = camera.exists ? camera.label.replacingOccurrences(of: "Simulated camera: ", with: "") : "?"
+            let said = cue.exists ? cue.label : ""
+            let pages = done.exists ? Self.pageCount(done.label) : 0
+            if shutter.exists, shutter.label == "End scan" { everEnded = true }
+            let now = seconds()
+            let reading = Seen(seconds: now, moment: moment, cue: said, pages: pages)
+            if let last = seen.last, last.moment == moment, last.cue == said, last.pages == pages {
+                // Nothing new.
+            } else {
+                seen.append(reading)
+                // With what the page finder last saw, for reading a failure.
+                note(String(format: "%6.1f s  %@  |  %@  |  pages %d  |  finder %@", now, moment, said, pages, cameraValue(camera)))
+            }
+            if !shotMoments.contains(moment) {
+                shotMoments.insert(moment)
+                shot("moment-" + moment.replacingOccurrences(of: " ", with: "-"))
+            }
+            for key in ["Point at the page", "Hold still to scan", "Scanned"] where said.contains(key) && !shotCues.contains(key) {
+                shotCues.insert(key)
+                shot("cue-" + key.lowercased().replacingOccurrences(of: " ", with: "-"))
+            }
+            if pages >= 2, secondAt == nil { secondAt = now }
+            if let secondAt, now - secondAt > 8 { break }
+            // Fail fast: the first page is due well within two minutes, the
+            // second within two more.
+            if now > 120, pages == 0 || now > 240 {
+                note("Giving up at \(Int(now)) s with \(pages) page(s)")
+                break
+            }
+            pause(0.3)
+        }
+        shot("two-pages")
+
+        // The checks read the app's own record of what the screen showed and
+        // when (SimCaptureFeed.record), not the readings above: on CI's slow
+        // machine those stalled for over half a minute while both pages were
+        // scanned, and missed whole moments. The readings stay in the log.
+        let recordElement = app.descendants(matching: .any).matching(identifier: "simRecord").firstMatch
+        let recorded = Self.parseRecord(recordElement.exists ? (recordElement.value as? String ?? "") : "")
+        if recorded.isEmpty {
+            XCTFail("The app kept no record of the session; checking the test's own readings")
+        } else {
+            note("The app's record (seconds, moment, instruction, pages, scan running):")
+            for r in recorded {
+                note(String(format: "%6.2f s  %@  |  %@  |  pages %d  |  %@", r.seconds, r.moment, r.cue, r.pages, r.scanning ? "scanning" : ""))
+            }
+            seen = recorded.map { Seen(seconds: $0.seconds, moment: $0.moment, cue: $0.cue, pages: $0.pages) }
+            everEnded = everEnded || recorded.contains { $0.scanning }
+        }
+
+        // The cues, in order.
+        XCTAssertTrue(seen.contains { $0.moment == "no page" && $0.cue.contains("Point at the page") },
+                      "\"Point at the page\" was never said with no page in view")
+        XCTAssertTrue(seen.contains { $0.moment == "page 1 scanned" && $0.cue.contains("Scanned. Turn the page, or tap to scan again") },
+                      "\"Scanned. Turn the page, or tap to scan again\" was never said after page 1")
+        // "Hold still to scan" only shortly before a scan starts: a page
+        // arrives within a few seconds of it (the screen is read about twice
+        // a second, and a scan takes one to four).
+        for (index, reading) in seen.enumerated() where reading.cue.contains("Hold still to scan") {
+            let later = seen[index...].first { $0.pages > reading.pages }
+            if let later {
+                XCTAssertLessThan(later.seconds - reading.seconds, 9,
+                                  "\"Hold still to scan\" at \(reading.seconds) s, the next page only at \(later.seconds) s")
+            } else {
+                XCTFail("\"Hold still to scan\" at \(reading.seconds) s and no scan after it")
+            }
+            XCTAssertFalse(reading.moment == "no page" || reading.moment == "page 1 scanned",
+                           "\"Hold still to scan\" during \"\(reading.moment)\"")
+        }
+        // The scans started by themselves, one per page, the second only
+        // after the page was turned.
+        let firstPage = seen.first { $0.pages >= 1 }
+        let secondPage = seen.first { $0.pages >= 2 }
+        let turned = seen.first { $0.moment == "page 2" }
+        XCTAssertNotNil(firstPage, "Page 1 never landed in the strip")
+        XCTAssertNotNil(secondPage, "Page 2 never landed in the strip")
+        if let firstPage {
+            XCTAssertTrue(["page 1", "page 1 scanned"].contains(firstPage.moment),
+                          "Page 1 landed during \"\(firstPage.moment)\"")
+        }
+        if let secondPage {
+            XCTAssertTrue(["page 2", "page 2 scanned"].contains(secondPage.moment),
+                          "Page 2 landed during \"\(secondPage.moment)\"")
+            if let turned { XCTAssertLessThanOrEqual(turned.seconds, secondPage.seconds) }
+        }
+        XCTAssertFalse(seen.contains { $0.moment == "page 1 scanned" && $0.pages >= 2 },
+                       "A second scan started before the page was turned")
+        XCTAssertEqual(seen.last?.pages, 2, "Not two pages at the end")
+        note("A scan was seen running (End scan): \(everEnded)")
+
+        // Both pages flattened: neither is "being made" any more. The
+        // simulated session flattens with a lighter preset, seconds a page
+        // even in a debug build.
+        let strip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page '"))
+        let flattenEnd = Date().addingTimeInterval((seen.last?.pages ?? 0) == 2 ? 300 : 0)
+        var making = true
+        var labels: [String] = []
+        var lastFlatten = ""
+        while Date() < flattenEnd {
+            labels = strip.allElementsBoundByIndex.filter(\.exists).map(\.label)
+            let said = cameraValue(camera)
+            if said != lastFlatten {
+                lastFlatten = said
+                note(String(format: "%6.1f s  %@  |  %@", seconds(), labels.joined(separator: " / "), said))
+            }
+            making = labels.count < 2 || labels.contains { $0.contains("being made") }
+            if !making {
+                note(String(format: "%6.1f s  flattened: %@", seconds(), labels.joined(separator: " / ")))
+                break
+            }
+            pause(2)
+        }
+        XCTAssertFalse(making, "Pages not made in 300 s")
+        // Made well: the simulated page is clean, so neither is marked for a
+        // new scan (that would be a timeout or a refusal; the log says which).
+        for label in labels where label.contains("needs a new scan") {
+            XCTFail("\(label.prefix(40))")
+        }
+        shot("flattened")
+
+        // The document, from Documents, and its PDF.
+        let documents = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Documents'")).firstMatch
+        guard documents.waitForExistence(timeout: 10), documents.isHittable else {
+            XCTFail("No Documents button")
+            finish()
+            return
+        }
+        documents.tap()
+        pause(1.5)
+        shot("library")
+        // The session's document, the only one (the library starts empty).
+        // Not the camera screen's "Done, 2 pages", still there behind the
+        // sheet: the row is the one that can be pressed.
+        let rows = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS '2 pages' AND NOT (label BEGINSWITH 'Done')"))
+        var row: XCUIElement?
+        let rowEnd = Date().addingTimeInterval(10)
+        while row == nil, Date() < rowEnd {
+            row = rows.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
+            if row == nil { pause(0.5) }
+        }
+        guard let row else {
+            XCTFail("Document not in Documents")
+            finish()
+            return
+        }
+        note("Opening \"\(row.label)\"")
+        row.tap()
+        let documentBar = app.navigationBars["Document"]
+        XCTAssertTrue(documentBar.waitForExistence(timeout: 10), "Document did not open")
+        pause(1.5)
+        shot("document")
+        for number in [1, 2] {
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page \(number),'")).firstMatch.exists,
+                          "No page \(number)")
+        }
+        for _ in 1...3 {
+            if app.buttons["Save PDF…"].firstMatch.isHittable { break }
+            app.swipeUp()
+            pause(1)
+        }
+        let savePDF = app.buttons["Save PDF…"].firstMatch
+        if savePDF.exists, savePDF.isHittable {
+            savePDF.tap()
+            // The system's save picker: "Save", and "Cancel" or "Close" (or
+            // only a back arrow, on iOS 27).
+            let save = app.buttons.matching(NSPredicate(format: "label == 'Save'")).firstMatch
+            let closers = ["Cancel", "Close"].map { app.buttons.matching(NSPredicate(format: "label == %@", $0)).firstMatch }
+            let pickerEnd = Date().addingTimeInterval(60)
+            var open = false
+            while Date() < pickerEnd, !open {
+                open = save.exists || closers.contains { $0.exists && $0.isHittable }
+                if !open { pause(0.5) }
+            }
+            pause(1)
+            shot("save-pdf")
+            XCTAssertTrue(open, "Save PDF… did not open the save picker")
+            if let closer = closers.first(where: { $0.exists && $0.isHittable }) {
+                closer.tap()
+            } else if open {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+                    .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+            }
+            pause(1.5)
+        } else {
+            XCTFail("No Save PDF…")
+        }
+        finish()
+    }
+
+    // MARK: Helpers
+
+    private struct Recorded {
+        var seconds: Double
+        var moment: String
+        var cue: String
+        var pages: Int
+        var scanning: Bool
+    }
+
+    /// The app's record: a line per change, "seconds\tmoment\tcue\tpages\tscanning".
+    private static func parseRecord(_ text: String) -> [Recorded] {
+        text.split(separator: "\n").compactMap { line in
+            let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard f.count == 5, let seconds = Double(f[0]) else { return nil }
+            return Recorded(seconds: seconds, moment: f[1], cue: f[2], pages: Int(f[3]) ?? 0, scanning: f[4] == "yes")
+        }
+    }
+
+    /// "Done, 2 pages" → 2.
+    private static func pageCount(_ label: String) -> Int {
+        let digits = label.drop { !$0.isNumber }.prefix { $0.isNumber }
+        return Int(digits) ?? 0
+    }
+
+    private func seconds() -> Double { Date().timeIntervalSince(started) }
+
+    /// The simulated camera's value: what the page finder and the flattener
+    /// last said.
+    private func cameraValue(_ camera: XCUIElement) -> String {
+        camera.exists ? (camera.value as? String ?? "") : ""
+    }
+
+    private func note(_ line: String) {
+        log.append(line)
+        print("SimCapture UI: \(line)")
+    }
+
+    /// The log of what the screen said, as an attachment (CI prints it).
+    private func finish() {
+        let attachment = XCTAttachment(string: log.joined(separator: "\n"))
+        attachment.name = "sim-log"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        app.terminate()
+    }
+
+    private func shot(_ name: String) {
+        shotNumber += 1
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = String(format: "sim-%02d-%@", shotNumber, name)
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = attachment.name! + "-tree"
+        tree.lifetime = .keepAlways
+        add(tree)
+    }
+
+    private func pause(_ seconds: TimeInterval) {
+        Thread.sleep(forTimeInterval: seconds)
+    }
+}

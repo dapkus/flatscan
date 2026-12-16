@@ -1860,6 +1860,60 @@ scorers in `tools/sheets`.
   instead of dropping them silently (#95).
 - If the documents folder exists but cannot be listed, freeing up space treats
   every capture as possibly in use and deletes none (#98).
+## 2026-12-15: simulated captures
+
+- **Why.** The scan flow (point, cue, start by itself, the page in the
+  strip, turn the page, the next scan) could only be checked on the owner's
+  phone. The simulator tour showed a seeded document; the recorder had no
+  frames there.
+- **What.** The recorder now reads frames and photos as `SourceFrame` and
+  `SourceStill` (`FrameSource.swift`), from ARKit on a phone, or in a Debug
+  simulator build from a player (`SimCapturePlayer.swift`, launch argument
+  `-simCapture <script>`). Everything after the frame arrives is the same
+  code. On a phone the values read are the same ones as before, taken from
+  the same ARFrame fields.
+- **The scene** (FlattenKit `SimCapture.swift`): a page drawn in code on a
+  dark table, a depth map of the table plane with about a millimetre of
+  noise, the camera's pose with a small tremor, and scripted moments (away,
+  coming closer, held still, page turned in place, a hand, swung away and
+  back). Each script is played through `ScanIdle` on Linux
+  (`SimCaptureTests`); `two-pages` runs whole in CI's App screens job
+  (`SimCaptureUITests`).
+- **Vision in the simulator.** The first run outlined a tall band down the
+  left of the view in every frame, page or no page, while the preview drawn
+  from the same buffers was right: document segmentation's answer there
+  says nothing. In the simulator the page finder starts with plain
+  rectangles, its fallback on a phone.
+- **Flattening the simulated pages.** The next run scanned both pages by
+  themselves but marked both "needs a new scan". Flattening them on Linux
+  as the app does (`SimFlattenTests`) made a good Letter page in 1.5 s
+  optimised, and 70 to 100 s in a Debug build: in the simulator's Debug app
+  each page ran past the Flattener's 60 s limit. Given 600 s, both pages
+  came out good, but at 137 s and 263 s a page on a Mac's simulator and
+  over five minutes on CI's, most of it the fine net; meanwhile the UI
+  test's readings of the screen stalled. Simulated sessions now flatten
+  with a lighter preset (100 DPI, no fine net) and a 240 s limit, and start
+  from an empty library (an earlier run's "2 pages" document, and the
+  camera screen's "Done, 2 pages" behind the Documents sheet, had caught
+  the test's tap). Also, the player handed on one depth map for as long as the camera
+  held still, so the flattener took the readings for one and stacked
+  nothing ("the phone or the page moved"); it now draws the depth, with
+  fresh noise, every frame. The UI test logs what the flattener said.
+- **CI's slow runner.** There the test once failed ("Scanned. Turn the
+  page" never said, page 2 seen during "page 1"), yet the scan names show
+  both pages scanned 11 s apart and both flattened good: the test's
+  readings of the screen stalled from 9 s to 45 s and missed the moments in
+  between. The app now keeps its own record of the screen in a simulated
+  session (moment, instruction, pages, scan running, each change with its
+  time) and the test checks that, with the same limits.
+- **Limits.** Synthetic depth is far cleaner than LiDAR, the picture has no
+  blur, glare or shadow, the page is flat, and photos are 1920 × 1440. It
+  tests the flow and the rules, not flattening quality.
+- **Not done.** Replaying a recorded `scan.trace` through the player: the
+  trace holds the rules' readings, not pictures, and `ScanReplayTests`
+  already replays those through the rules.
+- No version bump: nothing on a phone changes.
+
 ## 2026-12-16: a curled book that waited 24 and 41 seconds to start by itself
 
 - **What happened.** Two scans of a curled paperback spread lying on another

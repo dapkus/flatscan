@@ -47,7 +47,15 @@ final class PageFinder {
     /// for telling a new page from the one just scanned.
     private var thumb: [UInt8] = []
     /// Document segmentation failed outright once; use plain rectangles.
+    /// The simulator starts with rectangles: there document segmentation
+    /// gives the same tall band down one side of the view whatever the
+    /// picture holds (seen with simulated captures), so its answers say
+    /// nothing. Plain rectangles are the phone's own fallback.
+    #if targetEnvironment(simulator)
+    private var useRectangles = true
+    #else
     private var useRectangles = false
+    #endif
 
     func setEnabled(_ value: Bool) {
         lock.lock()
@@ -91,6 +99,9 @@ final class PageFinder {
             if case .quad(let corners) = found, PageQuad.isUsable(corners) {
                 thumb = Self.thumb(pixelBuffer, corners: corners)
             }
+            #if DEBUG && targetEnvironment(simulator)
+            SimCaptureFeed.noteFinder(rectangles: rectangles, found: Self.describe(found))
+            #endif
             self.lock.lock()
             defer { self.lock.unlock() }
             self.busy = false
@@ -145,6 +156,18 @@ final class PageFinder {
         /// Corners in the picture, 0…1 from its top-left, in order round the sheet.
         case quad([CGPoint])
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    /// For the simulated session's log: what Vision answered.
+    private static func describe(_ found: Found) -> String {
+        switch found {
+        case .failed: return "failed"
+        case .none: return "none"
+        case .quad(let corners):
+            return corners.map { String(format: "%.2f,%.2f", $0.x, $0.y) }.joined(separator: " ")
+        }
+    }
+    #endif
 
     private static func detect(_ pixelBuffer: CVPixelBuffer, rectangles: Bool) -> Found {
         // The picture as the sensor delivers it; the caller's transform turns

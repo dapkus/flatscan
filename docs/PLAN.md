@@ -310,6 +310,38 @@ What the day's measurements said:
 
 ## On resume, in order
 
+**The order is fixed (the owner, 16 December): wrap up what is in flight,
+then the cleanup, then new work.** No new optimising of flattening or
+reading starts until the cleanup is merged. The risk named: getting lost in
+tuning and never coming back to the structure.
+
+*Wrap-up* (in flight on 16 December): PR 108 merged (three export and
+storage faults, version 0.9); PR 91 merged (stock-take, a switch for each
+rule of the page search, `tools/ablate.py`; the same bytes on 84 dev scans).
+Left: PR 83 (a simulated two-page scan test fails), PR 90 (start wait),
+PR 92 (fold length, being scored), and scoring the 28 new book scans as one
+batch. PR 86 and PR 89 are not finished as they stand; they feed the layout
+stage.
+
+*Cleanup* (reviewer's issue 96, and the stock-take):
+
+- **Named stages with plain records between them**: find the page (outline
+  and confidence), fit the surface (net and folds), unroll and trim, clean,
+  lay out (pages and blocks), read. `flattenCapture` becomes a short list of
+  calls; each stage can be tested, timed and replaced alone. The same bytes
+  on the dev set at every step.
+- **Parameters sorted into four bins**: physics (fixed), sensor facts
+  (measured once, one place, used by all), weights of a score (few, fitted
+  by script), the person's choices (the app's settings). A number that fits
+  no bin is removed or justified in a line.
+- **One owner for each shared judgement** ("is this paper", "how sure is
+  depth here", fold height) where several now each keep a limit.
+- The count of bare limits per stage is recorded before and after.
+
+*Then new work*, as numbered below, with item 3 (the layout stage) built as
+the first stage with a clean boundary, and item 4 shrinking the page
+search's rules.
+
 1. **Merge what is nearly done.** PR 83 after its checks; PR 91 after a byte
    check (it changes nothing by default); PR 90 after an end-to-end test on
    the Mac and one phone scan of a book.
@@ -452,6 +484,12 @@ beyond that only the owner's phone checks it. The plan:
   three seconds before the tap. Once new captures carry it, replay them
   exactly (decode the trace, feed `ScanTrace.reading` rows) instead of from
   hand-made traces.
+- [x] Simulated captures: in a Debug simulator build, `-simCapture <script>`
+  plays a made-up session (camera, depth, pose, photos) through the
+  recorder's own code, and CI's App screens job runs a two-page session end
+  to end: cues, starts by itself, the page turned, flattening, Documents,
+  Save PDF ([DEVELOPING.md](DEVELOPING.md#simulated-captures)). Done
+  2026-12-15. It cannot judge flattening quality or the phone's sensors.
 - [x] Check the screens in the simulator at normal and large text sizes.
   Done 2026-12-15: CI's App screens job saves a screenshot of each screen at
   both sizes and checks the key buttons stay one line

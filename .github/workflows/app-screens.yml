@@ -23,7 +23,7 @@ permissions:
 jobs:
   app-screens:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 75
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
@@ -115,6 +115,13 @@ jobs:
           ls "$RUNNER_TEMP/screens"
           # The controls and text on each screen, with their frames, for
           # reading the run without the pictures.
+          # The simulated session's log: what the screen said, moment by moment.
+          for f in "$RUNNER_TEMP"/screens/sim-log*; do
+            [ -f "$f" ] || continue
+            echo "::group::$(basename "$f")"
+            cat "$f"
+            echo "::endgroup::"
+          done
           for f in "$RUNNER_TEMP"/screens/*-tree*; do
             [ -f "$f" ] || continue
             echo "::group::$(basename "$f")"
