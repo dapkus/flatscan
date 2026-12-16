@@ -65,8 +65,14 @@ enum DocumentStore {
 
     private static func readAll() -> (documents: [ScanDocument], unreadable: [String]) {
         let fm = FileManager.default
+        // No documents folder yet means nothing is saved. A folder that is
+        // there but cannot be listed means unknown: count it as one
+        // unreadable document so no capture is taken for unused.
+        guard fm.fileExists(atPath: root.path) else { return ([], []) }
         guard let entries = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil,
-                                                        options: [.skipsHiddenFiles]) else { return ([], []) }
+                                                        options: [.skipsHiddenFiles]) else {
+            return ([], [root.lastPathComponent])
+        }
         var documents: [ScanDocument] = []
         var unreadable: [String] = []
         for url in entries {
