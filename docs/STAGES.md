@@ -319,6 +319,21 @@ Recorded by `tools/count_limits.py` in pull request 1 and again after 12 and 17.
 | Options a caller can set | about 380 | about 15 choices, plus `without` |
 | Rule switches `ablate.py` can reach | 27 (page search only) | every switch in every stage |
 
+**Before** (`tools/count_limits.py` on main at 9874364; its rules are in the script's
+header). The script counts every numeric literal in code except 0, 1, 2 and 0.5, so its
+limit counts are wider than the "narrow count" of the table above and are not to be
+compared with it; compare them only with the script's own later runs.
+
+| Count | Before |
+|---|---|
+| Lines in `flattenCapture` | 952 (FC:409-1360) |
+| Writes to options inside it | 5 (FC:797, 836, 904, 1045, 1070; the table's 4 missed `parallax.enabled` at 797) |
+| Writes to the restart's copy (`again`) | 1 |
+| Bare limits in the driver | 157 |
+| Bare limits: PageEdges / SheetMesh / Trim | 641 / 419 / 289 |
+| Bare limits: clean (Shading, SeamLight, EdgeStraighten, LinePolish) | 326 |
+| Options a caller can set (`public var` in any `...Options` struct) | 419 |
+
 A test for each boundary that could not be written before:
 
 - **PageOutline → stack and fit.** Give a synthetic capture's true corners as the

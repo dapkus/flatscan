@@ -1978,3 +1978,18 @@ scorers in `tools/sheets`.
   154156, cannot be replayed; whether they were the same limit, Vision losing
   the curled page (outline unmet 5.8 and 18.9 s), or the hand, waits on the
   next capture. Not tried on a phone.
+
+## 2026-12-16: cleanup 1 to 4, no change to any picture
+
+- **Why.** `docs/STAGES.md` section 4 lays out twelve behaviour-preserving
+  moves before the stages can be lifted out of `flattenCapture`. The first four
+  are the ones that remove what blocked the rest: a check, options that stop
+  changing, six loose log locals, and a function that called itself.
+- **Done.** `tools/same_bytes.py` (hash list and compare) and
+  `tools/count_limits.py` (the counts of section 5) with the dev-set list from
+  main kept in `tools/baselines/`; the options no longer written inside
+  `flattenCapture` (there were five writes, not four); `RunLog`; the restart
+  as the driver's second call of a private `flattenOnce`.
+- **Check.** Dev set, 98 scans, Linux, release: every `flattened.jpg` the same
+  bytes as main; `flatten.json` the same with the timing fields left out (only
+  `sheetMesh/*Seconds` and `sheetMesh/seconds` differ); 405 tests, none failing, as on main.
