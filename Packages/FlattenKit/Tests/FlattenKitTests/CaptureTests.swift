@@ -348,4 +348,57 @@ final class CaptureFormatTests: XCTestCase {
     func testMissingCaptureFolderIsAnErrorNotACrash() {
         XCTAssertThrowsError(try Capture(folder: URL(fileURLWithPath: "/nonexistent/capture")))
     }
+
+    // MARK: motion.bin
+
+    private func motionRecord(count: Int) -> CaptureMotion {
+        CaptureMotion(file: "motion.bin", requestedHz: 100, sampleCount: count,
+                      fields: CaptureMotion.rowFields, encoding: CaptureMotion.rowEncoding,
+                      clock: "bootSeconds (ARFrame.timestamp)")
+    }
+
+    func testMotionFileIsLittleEndianFloat64RowsNoHeader() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("motion-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // Two rows, bytes written by hand (not by the reader's own inverse).
+        var data = Data()
+        for row in 0..<2 {
+            for col in 0..<14 {
+                var bits = (Double(row) * 100 + Double(col) + 0.5).bitPattern.littleEndian
+                withUnsafeBytes(of: &bits) { data.append(contentsOf: $0) }
+            }
+        }
+        XCTAssertEqual(data.count, 2 * 14 * 8)
+        // 1.5 as a little-endian Float64 starts with six zero bytes, then F8 3F.
+        XCTAssertEqual([UInt8](data[8..<16]), [0, 0, 0, 0, 0, 0, 0xF8, 0x3F])
+        try data.write(to: dir.appendingPathComponent("motion.bin"))
+        let samples = try readMotionFile(dir.appendingPathComponent("motion.bin"), record: motionRecord(count: 2))
+        XCTAssertEqual(samples.count, 2)
+        XCTAssertEqual(samples[0].t, 0.5)
+        XCTAssertEqual(samples[0].rotationRate, [1.5, 2.5, 3.5])
+        XCTAssertEqual(samples[0].userAcceleration, [4.5, 5.5, 6.5])
+        XCTAssertEqual(samples[0].gravity, [7.5, 8.5, 9.5])
+        XCTAssertEqual(samples[1].attitude, [110.5, 111.5, 112.5, 113.5])
+
+        // A manifest that names it hands the same samples back through Capture.
+        var manifest = try CaptureManifest.decode(from: Data(CaptureFormatTests.fixture.utf8))
+        manifest.motion = motionRecord(count: 2)
+        try manifest.encoded().write(to: dir.appendingPathComponent("capture.json"))
+        let capture = try Capture(folder: dir)
+        XCTAssertEqual(capture.manifest.motion, motionRecord(count: 2))
+        XCTAssertEqual(try capture.motionSamples()?.count, 2)
+
+        // A file that stops mid-row is an error, not a short read.
+        try data.dropLast(8).write(to: dir.appendingPathComponent("motion.bin"))
+        XCTAssertThrowsError(try capture.motionSamples())
+    }
+
+    func testCaptureWithoutMotionDecodesAndHasNoSamples() throws {
+        let manifest = try CaptureManifest.decode(from: Data(CaptureFormatTests.fixture.utf8))
+        XCTAssertNil(manifest.motion)
+        let text = String(decoding: try manifest.encoded(), as: UTF8.self)
+        XCTAssertFalse(text.contains("motion"))
+    }
 }

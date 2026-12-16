@@ -74,6 +74,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     private var burst: Burst?
     private var nextBurstID = 0
     private var motionTracker = MotionTracker()
+    /// The phone's raw motion readings for the running scan, written beside the
+    /// capture. Started and stopped on `queue`; it guards its own numbers.
+    private let motionLog = MotionLog()
     private var idleFrameCount = 0
     private var lastScanPublish: TimeInterval = 0
     private var lastScanSnapshot: ScanSnapshot?
@@ -303,6 +306,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             }
             self.burst = burst
             self.sheetWatch.reset()
+            // Stopped in finish(), which every end of a scan reaches (done, session
+            // stopped, timed out).
+            self.motionLog.start()
 
             // If frames stop arriving, do not leave the UI waiting forever.
             let sweepRoom = burst.sweepAsked ? SweepRun.maxSeconds + 2 : 0
@@ -329,6 +335,8 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         burst.finished = true
         burst.recording = false
         if self.burst === burst { self.burst = nil }
+        // Always stopped here, so the motion manager never outlives its scan.
+        burst.writer.setMotion(motionLog.stop())
         // What has been measured by now; a frame still being measured is left out.
         if let sheet = sheetWatch.record() {
             burst.writer.setSheetCondition(sheet)

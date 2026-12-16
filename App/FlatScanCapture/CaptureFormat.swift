@@ -38,6 +38,28 @@ enum CaptureFormat {
     }
     static let manifestFileName = "capture.json"
 
+    /// The phone's raw motion readings, one file per capture (see MotionLog.swift).
+    static let motionFileName = "motion.bin"
+    /// The numbers of one motion row, in order. Each is a Float64, little-endian,
+    /// rows tightly packed, no header. `t` is seconds since boot (CMLogItem.timestamp,
+    /// the same clock as ARFrame.timestamp, which depth and still `timestamp` carry
+    /// unchanged); r = rotationRate (rad/s), a = userAcceleration (g), g = gravity (g),
+    /// q = attitude quaternion.
+    static let motionFields = ["t", "rx", "ry", "rz", "ax", "ay", "az",
+                               "gx", "gy", "gz", "qw", "qx", "qy", "qz"]
+    static let motionClock = "bootSeconds (ARFrame.timestamp)"
+    static let motionEncoding = "float64le_rows"
+
+    /// Little-endian Float64 bytes of `values` (rows of `motionFields.count`).
+    static func motionData(_ values: [Double]) -> Data {
+        var data = Data(capacity: values.count * 8)
+        for value in values {
+            var bits = value.bitPattern.littleEndian
+            withUnsafeBytes(of: &bits) { data.append(contentsOf: $0) }
+        }
+        return data
+    }
+
     /// LiDAR is unreliable when the page is nearer than this.
     static let minimumReliableDepthMeters = 0.25
     /// A capture from farther than this gets a warning.
@@ -458,6 +480,19 @@ struct LightRecord: Codable {
     }
 }
 
+/// Extra, non-core block: the raw motion file beside the capture. Recorded
+/// only; nothing reads it yet. Absent when the phone gave no motion.
+struct MotionRecord: Codable {
+    var file: String
+    /// Samples a second asked for (the phone's real rate is in the timestamps).
+    var requestedHz: Double
+    var sampleCount: Int
+    /// Names of the numbers of one row, in order.
+    var fields: [String]
+    var encoding: String
+    var clock: String
+}
+
 /// Extra, non-core block recording how the capture was taken.
 struct CaptureSettingsRecord: Codable {
     var burstSeconds: Double?
@@ -547,6 +582,10 @@ struct CaptureManifest: Codable {
     /// The document this scan was a page of, if any. Ids only; the flattener
     /// does not read it.
     var document: CaptureDocumentRef? = nil
+
+    /// ARKit captures on a phone: the raw motion file (see MotionRecord). Recorded
+    /// only; the flattener does not read it.
+    var motion: MotionRecord? = nil
 }
 
 /// Which document a capture belonged to when it was scanned, and where.
@@ -757,6 +796,26 @@ final class CaptureWriter {
         queue.async {
             guard !self.finished else { return }
             self.manifest.light = record
+        }
+    }
+
+    /// Stores the motion readings (`MotionLog.stop()`'s numbers) as motion.bin and
+    /// names the file in capture.json. Nothing is written for no samples, or when
+    /// the file cannot be written. Call before `finish`.
+    func setMotion(_ values: [Double]) {
+        queue.async {
+            guard !self.finished else { return }
+            let width = CaptureFormat.motionFields.count
+            let count = values.count / width
+            guard count > 0 else { return }
+            let data = CaptureFormat.motionData(Array(values.prefix(count * width)))
+            guard self.write(data, to: CaptureFormat.motionFileName) else { return }
+            self.manifest.motion = MotionRecord(file: CaptureFormat.motionFileName,
+                                                requestedHz: MotionLog.requestedHz,
+                                                sampleCount: count,
+                                                fields: CaptureFormat.motionFields,
+                                                encoding: CaptureFormat.motionEncoding,
+                                                clock: CaptureFormat.motionClock)
         }
     }
 
