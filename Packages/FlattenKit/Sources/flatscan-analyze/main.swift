@@ -31,7 +31,7 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         everything near the page's depth, as before edge finding
       --without A,B     with --lean: switch off rules of the page search by name, to measure what each
                         does (tools/ablate.py; the names are PageEdgeOptions.rules)
-      --one-grow-rule   with --lean: one rule in place of the six that take a larger outline around the
+      --one-grow-rule   with --lean: one rule in place of the seven that take a larger outline around the
                         first choice (a measurement, see docs/STOCKTAKE.md)
       --no-shading      with --lean: leave the light on the flattened picture as the photo has it
       --no-smooth       with --lean: flat panels only; do not try a smooth curve for the profile
@@ -540,6 +540,23 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "polish": fo.mesh.polishAfter = v != 0
                 case "creasestrings": fo.mesh.creaseStrings = v != 0
                 default: fail("--mesh-opt: no option '\(kv[0])'")
+                }
+            }
+        }
+        // For experiments: --page-opt carry=0,directions=0,smallside=70,overhangrim=0,inner=0,middle=0,patch=0
+        if let list = flags["--page-opt"] {
+            for item in list.split(separator: ",") {
+                let kv = item.split(separator: "=")
+                guard kv.count == 2, let v = Double(kv[1]) else { fail("--page-opt: cannot read '\(item)'") }
+                switch String(kv[0]) {
+                case "carry": fo.edges.carriesOnPastABand = v != 0
+                case "directions": fo.edges.triesOtherDirections = v != 0
+                case "smallside": fo.edges.smallSide = v / 1000
+                case "inner": fo.edges.sheetOnALargerThing = v != 0
+                case "middle": fo.edges.boundDownTheMiddle = v != 0
+                case "patch": fo.edges.stepsInOnePatch = v != 0
+                case "overhangrim": fo.trim.overhangEndsAtADarkerStep = v != 0
+                default: fail("--page-opt: no option '\(kv[0])'")
                 }
             }
         }
