@@ -1605,8 +1605,14 @@ pad of paper, and on a dark and a light table; flat sheet A at 22, 28, 35 and
   themselves but marked both "needs a new scan". Flattening them on Linux
   as the app does (`SimFlattenTests`) made a good Letter page in 1.5 s
   optimised, and 70 to 100 s in a Debug build: in the simulator's Debug app
-  each page ran past the Flattener's 60 s limit. Simulated sessions now get
-  600 s. Also, the player handed on one depth map for as long as the camera
+  each page ran past the Flattener's 60 s limit. Given 600 s, both pages
+  came out good, but at 137 s and 263 s a page on a Mac's simulator and
+  over five minutes on CI's, most of it the fine net; meanwhile the UI
+  test's readings of the screen stalled. Simulated sessions now flatten
+  with a lighter preset (100 DPI, no fine net) and a 240 s limit, and start
+  from an empty library (an earlier run's "2 pages" document, and the
+  camera screen's "Done, 2 pages" behind the Documents sheet, had caught
+  the test's tap). Also, the player handed on one depth map for as long as the camera
   held still, so the flattener took the readings for one and stacked
   nothing ("the phone or the page moved"); it now draws the depth, with
   fresh noise, every frame. The UI test logs what the flattener said.

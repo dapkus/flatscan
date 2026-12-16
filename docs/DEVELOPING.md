@@ -141,9 +141,14 @@ would (`SimCapture.recorded`) and flattens it as the app does: both drawn
 pages must come out Letter size, stacked from every reading, and marked fine.
 
 Flattening is slow here: the simulator runs the unoptimised Debug build of
-FlattenKit, which took 70 to 100 s a page at the app's 300 DPI on Linux
-(about 1.5 s optimised). In a simulated session the Flattener's limit is
-600 s, not the phone's 60 s; the UI test waits up to 700 s for both pages.
+FlattenKit, which took 70 to 100 s a page with the app's preset on Linux
+(about 1.5 s optimised), most of it the fine net, and several minutes a
+page on CI's simulator. A simulated session therefore flattens with a
+lighter preset (100 DPI, no fine net; `Flattener.swift`) and a 240 s limit
+in place of the phone's 60 s; the UI test waits up to 300 s for both pages.
+The session checks the flow, not the flattening; `SimFlattenTests` checks
+both presets on Linux. Each `-simCapture` launch deletes the simulator's
+documents and captures first, so the session starts from an empty library.
 
 What it cannot show. The depth is a clean plane with a millimetre of noise,
 far cleaner than LiDAR; the picture is drawn without blur, glare, shadow or

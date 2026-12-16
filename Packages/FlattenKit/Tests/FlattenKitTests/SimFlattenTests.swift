@@ -12,13 +12,17 @@ final class SimFlattenTests: XCTestCase {
         for page in 0..<2 {
             try flattens(scene: scene, page: page)
         }
+        // The lighter preset a simulated session flattens with in the app
+        // (Flattener.swift): no fine net.
+        try flattens(scene: scene, page: 0, fineNet: false)
     }
 
-    private func flattens(scene: SimScene, page: Int) throws {
+    private func flattens(scene: SimScene, page: Int, fineNet: Bool = true) throws {
         let moment = SimMoment(segment: 2, name: "page \(page + 1)", view: SimScript.overPage, page: page, hand: false)
         let capture = SimCapture.recorded(scene: scene, moment: moment, frames: 12, start: 3)
         var options = FlattenOptions.app
         options.dpi = 100
+        options.sheetMesh = fineNet
         options.mesh.paper = (0.2159, 0.2794)
         // On disk, as the recorder writes it (depth in 0.05 mm steps) and as
         // the app's Flattener and flatscan-analyze read it.

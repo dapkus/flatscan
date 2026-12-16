@@ -131,10 +131,11 @@ final class SimCaptureUITests: XCTestCase {
         XCTAssertEqual(seen.last?.pages, 2, "Not two pages at the end")
         note("A scan was seen running (End scan): \(everEnded)")
 
-        // Both pages flattened: neither is "being made" any more. A debug
-        // build on a simulator takes a minute or two a page.
+        // Both pages flattened: neither is "being made" any more. The
+        // simulated session flattens with a lighter preset, seconds a page
+        // even in a debug build.
         let strip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page '"))
-        let flattenEnd = Date().addingTimeInterval((seen.last?.pages ?? 0) == 2 ? 700 : 0)
+        let flattenEnd = Date().addingTimeInterval((seen.last?.pages ?? 0) == 2 ? 300 : 0)
         var making = true
         var labels: [String] = []
         var lastFlatten = ""
@@ -152,7 +153,7 @@ final class SimCaptureUITests: XCTestCase {
             }
             pause(2)
         }
-        XCTAssertFalse(making, "Pages not made in 700 s")
+        XCTAssertFalse(making, "Pages not made in 300 s")
         // Made well: the simulated page is clean, so neither is marked for a
         // new scan (that would be a timeout or a refusal; the log says which).
         for label in labels where label.contains("needs a new scan") {
@@ -170,13 +171,23 @@ final class SimCaptureUITests: XCTestCase {
         documents.tap()
         pause(1.5)
         shot("library")
-        let row = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS '2 pages' AND NOT (label BEGINSWITH 'Sample letter')")).firstMatch
-        guard row.waitForExistence(timeout: 10) else {
-            XCTFail("The scanned document is not in Documents")
+        // The session's document, the only one (the library starts empty).
+        // Not the camera screen's "Done, 2 pages", still there behind the
+        // sheet: the row is the one that can be pressed.
+        let rows = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS '2 pages' AND NOT (label BEGINSWITH 'Done')"))
+        var row: XCUIElement?
+        let rowEnd = Date().addingTimeInterval(10)
+        while row == nil, Date() < rowEnd {
+            row = rows.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
+            if row == nil { pause(0.5) }
+        }
+        guard let row else {
+            XCTFail("Document not in Documents")
             finish()
             return
         }
+        note("Opening \"\(row.label)\"")
         row.tap()
         let documentBar = app.navigationBars["Document"]
         XCTAssertTrue(documentBar.waitForExistence(timeout: 10), "Document did not open")

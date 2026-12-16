@@ -38,9 +38,15 @@ final class SimCapturePlayer: StillSource {
 
     /// Before the model reads its settings: Scan mode with "Start by itself"
     /// on, no question about sharing scans, and no document open, so the
-    /// session's scans start one of their own.
+    /// session's scans start one of their own. The simulator's documents and
+    /// captures from earlier runs are deleted first, so each session starts
+    /// from an empty library (simulator only; a phone never gets here).
     static func prepareIfAsked() {
         guard isAsked else { return }
+        let fm = FileManager.default
+        try? fm.removeItem(at: DocumentStore.root)
+        try? fm.removeItem(at: CaptureLibrary.capturesRoot)
+        CaptureLibrary.ensureRoot()
         let defaults = UserDefaults.standard
         defaults.set(false, forKey: TestSheets.Key.shareScans)
         defaults.set(ScanMode.auto.rawValue, forKey: "scanMode")
