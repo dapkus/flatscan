@@ -363,6 +363,14 @@ paperback scanned hands off.
 
 ## Next, in order (as it stood before the pause)
 
+**Before more rules: [STOCKTAKE.md](STOCKTAKE.md)** (16 December). A count of
+the rules and what each one moves, why the design keeps needing new ones, and
+a staged path away from that: outlines chosen by one score over many proposed
+candidates, a judge of the result in place of a classifier of the page, and one
+model of depth's errors. Its measures (`tools/ablate.py`: scans moved per rule,
+scans that flip under noise) are to be kept with every change to page finding.
+Item 1 below is best done as its stage 1, not as more rules.
+
 1. **Page edges, what is left.** Five of the morning's seven failures and the
    three book failures are fixed (HISTORY, 15 December). Left:
    - paper on a 3D object (095100, a sign over a cone) and a round coaster
