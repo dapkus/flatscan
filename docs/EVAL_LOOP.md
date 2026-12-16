@@ -177,12 +177,16 @@ two files it needs, built for Mac Catalyst as `tools/app_reader`. That adds thre
 Two switches choose what the `v` columns score (Mac only; each makes a run of its own, so the default's
 cache is left alone, and `--against` an `ours` baseline compares them):
 
-- `--reader ours|apple|auto`. `ours` (default) is the app's reader as above. `apple` is Apple's document
+- `--reader ours|apple|auto|hybrid`. `ours` (default) is the app's reader as above. `apple` is Apple's document
   reader (`RecognizeDocumentsRequest`, macOS 26), its paragraphs, lists and tables turned into our blocks
   by FlattenKit's `DocumentReading`; it has no read-back, so `vcer0` is not given. `auto` reads with both
   and keeps one per reading by FlattenKit's `ReaderChoice` (Apple's only where the two read the same
   characters; untuned); the JSON keeps `vkept`, `vtrial` (agreement, each reader's seconds) and the words
-  only one read (`vapple_only`, `vours_only`, `vapple_only_figures`). Sheet D is read by ours always.
+  only one read (`vapple_only`, `vours_only`, `vapple_only_figures`). `hybrid` takes the structure from
+  Apple's reader and the characters from ours (FlattenKit's `HybridReading`, untuned); `vhybrid` counts, for
+  the first reading, Apple's lines kept (`appleLines`), Apple's lines given our text (`oursForApple`), our
+  lines added to Apple's parts (`oursAdded`), our lines in no part, kept as figure blocks (`oursUnassigned`),
+  our lines not used (`oursUnused`), figure blocks, and all our lines. Sheet D is read by ours always.
 - `--score-text lines|shown`. `lines` (default) scores the reader's lines in reading order, as before.
   `shown` scores the text the person sees in the Text tab and Copy text (`TextLayout`'s plain text:
   paragraphs joined, hyphens closed, table rows one to a line with tabs, list items with their marks),

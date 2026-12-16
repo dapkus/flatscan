@@ -476,8 +476,9 @@ Either way:
 - The reader is given pixels only, never the capture's tag or remarks.
 - A second reader is on trial: Apple's document reader (`RecognizeDocumentsRequest`,
   iOS 26), which gives its own paragraphs, lists and tables. Manual mode's "Text
-  reader" chooses: Ours (the default), Apple, or Auto (both; Apple's kept only where
-  the two read the same characters, by FlattenKit's `ReaderChoice`, untuned). Scan
+  reader" chooses: Ours (the default), Apple, Auto (both; Apple's kept only where
+  the two read the same characters, by FlattenKit's `ReaderChoice`, untuned), or
+  Hybrid (Apple's structure with our characters, FlattenKit's `HybridReading`). Scan
   mode always reads with ours. The page is still turned by our reader. Apple's
   reading keeps its own line order and its blocks (`reader`, `blocks` and each
   line's `block` in `ocr.json`); Apple and Auto record `readerTrial` (agreement,

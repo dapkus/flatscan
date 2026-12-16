@@ -179,7 +179,8 @@ struct TextReading: Codable {
     /// boxes here fit the pictures as they now are. Absent: never turned.
     var turnedBy: Int?
     /// "apple" when Apple's document reader made `lines` (in its own order)
-    /// and `blocks`. Absent: our own reader.
+    /// and `blocks`; "hybrid" when Apple's structure holds our characters
+    /// (`HybridReading`). Absent: our own reader.
     var reader: String?
     /// Apple's document reader's blocks, as `TextLayout` writes them.
     var blocks: [StoredBlock]?
@@ -187,8 +188,8 @@ struct TextReading: Codable {
     /// they agreed and which was kept.
     var readerTrial: ReaderTrial?
 
-    /// True when the lines and blocks are Apple's document reader's.
-    var isApple: Bool { reader == "apple" }
+    /// True when the lines and blocks are in Apple's document reader's order.
+    var isApple: Bool { reader == "apple" || reader == "hybrid" }
 
     /// The text in reading order, one line of print to a line: column by
     /// column, page by page, with a blank line between them. Pieces on one
@@ -438,7 +439,16 @@ enum TextReader {
                                              turns: main.totals.turnsClockwise)
         }
         var useApple = false
-        if let apple {
+        var hybrid: HybridReading.Result?
+        if let apple, choice == .hybrid {
+            let made = AppleDocumentReader.hybrid(apple, ours: main.lines)
+            hybrid = made
+            let c = made.counts
+            trial = ReaderTrial(choice: choice.rawValue, kept: "hybrid", agreement: nil, appleSeconds: apple.seconds,
+                                appleOnly: [], oursOnly: [], appleOnlyFigures: [],
+                                hybrid: [c.documentLines, c.oursForDocument, c.oursAdded, c.oursUnassigned,
+                                         c.oursUnused, c.figures])
+        } else if let apple {
             let verdict = ReaderChoice.pick(ours: main.lines.map { $0.text },
                                             document: apple.result.lines.map { $0.text })
             useApple = choice == .apple || verdict.useDocumentReader
@@ -477,7 +487,16 @@ enum TextReader {
                                   plainOnly: plainOnly, smallPrint: main.smallPrint,
                                   missingLines: main.missingLines)
         reading.readerTrial = trial
-        if useApple, let apple {
+        if let hybrid, let apple {
+            let lines = AppleDocumentReader.textLines(hybrid.reading)
+            reading.engine = "Apple Vision RecognizeDocumentsRequest's structure with VNRecognizeTextRequest's lines (developer trial, HybridReading)"
+            reading.lines = lines
+            reading.totals = makeTotals(lines, source: main.totals.source,
+                                        seconds: main.totals.seconds + apple.seconds,
+                                        turns: main.totals.turnsClockwise)
+            reading.reader = "hybrid"
+            reading.blocks = hybrid.reading.document.blocks.map(StoredBlock.init)
+        } else if useApple, let apple {
             let lines = AppleDocumentReader.textLines(apple.result)
             reading.engine = "Apple Vision RecognizeDocumentsRequest (developer trial), lines and blocks in its own order; the way up from our reader"
             reading.lines = lines

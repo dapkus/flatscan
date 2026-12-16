@@ -134,4 +134,8 @@ struct ReaderTrial: Codable {
     var oursOnly: [String]
     /// Of `appleOnly`, lone figures of one or two digits.
     var appleOnlyFigures: [String]
+    /// Hybrid only (`HybridReading.Counts`): Apple's lines kept, Apple's
+    /// lines given our text, ours added to Apple's parts, ours in no part,
+    /// ours not used, figure blocks.
+    var hybrid: [Int]? = nil
 }

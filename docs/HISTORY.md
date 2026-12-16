@@ -1852,6 +1852,23 @@ a phone.
   always ours. The eval: `--reader ours|apple|auto`, and `--score-text
   shown` to score the text the person sees instead of the raw line order.
   Version not changed: nothing the person sees changes.
+- **First scores and a third reader.** On the Mac, the text the person
+  sees (`--score-text shown`), misread / order error: chart spread 154222,
+  ours 9.95 / 50.78 %, Apple 13.16 / 29.34 %; text page 154432, ours
+  0.74 / 3.21 %, Apple 0.72 / 0.40 %; both about 2.4 s a page. Apple reads
+  pages one after the other, whole paragraphs, and keeps a chart apart, but
+  drops most chart labels, misreads some, and reads note numbers as junk
+  glued to the word. Ours reads the labels but weaves them into body lines
+  and makes a false table of prose. So `hybrid` (FlattenKit's
+  `HybridReading`): Apple's structure, our characters. Each of our lines is
+  matched by box to Apple's lines; our text is taken where the two read
+  alike (75 %), or alike at all (40 %) when Apple's line has characters our
+  page never shows or our reader was surer. Our lines Apple skipped go into
+  the paragraph, list item or table cell whose region holds them (an empty
+  cell gets one); our lines in no part, with Apple's own stray lines, are
+  grouped by nearness into figure blocks, never joined to the body. Every
+  line out is one a reader read. Counts per page go to the eval
+  (`vhybrid`). Untuned.
 - **Not known yet.** How the request orders columns and spreads; whether it
   repeats table and list lines in the page's text; whether its boxes come
   in the turned picture's frame (assumed, as for the line reader). The Mac

@@ -106,14 +106,18 @@ public enum DocumentReading {
         public var paragraphs: [[Line]]
         public var lists: [List]
         public var tables: [Table]
+        /// Groups of scattered lines in no paragraph, list or table (a
+        /// chart's labels), each a figure block of its own.
+        public var figures: [[Line]]
 
         public init(lines: [Line], title: [Line]? = nil, paragraphs: [[Line]] = [],
-                    lists: [List] = [], tables: [Table] = []) {
+                    lists: [List] = [], tables: [Table] = [], figures: [[Line]] = []) {
             self.lines = lines
             self.title = title
             self.paragraphs = paragraphs
             self.lists = lists
             self.tables = tables
+            self.figures = figures
         }
     }
 
@@ -173,6 +177,7 @@ public enum DocumentReading {
         case list(ListItem, first: Bool)
         case title
         case paragraph
+        case figure
         case line
     }
 
@@ -186,11 +191,11 @@ public enum DocumentReading {
         var cells: [[(columns: ClosedRange<Int>, entries: [Int])]] = []
     }
 
-    private static func words(_ text: String) -> String {
+    static func words(_ text: String) -> String {
         text.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" }).joined(separator: " ")
     }
 
-    private static func share(_ a: Box, _ b: Box) -> Double {
+    static func share(_ a: Box, _ b: Box) -> Double {
         let w = min(a.x + a.width, b.x + b.width) - max(a.x, b.x)
         let h = min(a.y + a.height, b.y + b.height) - max(a.y, b.y)
         guard w > 0, h > 0 else { return 0 }
@@ -202,7 +207,7 @@ public enum DocumentReading {
     /// the same words in the same place; or the same place and one is the
     /// other with a short mark before it (a list item's line read with its
     /// mark, and without).
-    private static func same(_ a: Line, _ b: Line) -> Bool {
+    static func same(_ a: Line, _ b: Line) -> Bool {
         if let x = a.id, let y = b.id, x == y { return true }
         let ta = words(a.text), tb = words(b.text)
         guard !ta.isEmpty, !tb.isEmpty else { return false }
@@ -303,6 +308,11 @@ public enum DocumentReading {
             for piece in pieces {
                 pool[piece].order = min(pool[piece].order ?? order, order)
             }
+        }
+        for figure in page.figures {
+            let unit = units.count
+            units.append(Unit(kind: .figure))
+            units[unit].entries = figure.compactMap { claim($0, for: unit) }
         }
         // Lines no part claimed stand alone.
         for index in pool.indices where pool[index].unit == nil {
@@ -407,6 +417,28 @@ public enum DocumentReading {
             case .paragraph:
                 unit.entries.forEach { place($0) }
                 blocks.append(TextLayout.Block(kind: .paragraph, text: joined(unit.entries), spaceAbove: true))
+            case .figure:
+                // Row by row, top to bottom, each row's labels left to right,
+                // three spaces apart, as `TextLayout` writes a figure.
+                var rows: [[Int]] = []
+                let sorted = unit.entries.sorted {
+                    let a = pool[$0].line.box, b = pool[$1].line.box
+                    return (a.map { $0.y + $0.height / 2 } ?? 0) < (b.map { $0.y + $0.height / 2 } ?? 0)
+                }
+                for entry in sorted {
+                    if let last = rows.last?.last, let a = pool[last].line.box, let b = pool[entry].line.box,
+                       abs((a.y + a.height / 2) - (b.y + b.height / 2)) < 0.5 * min(a.height, b.height) {
+                        rows[rows.count - 1].append(entry)
+                    } else {
+                        rows.append([entry])
+                    }
+                }
+                rows = rows.map { $0.sorted { (pool[$0].line.box?.x ?? 0) < (pool[$1].line.box?.x ?? 0) } }
+                rows.joined().forEach { place($0) }
+                blocks.append(TextLayout.Block(
+                    kind: .figure,
+                    text: rows.map { $0.map { words(pool[$0].line.text) }.joined(separator: "   ") }.joined(separator: "\n"),
+                    spaceAbove: true))
             case .line:
                 unit.entries.forEach { place($0) }
                 blocks.append(TextLayout.Block(kind: .line, text: joined(unit.entries), spaceAbove: !previousLone))

@@ -40,7 +40,8 @@ APP_READER_SOURCES = ["App/FlatScanCapture/TextReader.swift", "App/FlatScanCaptu
                       "Packages/FlattenKit/Sources/FlattenKit/ReadingOrder.swift",
                       "Packages/FlattenKit/Sources/FlattenKit/TextLayout.swift",
                       "Packages/FlattenKit/Sources/FlattenKit/DocumentReading.swift",
-                      "Packages/FlattenKit/Sources/FlattenKit/ReaderChoice.swift"]
+                      "Packages/FlattenKit/Sources/FlattenKit/ReaderChoice.swift",
+                      "Packages/FlattenKit/Sources/FlattenKit/HybridReading.swift"]
 SCORER = 8                       # bump when the scoring changes, so old cached scores are not reused
 SWIFT_IMAGE = "swift:6.0-noble"
 # The app flattens with FlattenOptions.app (FlattenCapture.swift): sheetMesh, 300 dpi, 10 million pixels.
@@ -495,7 +496,7 @@ def score_app_reading(row, picture, truth_path, reader, rundir, order_path=None,
         truth, paras = rs.load_truth(truth_path, order_path if order_path and os.path.exists(order_path) else None)
     image = Image.open(picture).convert("RGB")
     tmp = os.path.join(rundir, "reading.png")
-    turns, added, secs, kept, trials, kinds, prose = None, [], [], [], [], [], []
+    turns, added, secs, kept, trials, kinds, prose, hybrids = None, [], [], [], [], [], [], []
     reads = {"": [], "0": []}
     n = 5
     for i in range(n):
@@ -530,6 +531,8 @@ def score_app_reading(row, picture, truth_path, reader, rundir, order_path=None,
                 prose.append(bool(d.get("tableOfProse")))
                 if d.get("trial"):
                     trials.append(d["trial"])
+                if d.get("hybrid"):
+                    hybrids.append(d["hybrid"])
     os.remove(tmp)
     row["vturns"] = turns
     row["vadded"] = round(sum(added) / n, 1)
@@ -540,6 +543,8 @@ def score_app_reading(row, picture, truth_path, reader, rundir, order_path=None,
     row["vprose_table"] = sum(prose)                # readings whose layout has a table of running prose (a wrong table)
     if mode != "ours":
         row["vkept"] = kept                     # which reading each of the five was: ours or apple
+    if hybrids:                                 # hybrid: lines each reader gave, ours in no part, first reading
+        row["vhybrid"] = hybrids[0]
     if trials:                                  # auto: how far the two readers agreed, per reading
         row["vtrial"] = [{k: t.get(k) for k in ("kept", "agreement", "oursSeconds", "appleSeconds", "oursTableOfProse")} for t in trials]
         row["vapple_only_figures"] = trials[0]["appleOnlyFigures"]
@@ -837,9 +842,10 @@ def main():
     ap.add_argument("--selfcheck", action="store_true",
                     help="flatten and score three cases twice (fresh) and check the reading numbers and rotation are identical")
     ap.add_argument("--no-app-reader", action="store_true", help="on a Mac, skip the app's own reader")
-    ap.add_argument("--reader", default="ours", choices=("ours", "apple", "auto"),
+    ap.add_argument("--reader", default="ours", choices=("ours", "apple", "auto", "hybrid"),
                     help="on a Mac, which reader the v columns score: ours (default); apple, Apple's document "
-                         "reader (macOS 26); auto, both, one kept per page by ReaderChoice (untuned)")
+                         "reader (macOS 26); auto, both, one kept per page by ReaderChoice (untuned); hybrid, "
+                         "Apple's structure with our lines' characters (HybridReading, untuned)")
     ap.add_argument("--score-text", default="lines", choices=("lines", "shown"),
                     help="on a Mac, what the v columns score: lines, the reader's lines in reading order (default, "
                          "as before); shown, the text the person sees (Text tab, Copy text)")

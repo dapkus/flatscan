@@ -26,6 +26,8 @@ enum TextReaderChoice: String, CaseIterable, Identifiable {
     /// Both; Apple's kept only where the two read the same characters
     /// (`ReaderChoice`). Untuned.
     case auto
+    /// Apple's structure with our characters (`HybridReading`). Untuned.
+    case hybrid
 
     var id: String { rawValue }
 
@@ -34,6 +36,7 @@ enum TextReaderChoice: String, CaseIterable, Identifiable {
         case .ours: return "Ours"
         case .apple: return "Apple"
         case .auto: return "Auto"
+        case .hybrid: return "Hybrid"
         }
     }
 
@@ -57,6 +60,8 @@ enum TextReaderChoice: String, CaseIterable, Identifiable {
 enum AppleDocumentReader {
     struct Reading {
         var result: DocumentReading.Result
+        /// What the request gave, before it was laid out.
+        var pages: [DocumentReading.Page]
         var seconds: Double
         var turns: Int
     }
@@ -75,8 +80,19 @@ enum AppleDocumentReader {
         let started = ProcessInfo.processInfo.systemUptime
         guard let pages = recognise(image, turns: turns) else { return nil }
         let result = DocumentReading.layout(pages, isWord: TextReader.wordTest())
-        return Reading(result: result, seconds: ProcessInfo.processInfo.systemUptime - started,
+        return Reading(result: result, pages: pages, seconds: ProcessInfo.processInfo.systemUptime - started,
                        turns: PageTurnGeometry.quarter(turns))
+    }
+
+    /// Apple's structure with our reader's characters, from our lines (in
+    /// the same turned picture).
+    static func hybrid(_ reading: Reading, ours: [TextLine]) -> HybridReading.Result {
+        HybridReading.combine(document: reading.pages, ours: ours.map { line in
+            DocumentReading.Line(text: line.text,
+                                 box: DocumentReading.Box(x: line.box.x, y: line.box.y,
+                                                          width: line.box.width, height: line.box.height),
+                                 confidence: line.confidence)
+        }, isWord: TextReader.wordTest())
     }
 
     /// The reading as `TextLine`s in reading order, for `ocr.json` and the
