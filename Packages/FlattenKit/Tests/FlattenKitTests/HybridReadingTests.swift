@@ -75,6 +75,31 @@ final class HybridReadingTests: XCTestCase {
         XCTAssertEqual(result.counts.figures, 1)
     }
 
+    func testOurLinesInNoPartGoAfterTheNearestPartOrAtTheEnd() {
+        // Two paragraphs; ours has a line between them that theirs skipped and
+        // that no part holds, and one far below all the print. Neither goes
+        // to the head of the page.
+        let first = [line("The first paragraph starts", row: 0, width: 0.4, id: "a"),
+                     line("and ends here.", row: 1, width: 0.2, id: "b")]
+        let second = [line("The second paragraph starts", row: 5, width: 0.4, id: "c"),
+                      line("and ends there.", row: 6, width: 0.2, id: "d")]
+        let page = DocumentReading.Page(lines: first + second, paragraphs: [first, second])
+        let ours = (first + second).map { Line(text: $0.text, box: $0.box, confidence: 1) }
+            + [line("Q9", row: 2, x: 0.1, width: 0.05), line("loose end", row: 28, x: 0.1, width: 0.2)]
+        let result = HybridReading.combine(document: [page], ours: ours)
+        XCTAssertEqual(result.reading.document.plainText, """
+            The first paragraph starts and ends here.
+
+            Q9
+
+            The second paragraph starts and ends there.
+
+            loose end
+
+            """)
+        XCTAssertEqual(result.counts.oursUnassigned, 2)
+    }
+
     func testNoStructureGivesOurLines() {
         let ours = [line("one", row: 0), line("two", row: 1)]
         let result = HybridReading.combine(document: [], ours: ours)

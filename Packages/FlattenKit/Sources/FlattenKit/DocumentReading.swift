@@ -109,6 +109,8 @@ public enum DocumentReading {
         /// Groups of scattered lines in no paragraph, list or table (a
         /// chart's labels), each a figure block of its own.
         public var figures: [[Line]]
+        /// Where each figure goes; missing ones go by `FigurePlace.own`.
+        public var figurePlaces: [FigurePlace] = []
 
         public init(lines: [Line], title: [Line]? = nil, paragraphs: [[Line]] = [],
                     lists: [List] = [], tables: [Table] = [], figures: [[Line]] = []) {
@@ -119,6 +121,17 @@ public enum DocumentReading {
             self.tables = tables
             self.figures = figures
         }
+    }
+
+    /// Where a figure block goes in the page's order.
+    public enum FigurePlace: Equatable {
+        /// Where the reader's order reaches one of its lines; if none is in
+        /// that order, by height.
+        case own
+        /// Right after the part that holds this line.
+        case after(Line)
+        /// After everything else on the page.
+        case end
     }
 
     /// A line of the result, in reading order.
@@ -309,8 +322,10 @@ public enum DocumentReading {
                 pool[piece].order = min(pool[piece].order ?? order, order)
             }
         }
-        for figure in page.figures {
+        var figureUnits: [(unit: Int, place: FigurePlace)] = []
+        for (number, figure) in page.figures.enumerated() {
             let unit = units.count
+            figureUnits.append((unit, number < page.figurePlaces.count ? page.figurePlaces[number] : .own))
             units.append(Unit(kind: .figure))
             units[unit].entries = figure.compactMap { claim($0, for: unit) }
         }
@@ -340,6 +355,26 @@ public enum DocumentReading {
                 continue
             }
             placed.insert(u, at: at)
+        }
+        // Figures with a place of their own: after a part, or at the end.
+        for (unit, place) in figureUnits where place != .own && placed.contains(unit) {
+            placed.removeAll { $0 == unit }
+            switch place {
+            case .after(let line):
+                let owner = pool.firstIndex { ($0.unit ?? -1) >= 0 && same($0.line, line) }.flatMap { pool[$0].unit }
+                if let owner, let at = placed.firstIndex(of: owner) {
+                    // After the owner and any figures already put after it.
+                    var next = at + 1
+                    while next < placed.count, figureUnits.contains(where: { $0.unit == placed[next] && $0.place == place }) {
+                        next += 1
+                    }
+                    placed.insert(unit, at: next)
+                } else {
+                    placed.append(unit)
+                }
+            default:
+                placed.append(unit)
+            }
         }
 
         var previousLone = false

@@ -164,33 +164,83 @@ public enum HybridReading {
                 return table
             }
 
-            // Ours the document reader skipped, into the part that holds them.
-            // The last page takes what no page holds.
+            // Ours the document reader skipped, into the part that holds them;
+            // else, if on this page, loose. The last page takes what no page holds.
             let last = pageIndex == pages.count - 1
+            let hull = union(theirs.compactMap(\.box))
             var loose: [DocumentReading.Line] = []
             for o in ours.indices where !used[o] {
                 let line = ours[o]
                 if place(line, in: &made) {
                     used[o] = true
                     counts.oursAdded += 1
-                } else if last {
+                } else if last || holds(grown(hull, by: line.box?.height ?? 0), line) {
                     used[o] = true
                     loose.append(line)
                     counts.oursUnassigned += 1
                 }
             }
-            // Their own stray lines (in no part) join ours in figures.
+            // Their own stray lines (in no part) join ours in figures. A figure
+            // with a stray of theirs goes where they put it; one of ours only
+            // goes after the nearest part of the page, or at the page's end
+            // when it lies outside all the page's print. Never at the head.
             let parts = partLines(made)
             let strays = made.lines.filter { line in !parts.contains { DocumentReading.same($0, line) } && line.box != nil }
-            let groups = figures(loose + strays)
-            made.figures += groups
-            counts.figures += groups.count
+            let regions = partRegions(made)
+            for group in figures(loose + strays) {
+                made.figures.append(group)
+                counts.figures += 1
+                if group.contains(where: { line in strays.contains { DocumentReading.same($0, line) } }) {
+                    made.figurePlaces.append(.own)
+                    continue
+                }
+                let height = group.compactMap { $0.box?.height }.min() ?? 0
+                guard let box = union(group.compactMap(\.box)), let page = grown(hull, by: height),
+                      holds(page, DocumentReading.Line(text: "", box: box)),
+                      let nearest = regions.min(by: { gap($0.region, box) < gap($1.region, box) }) else {
+                    made.figurePlaces.append(.end)
+                    continue
+                }
+                made.figurePlaces.append(.after(nearest.anchor))
+            }
             out.append(made)
         }
         return Result(reading: DocumentReading.layout(out, isWord: isWord), counts: counts)
     }
 
     // MARK: Parts and regions
+
+    private static func grown(_ box: DocumentReading.Box?, by margin: Double) -> DocumentReading.Box? {
+        box.map { DocumentReading.Box(x: $0.x - margin, y: $0.y - margin,
+                                      width: $0.width + 2 * margin, height: $0.height + 2 * margin) }
+    }
+
+    /// The distance between two boxes, across and down (0 when they touch).
+    private static func gap(_ a: DocumentReading.Box, _ b: DocumentReading.Box) -> Double {
+        let across = max(0, max(a.x, b.x) - min(a.x + a.width, b.x + b.width))
+        let down = max(0, max(a.y, b.y) - min(a.y + a.height, b.y + b.height))
+        return (across * across + down * down).squareRoot()
+    }
+
+    /// Each part's region and its last line, to put a figure after it.
+    private static func partRegions(_ page: DocumentReading.Page) -> [(region: DocumentReading.Box, anchor: DocumentReading.Line)] {
+        var parts: [[DocumentReading.Line]] = []
+        if let title = page.title { parts.append(title) }
+        parts += page.paragraphs
+        for list in page.lists { parts += list.items.map(\.lines) }
+        for table in page.tables {
+            var lines: [DocumentReading.Line] = []
+            for row in table.rows {
+                for cell in row { lines += cell.lines }
+            }
+            parts.append(lines)
+        }
+        return parts.compactMap { lines in
+            let real = lines.filter { !DocumentReading.words($0.text).isEmpty }
+            guard let region = union(real.compactMap(\.box)), let last = real.last else { return nil }
+            return (region, last)
+        }
+    }
 
     private static func union(_ boxes: [DocumentReading.Box]) -> DocumentReading.Box? {
         guard let first = boxes.first else { return nil }
