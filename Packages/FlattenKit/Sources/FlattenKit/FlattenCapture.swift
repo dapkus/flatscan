@@ -511,86 +511,20 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     var edgeTime = outline.edgeSeconds
 
     // MARK: points
-    runLog.stage(stackIdx.count > 1 ? "stacking \(stackIdx.count) readings" : "reading one depth frame")
-    var frames: [[Vec3]] = []
-    var framePoses: [Mat4] = []
-    var timestamps: [Double] = []
-    var depthsMM: [Double] = []
-    var refSlot = 0
-    var sparse = 0
-    for fi in stackIdx {
-        let got = pagePoints(of: kept[fi], isReference: fi == ref, page: page, confidence: confidence(kept[fi].rec),
-                             poseFree: poseFree, options: opt, wantMask: false)
-        if let d = got.meanDepth { depthsMM.append(d * 1000) }
-        // A reading that hardly touches the page (a depth jump, or a pose far off) adds
-        // nothing to the stack.
-        if fi != ref && got.points.count < CaptureLimits.minFramePoints { sparse += 1; continue }
-        if fi == ref { refSlot = frames.count }
-        frames.append(got.points)
-        framePoses.append(got.pose)
-        timestamps.append(kept[fi].rec.timestamp)
-    }
-    if sparse > 0 {
-        runLog.warnings.append("\(sparse) of \(stackIdx.count) depth readings did not line up with the page and were left out.")
-    }
-    if poseFree && frames.count < 3 && frames.count > 1 {
-        frames = [frames[refSlot]]; framePoses = [framePoses[refSlot]]; timestamps = [timestamps[refSlot]]
-        refSlot = 0
-    }
-    let verdict = assessPageDepth(depthsMM)
-    if let v = verdict {
-        let cm = v.medianDistance * 100, inches = v.medianDistance / 0.0254
-        if v.distanceUnreliable && v.tooClose {
-            runLog.warnings.append(String(format: "The page was %.0f cm (%.0f in) from the phone. LiDAR depth is unreliable under %.0f cm, so the shape found may be wrong. 30–40 cm (12–16 in) works best.",
-                                   cm, inches, CaptureLimits.minReliableDistance * 100))
-        } else if v.distanceUnreliable {
-            runLog.warnings.append(String(format: "The page was %.0f cm (%.0f in) from the phone. Beyond %.0f cm LiDAR depth is too coarse for folds. 30–40 cm (12–16 in) works best.",
-                                   cm, inches, CaptureLimits.maxReliableDistance * 100))
-        }
-        if v.depthUnstable {
-            runLog.warnings.append(String(format: "The measured distance to the page jumped between readings (%.0f to %.0f mm): the depth is unreliable here, or something moved.",
-                                   v.minMM, v.maxMM))
-        }
-    }
-    runLog.timings.points = runLog.lap()
-
-    // MARK: align
-    let toward = page.frame.toLocal(page.pose0.t)
-    let grid = page.grid
-    let pivot = grid.center
+    let stack = stackDepth(kept: kept, stackIdx: stackIdx, ref: ref, page: page, confidence: confidence,
+                           poseFree: poseFree, borrowStillPose: borrowStillPose, options: opt, runLog: &runLog)
+    var frames = stack.framePoints
+    var framePoses = stack.framePoses
+    var timestamps = stack.timestamps
+    var refSlot = stack.refSlot
+    let verdict = stack.depthVerdict
+    let toward = stack.toward
+    let grid = stack.grid
+    let pivot = stack.pivot
     var n = frames.count
-    var corrections: [RigidCorrection]?
-    var stackFrames = frames
-    var misfitWarning: String?
-    if n >= 3 {
-        runLog.stage("aligning \(n) readings")
-        let alignOptions = poseFree ? poseFreeAlignOptions(opt.align) : opt.align
-        var fa = fineAlign(frames: frames, grid: grid, stack: opt.stack, options: alignOptions)
-        // A reading that still sits far from the others once lined up (a depth glitch, a
-        // pose that jumped) is left out, and the rest are lined up again without it.
-        let misfits = frameMisfits(frames: fa.frames, grid: grid, stack: opt.stack,
-                                   smoothingRadius: opt.align.smoothingRadius, blockCells: opt.motion.blockCells)
-        let out = misfitFrames(misfits, keep: refSlot, options: opt.motion)
-        let known = misfits.compactMap { $0 }
-        if !known.isEmpty {
-            runLog.edgeLog.append(String(format: "readings sit %.2f mm (median) to %.2f mm (worst) from the stack once lined up; %d left out",
-                                  median(known) * 1000, (known.max() ?? 0) * 1000, out.count))
-        }
-        if !out.isEmpty && n - out.count >= 3 {
-            let drop = Set(out)
-            let keepIdx = (0..<n).filter { !drop.contains($0) }
-            refSlot = keepIdx.firstIndex(of: refSlot) ?? 0
-            frames = keepIdx.map { frames[$0] }
-            framePoses = keepIdx.map { framePoses[$0] }
-            timestamps = keepIdx.map { timestamps[$0] }
-            n = frames.count
-            fa = fineAlign(frames: frames, grid: grid, stack: opt.stack, options: alignOptions)
-            misfitWarning = "\(out.count) of \(n + out.count) depth readings did not fit the others and were left out."
-        }
-        corrections = fa.corrections
-        stackFrames = fa.frames
-    }
-    runLog.timings.align = runLog.lap()
+    var corrections = stack.corrections
+    var stackFrames = stack.alignedPoints
+    let misfitWarning = stack.misfitWarning
 
     // MARK: fit
     runLog.stage("fitting the folds")
