@@ -613,6 +613,14 @@ The analysis tool lives in the FlattenKit package. See
 [Packages/FlattenKit/README.md](../Packages/FlattenKit/README.md) for how to
 run it.
 
+A book open at two pages is split into its pages after flattening (version
+0.9). The tool writes the two halves beside the whole picture, which stays
+byte for byte what it was, and reports the decision. In the app a split
+capture is two entries in the document, each with its own folder under the
+capture (`spread-page1`, `spread-page2`) holding its picture and text; the
+capture's own files are the whole spread. See
+[CAPTURE_FORMAT.md](CAPTURE_FORMAT.md).
+
 ## Measure flattening quality
 
 Compare designs by a number, not by eye. Two yardsticks:

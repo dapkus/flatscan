@@ -95,6 +95,9 @@ public struct FlattenOptions {
     /// page's edges were not found: the table is then in the picture.
     public var reportWrinkles = true
     public var wrinkles = WrinkleOptions()
+    /// Whether the page is a bound spread, and where its gutter is (Spread.swift).
+    /// A report only: the flattened picture is not changed.
+    public var spread = SpreadOptions()
     /// Fine relief from parallax between the capture's photos (ParallaxRelief.swift). It
     /// needs the other photos handed to `flattenCapture` as `extraStills`. Off by default.
     public var parallax = ParallaxOptions()
@@ -286,6 +289,9 @@ public struct FlattenSummary: Codable, Equatable {
     /// How the page was captured: the photo's sharpness, glare, and whether the whole
     /// page is in the photo (ScanQuality.swift). Nil in files written before it existed.
     public var capture: CaptureQualityReport? = nil
+    /// Whether the picture is a bound spread and where to cut it in two (Spread.swift).
+    /// Nil when not looked for, or in files written before it existed.
+    public var spread: SpreadReport? = nil
 
     /// The summary of the same pictures after `RGB8Image.rotatedClockwise()`: widths and
     /// heights change places.
@@ -297,6 +303,7 @@ public struct FlattenSummary: Codable, Equatable {
         s.plainWidthPixels = plainHeightPixels; s.plainHeightPixels = plainWidthPixels
         s.pageWidthMM = pageHeightMM; s.pageHeightMM = pageWidthMM
         if let f = scaledToPaper, f.count == 2 { s.scaledToPaper = [f[1], f[0]] }
+        s.spread = spread?.turnedClockwise()
         // The corner now at the top left was at the bottom left.
         if let c = pageCorners, c.count == 4 { s.pageCorners = [c[3], c[0], c[1], c[2]] }
         if let o = pageOutline, let c = pageCorners, c.count == 4, let start = o.firstIndex(of: c[3]) {
@@ -371,6 +378,9 @@ public struct FlattenResult {
     public var mesh: SheetMesh? = nil
     /// The corrections from parallax between photos, when they were used.
     public var relief: ReliefField? = nil
+    /// The two pages of a bound spread, first then second, cut from `flattened` at its
+    /// gutter (`summary.spread`). Empty when the picture is one page.
+    public var spreadPages: [RGB8Image] = []
 }
 
 /// Flattens one still of a capture folder. `still` is the decoded photo in sensor
@@ -1352,9 +1362,24 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                                          background: options.background, ink: polishInk, options: options.wrinkles)
         if summary.pageFound == false { summary.wrinkles?.likely = false }
     }
+    // A bound spread? Only a page whose edges were found: the halves must be pages.
+    var spreadPages: [RGB8Image] = []
+    if options.spread.enabled, summary.pageFound == true {
+        let mesh = sheet?.mesh
+        let camera = w2c.inverseRigid.transformPoint(.zero)
+        summary.spread = findSpread(picture: flattened, layout: layout,
+                                    surface: { s, t in mesh?.point(s: s, t: t) ?? model.surfacePoint(s: s, t: t) },
+                                    camera: camera, background: options.background, options: options.spread)
+        if let spread = summary.spread {
+            spreadPages = splitSpread(flattened, spread)
+            edgeLog.append("spread: " + (spread.split ? "split" : "one page") + String(format: " (%.2f) at %.1f mm; ", spread.confidence, spread.gutterMM)
+                           + spread.reasons.joined(separator: "; "))
+        }
+    }
     return FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,
                          summary: summary, model: model, plainModel: plainModel, worldToCamera: w2c,
-                         edgeDebug: edgeDebug, edgeLog: edgeLog, mesh: sheet?.mesh, relief: reliefField)
+                         edgeDebug: edgeDebug, edgeLog: edgeLog, mesh: sheet?.mesh, relief: reliefField,
+                         spreadPages: spreadPages)
 }
 
 /// True when a good part of the frame's border belongs to the region: the surface found

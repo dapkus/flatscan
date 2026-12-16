@@ -122,7 +122,14 @@ enum DocumentStore {
     /// the page the way its text read. Blocking; call it off the main thread.
     @discardableResult
     static func makeThumbnail(documentID: String, capture: String, turnsClockwise: Int) -> Bool {
-        let captureURL = captureFolder(capture)
+        makeThumbnail(documentID: documentID, key: capture, folder: captureFolder(capture), turnsClockwise: turnsClockwise)
+    }
+
+    /// The same for a page whose pictures are in `folder` (one page of a cut
+    /// spread has its own), kept under `key` (`DocumentPage.thumbKey`).
+    @discardableResult
+    static func makeThumbnail(documentID: String, key: String, folder: URL, turnsClockwise: Int) -> Bool {
+        let captureURL = folder
         var source: CGImageSource?
         var turns = turnsClockwise
         let flattened = captureURL.appendingPathComponent(FlattenFiles.flattened)
@@ -154,7 +161,7 @@ enum DocumentStore {
             turned.draw(in: CGRect(origin: .zero, size: turned.size))
         }
         guard let data = drawn.jpegData(compressionQuality: 0.7) else { return false }
-        let url = thumbnailURL(documentID: documentID, capture: capture)
+        let url = thumbnailURL(documentID: documentID, capture: key)
         try? FileManager.default.createDirectory(at: folder(for: documentID), withIntermediateDirectories: true)
         return (try? data.write(to: url, options: .atomic)) != nil
     }

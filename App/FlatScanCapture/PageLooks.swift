@@ -81,6 +81,13 @@ enum LookStore {
         return caches.appendingPathComponent("PageLooks", isDirectory: true)
     }
 
+    /// The name a page's looks are kept under: the capture's, and for one page
+    /// of a cut spread the capture's with that page's folder after it.
+    private static func cacheName(_ folder: URL) -> String {
+        let capture = SpreadFiles.captureFolder(ofPage: folder)
+        return capture == folder ? folder.lastPathComponent : capture.lastPathComponent + "-" + folder.lastPathComponent
+    }
+
     private static func prefix(capture: String, look: ScanLook) -> String {
         capture + "-" + look.rawValue + "-"
     }
@@ -93,7 +100,7 @@ enum LookStore {
               let size = attributes[.size] as? NSNumber,
               let date = attributes[.modificationDate] as? Date else { return nil }
         let stamp = "\(size.int64Value)-\(Int64(date.timeIntervalSince1970 * 1000))"
-        return root.appendingPathComponent(prefix(capture: captureFolder.lastPathComponent, look: look) + stamp + ".jpg")
+        return root.appendingPathComponent(prefix(capture: cacheName(captureFolder), look: look) + stamp + ".jpg")
     }
 
     /// The picture of the page in this look: the flattened picture itself for
@@ -113,7 +120,7 @@ enum LookStore {
             let fm = FileManager.default
             try? fm.createDirectory(at: root, withIntermediateDirectories: true)
             // Older versions of this look of this page are of no more use.
-            let start = prefix(capture: captureFolder.lastPathComponent, look: look)
+            let start = prefix(capture: cacheName(captureFolder), look: look)
             for name in (try? fm.contentsOfDirectory(atPath: root.path)) ?? [] where name.hasPrefix(start) {
                 try? fm.removeItem(at: root.appendingPathComponent(name))
             }

@@ -1053,8 +1053,8 @@ func paintOutside(_ image: inout RGB8Image, trim: PageTrim,
 }
 
 extension RGB8Image {
-    /// The part of the picture from (x, y), `width` by `height`.
-    func cropped(x: Int, y: Int, width cw: Int, height ch: Int) -> RGB8Image {
+    /// The part of the picture from (x, y), `width` by `height`, which must lie inside it.
+    public func cropped(x: Int, y: Int, width cw: Int, height ch: Int) -> RGB8Image {
         var out = RGB8Image(width: cw, height: ch)
         for row in 0..<ch {
             let src = ((y + row) * width + x) * 3

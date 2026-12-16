@@ -14,6 +14,7 @@ enum UIScreensSample {
     static let documentID = "ui-screens-sample"
     static let documentName = "Sample letter"
     static let captures = ["ui-screens-sample-1", "ui-screens-sample-2"]
+    static let spreadCapture = "ui-screens-sample-spread"
 
     /// Writes the sample document and makes it the open one, if the app was
     /// launched with -uiScreens. Replaces the sample of an earlier launch.
@@ -43,11 +44,28 @@ enum UIScreensSample {
             pages.append(DocumentPage(id: "sample-page-\(index + 1)", capture: capture,
                                       state: .done, verdict: "good", mark: "fine"))
         }
+        // An open book's spread, cut at its gutter into two pages: pages 3 and 4.
+        let spread = DocumentStore.captureFolder(spreadCapture)
+        try? fm.removeItem(at: spread)
+        try? fm.createDirectory(at: spread, withIntermediateDirectories: true)
+        try? spreadImage().jpegData(compressionQuality: 0.85)?.write(to: spread.appendingPathComponent(FlattenFiles.flattened))
+        try? Data(spreadSummaryJSON.utf8).write(to: spread.appendingPathComponent(FlattenFiles.summary))
+        for half in 0..<2 {
+            let folder = SpreadFiles.pageFolder(spread, page: half)
+            try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? jpeg?.write(to: folder.appendingPathComponent(FlattenFiles.flattened))
+            try? Data(summaryJSON.utf8).write(to: folder.appendingPathComponent(FlattenFiles.summary))
+            if let data = try? JSONEncoder().encode(reading(page: 3 + half)) {
+                try? data.write(to: folder.appendingPathComponent(TextFiles.ocr))
+            }
+            pages.append(DocumentPage(id: "sample-page-\(3 + half)", capture: spreadCapture,
+                                      state: .done, verdict: "good", mark: "fine", spreadPage: half))
+        }
         let document = ScanDocument(id: documentID, name: documentName, nameIsDefault: false,
                                     created: Date(), pages: pages)
         DocumentStore.save(document)
-        for capture in captures {
-            DocumentStore.makeThumbnail(documentID: documentID, capture: capture, turnsClockwise: 0)
+        for page in pages {
+            DocumentStore.makeThumbnail(documentID: documentID, key: page.thumbKey, folder: page.folder, turnsClockwise: 0)
         }
         // The open document, so the scan screen shows its strip and Done.
         defaults.set(documentID, forKey: "currentDocument")
@@ -77,6 +95,38 @@ enum UIScreensSample {
             }
         }
     }
+
+    /// Two such pages side by side: a book's spread, with a grey gutter.
+    static func spreadImage() -> UIImage {
+        let page = pageImage()
+        let size = CGSize(width: page.size.width * 2, height: page.size.height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            page.draw(at: .zero)
+            page.draw(at: CGPoint(x: page.size.width, y: 0))
+            UIColor(white: 0.8, alpha: 1).setFill()
+            context.fill(CGRect(x: page.size.width - 10, y: 0, width: 20, height: size.height))
+        }
+    }
+
+    /// The whole spread's numbers, with where it was cut.
+    private static let spreadSummaryJSON = summaryJSON
+        .replacingOccurrences(of: "\"widthPixels\": 1275", with: "\"widthPixels\": 2550")
+        .replacingOccurrences(of: "\"widthMM\": 215.9", with: "\"widthMM\": 431.8")
+        .replacingOccurrences(of: "\"pageFound\": true,", with: """
+          "pageFound": true,
+          "spread": {
+            "split": true, "confidence": 0.9, "axis": "x",
+            "gutterPixel": 1275, "gutterShare": 0.5, "gutterMM": 215.9, "extentMM": 431.8,
+            "firstEnd": 1265, "secondStart": 1285, "extent": 2550,
+            "firstMM": [214.2, 279.4], "secondMM": [214.2, 279.4],
+            "valleyDepthMM": 20, "fullHeightShare": 1, "otherFoldMM": 0,
+            "corridorMM": 40, "corridorInk": 0, "linesAcross": ["across", "across"],
+            "gutterDarker": 0.2, "reasons": ["a sample"]
+          },
+        """)
 
     private static let lines = [
         "Sample letter",

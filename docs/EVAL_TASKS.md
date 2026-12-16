@@ -4,7 +4,7 @@ One list, kept current. Do it whenever you like, on the latest build; nothing he
 
 Report in a sentence each. A screenshot or screen recording helps when something looks wrong.
 
-Last updated: 2026-12-15 (version 0.5). Version 0.5 has everything listed here, PNG export, the one-line Done button and the large-text layout included. Settings names the version and build at its foot; name them in a report. From version 0.4 the app no longer asks what the page looks like (no label or Light picker): just scan. The Mac session labels each uploaded scan from its photos.
+Last updated: 2026-12-16 (item 22 for version 0.9; the rest from version 0.5). Version 0.5 has everything listed here, PNG export, the one-line Done button and the large-text layout included. Settings names the version and build at its foot; name them in a report. From version 0.4 the app no longer asks what the page looks like (no label or Light picker): just scan. The Mac session labels each uploaded scan from its photos.
 
 ## A. Scans we need (these feed the test set)
 
@@ -40,6 +40,7 @@ Use Manual mode, 28–30 cm, sharing on.
 19. **Open a document from Documents.** With a document of about 12 pages, some still being made, tap Documents and then the document's row. Does the Document screen open at once, with a spinner on pages still being made? Back, then Select: can you still tick documents, and does tapping a row while selecting only tick it?
 20. **Largest text.** In the phone's Settings, Accessibility, Display & Text Size, Larger Text, turn on Larger Accessibility Sizes and drag to the largest. Open FlatScan. On the scan screen, can you read and tap everything: Documents (a folder sign and the count), the shutter, Done (a tick), the gear, and the instruction at the top, without it covering the Details button? Open the gear: does Settings open full height, and is every row readable to the foot, with the version line? Open a page and its Text tab: are Rescan, Delete, Copy, Share and PDF whole, not cut to "…"? Set the text size back afterwards.
 21. **Reading order.** Scan an open book spread, a page with a side box or an ingredient list beside the method, a letter in two or three columns, and a bill with a table. Open Text (it now opens on Layout). Is each page, column and box read whole, one after another, with paragraphs on one line, list items one per line with their marks, and table rows whole? Is a plain letter no worse than before? Does a word broken at a line end come out whole?
+22. **A book's two pages** (version 0.9). Scan an open book, a few spreads: a novel, a cookbook with a photo on one page, a book lying on another book. Does each spread come out as two pages in the strip, left then right, each counted as a page ("Done, N pages")? Is each cut at the gutter, with no strip of the other page, of the cover or of a jacket flap left on it, and no words cut off? Open Text on each: is only that page's text there? On one of them tap "Join pages": does it become one wide page, and "Split pages" two again, and does that stay after closing the document? Export a PDF: two pages per spread (one when joined)? Then scan a letter folded once in half and opened: it must stay one page.
 
 ## C. Does it feel right? (your judgment; no right answer)
 

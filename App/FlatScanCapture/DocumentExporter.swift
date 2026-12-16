@@ -73,7 +73,8 @@ enum DocumentExporter {
         var ready: [(number: Int, folder: URL, look: ScanLook)] = []
         var leftOut: [Int] = []
         for (index, page) in document.pages.enumerated() {
-            let capture = DocumentStore.captureFolder(page.capture)
+            // A page of a cut spread has its own folder: each such page is a page here.
+            let capture = page.folder
             if fm.fileExists(atPath: capture.appendingPathComponent(FlattenFiles.flattened).path) {
                 ready.append((index + 1, capture, document.pageLook(page)))
             } else {
