@@ -1850,3 +1850,13 @@ setting), `--photo-relief`, crease witnesses and the cusp layer (the ends and
 folds work uses `--crease-opt kink=1`), `edgeBand` (its `edgeDrop` serves the
 lifted ends), `--sweep`, `--sheet-condition`, `--score-target`, and the sheet
 scorers in `tools/sheets`.
+
+## 2026-12-16: export and storage faults (0.9)
+
+- Text and Markdown export of a many-page document with no text at all now
+  fails like a one-page one, instead of saving a file of page headings. With
+  some empty pages it saves and says which had no text (#103).
+- PDF, JPEG and PNG export say which pages could not be made and are missing,
+  instead of dropping them silently (#95).
+- If the documents folder exists but cannot be listed, freeing up space treats
+  every capture as possibly in use and deletes none (#98).

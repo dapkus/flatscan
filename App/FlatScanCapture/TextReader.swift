@@ -1217,15 +1217,21 @@ enum SearchablePDF {
     /// Many pages in one PDF, each at its own true size with its own unseen
     /// text. Written straight to `target`, one page in memory at a time.
     /// Pages whose picture cannot be read are left out. Returns how many
-    /// pages were written; zero if the file could not be made. Blocks.
-    static func writeDocument(pages: [(picture: URL, reading: TextReading?)], to target: URL) -> Int {
+    /// pages were written (zero if the file could not be made) and the
+    /// numbers of the pages that were left out. Blocks.
+    static func writeDocument(pages: [(number: Int, picture: URL, reading: TextReading?)],
+                              to target: URL) -> (written: Int, failed: [Int]) {
         var written = 0
+        var failed: [Int] = []
         let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792))
         do {
             try renderer.writePDF(to: target) { context in
                 for entry in pages {
                     autoreleasepool {
-                        guard let prepared = prepare(pictureAt: entry.picture, reading: entry.reading) else { return }
+                        guard let prepared = prepare(pictureAt: entry.picture, reading: entry.reading) else {
+                            failed.append(entry.number)
+                            return
+                        }
                         let page = prepared.page
                         context.beginPage(withBounds: page, pageInfo: [:])
                         prepared.image.draw(in: page)
@@ -1240,10 +1246,10 @@ enum SearchablePDF {
                 }
             }
         } catch {
-            return 0
+            return (0, pages.map { $0.number })
         }
         if written == 0 { try? FileManager.default.removeItem(at: target) }
-        return written
+        return (written, failed)
     }
 
     /// Writes the PDF to the temporary directory for the share sheet.
