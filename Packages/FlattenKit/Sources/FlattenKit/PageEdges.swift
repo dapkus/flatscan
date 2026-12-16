@@ -1736,6 +1736,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             result.log.append(String(format: "  a larger outline holds the first choice with only the sheet's paper between them; taking it (score %.3f, not %.3f)", s.score, pick.score))
             partScore = max(partScore, pick.score)
             pick = s
+        }
         // MARK: a sheet lying on a larger thing
         //
         // A sheet on an envelope, a folder or a mat: two outlines, one inside the other,
