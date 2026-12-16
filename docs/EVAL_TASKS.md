@@ -41,13 +41,15 @@ Use Manual mode, 28–30 cm, sharing on.
 20. **Largest text.** In the phone's Settings, Accessibility, Display & Text Size, Larger Text, turn on Larger Accessibility Sizes and drag to the largest. Open FlatScan. On the scan screen, can you read and tap everything: Documents (a folder sign and the count), the shutter, Done (a tick), the gear, and the instruction at the top, without it covering the Details button? Open the gear: does Settings open full height, and is every row readable to the foot, with the version line? Open a page and its Text tab: are Rescan, Delete, Copy, Share and PDF whole, not cut to "…"? Set the text size back afterwards.
 21. **Reading order.** Scan an open book spread, a page with a side box or an ingredient list beside the method, a letter in two or three columns, and a bill with a table. Open Text (it now opens on Layout). Is each page, column and box read whole, one after another, with paragraphs on one line, list items one per line with their marks, and table rows whole? Is a plain letter no worse than before? Does a word broken at a line end come out whole?
 
+22. **A curled book starts promptly (version 0.9).** With "Start by itself" on, lay a paperback open on top of another book so the spread curls, and scan it at an ordinary distance (about 28 to 30 cm, where it may say "Move closer"). Hold still. Does the scan start by itself within about three seconds, whether or not you come closer? Then turn the page and do the next one: the same? Did any cue tell you something it was not waiting for? After, send the captures; their log (`scan.wait`) now holds the whole wait.
+
 ## C. Does it feel right? (your judgment; no right answer)
 
-21. **Scan cues.** "Move back a little", "Move closer", "Focusing…": helpful, or nagging? Does any cue stay up when the page is plainly fine?
-22. **Speed.** Does a scan end as soon as you expect? Is there any wait you notice between pages?
-23. **Looks.** Pick three finished pages. Does each look like a flat clean sheet? What bothers you first?
+23. **Scan cues.** "Move back a little", "Move closer", "Focusing…": helpful, or nagging? Does any cue stay up when the page is plainly fine?
+24. **Speed.** Does a scan end as soon as you expect? Is there any wait you notice between pages?
+25. **Looks.** Pick three finished pages. Does each look like a flat clean sheet? What bothers you first?
 
 ## D. One-off measurements
 
-24. Measure the printed 150 mm bar on your sheets with the ruler (the 200 mm bar read 190.8).
-25. Enter the bar readings on the Test sheets screen.
+26. Measure the printed 150 mm bar on your sheets with the ruler (the 200 mm bar read 190.8).
+27. Enter the bar readings on the Test sheets screen.

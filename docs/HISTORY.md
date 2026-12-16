@@ -1740,3 +1740,61 @@ a phone.
   separate matter, not touched here. Vision's RecognizeDocumentsRequest (iOS 26: paragraphs,
   lists, tables) was not used: the app targets iOS 17 and it cannot be tried
   here.
+
+## 2026-12-16: a curled book that waited 24 and 41 seconds to start by itself
+
+- **What happened.** Two scans of a curled paperback spread lying on another
+  book, the first with `scan.wait`, both started by themselves but late:
+  154222 after 23.7 s (55 breaks; page and depth unmet 17.4 s each, steady
+  14.2, outline 5.8, armed 5.0, approaching 4.3) and 154156 (held out; its
+  log only) after 41.1 s (page and depth 36.7 each, steady 34.0, outline 18.9,
+  approaching 10.3). The "first met" times, the plane residual and the cues
+  "Now move a little to the side" quoted for 154156 are the scan's own, from
+  after the start, not the wait's.
+- **Not flatness.** The thought was that a check before the start wants the
+  page near one plane. None does once Vision outlines the page: the 12 mm
+  sheet line (`sheetPlaneResidualMM`) only lets depth stand in for a page when
+  there is no outline, and a start needs the outline anyway. 154222's depth
+  map read 6.0 to 7.3 mm from one plane, 98 to 99.6 % valid, tracking normal.
+- **Page and depth were one number.** Before the start, depth counted as met
+  only on readings with the page check met, so `depth` repeated `page` in the
+  log. Now it is depth alone: normal tracking and 60 % of the map valid.
+- **The page check: "Move closer" for fine print, at its limits.** The trace
+  keeps only the last 3 s of the wait. In them the page check failed only on
+  the pixel floor: at 29.1 to 29.7 cm the spread had 9.82 to 10.07 photo
+  pixels to the millimeter against the 10 asked, and spanned 79.3 to 80.0 % of
+  the view against the 80 % beyond which the cue is not said. Both hover at
+  their limits. Before a scan the cue has a patience (4 s), but any one
+  reading that cleared it started the patience over, so at a limit it never
+  gave way. The cue also makes the person move, which breaks steady and the
+  3 s still-with-a-page clock. Replayed (ScanReplayTests), the 30 rows give
+  the recorded cues and the recorded start to the row, once row -2.65 s is
+  read as just under 80 % (the trace rounded it to 0.800; the recorded cue
+  and `coarseSeconds` show it was under). Those rows held at the limit, with
+  a moment's move every 2.5 s, never start on main (30 s: page and depth
+  unmet 23.7 s, "Move closer" said 24 times), much as the log reads.
+- **Steady.** Judged reading by reading from the phone's motion (smear under
+  4 px); nothing about the page resets it. In the 3 s it was unmet only on
+  three readings (4.1 to 4.5 px) while the person came 2 cm closer, as asked.
+  What the other 14 s were cannot be told from 3 s of trace.
+- **Changed, version 0.9.** "Move closer" for fine print, before a scan,
+  counts its patience from when it was first said for the page; a clear
+  shorter than 1 s (`coarseGraceSeconds`) does not start it over, and the
+  patience is 2.5 s, not 4. The held rows now start at 3.5 s ("Move closer"
+  for 2.5 s, then the 0.6 s hold); the page lost for over a second and found
+  again gets the cue afresh. Other limits already had their hysteresis (too
+  near clears beyond 27 cm; the hold forgives breaks under 0.4 s; the
+  fallback starts after 3 s still with a page outlined). Unchanged: a start
+  still needs the page outlined, the page check, still, depth, not coming
+  closer, and armed (the same page is not scanned twice). The eleven older
+  dev scans' own readings, fed to "Start by itself", start when they did on
+  main (nine at 0.6 s, 100333 at 0.7 s, 114130 at 1.1 s, 095100 and 100957
+  never).
+- **Recorded from version 0.9.** `scan.trace.idle` keeps up to a minute of
+  readings, so a long wait can be replayed whole; `extent` is kept to 0.0001;
+  `scan.wait.pageUnmetSeconds` says why the page check was unmet
+  (`pixels`, `small`, `far`, `edge`, `near`, `noOutline`).
+- **Not done.** The 20 s of 154222's wait before its trace, and all of
+  154156, cannot be replayed; whether they were the same limit, Vision losing
+  the curled page (outline unmet 5.8 and 18.9 s), or the hand, waits on the
+  next capture. Not tried on a phone.

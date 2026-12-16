@@ -189,6 +189,49 @@ final class ScanReplayTests: XCTestCase {
         replay.summary.checks.first { $0.name == name }
     }
 
+    /// The same trace fed to ScanIdle, "Start by itself" on, as the readings before
+    /// a scan: ten a second (every sixth frame, as ARKitRecorder samples), the
+    /// near latch carried, the outline given as the page finder's answer. Returns
+    /// when it would have started by itself, if within the trace's time.
+    func idleStart(_ trace: Trace, seconds: Double = 4.0) -> (start: Double?, wait: ScanWait) {
+        var idle = ScanIdle(tuning: tuning)
+        idle.setAutoStart(true)
+        var latched = trace.nearLatchedAtStart
+        var frame = 0
+        while Double(frame) / 60 <= seconds + 1e-9 {
+            let t = Double(frame) / 60
+            frame += 6
+            let meters = Self.at(trace.meters, t) { $0 }
+            latched = ScanRules.tooNear(meters, latched: latched, tuning: tuning)
+            var outline: OutlineReading
+            switch trace.outline {
+            case let .found(area, extent):
+                outline = OutlineReading(found: true, areaShare: area, touchesEdge: false, extentShare: extent)
+            case let .sometimes(area, extent, share):
+                // The sampled frames fall on every sixth: seen as the scan saw them.
+                let seen = Double((frame - 6) % 20) < share * 20
+                outline = seen ? OutlineReading(found: true, areaShare: area, touchesEdge: false, extentShare: extent)
+                    : OutlineReading(found: false, areaShare: 0, touchesEdge: false)
+            case .none:
+                outline = OutlineReading(found: false, areaShare: 0, touchesEdge: false)
+            case let .switching(whole, part, during):
+                let o = during.contains { t >= $0.0 - 1e-6 && t < $0.1 - 1e-6 } ? part : whole
+                outline = OutlineReading(found: true, areaShare: o.area, touchesEdge: false, extentShare: o.extent)
+            }
+            let reading = FrameReading(
+                timestamp: t, trackingNormal: true, exposure: trace.exposure, focalVideoPixels: trace.focal,
+                motion: MotionSample(timestamp: t,
+                                     angularDegreesPerSecond: Self.at(trace.motion.map { ($0.0, $0.1) }, t) { $0 },
+                                     translationMMPerSecond: Self.at(trace.motion.map { ($0.0, $0.2) }, t) { $0 }),
+                depth: ScanDepthReading(validShare: 1, medianMeters: meters,
+                                        planeResidualMM: Self.at(trace.residual, t) { $0 }),
+                light: LightReading(meanLuma: 128, blownShare: 0),
+                outline: outline, nearLatched: latched)
+            if idle.update(reading, pageSeen: outline.found).start { return (t, idle.wait) }
+        }
+        return (nil, idle.wait)
+    }
+
     // MARK: Flat pages: "good" at the minimum, with one photo
 
     /// 094807, 094826, 100250, 100304, 100824: a flat page, held still. "Hold still"
@@ -365,6 +408,140 @@ final class ScanReplayTests: XCTestCase {
         XCTAssertEqual(s.cues.map(\.text), ["Hold still", "Now move a little to the side", "Hold still"])
     }
 
+    // MARK: Before a scan: "Start by itself" on the same traces
+
+    /// Each scan's own readings fed to ScanIdle as if they came before it ("Start
+    /// by itself" on): when it would have started. The same as before version
+    /// 0.9's changes, scan for scan (measured on main before them): a page held
+    /// still starts at 0.6 s; 100333 (outline seen on 65 % of frames) at 0.7 s;
+    /// 114130 (the outline flipping between the spread and one page, the phone
+    /// coming closer) at 1.1 s; 095100 (coming in, 2 to 6 px of smear, then too
+    /// near) and 100957 (too near, no outline) never.
+    func testIdleStartsOnTheReplayedScans() {
+        let expected: [(String, Trace, Double?)] = [
+            ("094807", Self.s094807, 0.6), ("094826", Self.s094826, 0.6), ("095100", Self.s095100, nil),
+            ("100213", Self.s100213, 0.6), ("100250", Self.s100250, 0.6), ("100304", Self.s100304, 0.6),
+            ("100333", Self.s100333, 0.7), ("100429", Self.s100429, 0.6), ("100824", Self.s100824, 0.6),
+            ("100942", Self.s100942, 0.6), ("100957", Self.s100957, nil), ("114130", Self.s114130, 1.1),
+        ]
+        for (name, trace, start) in expected {
+            let got = idleStart(trace).start
+            if let start {
+                XCTAssertEqual(got ?? -1, start, accuracy: 1e-6, name)
+            } else {
+                XCTAssertNil(got, name)
+            }
+        }
+    }
+
+    /// Recorded rows of `scan.trace.idle` fed back to ScanIdle as the recorder fed
+    /// them (the reading arrives with no "Move closer" time; ScanIdle sets it).
+    func replayIdle(_ rows: [[Double?]], tuning: ScanRuleTuning? = nil,
+                    edit: (Int, inout FrameReading) -> Void = { _, _ in })
+        -> (idle: ScanIdle, start: Double?, cues: [(Double, String)], screens: [(FrameReading, ScanScreen)]) {
+        var idle = ScanIdle(tuning: tuning ?? self.tuning)
+        idle.setAutoStart(true)
+        var cues: [(Double, String)] = []
+        var screens: [(FrameReading, ScanScreen)] = []
+        for (i, row) in rows.enumerated() {
+            var r = ScanTrace.reading(row)
+            r.resolutionCueSeconds = 0
+            edit(i, &r)
+            let out = idle.update(r, pageSeen: r.outline?.found == true)
+            screens.append((r, out.screen))
+            if let cue = out.screen.cue, cues.last?.1 != cue { cues.append((r.timestamp, cue)) }
+            if out.start { return (idle, r.timestamp, cues, screens) }
+        }
+        return (idle, nil, cues, screens)
+    }
+
+    /// 154222 (version 0.6): a curled paperback spread lying on another book.
+    /// It started by itself, but 23.7 s after the page was first outlined, with
+    /// 55 breaks; its log: page and depth unmet 17.4 s each, steady 14.2,
+    /// outline 5.8, armed 5.0, approaching 4.3. `scan.trace` kept only the last
+    /// three seconds of that wait (the 30 rows below); they replay to the
+    /// recorded start, on the last row.
+    ///
+    /// What held it in those three seconds: not flatness. The depth map read
+    /// 6.0 to 7.3 mm from one plane (bent, over the 4 mm line, under the 12 mm
+    /// sheet line), but with Vision's outline found that number is not part of
+    /// the page check at all, and depth was valid on 98 to 99.6 % of the map
+    /// with normal tracking. The page check failed on "Move closer" for fine
+    /// print: at 29.1 to 29.7 cm this spread had 9.82 to 10.07 photo pixels to
+    /// the millimeter against the 10 asked, and it spanned 79.3 to 80.0 % of
+    /// the view against the 80 % beyond which the cue is not said. Both hover
+    /// at their limits, so the cue came and went: before version 0.9 each
+    /// reading that cleared it started its patience (4 s) over, so it never
+    /// gave way. Depth was unmet exactly as long as the page because the depth
+    /// check was counted only on readings with the page check met. Steady was
+    /// unmet only while the phone moved (4.1 to 4.5 px of smear, 3 rows, as the
+    /// person came 2 cm closer, as asked): steadiness is judged reading by
+    /// reading from the phone's motion, and nothing about the page resets it.
+    /// The other 20 s of the wait are not in the trace; from version 0.9 the
+    /// trace keeps the whole wait.
+    func testCurledSpreadOnABook154222() {
+        // Row -2.65 s: the trace rounded its extent to 0.800; the recorded cue
+        // ("Move closer" from that row) and coarseSeconds show it was under 0.80.
+        let r = replayIdle(Self.w154222) { i, reading in if i == 3 { reading.outline?.extentShare = 0.7995 } }
+        XCTAssertEqual(r.start ?? 0, -0.0500, accuracy: 1e-6, "as recorded: the last row before the scan")
+        XCTAssertEqual(r.idle.wait.started, "auto")
+        XCTAssertEqual(r.cues.map(\.1), ["Hold still to scan", "Move closer", "Hold still", "Hold still to scan"])
+        for (reading, screen) in r.screens {
+            let t = reading.timestamp
+            let residual = reading.depth?.planeResidualMM ?? 0
+            XCTAssertTrue(residual > 5.9 && residual < 7.4, "\(t): bent, and no part of the start")
+            XCTAssertTrue(screen.met.contains(.depth), "\(t): depth valid and tracking normal throughout")
+            if !screen.met.contains(.page) {
+                XCTAssertEqual(ScanIdle.pageWhy(reading, tuning: tuning), "pixels", "\(t)")
+                let density = ScanRules.pixelsPerMM(reading) ?? 0
+                XCTAssertTrue(density > 9.8 && density < 10.1, "\(t): \(density) px/mm, at the limit")
+                XCTAssertTrue((reading.outline?.extentShare ?? 0) >= 0.793, "\(t): at the 80 % limit")
+            }
+            if !screen.met.contains(.steady) {
+                XCTAssertTrue(t > -1.0 && t < -0.7, "\(t): unsteady only while coming closer")
+            }
+        }
+        let wait = r.idle.wait
+        XCTAssertNil(wait.unmetSeconds["depth"], "depth no longer follows the page check")
+        XCTAssertEqual(wait.unmetSeconds["page"] ?? 0, 1.7, accuracy: 0.01)
+        XCTAssertEqual(wait.pageUnmetSeconds, ["pixels": wait.unmetSeconds["page"] ?? 0])
+        XCTAssertEqual(wait.unmetSeconds["steady"] ?? 0, 0.3, accuracy: 0.01)
+    }
+
+    /// 154222's readings held at the limit, the way the log says the wait went
+    /// (page unmet and the phone moving off and on): the still rows (29.1 to
+    /// 29.7 cm, 0.7 to 2.5 px of smear) over and over, and every 2.5 s a moment
+    /// of the phone moving (the 35 mm/s of its row at -0.95 s). Before version
+    /// 0.9 this never started: each pass of the rows cleared "Move closer" for
+    /// three readings, starting its 4 s patience over, and each move started the
+    /// 3 s still-with-a-page clock over (checked on main: no start in 30 s). Now
+    /// the cue's patience runs 2.5 s from its first saying through such breaks,
+    /// and the start comes 0.6 s later: 3.5 s after the page was outlined.
+    func testHeldAtTheFinePrintLimitStartsWithinSeconds() {
+        var still = Array(Self.w154222.prefix(20))
+        still[3][5] = 0.7995 // as in the test above
+        let moving = Self.w154222[20]
+        var rows: [[Double?]] = []
+        for i in 0..<300 {
+            var row = i % 25 == 24 ? moving : still[i % still.count]
+            row[0] = Double(i) * 0.1
+            rows.append(row)
+        }
+        let r = replayIdle(rows)
+        XCTAssertEqual(r.start ?? -1, 3.5, accuracy: 1e-6)
+        XCTAssertEqual(r.cues.map(\.1), ["Hold still to scan", "Move closer", "Hold still to scan"],
+                       "says what it waits for: closer, then held still")
+        XCTAssertEqual(r.idle.wait.pageUnmetSeconds.keys.sorted(), ["pixels"])
+        // Moved off the page for good (no outline 1 s), a page comes back: its
+        // "Move closer" is said again, for its own 2.5 s.
+        let again = replayIdle(rows) { i, reading in
+            if i >= 20 && i < 33 { reading.outline = OutlineReading(found: false, areaShare: 0, touchesEdge: false) }
+        }
+        XCTAssertEqual(again.cues.map(\.1), ["Hold still to scan", "Move closer", "Point at the page", "Move closer",
+                                             "Hold still to scan"])
+        XCTAssertGreaterThan(again.start ?? 0, 3.3 + 2.5)
+    }
+
     // MARK: The traces
 
     /// 094807: 48 frames.
@@ -539,4 +716,39 @@ final class ScanReplayTests: XCTestCase {
                  atMM: (4.9, -16.3, -6.6), forward: (0.007, 1.000, -0.024), blur: 4.13, meters: 0.3203, checks: "page steady depth light"),
             Shot(t: 1.634, noteAfter: 1.700, edge: 1.26, deg: 3.17, mm: 8.94, exposure: 0.009009, focal: 2897.7,
                  atMM: (4.3, -18.3, -8.0), forward: (0.013, 1.000, -0.027), blur: 2.18, meters: 0.3181, checks: "page steady depth light")])
+
+    /// 154222 (version 0.6): `scan.trace.idle`, the 30 readings before the scan, as
+    /// recorded (columns as ScanTrace.columns; times from the scan's start).
+    static let w154222: [[Double?]] = [
+        [-2.9503, 0.2908, 0.982, 6.68, 0.426, 0.801, 0, 0.68, 9.05, 0.008333, 1389.7, 2.1, 171.3, 0, 0, 0, 1, 0, 1],
+        [-2.8503, 0.291, 0.983, 6.89, 0.426, 0.801, 0, 1.25, 5.03, 0.008333, 1389.6, 2.1, 171.5, 0, 0, 0, 1, 0, 1],
+        [-2.7503, 0.2917, 0.984, 6.81, 0.425, 0.8, 0, 0.78, 6.32, 0.008333, 1389.6, 2.1, 172.2, 0, 0, 0, 1, 0, 1],
+        [-2.6503, 0.292, 0.984, 6.84, 0.425, 0.8, 0, 1.28, 5.15, 0.008333, 1389.6, 2.1, 171, 0, 0, 0, 1, 0, 1],
+        [-2.5502, 0.2917, 0.987, 7.06, 0.424, 0.799, 0, 1.12, 6.27, 0.008333, 1389.6, 2.1, 171.6, 0, 0, 0, 1, 0.1, 1],
+        [-2.4502, 0.2915, 0.99, 6.95, 0.426, 0.799, 0, 1.3, 8.23, 0.008333, 1389.6, 2.1, 172.1, 0, 0, 0, 1, 0.2, 1],
+        [-2.3502, 0.2915, 0.99, 7.15, 0.426, 0.799, 0, 0.84, 4.36, 0.008333, 1389.6, 2.1, 172, 0, 0, 0, 1, 0.3, 1],
+        [-2.2502, 0.292, 0.992, 7.04, 0.424, 0.795, 0, 0.69, 4.43, 0.008333, 1390.2, 2.1, 171.4, 0, 0, 0, 1, 0.4, 1],
+        [-2.1502, 0.292, 0.99, 6.99, 0.424, 0.795, 0, 0.86, 3.86, 0.008333, 1390.2, 2.1, 172.1, 0, 0, 0, 1, 0.5, 1],
+        [-2.0502, 0.292, 0.987, 6.97, 0.426, 0.797, 0, 1.22, 4.34, 0.008333, 1390.2, 2.1, 171.9, 0, 0, 0, 1, 0.6, 1],
+        [-1.9502, 0.293, 0.985, 6.91, 0.424, 0.798, 0, 2.12, 7.62, 0.008333, 1390.2, 2.1, 171.3, 0, 0, 0, 1, 0.7, 1],
+        [-1.8502, 0.2927, 0.986, 6.87, 0.424, 0.798, 0, 1.15, 7.22, 0.008333, 1390.2, 2.1, 171.8, 0, 0, 0, 1, 0.8, 1],
+        [-1.7502, 0.293, 0.986, 6.76, 0.422, 0.798, 0, 1.36, 8.48, 0.008333, 1390.2, 2.1, 172.4, 0, 0, 0, 1, 0.9, 1],
+        [-1.6502, 0.2937, 0.986, 7.03, 0.422, 0.798, 0, 1.39, 11.23, 0.008333, 1390.2, 2.1, 172.3, 0, 0, 0, 1, 1, 1],
+        [-1.5501, 0.2944, 0.988, 6.96, 0.421, 0.799, 0, 0.86, 7.44, 0.008333, 1390.2, 2.1, 171.4, 0, 0, 0, 1, 1.1, 1],
+        [-1.4501, 0.2949, 0.987, 7.04, 0.42, 0.799, 0, 1.09, 5.23, 0.008333, 1390.2, 2.1, 172, 0, 0, 0, 1, 1.2, 1],
+        [-1.3501, 0.2959, 0.992, 6.77, 0.42, 0.799, 0, 3.42, 12.13, 0.008333, 1390.2, 2.1, 171.4, 0.001, 0, 0, 1, 1.3, 1],
+        [-1.2501, 0.2974, 0.987, 7.31, 0.415, 0.794, 0, 2.47, 11.26, 0.008333, 1390.1, 2.1, 170.7, 0, 0, 0, 1, 1.4, 1],
+        [-1.1501, 0.2966, 0.992, 7.29, 0.415, 0.794, 0, 1.85, 19.82, 0.008333, 1390.2, 2.1, 170.2, 0, 0, 0, 1, 1.5, 1],
+        [-1.0501, 0.2937, 0.991, 6.99, 0.415, 0.793, 0, 2.24, 25.49, 0.008333, 1390.2, 2.1, 170.9, 0, 0, 0, 1, 1.6, 1],
+        [-0.9501, 0.29, 0.992, 6.92, 0.425, 0.8, 0, 3.5, 35.28, 0.008333, 1390.2, 2.1, 171.4, 0, 0, 0, 1, 0, 1],
+        [-0.8501, 0.2869, 0.988, 6.99, 0.425, 0.8, 0, 3.4, 31.3, 0.008333, 1390.2, 2.1, 171.4, 0, 0, 0, 1, 0, 1],
+        [-0.7501, 0.283, 0.988, 6.94, 0.44, 0.816, 0, 3.61, 32.25, 0.008333, 1390.2, 2.1, 170.1, 0, 0, 0, 1, 0, 1],
+        [-0.6501, 0.2795, 0.996, 6.61, 0.44, 0.816, 0, 3.78, 26.87, 0.008333, 1390.7, 2.1, 171, 0, 0, 0, 1, 0, 1],
+        [-0.5501, 0.2771, 0.987, 6.07, 0.451, 0.822, 0, 5.33, 8.86, 0.008333, 1391.3, 2.1, 168.5, 0, 0, 0, 1, 0, 1],
+        [-0.45, 0.2766, 0.982, 5.96, 0.457, 0.825, 0, 1.88, 4.66, 0.008333, 1391.7, 2.1, 164.3, 0, 0, 0, 1, 0, 1],
+        [-0.35, 0.2766, 0.983, 5.97, 0.457, 0.825, 0, 1.09, 6.44, 0.008333, 1392.3, 2.1, 166, 0, 0, 0, 1, 0, 1],
+        [-0.25, 0.2756, 0.98, 6.17, 0.463, 0.834, 0, 1.3, 4.95, 0.008333, 1392.9, 2.1, 166.8, 0, 0, 0, 1, 0, 1],
+        [-0.15, 0.2754, 0.981, 5.96, 0.463, 0.834, 0, 1.62, 6.41, 0.008333, 1392.9, 2.1, 165.8, 0, 0, 0, 1, 0, 1],
+        [-0.05, 0.2742, 0.977, 6.08, 0.467, 0.838, 0, 1.57, 7.57, 0.008333, 1392.9, 2.1, 165, 0, 0, 0, 1, 0, 1],
+    ]
 }

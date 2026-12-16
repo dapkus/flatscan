@@ -137,8 +137,12 @@ enum ScanTuning {
     /// While it stands a scan does not end "good" (ScanDistance.mayEndGood).
     static let nearClearMeters: Float = 0.27
     static let resolutionPatienceSeconds: Double = 1.5
-    /// Before a scan the same cue stands this long, then gives way.
-    static let resolutionIdlePatienceSeconds: Double = 4
+    /// Before a scan the same cue stands this long, then gives way. It counts
+    /// from when the cue was first said for the page: a clear shorter than
+    /// `coarseGraceSeconds` (the distance or the page's span hovering at a
+    /// limit) does not start it over.
+    static let resolutionIdlePatienceSeconds: Double = 2.5
+    static let coarseGraceSeconds: Double = 1.0
 
     /// Depth settled: this many frames with good depth and normal tracking.
     static let depthFrames = 30
@@ -252,6 +256,7 @@ enum ScanTuning {
         t.nearClearMeters = nearClearMeters
         t.resolutionPatienceSeconds = resolutionPatienceSeconds
         t.resolutionIdlePatienceSeconds = resolutionIdlePatienceSeconds
+        t.coarseGraceSeconds = coarseGraceSeconds
         t.depthFrames = depthFrames
         t.secondViewOthers = secondViewOthers
         t.secondViewBaselineMeters = secondViewBaselineMeters
@@ -340,7 +345,8 @@ enum ScanTuning {
             "coarseClearFactor": Double(coarseClearFactor),
             "nearClearMeters": Double(nearClearMeters),
             "resolutionPatienceSeconds": resolutionPatienceSeconds,
-            "resolutionIdlePatienceSeconds": resolutionIdlePatienceSeconds
+            "resolutionIdlePatienceSeconds": resolutionIdlePatienceSeconds,
+            "coarseGraceSeconds": coarseGraceSeconds
         ]
     }
 }
