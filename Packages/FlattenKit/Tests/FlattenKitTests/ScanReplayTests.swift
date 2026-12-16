@@ -492,9 +492,14 @@ final class ScanReplayTests: XCTestCase {
             XCTAssertTrue(residual > 5.9 && residual < 7.4, "\(t): bent, and no part of the start")
             XCTAssertTrue(screen.met.contains(.depth), "\(t): depth valid and tracking normal throughout")
             if !screen.met.contains(.page) {
-                XCTAssertEqual(ScanIdle.pageWhy(reading, tuning: tuning), "pixels", "\(t)")
+                // The page check is unmet only on "Move closer" for the pixels.
+                // Once said, the cue clears 5 % over the 10 px/mm limit and at a
+                // span of 82 %, not at the limits: the readings here are the
+                // replay's own, without the time the cue has stood, so the
+                // reason is read from the wait's record below, not from them.
+                XCTAssertEqual(screen.cue, "Move closer", "\(t)")
                 let density = ScanRules.pixelsPerMM(reading) ?? 0
-                XCTAssertTrue(density > 9.8 && density < 10.1, "\(t): \(density) px/mm, at the limit")
+                XCTAssertTrue(density > 9.8 && density < 10.5, "\(t): \(density) px/mm, under the clearing limit")
                 XCTAssertTrue((reading.outline?.extentShare ?? 0) >= 0.793, "\(t): at the 80 % limit")
             }
             if !screen.met.contains(.steady) {
@@ -503,7 +508,10 @@ final class ScanReplayTests: XCTestCase {
         }
         let wait = r.idle.wait
         XCTAssertNil(wait.unmetSeconds["depth"], "depth no longer follows the page check")
-        XCTAssertEqual(wait.unmetSeconds["page"] ?? 0, 1.7, accuracy: 0.01)
+        // 2.0 s: from the cue's first saying at -2.65 s to -0.75 s, when the
+        // person, come closer as asked, had 10.3 px/mm on a span of 81.6 %.
+        // (It was 1.7 s while a span reading 80.0 % cleared the cue.)
+        XCTAssertEqual(wait.unmetSeconds["page"] ?? 0, 2.0, accuracy: 0.01)
         XCTAssertEqual(wait.pageUnmetSeconds, ["pixels": wait.unmetSeconds["page"] ?? 0])
         XCTAssertEqual(wait.unmetSeconds["steady"] ?? 0, 0.3, accuracy: 0.01)
     }
@@ -516,7 +524,7 @@ final class ScanReplayTests: XCTestCase {
     /// three readings, starting its 4 s patience over, and each move started the
     /// 3 s still-with-a-page clock over (checked on main: no start in 30 s). Now
     /// the cue's patience runs 2.5 s from its first saying through such breaks,
-    /// and the start comes 0.6 s later: 3.5 s after the page was outlined.
+    /// and the start comes 0.6 s later: 3.4 s after the page was outlined.
     func testHeldAtTheFinePrintLimitStartsWithinSeconds() {
         var still = Array(Self.w154222.prefix(20))
         still[3][5] = 0.7995 // as in the test above
@@ -528,7 +536,9 @@ final class ScanReplayTests: XCTestCase {
             rows.append(row)
         }
         let r = replayIdle(rows)
-        XCTAssertEqual(r.start ?? -1, 3.5, accuracy: 1e-6)
+        // The cue is first said at 0.3 s (row 3, its span set under 80 % as
+        // above), stands its 2.5 s to 2.8 s, and the start comes 0.6 s later.
+        XCTAssertEqual(r.start ?? -1, 3.4, accuracy: 1e-6)
         XCTAssertEqual(r.cues.map(\.1), ["Hold still to scan", "Move closer", "Hold still to scan"],
                        "says what it waits for: closer, then held still")
         XCTAssertEqual(r.idle.wait.pageUnmetSeconds.keys.sorted(), ["pixels"])
@@ -537,7 +547,9 @@ final class ScanReplayTests: XCTestCase {
         let again = replayIdle(rows) { i, reading in
             if i >= 20 && i < 33 { reading.outline = OutlineReading(found: false, areaShare: 0, touchesEdge: false) }
         }
-        XCTAssertEqual(again.cues.map(\.1), ["Hold still to scan", "Move closer", "Point at the page", "Move closer",
+        // With no outline and the table's depth still flat and valid, the
+        // rule says "Show the whole page" ("Point at the page" is for no depth).
+        XCTAssertEqual(again.cues.map(\.1), ["Hold still to scan", "Move closer", "Show the whole page", "Move closer",
                                              "Hold still to scan"])
         XCTAssertGreaterThan(again.start ?? 0, 3.3 + 2.5)
     }

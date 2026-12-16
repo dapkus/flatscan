@@ -49,6 +49,10 @@ public struct ScanRuleTuning: Equatable, Sendable {
     public var focusPatienceSeconds: Double = 1.5
     public var minPixelsPerMM: Float = 10
     public var closerRoomShare: Float = 0.80
+    /// Once "Move closer" is said for the page's pixels, the page must span
+    /// this much of the view (not closerRoomShare) for the span alone to clear
+    /// it: a span hovering at 80 % made the cue come and go reading by reading.
+    public var closerRoomClearShare: Float = 0.82
     public var closerBeyondMeters: Float = 0.28
     public var coarseClearFactor: Float = 1.05
     public var nearClearMeters: Float = 0.27
@@ -409,12 +413,14 @@ public enum ScanRules {
     /// few photo pixels to the millimeter for fine print. Once said
     /// (`resolutionCueSeconds` > 0) it clears a little above the limit.
     public static func tooCoarse(_ reading: FrameReading, tuning: ScanRuleTuning) -> Bool {
+        // Once said, it clears a little beyond each limit, not at it.
+        let said = reading.resolutionCueSeconds > 0
+        let room = said ? tuning.closerRoomClearShare : tuning.closerRoomShare
         guard let outline = reading.outline, outline.found,
-              outline.extentShare > 0, outline.extentShare < tuning.closerRoomShare,
+              outline.extentShare > 0, outline.extentShare < room,
               let meters = reading.depth?.medianMeters, meters > tuning.closerBeyondMeters,
               let density = pixelsPerMM(reading) else { return false }
-        let limit = reading.resolutionCueSeconds > 0
-            ? tuning.minPixelsPerMM * tuning.coarseClearFactor : tuning.minPixelsPerMM
+        let limit = said ? tuning.minPixelsPerMM * tuning.coarseClearFactor : tuning.minPixelsPerMM
         return density < limit
     }
 

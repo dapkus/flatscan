@@ -1899,9 +1899,16 @@ scorers in `tools/sheets`.
 - **Changed, version 0.10.** "Move closer" for fine print, before a scan,
   counts its patience from when it was first said for the page; a clear
   shorter than 1 s (`coarseGraceSeconds`) does not start it over, and the
-  patience is 2.5 s, not 4. The held rows now start at 3.5 s ("Move closer"
-  for 2.5 s, then the 0.6 s hold); the page lost for over a second and found
-  again gets the cue afresh. Other limits already had their hysteresis (too
+  patience is 2.5 s, not 4. Once said it now also clears only at a span of
+  82 % of the view (`closerRoomClearShare`), not at the 80 % where it is no
+  longer said: the held rows spanned 79.3 to 80.1 %, and every reading at
+  80.0 % dropped the cue for the next to bring back ("Move closer", "Hold
+  still to scan", "Move closer", three times over). The pixels already had
+  theirs (clear at 5 % over 10 px/mm). The held rows now start at 3.4 s
+  ("Move closer" from 0.3 s for 2.5 s, then the 0.6 s hold), with the cues
+  "Hold still to scan", "Move closer", "Hold still to scan" and no more; the
+  page lost for over a second and found again gets the cue afresh. Other
+  limits already had their hysteresis (too
   near clears beyond 27 cm; the hold forgives breaks under 0.4 s; the
   fallback starts after 3 s still with a page outlined). Unchanged: a start
   still needs the page outlined, the page check, still, depth, not coming
