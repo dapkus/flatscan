@@ -2497,3 +2497,34 @@ spread is, and was. The rules still choose. `docs/STAGES.md` section 6 has the t
 - **Checked.** 435 tests pass (two new). Every dev `flattened.jpg` is the same bytes as
   `tools/baselines/dev-main-6cf2720.sha1`; every `eval_loop` score, every confidence and every
   mark is the same. Not run: held-out, the Mac, the phone.
+
+## 2026-12-17: a photo whose camera numbers are not numbers (version 0.19)
+
+A scan on the phone could not be opened: "capture.json is not valid: … Expected value of type
+Double. Path: stills[0].intrinsics[0]". ARKit's high-resolution still had come back with
+intrinsics that were not finite; the app wrote the record as it was, its encoder turned the
+numbers into the strings "NaN", and every reader refused the whole capture for it. Flattened
+and Plain stayed empty, and Process again failed the same way. The Photo tab said the photo
+could not be read because it finds the photo's file through capture.json: the file itself was
+never the trouble.
+
+- **At capture.** A photo whose calibration or pose holds a number that is not finite, whose
+  focal length is not positive, or whose picture has no pixels is a failed photo: not written,
+  counted and noted in the capture's warnings, and asked for again as a photo that failed with
+  an error is. A scan left with no photo ends as one with none does ("The camera gave no
+  photo …"). A video frame whose calibration or pose is not all numbers is not written either.
+- **On reading.** FlattenKit leaves out a still record that does not decode or holds such
+  numbers, says so in the capture's warnings (`skippedStills`), and uses the rest: another
+  photo when there is one. With none left the error is "This scan's photo was not saved
+  properly; scan the page again." The app's own reader takes "NaN" back as a number, so its
+  Captures list no longer calls such a capture incomplete, and counts only the usable photos.
+  The Photo tab shows the first `image_*.jpg` of the folder when capture.json names none that
+  reads.
+- **On a phone that already has such a scan**: Process again flattens it from another photo if
+  the scan kept one; if not it says in those words to scan the page again, and the Photo tab
+  shows the photo.
+- **Checked.** 438 tests pass (three new: a still with "NaN" intrinsics is left out and the
+  capture still reads; one with a zero focal length too; with no photo left the error is the
+  plain sentence). Every dev picture is the same bytes as `tools/baselines/dev-main-6cf2720.sha1`
+  (105 files, 0 cases differ). There is no unit-test target in the app, so the capture guard
+  has none. Not run: held-out, the Mac, the phone; the app is built by CI only.

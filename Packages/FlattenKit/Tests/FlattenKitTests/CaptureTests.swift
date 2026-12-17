@@ -145,6 +145,69 @@ final class CaptureFormatTests: XCTestCase {
         XCTAssertEqual(frames[0]["intrinsicsReferenceWidth"] as? Int, 1920)
     }
 
+    /// The fixture's one still, with the intrinsics a phone once wrote when ARKit's
+    /// high-resolution still came back without a sound calibration.
+    static let stillIntrinsics = "[3045.0, 0, 2016.0, 0, 3045.0, 1512.0, 0, 0, 1]"
+    static let notANumberIntrinsics = "[\"NaN\", \"NaN\", \"NaN\", \"NaN\", \"NaN\", \"NaN\", 0, 0, 1]"
+
+    /// The fixture with a second, sound still after its first.
+    static func withSecondStill(_ text: String) -> String {
+        let second = """
+            ,
+            {
+              "index": 1,
+              "timestamp": 12346.0,
+              "imageFile": "image_0001.jpg",
+              "imageWidth": 4032,
+              "imageHeight": 3024,
+              "intrinsics": \(stillIntrinsics),
+              "intrinsicsReferenceWidth": 4032,
+              "intrinsicsReferenceHeight": 3024,
+              "cameraToWorld": null
+            }
+          ]
+        }
+        """
+        let end = try! XCTUnwrap(text.range(of: "]\n}", options: .backwards))
+        return text.replacingCharacters(in: end, with: second)
+    }
+
+    func testAStillWithNotANumberIntrinsicsIsLeftOutAndTheRestIsUsed() throws {
+        let bad = Self.fixture.replacingOccurrences(of: Self.stillIntrinsics, with: Self.notANumberIntrinsics)
+        XCTAssertNotEqual(bad, Self.fixture)
+        let m = try CaptureManifest.decode(from: Data(Self.withSecondStill(bad).utf8))
+        XCTAssertEqual(m.depthFrames.count, 2)
+        XCTAssertEqual(m.stills.map(\.index), [1])
+        XCTAssertEqual(m.skippedStills.count, 1)
+        XCTAssertTrue(m.warnings.contains(m.skippedStills[0]))
+        // A sound capture leaves nothing out.
+        XCTAssertEqual(try CaptureManifest.decode(from: Data(Self.fixture.utf8)).skippedStills, [])
+    }
+
+    func testAStillWithNumbersThatCannotBeUsedIsLeftOut() throws {
+        // Read with a decoder that lets "NaN" through as a number: still refused.
+        let bad = Self.fixture.replacingOccurrences(of: Self.stillIntrinsics, with: Self.notANumberIntrinsics)
+        let decoder = JSONDecoder()
+        decoder.nonConformingFloatDecodingStrategy = .convertFromString(
+            positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN")
+        XCTAssertEqual(try decoder.decode(CaptureManifest.self, from: Data(bad.utf8)).stills.count, 0)
+        // A focal length of zero.
+        let flat = Self.fixture.replacingOccurrences(of: Self.stillIntrinsics,
+                                                     with: "[0, 0, 2016.0, 0, 0, 1512.0, 0, 0, 1]")
+        XCTAssertEqual(try CaptureManifest.decode(from: Data(flat.utf8)).stills.count, 0)
+    }
+
+    func testACaptureWhoseOnlyStillWasLeftOutSaysSoInPlainWords() throws {
+        let bad = Self.fixture.replacingOccurrences(of: Self.stillIntrinsics, with: Self.notANumberIntrinsics)
+        let m = try CaptureManifest.decode(from: Data(bad.utf8))
+        XCTAssertTrue(m.stills.isEmpty)
+        XCTAssertEqual(m.skippedStills.count, 1)
+        XCTAssertThrowsError(try flattenCapture(manifest: m, still: RGB8Image(width: 4, height: 3), stillIndex: 0,
+                                                depth: { _ in [] })) { error in
+            XCTAssertEqual(String(describing: error), CaptureManifest.photoNotSavedMessage)
+        }
+    }
+
     func testRejectsMatricesOfTheWrongLength() {
         let bad = Self.fixture.replacingOccurrences(of: "[1450.5, 0, 961.25, 0, 1451.5, 718.75, 0, 0, 1]",
                                                     with: "[1450.5, 0, 961.25, 0, 1451.5, 718.75]")

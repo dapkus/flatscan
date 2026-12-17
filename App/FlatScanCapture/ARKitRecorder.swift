@@ -139,6 +139,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         /// Watches the checks. Nil if the caller gave no scan options.
         var judge: ScanJudge?
         var stillsRequested = 0
+        /// Photos that came back with numbers that cannot be used (see
+        /// `CaptureFormat.unusableCameraReason`): not written, asked for again.
+        var unusableStills = 0
         var endRequestedByUser = false
         var endedBy: String?
         var videoWidth = 0
@@ -513,11 +516,21 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         }
     }
 
-    private func stillArrived(_ burst: Burst, payload: StillPayload?, errorText: String?) {
+    private func stillArrived(_ burst: Burst, payload arrived: StillPayload?, errorText arrivedError: String?) {
         guard !burst.finished else { return }
         burst.stillInFlight = false
         let forSweep = burst.stillIsForSweep
         burst.stillIsForSweep = false
+
+        // A photo whose calibration, pose or pixels cannot be used is a failed
+        // photo: not written, and asked for again as one that failed is.
+        var payload = arrived
+        var errorText = arrivedError
+        if let arrived, let reason = Self.unusableStillReason(arrived) {
+            payload = nil
+            burst.unusableStills += 1
+            errorText = "\(reason) (unusable photo \(burst.unusableStills))"
+        }
 
         if let payload {
             let buffer = payload.pixelBuffer
@@ -631,6 +644,21 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             burst.finalStillRequested = true
             requestStill(for: burst, at: burst.lastStillRequest)
         }
+    }
+
+    /// Why a photo cannot be written, or nil when it can.
+    private static func unusableStillReason(_ payload: StillPayload) -> String? {
+        let width = CVPixelBufferGetWidth(payload.pixelBuffer)
+        let height = CVPixelBufferGetHeight(payload.pixelBuffer)
+        if width <= 0 || height <= 0 {
+            return "the photo has no pixels"
+        }
+        if !(payload.imageResolution.width > 0) || !(payload.imageResolution.height > 0) {
+            return "the photo's calibration has no size"
+        }
+        let intrinsics = Geometry.rowMajor(payload.intrinsics)
+        let pose = Geometry.cameraToWorldRowMajor(arkitTransform: payload.transform)
+        return CaptureFormat.unusableCameraReason(intrinsics: intrinsics, cameraToWorld: pose)
     }
 
     // MARK: Guided sweep
@@ -903,6 +931,14 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         }
         let previewBuffer = PixelBufferTools.downscaledBGRA(frame.capturedImage, targetWidth: Self.previewWidth)
 
+        // A frame whose calibration or pose is not all numbers is not written.
+        let frameIntrinsics = Geometry.rowMajor(frame.intrinsics)
+        let framePose = Geometry.cameraToWorldRowMajor(arkitTransform: frame.transform)
+        if let reason = CaptureFormat.unusableCameraReason(intrinsics: frameIntrinsics, cameraToWorld: framePose) {
+            burst.writer.addWarning("frame at \(frame.timestamp): \(reason); skipped")
+            return
+        }
+
         let index = burst.nextDepthIndex
         burst.nextDepthIndex += 1
         var record = DepthFrameRecord(
@@ -910,10 +946,10 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             timestamp: frame.timestamp,
             depthWidth: depth.width,
             depthHeight: depth.height,
-            intrinsics: Geometry.rowMajor(frame.intrinsics),
+            intrinsics: frameIntrinsics,
             intrinsicsReferenceWidth: Int(frame.imageResolution.width.rounded()),
             intrinsicsReferenceHeight: Int(frame.imageResolution.height.rounded()),
-            cameraToWorld: Geometry.cameraToWorldRowMajor(arkitTransform: frame.transform),
+            cameraToWorld: framePose,
             trackingState: tracking.state)
         record.trackingStateReason = tracking.reason
         record.exposureDuration = frame.exposureDuration

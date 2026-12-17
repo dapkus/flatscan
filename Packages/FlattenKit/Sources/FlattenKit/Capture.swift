@@ -183,6 +183,15 @@ public struct StillRecord: Codable, Equatable {
         if let m = cameraToWorld, m.count != 16 {
             throw CaptureError.badManifest("still \(index): cameraToWorld needs 16 numbers, has \(m.count)")
         }
+        // A camera that gave no sound calibration for the photo (seen once: ARKit's
+        // high-resolution still with intrinsics that were not numbers). Nothing can
+        // be measured from it, so it is refused here and left out by the manifest.
+        guard intrinsics.allSatisfy(\.isFinite), (cameraToWorld ?? []).allSatisfy(\.isFinite) else {
+            throw CaptureError.badManifest("still \(index): its camera numbers are not all finite")
+        }
+        guard intrinsics[0] > 0, intrinsics[4] > 0 else {
+            throw CaptureError.badManifest("still \(index): its focal length is not positive")
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -309,6 +318,13 @@ public struct CaptureManifest: Codable, Equatable {
     /// Nil in older captures and where the phone gave none. Nothing in the
     /// flattening reads it.
     public var motion: CaptureMotion? = nil
+    /// Why each still record that could not be used was left out of `stills`
+    /// (one that does not decode, or holds a number that is not finite). The
+    /// same sentences are added to `warnings`. Empty when none was left out.
+    public var skippedStills: [String] = []
+
+    /// What a person is told when a capture's only photos were left out.
+    public static let photoNotSavedMessage = "This scan's photo was not saved properly; scan the page again."
 
     public init(formatVersion: Int = 1, source: String, label: String, notes: String = "",
                 createdAt: String, deviceModel: String, systemVersion: String,
@@ -338,9 +354,13 @@ public struct CaptureManifest: Codable, Equatable {
         deviceModel = try c.decodeIfPresent(String.self, forKey: .deviceModel) ?? ""
         systemVersion = try c.decodeIfPresent(String.self, forKey: .systemVersion) ?? ""
         depthFrames = try c.decode([DepthFrameRecord].self, forKey: .depthFrames)
-        stills = try c.decodeIfPresent([StillRecord].self, forKey: .stills) ?? []
+        // One bad still record costs that still, not the capture: the rest is used.
+        let read = try c.decodeIfPresent([SkippableStill].self, forKey: .stills) ?? []
+        stills = read.compactMap(\.record)
+        skippedStills = read.compactMap(\.skipped)
         settings = (try? c.decodeIfPresent(CaptureSettings.self, forKey: .settings)) ?? nil
         warnings = ((try? c.decodeIfPresent([String].self, forKey: .warnings)) ?? nil) ?? []
+        warnings += skippedStills
         stats = (try? c.decodeIfPresent(CaptureStats.self, forKey: .stats)) ?? nil
         paper = (try? c.decodeIfPresent(String.self, forKey: .paper)) ?? nil
         sweep = (try? c.decodeIfPresent(CaptureSweep.self, forKey: .sweep)) ?? nil
@@ -388,6 +408,28 @@ public struct CaptureManifest: Codable, Equatable {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try enc.encode(self)
+    }
+}
+
+/// One element of `stills` that may not decode: the record, or why it was left out.
+/// (A failed element must still be read past, which `try?` on an unkeyed container
+/// does not do.)
+private struct SkippableStill: Decodable {
+    var record: StillRecord?
+    var skipped: String?
+
+    init(from decoder: Decoder) throws {
+        do {
+            record = try StillRecord(from: decoder)
+        } catch {
+            let why: String
+            if let e = error as? CaptureError, case .badManifest(let s) = e {
+                why = s
+            } else {
+                why = "a still record could not be read (\(error))"
+            }
+            skipped = "A photo was left out: \(why)."
+        }
     }
 }
 

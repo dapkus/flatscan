@@ -67,6 +67,8 @@ struct FlattenDisplay {
 
 enum FlattenerError: Error, LocalizedError {
     case noStill
+    /// The capture had photos, and every one was left out when it was read.
+    case photoNotSaved
     case cannotDecode(String)
     case cannotEncode(String)
     case timedOut
@@ -75,6 +77,7 @@ enum FlattenerError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noStill: return "the capture has no photo"
+        case .photoNotSaved: return FlattenKit.CaptureManifest.photoNotSavedMessage
         case .cannotDecode(let name): return "could not read \(name)"
         case .cannotEncode(let name): return "could not write \(name)"
         case .timedOut: return "it took longer than 60 s and was given up"
@@ -187,6 +190,7 @@ enum Flattener {
             // The photo the scan marked as taken with the least motion, if it
             // marked one (a scan that ended itself does); otherwise the first.
             guard let first = capture.manifest.stills.first else {
+                if !capture.manifest.skippedStills.isEmpty { throw FlattenerError.photoNotSaved }
                 throw FlattenerError.noStill
             }
             var still = first
@@ -444,8 +448,20 @@ enum Flattener {
             if let stillFile {
                 display.photo = photoForDisplay(captureFolder.appendingPathComponent(stillFile))
             }
+            // The photo file is shown if it is there and reads, whatever
+            // capture.json says of it (a photo whose record was left out).
+            if display.photo == nil {
+                display.photo = firstPhotoFile(in: captureFolder).flatMap { photoForDisplay($0) }
+            }
             DispatchQueue.main.async { completion(display) }
         }
+    }
+
+    /// The capture's first photo file by name (`image_0000.jpg`, …), or nil.
+    private static func firstPhotoFile(in captureFolder: URL) -> URL? {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: captureFolder.path)) ?? []
+        let photos = names.filter { $0.hasPrefix("image_") && $0.hasSuffix(".jpg") }.sorted()
+        return photos.first.map { captureFolder.appendingPathComponent($0) }
     }
 
     /// The photo scaled down for the screen and marked as needing a quarter turn
