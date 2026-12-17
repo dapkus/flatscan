@@ -315,38 +315,46 @@ What the day's measurements said:
 
 ## On resume, in order
 
-**The order is fixed (the owner, 16 December): wrap up what is in flight,
-then the cleanup, then new work.** No new optimising of flattening or
-reading starts until the cleanup is merged. The risk named: getting lost in
-tuning and never coming back to the structure.
+**The order was fixed (the owner, 16 December): wrap up what was in flight,
+then the cleanup, then new work.** The wrap-up and the cleanup are done (17
+December); no new optimising of flattening or reading had started meanwhile.
+**The next work is item 4 below, "outline by one score".**
 
-*Wrap-up* (in flight on 16 December): PR 108 merged (three export and
-storage faults, version 0.9); PR 91 merged (stock-take, a switch for each
-rule of the page search, `tools/ablate.py`; the same bytes on 84 dev scans).
-Left: PR 83 (a simulated two-page scan test fails), PR 90 (start wait),
-PR 92 (fold length, being scored), and scoring the 28 new book scans as one
-batch. PR 86 and PR 89 are not finished as they stand; they feed the layout
+*Wrap-up* (done): PR 108 merged (three export and storage faults, version 0.9);
+PR 91 merged (stock-take, a switch for each rule of the page search,
+`tools/ablate.py`; the same bytes on 84 dev scans). Still open from that list,
+none of it blocking: PR 83 (a simulated two-page scan test fails), PR 90 (start
+wait), PR 92 (fold length, being scored), and scoring the 28 new book scans as
+one batch. PR 86 and PR 89 are not finished as they stand; they feed the layout
 stage.
 
-*Cleanup* (reviewer's issue 96, and the stock-take):
+*Cleanup* (done, rows 1 to 18 of `docs/STAGES.md`; the same bytes on the dev set
+at every step):
 
-- **Named stages with plain records between them**: find the page (outline
-  and confidence), fit the surface (net and folds), unroll and trim, clean,
-  lay out (pages and blocks), read. `flattenCapture` becomes a short list of
-  calls; each stage can be tested, timed and replaced alone. The same bytes
-  on the dev set at every step.
+- **Named stages with plain records between them**: find the page, stack the
+  depth, fit the folds, judge the outline, settle the net, unroll, trim, clean,
+  plain picture, summary. `flattenCapture` is a short list of calls; each stage
+  can be tested, timed and replaced alone. Lay out and read are still to come
+  (item 3 below).
 - **Parameters sorted into four bins**: physics (fixed), sensor facts
   (measured once, one place, used by all), weights of a score (few, fitted
-  by script), the person's choices (the app's settings). A number that fits
-  no bin is removed or justified in a line.
+  by script), the person's choices (the app's settings). Each options struct is
+  now written in those bins, with the switches, the settings of the method and
+  the derived ones named apart. Turning the switches into names of the
+  `without` set, and the method settings into constants, was not done where the
+  analyser or tests set them (see "As built" in `docs/STAGES.md`).
 - **One owner for each shared judgement** ("is this paper", "how sure is
-  depth here", fold height) where several now each keep a limit.
-- The count of bare limits per stage is recorded before and after.
+  depth here", fold height): `PaperModel.swift`, `SensorFacts.swift`,
+  `FoldModel.isFlat`. The variants are still separate; making them agree
+  changes pictures and is scored work.
+- **The count of bare limits** per stage is recorded before and after
+  (`tools/count_limits.py`); the ablation of what was named is in
+  `docs/STAGES.md`.
 - The design, the records and the ordered list of pull requests: `docs/STAGES.md`.
 
-*Then new work*, as numbered below, with item 3 (the layout stage) built as
-the first stage with a clean boundary, and item 4 shrinking the page
-search's rules.
+*New work*, as numbered below. The next is item 4, the outline by one score,
+which shrinks the page search's rules; item 3 (the layout stage) is to be built
+as the first stage with a clean boundary.
 
 1. **Merge what is nearly done.** PR 83 after its checks; PR 91 after a byte
    check (it changes nothing by default); PR 90 after an end-to-end test on

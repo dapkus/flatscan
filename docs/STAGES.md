@@ -1,5 +1,9 @@
 # Stages, records and parameters: the cleanup design
 
+**Status, 17 December 2026: rows 1 to 18 are done and the cleanup is complete.** "As built" says
+where the code differs from the design, and section 5 ends with the ablation of what was named.
+What follows is the design as it was written, with the counts of that day.
+
 A design, not code. It answers issue 96 and `STOCKTAKE.md` sections 2, 3d, 4, 6, and
 it is the cleanup that `PLAN.md` puts before any new tuning. Line numbers are of main
 on 16 December 2026. `FC` is `Packages/FlattenKit/Sources/FlattenKit/FlattenCapture.swift`;
@@ -177,6 +181,66 @@ time.
   one-panel-and-bulge-under-5-mm test, which had one copy. `paperSnapAllowance`'s flat limit
   (the single plane's RMS under 3 mm) is not the same question and keeps its own name,
   `snapFlatReliefRms`.
+
+**As built (rows 16 to 18).** Where the code differs from the design above, in plain words:
+
+- *Row 16, limits named.* A script found every numeric literal that the compiler types as a
+  number in code (`swiftc -dump-ast` gives each literal's type and place, so a `Float` stays
+  `Float`, a `Double` `Double`, an `Int` `Int`; no literal was typed by guess) and hoisted it, in
+  place, to a `private let` at the top of its file, under a header naming the function that uses
+  it. The code is otherwise as it was: no expression was split, regrouped or precomputed.
+  Names were proposed from the operand next to the literal (`gapLimit`, `xFactor`, with a serial
+  number); the stage files and `PaperModel.swift` were then named by hand (`rectangleCutFactor`,
+  `cornersOffSquareLimitDeg`, `metresToMM`, `lumaRed`, ...) with unit or share where it is known,
+  and equal unit conversions and roundings (`* 1000` then `.rounded() / 1000`) share one name per
+  file. Files: the nine stage files, `PaperModel.swift`, `PageEdges.swift`, `SheetMesh.swift`,
+  `Trim.swift`, `Shading.swift`, `SeamLight.swift`, `EdgeStraighten.swift`, `LinePolish.swift`.
+  Not hoisted, because they are not limits and a name would say nothing: `0`, `1`, `2`, `0.5`;
+  table data (the elements of an array literal); subscript indices; case patterns and default
+  arguments; integers that are not compared (`* 3` for the colour channels, `+ 4`); a literal
+  that is already the whole initial value of a named `let` or `var`. Unit, bin and source were
+  *not* recorded for the proposed names (the header of each block says so); only the
+  hand-named ones have a unit. Not done: the files of "the rest" (`ParallaxRelief`,
+  `CreaseWitness`, `CreaseLayer`, `Synthetic`, `SmoothProfile`, `ScanRules` and the others).
+  `tools/count_limits.py` now also says how many of the bare limits stand as a named `let`
+  or `var`. The totals do not fall by naming (the literal moves into the declaration); the
+  unnamed count does. The set of distinct values in each file is the same before and after
+  (checked by script). Float and Double: no constant needed a type chosen differently from the
+  one the expression gave; the page search's `0.16` is a `Float` (`sameLightColourShare`) in one
+  place and a `Double` (`runsPastColourShare`) in another, and stays two.
+
+  | `count_limits.py` | before: total (named, unnamed) | after |
+  |---|---|---|
+  | PageEdges | 626 (13, 613) | 626 (375, 251) |
+  | SheetMesh | 411 (67, 344) | 411 (318, 93) |
+  | Trim | 257 (25, 232) | 257 (144, 113) |
+  | stage files and `PaperModel.swift` | 195 (3, 192) | 125 (87, 38) |
+  | clean (Shading, SeamLight, EdgeStraighten, LinePolish) | 324 (58, 266) | 324 (222, 102) |
+  | the driver | 6 (0, 6) | 6 (0, 6) |
+
+  The driver's six are the timings' rounding (`* 1000`, `/ 1000`) and are left. The stage and
+  `PaperModel` total falls because equal conversions share a constant.
+- *Row 17, options sorted.* In each of the 17 structs the fields are written in their bin, under
+  a heading with the count: choices, switches, physics, sensor facts, weights, method, derived,
+  nested settings of the stages, and "to remove or justify". `FlattenOptions`, `PageEdgeOptions`,
+  `TrimOptions` and `SheetMeshOptions` follow the lists of section 3 above; for the other thirteen the
+  sorting is a first judgement (numbers are weights and Booleans are switches unless named
+  otherwise; section 3 did not sort them). No field was renamed or removed, and no default or
+  call site changed, so the app, the tests and every analyser flag work as before. What was *not*
+  done: switches did not become names of `without` (the analyser and the tests set the fields);
+  choices were not moved to `FlattenOptions.choices`; derived fields still sit in the structs. Of the
+  62 method fields, 16 are named by nothing outside the kit (App, tools, tests, the analyser): one
+  of them (`CreaseWitnessOptions.tiltStep`) is set inside the kit by `CreaseLayer`, so it is not a
+  constant, and the other 15 are read by no code at all (`TrimOptions.workMargin`,
+  `smoothStations`, `bridgeStations`; `FoldFitOptions.binSize`, `scanStepDeg`, `scanBinSize`,
+  `blockSize`, `maxIterations`, `convergence`; `LineScoreOptions.stripMM`, `stepMM`;
+  `PageRegionOptions.ransacIterations`, `erodePixels`; `MotionOptions.blockCells`;
+  `ParallaxOptions.coarseSearch`). They are left where they are: a dead option is for a later
+  scored change, not for this one. The other method fields are set by the analyser's `--mesh-opt`,
+  `--crease-opt`, `--parallax-opt`, `--page-opt` or by tests, so they stay options.
+- *Row 18, the ablation.* See section 5, "Ablation of what was named". No code in the kit;
+  `tools/ablate.py` gained one column (pictures whose bytes changed) and a line saying how
+  many scans each cut of the outline's confidence fired on in the default run.
 
 ## 3. The parameters
 
@@ -394,3 +458,111 @@ A test for each boundary that could not be written before:
   millimetres in picture pixels; a book's gutter gives two pages. This is the first
   test the layout stage will need, and it can be written before the stage exists.
 - **One stage timed alone.** Each stage run from stored records, with its own time.
+
+### Ablation of what was named (row 18)
+
+`tools/ablate.py` on the dev set (105 scans), release build, the app's settings (net, 300 dpi, 10
+megapixels). Each row switches one thing off and counts the scans where it matters: *outlines
+moved* is a side of the page or of the picture differing by more than 1 mm, or the page found in
+one run only (*lost*: found with the rule on and not with it off; *gained*: the other way);
+*pictures changed* is the SHA-1 of `flattened.jpg` differing at all. The default found the page on
+97 of 105. Counts of scans only; which scans, and whether the change is for the better, is for
+`tools/eval_loop.py --variant "--without NAME"` (not run here). The measure of outlines cannot
+see a stage that does not change the page's size, so the last column is the one to read for the
+clean stages. Run: `tools/ablate.py --captures DIR` for the first table and
+`tools/ablate.py --captures DIR --variants "--no-shading;--no-polish;..."` for the second.
+
+**Rules of the page search** (`PageEdgeOptions.rules`; 27):
+
+| switched off | outlines moved | page lost | page gained | pictures changed |
+|---|---|---|---|---|
+| `cliff` | 4 | 0 | 2 | 6 |
+| `cliff-patch` | 0 | 0 | 0 | 0 |
+| `patch` | 1 | 1 | 0 | 1 |
+| `middle` | 4 | 1 | 0 | 4 |
+| `cut-short` | 3 | 0 | 0 | 3 |
+| `band` | 0 | 0 | 0 | 0 |
+| `carry` | 4 | 0 | 0 | 4 |
+| `print-block` | 0 | 0 | 0 | 1 |
+| `whole-sheet` | 3 | 0 | 0 | 4 |
+| `runs-past` | 0 | 0 | 0 | 0 |
+| `leaning` | 2 | 0 | 0 | 2 |
+| `inner` | 1 | 0 | 0 | 1 |
+| `prior` | 4 | 0 | 0 | 6 |
+| `kinked` | 2 | 1 | 0 | 2 |
+| `directions` | 2 | 2 | 0 | 2 |
+| `t-step-down` | 13 | 1 | 0 | 19 |
+| `t-paper-outside` | 11 | 0 | 2 | 12 |
+| `t-runs-on` | 8 | 0 | 1 | 9 |
+| `t-unproven` | 1 | 0 | 0 | 1 |
+| `t-rim` | 4 | 0 | 1 | 6 |
+| `t-depth` | 15 | 1 | 1 | 18 |
+| `t-paper-size` | 1 | 0 | 0 | 1 |
+| `t-area` | 10 | 0 | 0 | 13 |
+| `t-angle` | 27 | 0 | 1 | 31 |
+| `check-rectangle` | 0 | 0 | 0 | 0 |
+| `check-one-sheet` | 1 | 0 | 1 | 1 |
+| `check-runs-past` | 1 | 0 | 1 | 1 |
+
+**Other switches** (the analyser's flags; 17):
+
+| switched off | outlines moved | page lost | page gained | pictures changed |
+|---|---|---|---|---|
+| `--no-shading` | 0 | 0 | 0 | 87 |
+| `--no-polish` | 0 | 0 | 0 | 6 |
+| `--no-square` | 61 | 0 | 0 | 97 |
+| `--no-straighten-edges` | 0 | 0 | 0 | 88 |
+| `--no-seams` | 0 | 0 | 0 | 16 |
+| `--edge-no-print-check` | 0 | 0 | 0 | 18 |
+| `--no-smooth` | 37 | 0 | 0 | 45 |
+| `--no-fall-off` | 4 | 0 | 0 | 4 |
+| `--no-side-relief` | 12 | 0 | 0 | 18 |
+| `--mesh-opt lines=0` | 39 | 0 | 0 | 94 |
+| `--mesh-opt sides=0` | 63 | 0 | 0 | 93 |
+| `--mesh-opt margins=0` | 13 | 0 | 0 | 65 |
+| `--mesh-opt shape=0` | 22 | 0 | 0 | 38 |
+| `--mesh-opt gate=0` | 4 | 0 | 0 | 11 |
+| `--mesh-opt polish=0` | 0 | 0 | 0 | 6 |
+| `--mesh-opt grow=0` | 70 | 0 | 0 | 93 |
+| `--no-edges` | 97 | 97 | 0 | 97 |
+
+Reading it:
+
+- Four of the 27 rules of the page search change no picture on the dev set: `cliff-patch`,
+  `band`, `runs-past` and `check-rectangle`. Fourteen move two outlines or fewer. These are
+  the first candidates to go in the scored work that follows (item 4 of `PLAN.md`, the outline
+  by one score); each needs its evidence on held-out scans first, and a rule that decides one
+  scan has to be shown to be general or replaced.
+- `check-rectangle` fired on 28 scans in the default run (`confidenceCuts` of `flatten.json`;
+  `check-one-sheet` and `check-runs-past` on none that stayed in the final result) and moved
+  nothing: no outline it cut fell under `minConfidence`. The other two cuts each decide one
+  scan when switched off, and fire on no scan in the default's final record; the likely reason
+  is that a cut that makes the outline fail starts the search again with the search off, so
+  the record that is kept has no cut in it. Not checked further.
+- The largest are the terms of the score: `t-angle` (27 outlines, 31 pictures), `t-depth` (15),
+  `t-step-down` (13), `t-paper-outside` (11) and `t-area` (10). That is where the outline's
+  decision sits.
+- Of the 17 other switches none changes no picture. Six change pictures and no outline:
+  `--no-polish` and `--mesh-opt polish=0` (6 pictures each), `--no-seams` (16),
+  `--edge-no-print-check` (18), `--no-shading` (87) and `--no-straighten-edges` (88).
+  `--no-edges` loses the page on all 97 scans that had one. The net's own switches move the
+  most outlines: `--mesh-opt grow=0` 70, `sides=0` 63, `lines=0` 39, then `--no-square` 61 and
+  `--no-smooth` 37.
+- Not run: the switches that need other photos or are off in the app (`--parallax`,
+  `--photo-relief`, `--crease-witnesses`, `--ends-and-folds`): the nine-scan runs of the check
+  cover them for byte identity but are no ablation. The rule switches of the net and the trim that
+  have no flag (`printRelief`, `sideReliefWhole`, `followPaperEdge`, `paperFill`, `findCreases`,
+  `softWhite`) have no switch on the analyser; a flag for each is the first step to reach them.
+
+**After rows 16 to 18** (`tools/count_limits.py`; the figures before are in "Before" above, on
+main at 9874364, and the table of "As built"):
+
+| Count | Now |
+|---|---|
+| Lines in `flattenCapture` | 26 (FC:427-452) |
+| Writes to options inside it | 0 |
+| Bare limits in the driver | 6, all timing roundings; none named |
+| Bare limits, unnamed: PageEdges / SheetMesh / Trim | 251 / 93 / 113 (of 626 / 411 / 257) |
+| Bare limits, unnamed: stage files and `PaperModel` / clean group | 38 (of 125) / 102 (of 324) |
+| Options a caller can set | 419 (unchanged; sorted, none removed) |
+| Rule switches `ablate.py` can reach | 27 rules of the page search, and 17 flags, in the table above |
