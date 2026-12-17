@@ -287,6 +287,16 @@ public struct FlattenSummary: Codable, Equatable {
     /// page is in the photo (ScanQuality.swift). Nil in files written before it existed.
     public var capture: CaptureQualityReport? = nil
 
+    // What the stages recorded (docs/STAGES.md, section 2). New keys; nothing above reads
+    // them, and files written before they existed still decode.
+    /// The cuts that lowered the page outline's confidence once the page was unfolded, in
+    /// the order they were asked. Empty when the outline was judged and none applied; nil
+    /// when there was no outline to judge.
+    public var confidenceCuts: [ConfidenceCut]? = nil
+    /// The folds the depth fit found, along the sheet's axis (the same ones `creases` counts
+    /// from the page's edge), each with the name of what found it.
+    public var folds: [SheetFold]? = nil
+
     /// The summary of the same pictures after `RGB8Image.rotatedClockwise()`: widths and
     /// heights change places.
     public func turnedClockwise() -> FlattenSummary {
@@ -503,7 +513,6 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     let coarsePage = outline.coarse
     let page = outline.page
     let edgeDebug = outline.debug
-    var edgeTime = outline.edgeSeconds
 
     // MARK: points
     let stack = stackDepth(kept: kept, stackIdx: stackIdx, ref: ref, page: page, confidence: confidence,
@@ -516,7 +525,6 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
                                extraStills: extraStills, options: options, runLog: &runLog)
     let fit = surface.fit
     let cells = surface.cells
-    let n = surface.framesUsed
     let timestamps = surface.timestamps
     let l2w = surface.localToWorld
     let w2c = surface.stillWorldToCamera
@@ -525,8 +533,7 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     // is not written; every later read takes these.
     let parallaxOn = surface.parallaxOn
     let creaseOn = surface.creaseOn
-    let mode: FlattenPoseMode = n == 1 ? .singleFrame : (poseFree ? .poseFree : .tracked)
-    if mode == .poseFree && !selection.poseImplausible {
+    if surface.poseMode == .poseFree && !selection.poseImplausible {
         runLog.notes.append("This capture has no motion tracking: the depth readings were lined up by their own shape.")
     }
     for c in fit.fallOff {
@@ -545,7 +552,7 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     // The page in the unfolded sheet: each side found again where it is straight.
     let judged = judgeOutline(coarse: coarsePage, surface: surface, model: model, kept: kept, ref: ref,
                               poseFree: poseFree, image: image, k: k, options: options,
-                              edgeTime: &edgeTime, runLog: &runLog)
+                              edgeSeconds: outline.edgeSeconds, runLog: &runLog)
     if !judged.holds {
         // Not sure enough to crop to it: the driver starts again on the whole depth region.
         let spent = now() - start
@@ -555,8 +562,7 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
         again.edgeSearchFailed = true
         return .outlineDidNotHold(restart: again, edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, confidence: judged.rawConfidence ?? 0, spent: spent)
     }
-    let pageConfidence = judged.confidence
-    let plane = options.makePlain
+    surface.plane = options.makePlain
         ? singlePlaneModel(points: cells.points, weights: cells.weights, like: fit.model, toward: toward) : nil
     runLog.timings.fit = runLog.lap()
 
@@ -578,18 +584,18 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     trimOptions.overhangEndsAtADarkerStep = darkerStepEnds
     let flatPicture = unroll(model: model, fit: fit, cells: cells, page: flatPage, net: sheet, worldToCamera: w2c,
                              intrinsics: k, image: image, trimOptions: trimOptions, options: options, runLog: &runLog)
-    let cleaned = cleanPage(flatPicture, surface: surface, model: model, plane: plane, toward: toward,
-                            trimOptions: trimOptions, options: options, runLog: &runLog)
+    let cleaned = cleanPage(flatPicture, surface: surface, model: model, toward: toward,
+                            options: options, runLog: &runLog)
 
     // MARK: plain
-    let plain = makePlain(plane: plane, picture: flatPicture, model: model, localToWorld: l2w, worldToCamera: w2c,
+    let plain = makePlain(plane: surface.plane, picture: flatPicture, model: model, localToWorld: l2w, worldToCamera: w2c,
                           intrinsics: k, image: image, options: options, runLog: &runLog)
     runLog.timings.total = now() - start
 
     // MARK: the page, for the summary
     let summary = summarise(manifest: manifest, still: still, image: image, k: k, model: model, stack: stack,
-                            outline: outline, surface: surface, plane: plane, mode: mode,
-                            pageConfidence: pageConfidence, edgeTime: edgeTime, picture: cleaned, plain: plain,
+                            outline: outline, judgement: judged, surface: surface,
+                            picture: cleaned, plain: plain,
                             options: options, runLog: &runLog)
     return .done(FlattenResult(flattened: cleaned.picture.image, layout: cleaned.picture.layout, plain: plain.image,
                                plainLayout: plain.layout, summary: summary, model: model, plainModel: plain.model,

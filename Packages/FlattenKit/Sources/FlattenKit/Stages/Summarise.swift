@@ -5,10 +5,13 @@ import Foundation
 /// (rounded here), the capture's quality and the wrinkle report. Moved whole out of
 /// `flattenOnce`; it still appends the last notes to `runLog`, in the same place.
 func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, k: Intrinsics, model: FoldModel,
-               stack: DepthStack, outline: PageOutline, surface: SheetSurface, plane: (model: FoldModel, rms: Double)?,
-               mode: FlattenPoseMode, pageConfidence: Double?, edgeTime: Double, picture clean: CleanPicture,
-               plain: PlainPicture, options: FlattenOptions, runLog: inout RunLog) -> FlattenSummary {
+               stack: DepthStack, outline: PageOutline, judgement: PageJudgement, surface: SheetSurface,
+               picture clean: CleanPicture, plain: PlainPicture, options: FlattenOptions, runLog: inout RunLog) -> FlattenSummary {
     let fit = surface.fit
+    let plane = surface.plane
+    let mode = surface.poseMode
+    let pageConfidence = judgement.confidence
+    let edgeTime = judgement.edgeSeconds
     let n = surface.framesUsed
     let w2c = surface.stillWorldToCamera
     let flatPage = surface.page
@@ -121,6 +124,8 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
     summary.linePolish = linePolish
     summary.edgeStraighten = edgeStraighten
     summary.parallax = parallaxReport
+    summary.confidenceCuts = judgement.cuts
+    summary.folds = surface.folds
     // How the page was captured, for the verdict (ScanQuality.swift).
     var quality = CaptureQualityReport()
     quality.photoEdgeWidthPixels = still.sharpness?.edgeWidthPixels
