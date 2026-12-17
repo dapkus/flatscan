@@ -197,7 +197,6 @@ struct PageSheet: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .safeAreaInset(edge: .top) { markNote(pages[index]) }
             .safeAreaInset(edge: .bottom) { bar(pages, index: index) }
             .onAppear { lastIndex = index }
             .onChange(of: pageID) { _, id in
@@ -222,7 +221,8 @@ struct PageSheet: View {
             FlattenResultView(captureFolder: folder,
                               look: documents.document(target.documentID)?.pageLook(page) ?? .original,
                               title: title,
-                              flagged: page.flag.level != .none)
+                              note: page.flag.level == .none ? nil
+                                  : (page.flag.reason, page.flag.level == .poor))
                 .id(page.capture)
         } else {
             NavigationStack {
@@ -236,27 +236,6 @@ struct PageSheet: View {
                         }
                     }
             }
-        }
-    }
-
-    /// Why the page is marked, in plain words. Nothing for a page without a
-    /// mark. The one way to scan it again is Rescan, in the bar below.
-    @ViewBuilder
-    private func markNote(_ page: DocumentPage) -> some View {
-        let flag = page.flag
-        if flag.level != .none {
-            HStack(spacing: 10) {
-                Circle()
-                    .fill(flag.level == .poor ? Color.red : Color.orange)
-                    .frame(width: 8, height: 8)
-                    .accessibilityHidden(true)
-                Text(flag.reason)
-                    .font(.footnote)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 6)
-            .background(.bar)
         }
     }
 

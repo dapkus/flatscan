@@ -2203,4 +2203,17 @@ not touched.
   numbers, the text-reading line and any other warning are under a closed
   "Details" line below the picture; the picture has the room. The Shape tab keeps
   one short line of help.
-- Not checked on a phone (no Xcode here).
+- **Seen in the simulator** (iPhone 18 Pro and a 375 pt phone, default and
+  accessibility XL text, with a temporarily flagged sample): it built as written.
+  Fixed there:
+  - A page with no note (opened from Captures, or a page whose mark is fine) had
+    lost its verdict: "Check: …" or "Retake: …" now shows under the picture
+    there, in its colour, and its warning is not told again under Details.
+  - The note moved from above the page's bar to under it: above, at
+    accessibility sizes, the bar was drawn over the picture choice.
+  - At accessibility sizes, with a note, a failure line and Details open, the
+    picture was squeezed to nothing. The picture keeps at least 80 pt there
+    (140 pt otherwise), open Details at most 100 pt, the note shrinks then stops
+    at three lines, a failure line at two (four otherwise).
+  - The Shape tab's help is one line at every size: shorter words where the whole
+    sentence does not fit.

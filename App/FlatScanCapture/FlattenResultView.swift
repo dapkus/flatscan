@@ -55,9 +55,12 @@ struct FlattenResultView: View {
     /// The screen's title, such as "Page 2 of 5". Without one (a capture
     /// opened from the Captures list) the capture's folder name is used.
     var title: String? = nil
-    /// The page is flagged, and the note above this screen already says why:
-    /// the warning that note carries is not told again under Details.
-    var flagged = false
+    /// A page's mark, when it has one: why, in plain words, shown at the top
+    /// of the screen under its bar, with a red dot for a clear fault and an
+    /// amber one otherwise. The verdict line is then not shown, and the
+    /// warning the note carries is not told again under Details.
+    var note: (reason: String, poor: Bool)? = nil
+    private var flagged: Bool { note != nil }
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -93,6 +96,9 @@ struct FlattenResultView: View {
 
     private var screenTitle: String { title ?? name }
 
+    /// The least height the picture keeps, whatever is open below it.
+    private var pictureMinHeight: CGFloat { typeSize.isAccessibilitySize ? 80 : 140 }
+
     private var redoing: Bool { model.flatteningName == name }
 
     /// The picture choices: Shape only for a page that has a saved shape (pages
@@ -104,6 +110,27 @@ struct FlattenResultView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 8) {
+                // Under the bar, not above it: above, at the accessibility
+                // text sizes, the bar was drawn over the picture choice.
+                if let note {
+                    HStack(spacing: 10) {
+                        Circle()
+                            .fill(note.poor ? Color.red : Color.orange)
+                            .frame(width: 8, height: 8)
+                            .accessibilityHidden(true)
+                        // At the accessibility text sizes the screen is
+                        // taller than the phone with every line of it: there
+                        // it shrinks a little, then stops at three lines.
+                        Text(note.reason)
+                            .font(.footnote)
+                            .lineLimit(typeSize.isAccessibilitySize ? 3 : nil)
+                            .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.6 : 1)
+                            .fixedSize(horizontal: false, vertical: !typeSize.isAccessibilitySize)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.horizontal)
+                    .accessibilityIdentifier("pageMarkNote")
+                }
                 Picker("Picture", selection: $picture) {
                     ForEach(choices) { choice in
                         Text(choice.title).tag(choice)
@@ -115,14 +142,26 @@ struct FlattenResultView: View {
 
                 if picture == .text {
                     textPane
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(maxWidth: .infinity, minHeight: pictureMinHeight, maxHeight: .infinity)
                 } else if picture == .shape, let shape = display.shape {
                     ShapePane(shape: shape, picture: display.flattened)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Text("Drag to turn, pinch to zoom, double-tap to reset.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal)
+                        .frame(maxWidth: .infinity, minHeight: pictureMinHeight, maxHeight: .infinity)
+                    // One line: shorter words where the whole sentence does
+                    // not fit (the accessibility text sizes).
+                    ViewThatFits(in: .horizontal) {
+                        Text("Drag to turn, pinch to zoom, double-tap to reset.")
+                            .lineLimit(1)
+                        Text("Drag to turn, pinch to zoom.")
+                            .lineLimit(1)
+                        Text("Drag, pinch, double-tap.")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Drag to turn, pinch to zoom, double-tap to reset.")
                 } else {
                 ZStack {
                     Color.black
@@ -147,7 +186,7 @@ struct FlattenResultView: View {
                             .padding()
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, minHeight: pictureMinHeight, maxHeight: .infinity)
                 }
 
                 status
@@ -160,8 +199,9 @@ struct FlattenResultView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     // Open, the notes must not take the picture: at the
-                    // accessibility text sizes, with the Text tab, still less.
-                    .frame(maxHeight: picture == .text && typeSize.isAccessibilitySize ? 100 : 220)
+                    // accessibility text sizes, with a note above the page
+                    // and a status line, the picture was squeezed to nothing.
+                    .frame(maxHeight: typeSize.isAccessibilitySize ? 100 : 220)
                 }
                 .padding(.horizontal)
                 .padding(.bottom, 4)
@@ -381,9 +421,23 @@ struct FlattenResultView: View {
             Text(model.flattenStatus ?? "Flattening…")
                 .font(.callout)
         } else if model.flattenStatusIsError, let status = model.flattenStatus {
+            // A failure can name a long path: a few lines, not the picture.
             Text(status)
                 .font(.callout)
                 .foregroundStyle(.red)
+                .lineLimit(typeSize.isAccessibilitySize ? 2 : 4)
+        } else if !flagged, let report = display.report,
+                  report.verdict == "check" || report.verdict == "retake" {
+            // No note above the screen (a capture opened from the Captures
+            // list, or a page whose mark is fine): the verdict says why here.
+            Label(report.verdict == "check" ? "Check: \(report.verdictReason)"
+                    : "Retake: \(report.verdictReason)",
+                  systemImage: report.verdict == "check" ? "exclamationmark.triangle.fill" : "xmark.octagon.fill")
+                .font(.callout)
+                .foregroundStyle(report.verdict == "check" ? Color.orange : Color.red)
+                .lineLimit(typeSize.isAccessibilitySize ? 3 : nil)
+                .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.6 : 1)
+                .accessibilityIdentifier("resultVerdict")
         }
     }
 
@@ -401,7 +455,7 @@ struct FlattenResultView: View {
                 // The warning the note above the screen already says is not
                 // told again; any other is kept here.
                 ForEach(Array(report.warnings.enumerated()), id: \.offset) { _, warning in
-                    if !Self.isShown(warning, in: report, flagged: flagged) {
+                    if !Self.isShown(warning, in: report) {
                         Text(warning)
                             .font(.callout)
                             .foregroundStyle(.red)
@@ -424,11 +478,12 @@ struct FlattenResultView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Whether the note above the screen already carries this warning (the
-    /// report names the one the page's verdict was made from). It does only
-    /// when the page is flagged; with no note, nothing is left out.
-    private static func isShown(_ warning: String, in report: FlattenReport, flagged: Bool) -> Bool {
-        flagged && report.headingWarning == warning
+    /// Whether the warning is already in view, above Details: the report
+    /// names the one the page's verdict was made from, and that is told
+    /// either by the note above the screen (a flagged page) or by the
+    /// verdict line (any other page that is not good). Anything else is kept.
+    private static func isShown(_ warning: String, in report: FlattenReport) -> Bool {
+        report.headingWarning == warning
     }
 
     private var caption: String {
