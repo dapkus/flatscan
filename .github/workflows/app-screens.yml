@@ -75,7 +75,11 @@ jobs:
           set -o pipefail
           if command -v xcbeautify >/dev/null 2>&1; then FORMATTER=xcbeautify; else FORMATTER=cat; fi
           # Simulator builds are signed to run locally; no team or profile.
+          # A failed test is run once more: the hosted runner sometimes starves the
+          # simulator for tens of seconds (seen 16 Dec on the two-page scan test, whose
+          # timings are real limits). A real fault fails both tries.
           xcodebuild test \
+            -retry-tests-on-failure -test-iterations 2 \
             -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath "$RUNNER_TEMP/screens.xcresult" \
