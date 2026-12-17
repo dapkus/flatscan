@@ -254,6 +254,116 @@ final class OutlineJudgeTests: XCTestCase {
         }
     }
 
+    // MARK: The side of a sheet that does not lie flat
+
+    /// Heights by a function of the pixel, metres.
+    private func heights(by height: (Int, Int) -> Double) -> HeightMap {
+        let cell = 4, nx = 100, ny = 85
+        var mean = [Float](repeating: 0, count: nx * ny)
+        for j in 0..<ny { for i in 0..<nx { mean[j * nx + i] = Float(height(i * cell + cell / 2, j * cell + cell / 2)) } }
+        return HeightMap(cell: cell, nx: nx, ny: ny, mean: mean, smooth: mean, px: [], py: [], above: [])
+    }
+
+    /// A share held between nothing and all.
+    private static func clampedToUnit(_ share: Double) -> Double { max(0, min(1, share)) }
+
+    /// Random sheets whose right side bows inside the line between its corners. Where the
+    /// heights along that side are a straight line the sheet is flat and its side may not
+    /// bow: the line between the corners has no edge under it. Where the heights say the
+    /// sheet is lifted there, the side is the bowed path: it lies on the edge, the paper is
+    /// inside it and the table beyond. The straight sides measure the same either way, no
+    /// side loses by being allowed to bow, and an outline 16 mm out on the table is not
+    /// carried onto the edge, because a side starts and ends at its corners.
+    func testASideBowsOnlyWhereTheSheetIsNotFlat() throws {
+        var rng = SeededRNG(seed: 211)
+        for trial in 0..<10 {
+            let x0: Int = 50 + Int(rng.uniform() * 30)
+            let y0: Int = 50 + Int(rng.uniform() * 30)
+            let x1: Int = x0 + 220 + Int(rng.uniform() * 60)
+            let y1: Int = y0 + 180 + Int(rng.uniform() * 40)
+            let bowed: Double = 8 + rng.uniform() * 4
+            let left = Double(x0), top = Double(y0), right = Double(x1), bottom = Double(y1)
+            let inside: (Int, Int) -> Bool = { x, y in
+                guard x >= x0, y >= y0, y <= y1 else { return false }
+                let down: Double = (Double(y) - top) / (bottom - top)
+                let arch: Double = sin(Double.pi * down)
+                let edge: Double = right - bowed * arch
+                return Double(x) <= edge
+            }
+            let paper: (Float, Float, Float) = (236, 236, 232), table: (Float, Float, Float) = (120, 82, 50)
+            let rect = painted(seed: UInt64(900 + trial)) { x, y in inside(x, y) ? paper : table }
+            // The right end lifted in an arch, 16 mm at the most; or nothing lifted at all.
+            let lifted = heights(by: { (x: Int, y: Int) -> Double in
+                let across: Double = Self.clampedToUnit((Double(x) - (right - 60)) / 50)
+                let down: Double = Self.clampedToUnit((Double(y) - top) / (bottom - top))
+                let arch: Double = sin(Double.pi * down)
+                return 0.016 * across * arch
+            })
+            let flatScene = try XCTUnwrap(findPageOutline(rect: rect, heights: heights(by: { (_: Int, _: Int) -> Double in 0 }), options: PageEdgeOptions(), wantDebug: false).scene)
+            let liftedScene = try XCTUnwrap(findPageOutline(rect: rect, heights: lifted, options: PageEdgeOptions(), wantDebug: false).scene)
+            let corners = ring(left, top, right, bottom)
+            let flat = flatScene.evidence(ring: corners), bows = liftedScene.evidence(ring: corners)
+            // Side 1 runs from (x1, y0) to (x1, y1).
+            XCTAssertEqual(flat.sideBowMM, [0, 0, 0, 0], "trial \(trial): a flat sheet's sides are straight lines")
+            XCTAssertLessThan(flat.edgeShare[1], 0.5, "trial \(trial): \(flat.edgeShare)")
+            XCTAssertGreaterThan(bows.sideBowMM[1], bowed, "trial \(trial): \(bows.sideBowMM)")
+            XCTAssertGreaterThan(bows.edgeShare[1], 0.7, "trial \(trial): \(bows.edgeShare)")
+            XCTAssertGreaterThan(bows.edgeShare[1], flat.edgeShare[1] + 0.3, "trial \(trial): \(bows.edgeShare) against \(flat.edgeShare)")
+            XCTAssertLessThan(bows.paperBeyond[1], 0.1, "trial \(trial): the table lies beyond the bowed side")
+            XCTAssertGreaterThan(bows.rimOneColour, 0.95, "trial \(trial): the paper lies inside the bowed side")
+            XCTAssertGreaterThan(bows.rimOneColour, flat.rimOneColour, "trial \(trial)")
+            XCTAssertEqual(bows.edgeShare[3], flat.edgeShare[3], "trial \(trial): the side on the table is measured as before")
+            for i in 0..<4 { XCTAssertGreaterThanOrEqual(bows.edgeShare[i], flat.edgeShare[i], "trial \(trial), side \(i)") }
+            // The same outline with its top side 16 mm out on the table, where the heights are lifted too.
+            let liftedTop = heights(by: { (x: Int, y: Int) -> Double in
+                let across: Double = Self.clampedToUnit((Double(x) - left) / (right - left))
+                let arch: Double = sin(Double.pi * across)
+                let up: Double = Self.clampedToUnit((top + 60 - Double(y)) / 50)
+                return 0.016 * arch * up
+            })
+            let topScene = try XCTUnwrap(findPageOutline(rect: rect, heights: liftedTop, options: PageEdgeOptions(), wantDebug: false).scene)
+            let out = topScene.evidence(ring: ring(left, top - 16, right, bottom))
+            let on = topScene.evidence(ring: corners)
+            XCTAssertGreaterThan(out.sideBowMM[0], 16, "trial \(trial): \(out.sideBowMM)")
+            XCTAssertLessThan(out.edgeShare[0], 0.8, "trial \(trial): \(out.edgeShare)")
+            XCTAssertGreaterThan(on.edgeShare[0], 0.95, "trial \(trial): \(on.edgeShare)")
+        }
+    }
+
+    /// A corner is held to a right angle only beyond what the bow of its two sides may turn
+    /// them: on a flat sheet in full, on a lifted one less, and never by less than nothing.
+    func testACornerIsHeldSquareOnlyBeyondTheBowOfItsSides() throws {
+        var rng = SeededRNG(seed: 223)
+        for trial in 0..<8 {
+            let x0: Double = 60.0 + rng.uniform() * 20
+            let y0: Double = 60.0 + rng.uniform() * 20
+            let x1: Double = x0 + 230 + rng.uniform() * 40
+            let y1: Double = y0 + 180 + rng.uniform() * 30
+            let lean: Double = 8 + rng.uniform() * 10         // the top right corner pushed out by so many mm
+            let leaning: [Vec2] = [Vec2(x0, y0), Vec2(x1 + lean, y0), Vec2(x1, y1), Vec2(x0, y1)]
+            let paper: (Float, Float, Float) = (236, 236, 232), table: (Float, Float, Float) = (120, 82, 50)
+            let rect = painted(seed: UInt64(950 + trial)) { x, y in
+                let px = Double(x), py = Double(y)
+                let onSheet: Bool = px >= x0 && px < x1 && py >= y0 && py < y1
+                return onSheet ? paper : table
+            }
+            let flatScene = try XCTUnwrap(findPageOutline(rect: rect, heights: heights(by: { (_: Int, _: Int) -> Double in 0 }), options: PageEdgeOptions(), wantDebug: false).scene)
+            let lifted = heights(by: { (x: Int, y: Int) -> Double in
+                let down: Double = Self.clampedToUnit((Double(y) - y0) / (y1 - y0))
+                let arch: Double = sin(Double.pi * down)
+                let across: Double = Self.clampedToUnit((Double(x) - (x1 - 80)) / 50)
+                return 0.012 * arch * across
+            })
+            let liftedScene = try XCTUnwrap(findPageOutline(rect: rect, heights: lifted, options: PageEdgeOptions(), wantDebug: false).scene)
+            let flat = flatScene.evidence(ring: leaning), bows = liftedScene.evidence(ring: leaning)
+            XCTAssertGreaterThan(flat.offSquareDeg, 2, "trial \(trial)")
+            XCTAssertEqual(flat.offSquareBeyondBowDeg, flat.offSquareDeg, accuracy: 1e-9, "trial \(trial): a flat sheet's corners are held square in full")
+            XCTAssertEqual(bows.offSquareDeg, flat.offSquareDeg, accuracy: 1e-9, "trial \(trial)")
+            XCTAssertLessThan(bows.offSquareBeyondBowDeg, flat.offSquareDeg - 1, "trial \(trial): \(bows.sideBowMM)")
+            XCTAssertGreaterThanOrEqual(bows.offSquareBeyondBowDeg, 0, "trial \(trial)")
+        }
+    }
+
     /// The mark "to check" reads the judge's margin: a margin under the limit puts the
     /// confidence under 0.7 with a cut on record; a margin at or above it, no margin, or no
     /// outline leave the confidence alone; and `without` switches the cut off.

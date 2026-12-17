@@ -321,8 +321,9 @@ December); no new optimising of flattening or reading had started meanwhile.
 **The work in hand is item 4 below, "outline by one score": steps 1 to 3 of six
 are built (the pool, the judge and the record; outlines marked by eye and the
 weights fitted to them; the margin marks "to check"; the terms "the sheet goes
-on" and "one paper inside"), and one proposer of step 5 (the paper's four
-corners). The choice is still the rules'. Step 3's test is not passed, so
+on" and "one paper inside"), one proposer of step 5 (the paper's four
+corners), and the side model (a side bows where the heights say the sheet is
+not flat). The choice is still the rules'. Step 3's test is not passed, so
 step 4 waits (`docs/STAGES.md` section 6).**
 
 *Wrap-up* (done): PR 108 merged (three export and storage faults, version 0.9);
@@ -421,6 +422,20 @@ as the first stage with a clean boundary.
    it; a gutter is not a step between two things; and the path after the first
    search must carry the judge's outline (step 6). Each of these is one to
    three dev scans, so each needs made-up scenes first and more marked scans.
+   *The side of a sheet that does not lie flat is built (17 December, version
+   0.17, which changes only the mark "to check" (on 143550), no picture):* the heights along a side say how far it may bow; within
+   that the side is the path of edge pixels between its corners, every
+   measure across it is taken along the path, and a corner is held square
+   only beyond the bow of its sides. The judge's best is right on 81 of 105
+   (79 before; 81 against 75 on the fold left out) and takes four of the ten
+   new right outlines. Step 3's test fails on 5 of 15 (6 before). With the
+   judge choosing, 9 scans get better and 8 worse, so the rules still choose.
+   Still missing, each one to three dev scans: the gutter of a spread, the
+   band at the sheet's own height, the smaller sheet seen in the first search,
+   a crumpled side pulled in without being lifted, and the path after the
+   first search (step 6). Many of the judge's wrong picks are now an outline
+   of 0.91 to 0.945 beside a right one of 0.96, within a few hundredths of
+   score: more marked scans would say more than another term.
 5. **Book mode on a stand** (the owner's idea). The phone lies still above
    the table: learn the bare table once, shoot when the scene is still and
    differs from the last scan, ignore hands, a sound for each page and

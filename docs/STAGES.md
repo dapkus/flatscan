@@ -561,7 +561,8 @@ main at 9874364, and the table of "As built"):
 The first new work after the cleanup (`STOCKTAKE.md` section 4, stage 1; `PLAN.md` item 4). The
 page's outline is to be chosen by one judge over a pool of proposals, and the rules of the old
 search switched off as the judge takes over each one's scans. Six steps. Steps 1 to 3 are built,
-and one proposer of step 5; the rest are in order, each with the test it must pass. The standing rules hold throughout: nothing new in
+one proposer of step 5, and the side model of the evidence (a side that bows where the sheet is
+not flat); the rest are in order, each with the test it must pass. The standing rules hold throughout: nothing new in
 the old rule form, no option that is off and unproven, held-out scans run once at the end of a step.
 
 ### Step 1, as built: the frame and the record (no picture changes)
@@ -900,12 +901,132 @@ scans one at a time, twice each, the machine not wholly idle: 43.9 and 42.6 s in
 term, which adds no work). The difference is under what two runs of one build differ by. Not
 run: held-out, the Mac, the phone.
 
+### The side of a sheet that does not lie flat, as built (no picture changes)
+
+The evidence presumed straight sides that meet square, so the judge took none of the ten right
+outlines the `paper-region` proposer made available. One change to how a side is measured, not
+a term for each fault:
+
+- **How far a side may bow** (`sideBowMM`, per side). The heights just inside a side are read
+  along it. Along the side of a sheet that lies flat they are a straight line, level or leaning.
+  A side may leave the line between its two corners by 2 mm for each mm the heights leave their
+  own straight line (`bowPerOffFlatMM`), by 30 mm at most (`mostBowMM`), and by nothing where the
+  heights are a straight line or are not known. A flat sheet's side is measured exactly as before.
+- **The side is a path.** Within that reach the side is the path of edge pixels from one corner
+  to the other with the most of its length on an edge (found over the photo's edge map, a pixel
+  sideways for every three along at most, starting and ending on the line at the corners). The
+  share of the side on an edge is the path's, and every measure across the side is taken across
+  the path: the paper's colour inside the rim, the colours just beyond and 12 mm beyond, the step
+  in height. A side never loses by being allowed to bow, and an outline lying some mm off a
+  parallel edge is not carried onto it whole, because it must come back to its corners.
+- **A corner is held square beyond the bow.** A side that may bow by b mm may be turned in the
+  picture by the angle b over its length; a corner counts as off square only beyond the turn of
+  its two sides (`offSquareBeyondBowDeg`, which the `offSquare` term now reads).
+
+Tried on the way and not built: squareness of the corners lifted into three dimensions by the
+height map (the same angles within a degree on the scans in question: the picture is already
+lifted by those heights, and where the lift falls short the heights fall short too); one fixed
+reach of 12 mm for every side with no relief at the corners (82 with the kit's weights, 76 on
+the fold left out); the path with the colours still read across the straight line (81 and 77);
+3 and 5 mm of bow for each mm off flat (81 and 80, 80 and 78). The
+weights were not changed. No term was added, and none is at weight 0 beyond `tableInside`.
+
+**The judge, re-measured** (`outline_judge.py truth` on a full dev run; top pick right, of 105):
+
+| | Right | Sheets A and C | Sheet B | Sheet D | Real documents |
+|---|---|---|---|---|---|
+| The rules' outline | 72 | 14 | 9 | 4 | 45 |
+| The judge, weights as built, before | 79 | 13 | 9 | 4 | 53 |
+| The judge, weights as built, with the side model | 81 | 16 | 9 | 4 | 52 |
+| Refitted, fifth left out, before | 75 | 13 | 9 | 4 | 49 |
+| Refitted, fifth left out, with the side model | 81 | 17 | 9 | 4 | 51 |
+
+By case, with the kit's weights: six picks become right (the paper's four corners on 143532,
+143550, 171155 and 171347, where the pick moves from 0.94, 0.90, 0.44 and 0.91 of overlap to
+0.96 or 0.97; line outlines on the curled letter 083624 and on 144909, by the corner rule) and
+four stop being right, each for an outline near the line (the note 100942 0.98 to 0.94, the
+books 120419 0.97 to 0.91, 154432 0.96 to 0.945, 191253 0.97 to 0.94). The mean overlap of the
+top pick goes from 0.945 to 0.952, picks at 0.93 or more from 87 to 91, picks under 0.80 from 4
+to 3. Of the ten newly available outlines the judge now takes four. On four more (155315, 232750,
+233435, 233545) the right outline is 0.03 to 0.12 of score behind, where it was 0.4 to 0.7
+behind, and loses to a line outline of about 0.94 that it nearly coincides with. On the curled
+letter 083754 it is still 0.41 behind (1.25 before): one of its sides has no edge under it even
+as a path, and `stepsInside` counts against it. On 233435 the heights along the bowed side are
+a straight line within a millimetre, so that side may not bow at all: a crumpled sheet's side
+can be pulled in without being lifted, which this model does not see. The pool's ceiling is 99 in the search that gave the outline (100 before; 100 in
+any search): the region's seeds are the pool's best by score, and on the curled letter 083806
+they are now others, so its right outline is proposed in the other search only.
+
+**The mark "to check"** (a margin under −0.10) changes on one scan, 143550: its margin goes
+from −0.06 to −0.19, because the judge now prefers the paper's four corners (0.965) to the
+outline the search chose (0.91). By the count of step 2 (the search's outline against the mark)
+that is 6 of the 25 wrong outlines flagged and none of the 72 right ones, 5 and none before. By
+the page's final outline it is a right page flagged: the later stages place that outline's sides
+again and the page comes out at 0.98. So the mark is right about the search and wrong about the
+page there; the other five flagged pages are wrong either way. The thinnest margin of a page
+that is right by the search's outline is −0.014 (100942).
+
+**The test of step 3 still fails**, by less. On the 15 scans where a take-the-other rule fired
+the judge with the kit's weights is right on 10 (9 before) and wrong on 5: 155315 (0.945),
+232750 (0.94), 094826 (0.86, the band), 100942 (0.94, now) and 122121 (0.66, no right outline
+in the pool); 143550 and 144909 are now right. Counted on the fold left out it is wrong on 5
+(7 before): 094826, 100304 (0.48), 100942 (0.34), 122121, 232750.
+
+**The judge as chooser, a third time** (one dev run with the judge's best taken in each search,
+the same local patch, not in the code; against a run of this build with the rules choosing): 17
+scans change, 16 real documents and one sheet C; sheets A, B and D none.
+
+| Case | Against the mark (overlap) | Reading errors (%) | |
+|---|---|---|---|
+| 114130 book | 0.88 to 0.92 | 4.4 to 3.0 | better |
+| 122121 | no page to 0.66 | not scored | better |
+| 171155 book | no page to 0.96 | 48.4 to 3.7 | better (new: the paper's four corners) |
+| 172012 book | no page to 0.96 | 4.9 to 0.5 | better |
+| 172247 book | no page to 0.98 | 30.9 to 0.6 | better |
+| 162312, 162334, 191443 books | about 0.5 to 0.96, 0.97, 0.99 | not scored | better |
+| 143550 sheet C | 0.98 to 0.98 | placement 1.30 to 1.10 mm | better, a little |
+| 083612 curled letter | 0.94 to 0.94 | 9.3 to 13.7 | worse (new) |
+| 083624 curled letter | 0.94 to 0.94 | 7.5 to 8.0 | worse, a little (0.94 to 0.88 before) |
+| 083800 curled letter | 0.91 to no page | 39.3 to 53.9 | worse |
+| 094826 | 0.99 to 0.87 | 7.0 to 13.1 | worse |
+| 100824 the banknote | 0.64 to 0.46 | not scored | worse |
+| 100942 | 0.85 to 0.35 | not scored | worse |
+| 114157 book | 0.90 to no page | 30.9 to 6.5, and marked no page | worse |
+| 120419 book | 0.86 to 0.46 | 13.0 to 38.7 | worse |
+
+Right by the final outline: the rules 69 of 105, the judge 74 (73 before; sheets A and C 16 and
+16, B 9 and 9, D 4 and 4, real documents 40 and 45). Better 9, worse 8. Eight scans are worse by
+case, so the rules still choose: step 4 is not built, no version bump, no new picture baseline.
+The side model moved one scan to better (171155) and none of the old seven off the worse list;
+083612 joins it.
+
+**Not covered by the side model**, and not given a term each: the gutter of a spread counted by
+`stepsInside` as a step between two things (114157, 120419; a book's two pages may lie at
+different heights, so a valley with both sides running into it is not what the heights always
+show); the band of 094826; the note on the envelope 100942; the path after the first search
+(083800, step 6).
+
+**Checked.** 433 tests pass (two new, over random made-up sheets: a side bows only where the
+heights say the sheet is not flat, is then on the edge with the paper inside and the table
+beyond, no side loses by it, and an outline 16 mm out on the table is not carried onto the edge;
+a corner is held square in full on a flat sheet and only beyond the bow on a lifted one). Every
+dev `flattened.jpg` is the same bytes as `tools/baselines/dev-main-6cf2720.sha1` (0 of 105
+differ). Every score of `eval_loop` is the same; one scan's record changes, 143550, now marked
+"to check" (confidence 0.92 to 0.55, see above). Cost: the page search
+takes about 0.2 s a scan longer, 0.36 s to 0.55 s (the analyser's `region` time over the 105
+dev scans one at a time, twice each on the same machine: 36.3, 35.4, 38.6 and 38.1 s in all
+before; 57.2, 60.7, 60.6 and 54.2 s with the side model). Each candidate's sides read the edge
+map across their whole reach, up to ten times the pixels of the straight line; two attempts to
+make that cheaper (no call for rounding or for the angle) gained nothing measurable and were
+taken out. Not run: held-out, the Mac, the phone.
+
 ### Steps 2 to 6
 
-Steps 2 and 3 are built (above), and of step 5 the proposer for sheets with no four clean lines.
-Step 3's test is not passed: on 6 of the 15 scans a take-the-other rule decides, the judge's
-best is not right by the mark, with or without the new proposer. Step 4 waits for it. What is
-missing is evidence, not candidates: a right outline is in the pool on 100 of 105.
+Steps 2 and 3 are built (above), of step 5 the proposer for sheets with no four clean lines, and
+the side model. Step 3's test is not passed: on 5 of the 15 scans a take-the-other rule decides,
+the judge's best is not right by the mark (6 before the side model). Step 4 waits for it, and
+for the eight scans the judge as chooser makes worse. What is missing is still evidence, not
+candidates: a right outline is in the pool on 100 of 105, and the judge's best is right on 81.
 
 | # | Step | What it builds | Its test |
 |---|---|---|---|
