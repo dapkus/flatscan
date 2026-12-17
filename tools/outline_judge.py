@@ -39,7 +39,7 @@ import argparse, json, math, os, sys
 WEIGHTS = {"meanSideSupport": 0.90, "worstSideSupport": 0.10, "rimOneColour": 0.20, "outsideDiffers": 0.35,
            "paperGoesOn": -0.10, "tableInside": 0.0, "stepsInside": -0.15, "sideStepsUp": -0.05,
            "offSquare": -0.05, "size": 0.70, "agreement": 0.30,
-           "sheetRunsOn": -0.25, "printGoesOn": 0.0, "holdsASheet": -0.15}
+           "sheetRunsOn": -0.25, "holdsASheet": -0.15}
 STEPS_INSIDE_FULL, SQUARE_SLACK_DEG, FULL_SIZE_MM = 0.1, 1.5, 250.0
 SUPPORT_BY_DEPTH_ALONE, STEP_DOWN_MM, STEP_UP_MM, PAPER_BEYOND_DISCOUNT = 0.75, 3.0, 5.0, 0.6
 SAME_OUTLINE_OVERLAP = 0.9
@@ -47,7 +47,7 @@ SAME_OUTLINE_OVERLAP = 0.9
 
 def terms(e):
     """The value of each term, as OutlineEvidence.terms has it."""
-    support, goes_on, steps_up, runs_on, prints = [], 0.0, 0.0, 0.0, 0.0
+    support, goes_on, steps_up, runs_on = [], 0.0, 0.0, 0.0
     for i in range(4):
         step = e["stepDownMM"][i] or 0
         photo = e["edgeShare"][i] * (1 - PAPER_BEYOND_DISCOUNT * e["paperBeyond"][i])
@@ -56,7 +56,6 @@ def terms(e):
         if not down:
             goes_on += e["paperBeyondFar"][i] / 4
             runs_on += e.get("sidesRunOn", [0] * 4)[i] / 4
-            prints += e.get("printBeyond", [0] * 4)[i] / 4
         if step <= -STEP_UP_MM:
             steps_up += 1
     ag = e.get("agreement") or []
@@ -66,7 +65,7 @@ def terms(e):
             "offSquare": max(0, e["offSquareDeg"] - SQUARE_SLACK_DEG),
             "size": min(1, math.sqrt(e["sidesMM"][0] * e["sidesMM"][1]) / FULL_SIZE_MM),
             "agreement": sum(ag) / len(ag) if ag else 0,
-            "sheetRunsOn": runs_on, "printGoesOn": prints, "holdsASheet": e.get("holdsASheet", 0)}
+            "sheetRunsOn": runs_on, "holdsASheet": e.get("holdsASheet", 0)}
 
 
 def score(e, w=WEIGHTS):

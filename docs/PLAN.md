@@ -401,11 +401,11 @@ as the first stage with a clean boundary.
    and C 14 of 21, sheet B 9 of 9, sheet D 4 of 4, real documents 45 of 71. A
    right outline is in the pool on 90. The judge, its weights now fitted to
    the marks, picks a right one on 78 to 80 (counted on the fifth left out).
-   A margin under −0.05 now marks the page "to check": 7 of the 25 wrong
+   A margin under −0.10 now marks the page "to check": 5 of the 25 wrong
    outlines are flagged, against 3 before, and none of the 72 right ones. Two
    new terms, "the sides run on past a side" and "holds a smaller sheet",
    are in the score; a third, print beyond a side, fitted the wrong way and
-   weighs nothing. The judge is still not right on 6 of the 15 scans the
+   was taken out. The judge is still not right on 6 of the 15 scans the
    take-the-other rules decide (the band of 094826 among them), so it does not
    choose yet. Next: make the fit stable on those, and a proposer for the 15
    scans with no right outline in the pool (sheets C, curled letters).

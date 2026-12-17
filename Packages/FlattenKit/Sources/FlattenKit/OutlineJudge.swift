@@ -31,18 +31,6 @@ private let heightStepM = 0.006
 /// How far past a corner the side that ends there is followed, to see whether it runs on
 /// as an edge beyond the side that meets it, mm.
 private let runOnMM = 25.0
-/// The strip beyond a side where paper with print on it is looked for runs from this far
-/// out to this far, mm.
-private let printNearMM = 3.0
-private let printFarMM = 15.0
-/// That strip is looked at in patches this long along the side, mm (longer than the
-/// spacing of lines of print).
-private let printPatchMM = 10.0
-/// A patch of that strip is paper with print on it when at least this share of it is the
-/// paper's colour and at least this share ink (darker than the paper, and not its colour:
-/// at a pixel a millimetre, print is seen blurred, as grey).
-private let printPatchPaperShare = 0.4
-private let printPatchInkShare = 0.05
 
 /// What the judge measured of one candidate outline. Sides go round with the corners:
 /// side `i` runs from corner `i` to corner `i + 1`.
@@ -75,9 +63,6 @@ struct OutlineEvidence: Codable, Equatable {
     /// along the meeting side's own line. A sheet cut short at a line (a band, a spine, a
     /// fold, print) has its other sides running on; a true corner has none.
     var sidesRunOn: [Double] = [0, 0, 0, 0]
-    /// For each side: the share of the strip beyond it, `printNearMM` to `printFarMM` out,
-    /// that is the paper's colour with print on it, counted in patches of `printPatchMM` along the side.
-    var printBeyond: [Double] = [0, 0, 0, 0]
     /// The brightness of the paper inside the rim and of what lies just outside it (middle
     /// values; 0 when nothing was seen), grey levels.
     var paperLight: Double = 0
@@ -186,8 +171,7 @@ struct OutlineScene {
             if let o = outerFar[i], isPaper(o) { farPaper[s] += 1 }
         }
         let paperBeyond = (0..<4).map { samples[$0] > 0 ? Double(nearPaper[$0]) / Double(samples[$0]) : 0 }
-        // The sheet going on past a side: the sides that meet it running on as edges, and
-        // print on the paper beyond it.
+        // The sheet going on past a side: the sides that meet it running on as edges.
         func onEdge(_ px: Double, _ py: Double, normalAngle: Double) -> Bool? {
             let x = Int(px.rounded()), y = Int(py.rounded())
             guard x >= 0, y >= 0, x < width, y < height, usable[y * width + x] else { return nil }
@@ -218,35 +202,6 @@ struct OutlineScene {
             var back = after
             back.ux = -after.ux; back.uy = -after.uy
             sidesRunOn[i] = min(runsOn(from: ring[i], along: before), runsOn(from: ring[(i + 1) % 4], along: back))
-        }
-        var printBeyond = [Double](repeating: 0, count: 4)
-        for (si, s) in sides.enumerated() {
-            // Patches of the strip beyond the side, `printPatchMM` long, each looked at whole:
-            // print runs every way, along the rays out of the side as often as across them.
-            var patches = 0, printed = 0
-            var t = skip
-            while t + printPatchMM * mm <= s.len - skip {
-                var n = 0, onPaper = 0, ink = 0
-                var u = t
-                while u < t + printPatchMM * mm {
-                    let px = s.a.x + s.ux * u, py = s.a.y + s.uy * u
-                    var d = printNearMM * mm
-                    while d <= printFarMM * mm {
-                        if let c = colourAt(Vec2(px - s.nx * d, py - s.ny * d)) {
-                            n += 1
-                            if isPaper(c) { onPaper += 1 } else if PaperModel.light(c) < paperLight { ink += 1 }
-                        }
-                        d += 1
-                    }
-                    u += 1
-                }
-                if n > 0 {
-                    patches += 1
-                    if Double(onPaper) >= printPatchPaperShare * Double(n), Double(ink) >= printPatchInkShare * Double(n) { printed += 1 }
-                }
-                t += printPatchMM * mm
-            }
-            printBeyond[si] = patches > 0 ? Double(printed) / Double(patches) : 0
         }
         let outsideLights = (outerNear.compactMap { $0 }).map { PaperModel.light($0) }.sorted()
         let paperBeyondFar = (0..<4).map { samples[$0] > 0 ? Double(farPaper[$0]) / Double(samples[$0]) : 0 }
@@ -330,7 +285,7 @@ struct OutlineScene {
             tableInside: insideCount > 0 ? Double(insideTable) / Double(insideCount) : 0,
             stepsInside: stepLength / max(1, perimeter),
             offSquareDeg: offSquare, sidesMM: [sideA, sideB],
-            sidesRunOn: sidesRunOn, printBeyond: printBeyond,
+            sidesRunOn: sidesRunOn,
             paperLight: inner.isEmpty ? 0 : Double(PaperModel.light(paper)),
             beyondLight: outsideLights.isEmpty ? 0 : Double(outsideLights[outsideLights.count / 2]))
     }
@@ -521,8 +476,8 @@ enum OutlineWeight {
     static let outsideDiffers = 0.35
     /// The paper's colour goes on well beyond a side with no step down there: per side, as a share of the four.
     static let paperGoesOn = -0.10
-    /// The colour of what lies outside is found inside too. Fitted to about nothing on the
-    /// marked outlines (+0.02); kept at 0 so that the measure stays in the record.
+    /// The colour of what lies outside is found inside too (a term of step 1). Fitted to about
+    /// nothing on the marked outlines (+0.02), so 0: a candidate for removal.
     static let tableInside = 0.0
     /// Steps in height inside; they count in full once they are `stepsInsideFull` of the perimeter long.
     static let stepsInside = -0.15
@@ -540,9 +495,6 @@ enum OutlineWeight {
     /// The sheet goes on past a side with no step down there: per side, as a share of the
     /// four, the sides that meet it running on as edges.
     static let sheetRunsOn = -0.25
-    /// The same for print on paper beyond a side. Fitted the wrong way on the dev scans (a
-    /// reward, learnt from the fanned page edges round books); kept at 0, measured only.
-    static let printGoesOn = 0.0
     /// The outline holds a smaller, lighter sheet lying on what its rim is (`holdsASheet`).
     static let holdsASheet = -0.15
 
@@ -560,7 +512,7 @@ extension OutlineEvidence {
     var terms: [(name: String, value: Double, weight: Double)] {
         typealias W = OutlineWeight
         var support: [Double] = []
-        var goesOn = 0.0, stepsUp = 0.0, runsOn = 0.0, print = 0.0
+        var goesOn = 0.0, stepsUp = 0.0, runsOn = 0.0
         for i in 0..<4 {
             let step = stepDownMM[i] ?? 0
             let photo = edgeShare[i] * (1 - W.paperBeyondDiscount * paperBeyond[i])
@@ -569,7 +521,6 @@ extension OutlineEvidence {
             if !down {
                 goesOn += paperBeyondFar[i] / 4
                 runsOn += sidesRunOn[i] / 4
-                print += printBeyond[i] / 4
             }
             if step <= -W.stepUpMM { stepsUp += 1 }
         }
@@ -586,7 +537,6 @@ extension OutlineEvidence {
             ("size", min(1, (sidesMM[0] * sidesMM[1]).squareRoot() / W.fullSizeMM), W.size),
             ("agreement", agreement.isEmpty ? 0 : agreement.reduce(0, +) / Double(agreement.count), W.agreement),
             ("sheetRunsOn", runsOn, W.sheetRunsOn),
-            ("printGoesOn", print, W.printGoesOn),
             ("holdsASheet", holdsASheet, W.holdsASheet),
         ]
     }

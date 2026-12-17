@@ -217,33 +217,6 @@ final class OutlineJudgeTests: XCTestCase {
         }
     }
 
-    /// Random sheets printed all over with lines of text. Cut short across the print, the
-    /// rays out of the cut side cross paper with print on it; out of the sheet's own sides
-    /// they cross the table; and out of a side in the plain margin they cross plain paper.
-    func testPrintRunsOnPastACutSide() throws {
-        var rng = SeededRNG(seed: 47)
-        for trial in 0..<12 {
-            let x0 = 40 + Int(rng.uniform() * 30), y0 = 40 + Int(rng.uniform() * 30)
-            let x1 = x0 + 240 + Int(rng.uniform() * 60), y1 = y0 + 200 + Int(rng.uniform() * 60)
-            let pitch = 6 + Int(rng.uniform() * 4)
-            let light = Float(215 + rng.uniform() * 35)
-            let inside = { (x: Int, y: Int) in x >= x0 && x < x1 && y >= y0 && y < y1 }
-            // Text in a block 20 mm in from every side: rows of strokes.
-            let text = { (x: Int, y: Int) in x >= x0 + 20 && x < x1 - 20 && y >= y0 + 20 && y < y1 - 20 && y % pitch < 2 && (x / 3) % 3 != 0 }
-            let rect = painted(seed: UInt64(500 + trial)) { x, y in
-                inside(x, y) ? (text(x, y) ? (30, 30, 34) : (light, light, light - 5)) : (120, 84, 52)
-            }
-            let sc = try scene(rect, inside: inside)
-            let mid = Double((x0 + x1) / 2)
-            let cut = sc.evidence(ring: ring(Double(x0), Double(y0), mid, Double(y1)))
-            let whole = sc.evidence(ring: ring(Double(x0), Double(y0), Double(x1), Double(y1)))
-            // The print stops 20 mm short of the top and bottom: most of the side has print beyond it.
-            XCTAssertGreaterThan(cut.printBeyond[1], 0.6, "trial \(trial): \(cut.printBeyond)")
-            XCTAssertLessThan(whole.printBeyond.max()!, 0.1, "trial \(trial): \(whole.printBeyond)")
-            XCTAssertLessThan(cut.printBeyond[0], 0.1, "the top side, in the margin with the table beyond: \(cut.printBeyond)")
-        }
-    }
-
     /// One paper inside: a light note on a darker envelope on the table. The envelope's
     /// outline holds a sheet lying on it; the note's does not; and a page with a dark block
     /// of print on it holds none (the block is darker than what it lies on).

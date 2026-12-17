@@ -656,51 +656,55 @@ sheets C (their best candidate overlaps 0.91 to 0.95). These need a better propo
 **The weights** are now fitted to the marks, not to the rules: a logistic loss on the best right
 candidate of each pool against its wrong ones, five folds within dev (fit on four fifths, count
 on the rest), then fitted on all and rounded to a twentieth. Size and the mean side support weigh
-more than before (0.70 and 0.90), `tableInside` fits to nothing (kept at 0).
+more than before (0.70 and 0.90). `tableInside`, a term of step 1 (−0.30 there), fits to about
+nothing (+0.02) and is kept at 0 for now: a candidate for removal.
 
-**The mark "to check".** A margin under −0.05 (the judge would take a different outline by more
+**The mark "to check".** A margin under −0.10 (the judge would take a different outline by more
 than that) now cuts the page's confidence by 0.6, recorded as the cut `thin-margin`, so the page
 falls under the 0.7 that marks it "to check". Read only by the summary and the mark: no outline or
-picture moves. Chosen by the test of the step on the 97 pages found (72 right, 25 wrong):
+picture moves. Chosen by the test of the step on the 97 pages found (72 right, 25 wrong); the
+margins are those of the run with the weights as built:
 
 | Mark | Wrong outlines flagged | Right outlines flagged |
 |---|---|---|
 | Today: confidence under 0.7 | 3 (083800, 100824, 162312) | 0 |
-| Margin under −0.05 alone, the kit's weights | 6 | 0 |
-| ... with weights fitted on the four fifths that left the scan out | 5 | 0 |
-| Both together, as built (`flatten.json` of the run) | 7: the three, and 143550, 114130, 162334, 191443 | 0 |
+| Margin under −0.10 alone | 4 (100824 −0.12, 162312 −0.16, 162334 −0.14, 191443 −0.17) | 0 |
+| Both together, as built (`flatten.json` of the run) | 5: the three, and 162334, 191443 | 0 |
+| Margin under −0.05 | 6 (also 143550 −0.06, 114130 −0.06) | 0 |
 | Margin under 0 | 8 | 2 |
 | Margin under 0.05 | 10 | 3 |
 
-The thinnest margin of a right page is −0.030 (120328; −0.036 counted on its left-out fold), so
-the limit has little room above it; −0.10 also passes (7 and 0 with the old mark) with more room.
-The 18 wrong outlines near the line (0.90 to 0.95) have margins well above 0: the judge prefers
-them too, and the margin cannot see them. Version 0.16.
+The thinnest margin of a right page is −0.030 (120328; −0.036 counted on its left-out fold).
+−0.05 would flag two more wrong outlines, but the weights are fitted on these same scans and it
+leaves 0.02 of room; −0.10 leaves 0.07. The 18 wrong outlines near the line (0.90 to 0.95) have
+margins well above 0: the judge prefers them too, and the margin cannot see them. Version 0.16.
 
 ### Step 3, as built: the sheet goes on, and one paper inside
 
-Three measures were added to the evidence, as terms of the one score, never as rules:
+Two measures were added to the evidence, as terms of the one score, never as rules:
 
 - **`sidesRunOn`**, per side: how far the two sides that meet it run on past it as edges of the
   photo (the lesser of the two shares of 25 mm beyond each corner that lie on an edge along that
   side's line). A sheet cut short at a band, a spine, a crease or print has its other sides running
   on; a true corner does not. Counted only where depth does not step down across the side.
   Weight −0.25.
-- **`printBeyond`**, per side: the share of the strip 3 to 15 mm beyond the side that is the
-  paper's colour with print on it, in patches of 10 mm. Fitted the wrong way (a reward: the fanned
-  page edges round books look like print on paper), so its weight is 0. It stays in the record.
 - **`holdsASheet`**: the pool's best smaller candidate lying wholly inside this one (6 mm in,
   10 % to 75 % of its area) that is a sheet lying on what this one's rim is: lighter than what
   lies just outside it (under 0.85 of its paper's brightness), with that brightness the outer
   rim's own. Its value is that candidate's least side on an edge times the share of its outside
   that is not its paper. Weight −0.15. A page with a dark block printed on it holds none.
 
+Tried and taken out: print on the paper beyond a side (the share of a strip 3 to 15 mm beyond the
+side that is the paper's colour with print on it, in patches of 10 mm), meant to count against a
+side cut short through print. It fitted as a reward, not a cost: the fanned page edges round books
+read as print on paper beyond the true side. At weight 0 it was off and unproven, so its
+measurement is not in the kit.
+
 Property tests on made-up scenes: sheets with a band of colour or of paper in another light along
-one end (the cut side runs on, the whole sheet and the overgrown one do not), sheets printed all
-over (print beyond a cut side, none beyond the sheet's own sides), a note on an envelope (the
-envelope holds a sheet, the note does not, a page with a dark printed block does not), and the
-mark from a thin margin. 426 tests pass. Cost: each candidate is measured a little more (the two new measures read
-the photo beyond every side); not timed on a quiet machine.
+one end (the cut side runs on, the whole sheet and the overgrown one do not), a note on an
+envelope (the envelope holds a sheet, the note does not, a page with a dark printed block does
+not), and the mark from a thin margin. 425 tests pass. Cost: each candidate is measured a little
+more (the new measure reads the photo beyond every side); not timed on a quiet machine.
 
 **On dev**, the judge's top pick against the mark (weights as built; `outline_judge.py truth`):
 

@@ -114,7 +114,7 @@ func judgeOutline(coarse coarsePage: CoarsePage?, surface: SheetSurface, model: 
 /// The judge's margin under which the page is marked "to check": the one score
 /// (OutlineJudge.swift) would take a different outline by more than this, in its own units.
 /// Chosen on the dev scans against outlines marked by eye (docs/STAGES.md section 6, step 2).
-let thinMarginLimit = -0.05
+let thinMarginLimit = -0.10
 /// What a thin margin multiplies the confidence by: a share that puts any confidence under
 /// the 0.7 of the mark "to check".
 private let thinMarginCutFactor = 0.6
