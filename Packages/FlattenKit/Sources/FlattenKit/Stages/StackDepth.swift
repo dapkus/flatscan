@@ -1,5 +1,11 @@
 import Foundation
 
+// Limits named by hand (cleanup row 16, docs/STAGES.md): each is a rule's limit, with its unit or share in the
+// comment where it is known. The value and type are the literal that stood in the code. Numbers whose meaning
+// is not known stay literals, and unit conversions and roundings stay where they are used.
+// stackDepth
+private let metresPerInch: Double = 0.0254  // m
+
 /// The depth readings brought into the page's frame and lined up (docs/STAGES.md,
 /// stage 2). The fold fit reads all of it, and may cut it down to the readings nearest
 /// the photo, so the fit takes its own copies of the arrays.
@@ -53,7 +59,7 @@ func stackDepth(kept: [LoadedFrame], stackIdx: [Int], ref: Int, page: PageSetup,
     }
     let verdict = assessPageDepth(depthsMM)
     if let v = verdict {
-        let cm = v.medianDistance * 100, inches = v.medianDistance / 0.0254
+        let cm = v.medianDistance * 100, inches = v.medianDistance / metresPerInch
         if v.distanceUnreliable && v.tooClose {
             runLog.warnings.append(String(format: "The page was %.0f cm (%.0f in) from the phone. LiDAR depth is unreliable under %.0f cm, so the shape found may be wrong. 30–40 cm (12–16 in) works best.",
                                    cm, inches, CaptureLimits.minReliableDistance * 100))

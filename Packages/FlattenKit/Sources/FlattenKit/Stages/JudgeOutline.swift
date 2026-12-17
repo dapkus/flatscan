@@ -1,5 +1,13 @@
 import Foundation
 
+// Limits named by hand (cleanup row 16, docs/STAGES.md): each is a rule's limit, with its unit or share in the
+// comment where it is known. The value and type are the literal that stood in the code. Numbers whose meaning
+// is not known stay literals, and unit conversions and roundings stay where they are used.
+// judgeOutline
+private let cornersOffSquareLimitDeg: Double = 3.5  // degrees; check-rectangle
+private let sideMismatchLimit: Double = 0.04  // share; check-rectangle
+private let fitErrorLimit: Double = 0.004  // m (4 mm); check-one-sheet
+
 /// The outline judged on the unfolded surface (docs/STAGES.md, stage 1b): the page with
 /// each side found again where it is straight, and how far the outline is trusted.
 struct PageJudgement {
@@ -66,7 +74,7 @@ func judgeOutline(coarse coarsePage: CoarsePage?, surface: SheetSurface, model: 
     // wrong or the surface is.
     var conf = cp.confidence
     let off = options.edges.without
-    if (fp.worstAngleDeg > 3.5 || fp.sideMismatch > 0.04), !off.contains("check-rectangle") {
+    if (fp.worstAngleDeg > cornersOffSquareLimitDeg || fp.sideMismatch > sideMismatchLimit), !off.contains("check-rectangle") {
         conf *= rectangleCutFactor
         cuts.append(ConfidenceCut(rule: "check-rectangle", factor: rectangleCutFactor, measured: [
             CutMeasure(name: "cornersOffSquare", value: fp.worstAngleDeg, unit: "deg"),
@@ -76,7 +84,7 @@ func judgeOutline(coarse coarsePage: CoarsePage?, surface: SheetSurface, model: 
     }
     // Depth inside the outline that the folded sheet does not explain: the outline
     // probably takes in something beside the page, at another height.
-    if fit.residuals.rms > 0.004, !off.contains("check-one-sheet") {
+    if fit.residuals.rms > fitErrorLimit, !off.contains("check-one-sheet") {
         conf *= oneSheetCutFactor
         cuts.append(ConfidenceCut(rule: "check-one-sheet", factor: oneSheetCutFactor, measured: [
             CutMeasure(name: "fitError", value: fit.residuals.rms * 1000, unit: "mm")]))

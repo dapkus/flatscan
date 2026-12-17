@@ -1,5 +1,12 @@
 import Foundation
 
+// Limits named by hand (cleanup row 16, docs/STAGES.md): each is a rule's limit, with its unit or share in the
+// comment where it is known. The value and type are the literal that stood in the code. Numbers whose meaning
+// is not known stay literals, and unit conversions and roundings stay where they are used.
+// findPage
+private let secondSearchWorstLimit: Double = 0.006  // m; the second search is used when the first leaves more than this off and the second takes less area (FC two-search choice)
+private let secondSearchAreaShare: Double = 0.92  // share of the first search's area
+
 /// What finding the page in the photo came to (docs/STAGES.md, stage 1, first pass):
 /// the outline the search chose, the depth region cut down to it, and the page set up
 /// on that region. Everything later reads these; nothing here is written again.
@@ -95,7 +102,7 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                         worst = max(worst, two.cornersWorld.map { ($0 - p).length }.min() ?? 0)
                     }
                     let a1 = area(one.cornersWorld), a2 = area(two.cornersWorld)
-                    if worst > 0.006 && a2 < 0.92 * a1 {
+                    if worst > secondSearchWorstLimit && a2 < secondSearchAreaShare * a1 {
                         runLog.edgeLog.append(String(format: "the second search took a smaller outline (%.0f cm² against %.0f, corners up to %.0f mm apart); the first stands",
                                               a2 * 1e4, a1 * 1e4, worst * 1000))
                         break

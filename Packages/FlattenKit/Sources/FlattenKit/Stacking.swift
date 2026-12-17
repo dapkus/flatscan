@@ -60,8 +60,10 @@ public enum CellCombine {
 }
 
 public struct StackOptions {
-    public var combine = CellCombine.sigmaClippedMean
+    // MARK: Weights: limits and terms of a score or an energy (1)
     public var clipSigma = 2.5
+    // MARK: Method: a step size, a count or a grid of the arithmetic (1)
+    public var combine = CellCombine.sigmaClippedMean
     public init() {}
 }
 
@@ -286,22 +288,24 @@ public struct RigidCorrection: Equatable {
 }
 
 public struct FineAlignOptions {
-    /// Rounds of "rebuild merged surface, re-fit every frame to it".
-    public var iterations = 4
-    /// Window radius, in cells, of the smoothing applied to the merged surface.
-    public var smoothingRadius = 2
+    // MARK: Weights: limits and terms of a score or an energy (4)
     /// Prior on how wrong tracked pose can be. It mainly pins the directions depth
     /// cannot see (sliding along a flat panel or along a crease).
     public var priorTranslationSigma = 0.005
     public var priorRotationSigmaDeg = 0.5
     /// Huber threshold, in robust sigmas of the frame's residuals.
     public var huberK = 2.5
-    /// Use every `stride`-th point of each frame when solving (speed).
-    public var stride = 1
     /// A direction of motion is corrected only if the depth data constrains it at least
     /// this fraction as well as it would a fully visible shift. 0.01 corresponds to a
     /// surface tilted about 6° to that direction.
     public var minObservability = 0.01
+    // MARK: Method: a step size, a count or a grid of the arithmetic (3)
+    /// Rounds of "rebuild merged surface, re-fit every frame to it".
+    public var iterations = 4
+    /// Window radius, in cells, of the smoothing applied to the merged surface.
+    public var smoothingRadius = 2
+    /// Use every `stride`-th point of each frame when solving (speed).
+    public var stride = 1
     public init() {}
 }
 
@@ -432,25 +436,11 @@ public func fineAlign(frames: [[Vec3]], grid: GridSpec, stack: StackOptions = St
 // MARK: - Did the page move?
 
 public struct MotionOptions {
-    /// Residuals are averaged over blocks of this many cells a side.
-    public var blockCells = 8
-    /// The burst is cut into this many consecutive chunks.
-    public var chunks = 4
-    /// Flag a shape change when time-ordered chunks disagree this many times more than
-    /// interleaved chunks do…
-    public var ratioThreshold = 2.0
-    /// …and by at least this much, meters.
-    public var minShapeChange = 0.0003
-    /// Flag a rigid move when the alignment had to shift one consecutive chunk of the
-    /// burst this far from the burst average, meters, and `ratioThreshold` times further
-    /// than it shifted interleaved chunks (frame-to-frame jitter moves both alike; a move
-    /// in time moves only the first). Depth cannot tell a moved page from a tracking jump
-    /// or drift of the same size; either way the burst is not one consistent view.
-    public var rigidShiftThreshold = 0.0025
-    /// The phone counts as held still while no camera position lies further than this from
-    /// their mean, meters. Hand-held bursts stay within a few millimetres; a burst taken
-    /// while circling the phone on purpose spreads 15 mm and more.
-    public var stillCameraSpread = 0.012
+    // MARK: Switches: an on/off for a rule (1)
+    /// When the burst as a whole is flagged, try the quarter of it taken nearest the photo
+    /// before falling back to a single reading.
+    public var fallBackToWindow = true
+    // MARK: Sensor facts: measured once (3)
     /// Tracked pose drifts as the phone travels, and alignment takes the drift out. For
     /// each meter the camera spreads past `stillCameraSpread`, a consecutive chunk may be
     /// shifted this much further before the shift counts as the page's.
@@ -467,13 +457,31 @@ public struct MotionOptions {
     /// (RMS over 10 mm patches) on such pages, so a stack blurred by less is still the
     /// better picture of the page.
     public var movingShapeFloor = 0.0008
-    /// When the burst as a whole is flagged, try the quarter of it taken nearest the photo
-    /// before falling back to a single reading.
-    public var fallBackToWindow = true
+    // MARK: Weights: limits and terms of a score or an energy (6)
+    /// Flag a shape change when time-ordered chunks disagree this many times more than
+    /// interleaved chunks do…
+    public var ratioThreshold = 2.0
+    /// …and by at least this much, meters.
+    public var minShapeChange = 0.0003
+    /// Flag a rigid move when the alignment had to shift one consecutive chunk of the
+    /// burst this far from the burst average, meters, and `ratioThreshold` times further
+    /// than it shifted interleaved chunks (frame-to-frame jitter moves both alike; a move
+    /// in time moves only the first). Depth cannot tell a moved page from a tracking jump
+    /// or drift of the same size; either way the burst is not one consistent view.
+    public var rigidShiftThreshold = 0.0025
+    /// The phone counts as held still while no camera position lies further than this from
+    /// their mean, meters. Hand-held bursts stay within a few millimetres; a burst taken
+    /// while circling the phone on purpose spreads 15 mm and more.
+    public var stillCameraSpread = 0.012
     /// A reading is left out of the stack when it sits this many times further from the
     /// merged surface than the median reading does, and at least `misfitFloor` further.
     public var misfitRatio = 3.0
     public var misfitFloor = 0.0005
+    // MARK: Method: a step size, a count or a grid of the arithmetic (2)
+    /// Residuals are averaged over blocks of this many cells a side.
+    public var blockCells = 8
+    /// The burst is cut into this many consecutive chunks.
+    public var chunks = 4
     public init() {}
 }
 

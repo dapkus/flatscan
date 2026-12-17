@@ -17,25 +17,31 @@ public enum AnalysisError: Error, CustomStringConvertible {
 }
 
 public struct AnalysisOptions {
+    // MARK: Choices: what the person asked for (2)
     /// Page rectangle in depth pixels of the first frame; nil = find it automatically.
     public var roi: PixelRect? = nil
     /// Use only the first N depth frames.
     public var maxFrames: Int? = nil
-    /// Height-field cell, meters; nil = the footprint of one depth pixel on the page.
-    public var cellSize: Double? = nil
+    // MARK: Switches: an on/off for a rule (1)
+    /// Compute the noise-against-frames curve (the slowest part).
+    public var computeCurve = true
+    // MARK: Sensor facts: measured once (1)
+    /// Open question for real captures, see `Intrinsics.scaled`. 0 follows the format
+    /// doc literally; 0.5 assumes pixel centres at integer indices in the reference image.
+    public var pixelCenterOffset = 0.0
+    // MARK: Weights: limits and terms of a score or an energy (1)
     /// Width of the rim of the page region left out of every fit, meters.
     public var edgeMargin = 0.006
+    // MARK: Method: a step size, a count or a grid of the arithmetic (2)
+    /// Height-field cell, meters; nil = the footprint of one depth pixel on the page.
+    public var cellSize: Double? = nil
+    public var seed: UInt64 = 1
+    // MARK: Nested settings of the stages (not choices) (5)
     public var region = PageRegionOptions()
     public var stack = StackOptions()
     public var align = FineAlignOptions()
     public var fold = FoldFitOptions()
     public var motion = MotionOptions()
-    /// Compute the noise-against-frames curve (the slowest part).
-    public var computeCurve = true
-    /// Open question for real captures, see `Intrinsics.scaled`. 0 follows the format
-    /// doc literally; 0.5 assumes pixel centres at integer indices in the reference image.
-    public var pixelCenterOffset = 0.0
-    public var seed: UInt64 = 1
     public init() {}
 }
 

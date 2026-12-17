@@ -35,34 +35,13 @@ import Foundation
 // too coarse. Depth also vetoes (a step up outside a side, a cliff inside the outline).
 
 public struct PageEdgeOptions {
-    /// Scale of the picture the edges are looked for in, pixels per millimetre of paper.
-    public var pixelsPerMM = 1.0
-    /// Shortest and longest side a page may have, meters.
-    public var minSide = 0.07
-    /// Smaller sheets (a banknote, a card) are looked for too, down to this side, meters.
-    /// Their outlines are kept apart from the others', so that none of those is crowded
-    /// out of the search by them.
-    public var smallSide = 0.05
-    public var maxSide = 0.45
-    /// The page is accepted when its confidence (0…1) reaches this.
-    public var minConfidence = 0.5
-    /// Depth points nearer than this to the outline found are left out of the fit, meters.
-    public var shrink = SensorFacts.outlineShrink
+    // MARK: Choices: what the person asked for (2)
     /// What lies beyond the page's edges shown in the pictures, meters.
     public var cropMargin = 0.0
     /// Paint what lies outside the page's outline in the flattened picture white, so no
     /// table shows where the page's sides are not quite straight.
     public var whiteOutside = true
-    /// Line candidates kept on each of the four sides.
-    public var candidatesPerSide = 28
-    /// How far a side may wander from its straight line (a folded page), meters.
-    public var kinkTolerance = 0.008
-    /// Depth readings within this of the page's plane lift the photo before the search
-    /// (so a folded page's outline comes out straight) and count as page inside the
-    /// outline, meters.
-    public var reliefBand = SensorFacts.reliefBand
-    /// A page size is named when both sides are within this of it, meters.
-    public var paperSizeTolerance = 0.004
+    // MARK: Switches: an on/off for a rule (8)
     /// The search is run twice, the second time on the plane of the outline first found.
     /// With this on, the second places the first's outline and does not choose again.
     public var secondSearchKeepsTheFirst = true
@@ -90,6 +69,34 @@ public struct PageEdgeOptions {
     /// each one does (`tools/ablate.py`, docs/STOCKTAKE.md). Empty, the default: all on.
     /// The names are `PageEdgeOptions.rules`.
     public var without: Set<String> = []
+    // MARK: Physics: fixed (4)
+    /// Shortest and longest side a page may have, meters.
+    public var minSide = 0.07
+    /// Smaller sheets (a banknote, a card) are looked for too, down to this side, meters.
+    /// Their outlines are kept apart from the others', so that none of those is crowded
+    /// out of the search by them.
+    public var smallSide = 0.05
+    public var maxSide = 0.45
+    /// A page size is named when both sides are within this of it, meters.
+    public var paperSizeTolerance = 0.004
+    // MARK: Sensor facts: measured once (2)
+    /// Depth points nearer than this to the outline found are left out of the fit, meters.
+    public var shrink = SensorFacts.outlineShrink
+    /// Depth readings within this of the page's plane lift the photo before the search
+    /// (so a folded page's outline comes out straight) and count as page inside the
+    /// outline, meters.
+    public var reliefBand = SensorFacts.reliefBand
+    // MARK: Weights: limits and terms of a score or an energy (2)
+    /// The page is accepted when its confidence (0…1) reaches this.
+    public var minConfidence = 0.5
+    /// How far a side may wander from its straight line (a folded page), meters.
+    public var kinkTolerance = 0.008
+    // MARK: Method: a step size, a count or a grid of the arithmetic (2)
+    /// Scale of the picture the edges are looked for in, pixels per millimetre of paper.
+    public var pixelsPerMM = 1.0
+    /// Line candidates kept on each of the four sides.
+    public var candidatesPerSide = 28
+    // MARK: To remove or justify (1)
     /// For the same measurement: the seven rules that take a larger outline around the
     /// first choice (`cut-short`, `band`, `carry`, `print-block`, `whole-sheet`,
     /// `runs-past`, `leaning`) give way to the one test they share: the larger outline holds the

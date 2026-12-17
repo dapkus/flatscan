@@ -57,11 +57,9 @@ public struct LineScore: Codable, Equatable {
 }
 
 public struct LineScoreOptions {
+    // MARK: Weights: limits and terms of a score or an energy (4)
     /// A pixel is ink when darker than this share of the light around it.
     public var darkShare = 0.8
-    /// Width of the strips in which lines are looked for, and the step between them, mm.
-    public var stripMM = 8.0
-    public var stepMM = 4.0
     /// Shortest line measured, mm.
     public var minLengthMM = 40.0
     /// Tallest band of ink still taken for a line of print, mm. Taller is a box, a
@@ -69,6 +67,10 @@ public struct LineScoreOptions {
     public var maxHeightMM = 6.0
     /// How far a line may step across itself from one strip to the next, mm.
     public var joinMM = 0.7
+    // MARK: Method: a step size, a count or a grid of the arithmetic (2)
+    /// Width of the strips in which lines are looked for, and the step between them, mm.
+    public var stripMM = 8.0
+    public var stepMM = 4.0
     public init() {}
 }
 

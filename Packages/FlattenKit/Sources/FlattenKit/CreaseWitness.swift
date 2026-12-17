@@ -31,45 +31,9 @@ import Foundation
 // a crease, nothing is changed at all.
 
 public struct CreaseWitnessOptions {
+    // MARK: Switches: an on/off for a rule (12)
     /// Place the creases by witnesses and fit each as a crease with bent flanks.
     public var enabled = false
-    /// How far from where depth put a crease the witnesses look, meters.
-    public var band = 0.025
-    /// Straight things are read this far either side of the crease, meters.
-    public var window = 0.055
-    /// The reaches tried for the flanks, meters: how far from the crease the paper is bent.
-    public var reaches: [Double] = [0.008, 0.012, 0.018, 0.027, 0.04, 0.055]
-    /// A crease that stands off the net by less than this is left alone, meters.
-    public var minHeight = 0.0012
-    /// No crease is believed to stand off the net by more, meters.
-    public var mostHeight = 0.012
-    /// The share of the straight things' bend near the crease that the crease's shape
-    /// must explain before it is believed.
-    public var kinkGain = 0.45
-    /// A traced point of a paper's side, and of a line of print, is this uncertain, meters.
-    public var sideSigma = 0.0004
-    public var printSigma = 0.00015
-    /// Sight lines that slant less than this across the line say nothing of height.
-    public var minLever = 0.05
-    /// A change of brightness across the line smaller than this share is not a witness.
-    public var shadeStep = 0.012
-    /// How many times its own noise a photo witness must stand out to speak.
-    public var shadeZ = 6.0
-    public var lineZ = 7.0
-    /// A thin line stronger than this share of the paper's brightness is ink, not a crease.
-    public var lineInk = 0.15
-    /// Witnesses further apart than this do not agree, meters.
-    public var agree = 0.004
-    /// One witness alone is believed only this near to where depth put the crease, meters.
-    public var lone = 0.010
-    /// Depth must show the sheet turning by at least this at a crease, degrees: less is
-    /// no fold, and no witness is asked.
-    public var minTurnDeg = 4.0
-    /// The depth sensor's blur across the page, meters (one sigma of a Gaussian).
-    public var depthBlur = SensorFacts.depthBlur
-    /// Where the place moved by more than this from depth's, the net bends freely at
-    /// the new place instead, meters.
-    public var moveCrease = 0.003
     /// After a crease was fitted, the paper's sides are still asked for what is left
     /// (the older, shapeless reading of them).
     public var thenSides = false
@@ -77,26 +41,7 @@ public struct CreaseWitnessOptions {
     /// kinks of the straight things anywhere on the sheet, not only where depth has a
     /// crease, and each a free line. False: the earlier way, in which the net is raised.
     public var layer = true
-    /// A crease's slant from square to the paper's sides is looked for up to this
-    /// (ds/dt), in steps of `tiltStep`, then finer.
-    public var tiltMost = 0.12
-    public var tiltStep = 0.03
     public var tiltFine = false
-    /// How firmly the height is held even along a crease: a crease in a sheet folded
-    /// flat and opened keeps much the same set from end to end. 0: free; 1: the
-    /// difference between the ends costs as much as the height itself.
-    public var evenHeight = 0.05
-    /// A cusp is believed only when it stands this many times its own uncertainty, and
-    /// each of the paper's two sides alone shows it, the same way up, at least this
-    /// share of the height.
-    public var cuspZ = 6.0
-    public var cuspEachSide = 0.3
-    /// The least height of a cusp that is laid over the net, meters.
-    public var cuspMinHeight = 0.0015
-    /// Where the capture's photos name heights (CuspHeight.swift), a cusp is measured
-    /// from them when each flank has at least this many patches of print in its reach;
-    /// it is kept when it stands this many times its uncertainty, and this high, meters.
-    public var cuspPatches = 6
     /// With the layer on, compare the capture's photos for the cusps' heights even when
     /// parallax relief itself is off.
     public var heightsFromPhotos = true
@@ -118,6 +63,76 @@ public struct CreaseWitnessOptions {
     /// Cusps are kept only if the lines of print are then no less straight than on the
     /// sheet fitted without them, by more than this share and this much, mm (see `fitSheetMesh`).
     public var printJudges = true
+    /// The shape of a cusp the kinks alone gave (no photos to measure it): straight
+    /// flanks, reaching `reachPerHeight` times its height, between `reachLeast` and
+    /// `reachMost`; and no taller than `mostKinkHeight`. This is how real folds measured
+    /// between photos lie on the net (thirds, half folds and letters from envelopes, of
+    /// any printed sheet: the net cuts across a fold much as a tent's base does, 4 to 6
+    /// times as wide each side as the fold stands off it, and none stood more than
+    /// 10 mm): a prior about paper and the depth sensor, not about any page's content.
+    public var kinkShapePrior = true
+    /// The two flanks of a crease may reach different distances (the paper one side of
+    /// a fold often lies flatter than the other).
+    public var unevenFlanks = false
+    /// Also try flanks that die away from the crease by the same share for each step
+    /// (shape 0), as paper sprung at a set crease lies: most of its slope, and of the
+    /// paper it holds beyond the net's, is then within a centimetre of the crease.
+    public var decayFlanks = false
+    // MARK: Sensor facts: measured once (3)
+    /// A traced point of a paper's side, and of a line of print, is this uncertain, meters.
+    public var sideSigma = 0.0004
+    public var printSigma = 0.00015
+    /// The depth sensor's blur across the page, meters (one sigma of a Gaussian).
+    public var depthBlur = SensorFacts.depthBlur
+    // MARK: Weights: limits and terms of a score or an energy (36)
+    /// How far from where depth put a crease the witnesses look, meters.
+    public var band = 0.025
+    /// Straight things are read this far either side of the crease, meters.
+    public var window = 0.055
+    /// A crease that stands off the net by less than this is left alone, meters.
+    public var minHeight = 0.0012
+    /// No crease is believed to stand off the net by more, meters.
+    public var mostHeight = 0.012
+    /// The share of the straight things' bend near the crease that the crease's shape
+    /// must explain before it is believed.
+    public var kinkGain = 0.45
+    /// Sight lines that slant less than this across the line say nothing of height.
+    public var minLever = 0.05
+    /// A change of brightness across the line smaller than this share is not a witness.
+    public var shadeStep = 0.012
+    /// How many times its own noise a photo witness must stand out to speak.
+    public var shadeZ = 6.0
+    public var lineZ = 7.0
+    /// A thin line stronger than this share of the paper's brightness is ink, not a crease.
+    public var lineInk = 0.15
+    /// Witnesses further apart than this do not agree, meters.
+    public var agree = 0.004
+    /// One witness alone is believed only this near to where depth put the crease, meters.
+    public var lone = 0.010
+    /// Depth must show the sheet turning by at least this at a crease, degrees: less is
+    /// no fold, and no witness is asked.
+    public var minTurnDeg = 4.0
+    /// Where the place moved by more than this from depth's, the net bends freely at
+    /// the new place instead, meters.
+    public var moveCrease = 0.003
+    /// A crease's slant from square to the paper's sides is looked for up to this
+    /// (ds/dt), in steps of `tiltStep`, then finer.
+    public var tiltMost = 0.12
+    /// How firmly the height is held even along a crease: a crease in a sheet folded
+    /// flat and opened keeps much the same set from end to end. 0: free; 1: the
+    /// difference between the ends costs as much as the height itself.
+    public var evenHeight = 0.05
+    /// A cusp is believed only when it stands this many times its own uncertainty, and
+    /// each of the paper's two sides alone shows it, the same way up, at least this
+    /// share of the height.
+    public var cuspZ = 6.0
+    public var cuspEachSide = 0.3
+    /// The least height of a cusp that is laid over the net, meters.
+    public var cuspMinHeight = 0.0015
+    /// Where the capture's photos name heights (CuspHeight.swift), a cusp is measured
+    /// from them when each flank has at least this many patches of print in its reach;
+    /// it is kept when it stands this many times its uncertainty, and this high, meters.
+    public var cuspPatches = 6
     public var printSlack = 0.25
     public var printSlackMM = 0.03
     /// No strip of the picture is drawn more than this share wider across a crease than
@@ -134,14 +149,6 @@ public struct CreaseWitnessOptions {
     /// A cusp must explain this much more of the straight things' bend than an even
     /// bow of each would: paper that curls bends them too, with no crease in it.
     public var overBow = 0.10
-    /// The shape of a cusp the kinks alone gave (no photos to measure it): straight
-    /// flanks, reaching `reachPerHeight` times its height, between `reachLeast` and
-    /// `reachMost`; and no taller than `mostKinkHeight`. This is how real folds measured
-    /// between photos lie on the net (thirds, half folds and letters from envelopes, of
-    /// any printed sheet: the net cuts across a fold much as a tent's base does, 4 to 6
-    /// times as wide each side as the fold stands off it, and none stood more than
-    /// 10 mm): a prior about paper and the depth sensor, not about any page's content.
-    public var kinkShapePrior = true
     public var reachPerHeight = 5.0
     public var reachLeast = 0.012
     public var reachMost = 0.04
@@ -152,19 +159,17 @@ public struct CreaseWitnessOptions {
     public var cuspPhotoGain = 0.3
     /// And have this many patches of print within each flank's reach.
     public var cuspPhotoPatches = 30
-    /// Say in the log what was looked at and why it was not believed; for experiments.
-    public var explain = false
     public var cuspParallaxZ = 4.0
     public var cuspParallaxLeast = 0.0007
+    // MARK: Method: a step size, a count or a grid of the arithmetic (3)
+    /// The reaches tried for the flanks, meters: how far from the crease the paper is bent.
+    public var reaches: [Double] = [0.008, 0.012, 0.018, 0.027, 0.04, 0.055]
+    public var tiltStep = 0.03
     /// How far apart places are tried when the sheet is searched for cusps, meters.
     public var cuspEvery = 0.03
-    /// The two flanks of a crease may reach different distances (the paper one side of
-    /// a fold often lies flatter than the other).
-    public var unevenFlanks = false
-    /// Also try flanks that die away from the crease by the same share for each step
-    /// (shape 0), as paper sprung at a set crease lies: most of its slope, and of the
-    /// paper it holds beyond the net's, is then within a centimetre of the crease.
-    public var decayFlanks = false
+    // MARK: To remove or justify (1)
+    /// Say in the log what was looked at and why it was not believed; for experiments.
+    public var explain = false
     public init() {}
 }
 

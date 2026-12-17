@@ -2236,6 +2236,44 @@ not touched.
 - **Check.** See the pull request: dev set (102), plain pictures, nine scans twelve ways,
   417 tests.
 
+## 2026-12-17: cleanup 16 to 18, no change to any picture
+
+- **Done.** Row 16: the limits whose meaning is known are named by hand, with their unit or
+  share (`PaperModel.swift`, the cut thresholds of `JudgeOutline.swift`, the two-search choice,
+  the turn and least DPI of the unroll, metres per inch). A first pass that named every literal
+  with a script-proposed name (`gapLimit`, `xFactor`) was taken out again: the name said
+  nothing the number did not. Unit conversions, roundings, guards and unexplained limits stay
+  literals until a scored change touches them. Row 17: the fields of the 17 options structs
+  are written in their bins; nothing renamed or removed. Row 18: the ablation table, in
+  `docs/STAGES.md` section 5; `tools/ablate.py` counts the pictures that change as well as the
+  outlines, and the scans each cut of the outline's confidence fired on.
+- **Not done, and why.** Row 16: naming the other limits (they stay literals; the
+  files of "the rest" are untouched). Row 17: switches as names of `without`, method fields as
+  constants, choices in `FlattenOptions.choices`, derived fields out of the structs. The
+  analyser's `--mesh-opt`, `--crease-opt`, `--parallax-opt` and `--page-opt` and the tests set
+  almost every field. Of the 62 method fields, 15 that nothing outside the kit names are read by
+  no code at all; they are left in place for a scored change.
+- **Baseline.** `tools/baselines/dev-main-6cf2720.sha1` lists the 105 dev scans
+  (three textbook scans were added to the dev set). The 102 old scans are the same
+  bytes as in `dev-main-f15e4b5.sha1`.
+- **Counts** (`tools/count_limits.py`, total with named and unnamed in brackets): stage
+  files and `PaperModel` 195 (3, 192) to 192 (41, 151); everything else unchanged
+  (PageEdges 626, SheetMesh 411, Trim 257, clean group 324, driver 6).
+- **Check.** Dev set, 105 scans, Linux, release: every `flattened.jpg` the same bytes
+  as the new baseline (105 of 105); `flatten.json` and `log.txt` the same as the run of
+  main with timings left out (105 of 105 each, with `confidenceCuts` and `folds`
+  compared); 417 tests, none failing. Plain pictures: 24 scans through the analyser on
+  main and on this build, `flattened` and `plain` both the same bytes (24 of 24). Nine
+  scans run twelve ways (parallax, photo relief, crease layer, the pairs, no page
+  search, a small picture cap, ends-and-folds, no squaring, no shading, no line polish,
+  no edge straightening): 108 of 108 the same in picture, `flatten.json` and log. Whole
+  verbose edge logs of 63 runs (the five relief variants on nine scans, and 18 default
+  runs) the same.
+- **Ablation** (dev set, 105 scans; counts only). Of the 27 rules of the page search,
+  4 change no picture (`cliff-patch`, `band`, `runs-past`, `check-rectangle`) and 14 move
+  two outlines or fewer; the terms of the score move the most (`t-angle` 27 outlines,
+  `t-depth` 15, `t-step-down` 13). `check-rectangle` fired on 28 scans and moved none.
+  Of 17 other switches none changes no picture; six change pictures and no outline.
 ## 2026-12-17: Shape on self-flattened pages, Details clipped (version 0.15)
 
 - **Shape tab, guarded.** The owner saw no Shape tab on book pages scanned on 0.10,

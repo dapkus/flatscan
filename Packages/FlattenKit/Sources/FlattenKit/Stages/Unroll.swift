@@ -1,5 +1,13 @@
 import Foundation
 
+// Limits named by hand (cleanup row 16, docs/STAGES.md): each is a rule's limit, with its unit or share in the
+// comment where it is known. The value and type are the literal that stood in the code. Numbers whose meaning
+// is not known stay literals, and unit conversions and roundings stay where they are used.
+// unroll
+private let turnMinRad: Double = 0.002  // rad; below this the picture is not turned
+private let minDPI: Double = 10  // dpi
+private let overhangCutStationsLimit: Int = 5  // stations
+
 /// The photo unrolled (docs/STAGES.md, stage 4), before the trim: the picture with some
 /// table round the page, and what it was made with. The trim, the clean and the summary
 /// read these.
@@ -49,7 +57,7 @@ func unroll(model: FoldModel, fit: FoldFitResult, cells: (points: [Vec3], weight
            let a = onSheet(p0.x - d, p0.y), let b = onSheet(p0.x + d, p0.y) {
             var angle = atan2(b.t - a.t, b.s - a.s)
             angle -= (angle / (Double.pi / 2)).rounded() * (Double.pi / 2)
-            if abs(angle) > 0.002 {
+            if abs(angle) > turnMinRad {
                 // The region's box in the turned coordinates.
                 let ca = cos(angle), sa = sin(angle)
                 var box = FlatBounds(sMin: .infinity, sMax: -.infinity, tMin: .infinity, tMax: -.infinity)
@@ -71,7 +79,7 @@ func unroll(model: FoldModel, fit: FoldFitResult, cells: (points: [Vec3], weight
                                    intrinsics: k, worldToCamera: w2c, rotation: turn)
     if layout.width * layout.height > options.maxOutputPixels {
         dpi = (dpi * (Double(options.maxOutputPixels) / Double(layout.width * layout.height)).squareRoot()).rounded(.down)
-        dpi = max(10, dpi)
+        dpi = max(minDPI, dpi)
         layout = makeFlattenLayout(model: model, bounds: shown, dpi: dpi, margin: workMargin,
                                    intrinsics: k, worldToCamera: w2c, rotation: turn)
         runLog.notes.append(String(format: "The region is large (%.0f × %.0f cm), so the picture was made at %.0f DPI instead of %.0f.",
@@ -93,7 +101,7 @@ func unroll(model: FoldModel, fit: FoldFitResult, cells: (points: [Vec3], weight
             var wider = shown
             var sidesCut = 0
             let more = options.trim.overhangReach
-            for (i, side) in probe.sides.enumerated() where side.overhangCut >= 5 {
+            for (i, side) in probe.sides.enumerated() where side.overhangCut >= overhangCutStationsLimit {
                 let a = turned[i], b = turned[(i + 1) % 4]
                 let dx = (a.x + b.x) / 2 - mid.x, dy = (a.y + b.y) / 2 - mid.y
                 if abs(dx) >= abs(dy) {

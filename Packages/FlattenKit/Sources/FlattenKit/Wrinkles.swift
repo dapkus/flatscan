@@ -18,12 +18,7 @@ import Foundation
 // It only reports; nothing in flattening acts on it.
 
 public struct WrinkleOptions {
-    /// Side of the blocks the picture is read in, metres.
-    public var block = 0.001
-    /// Half-widths of the small and the large window, metres: shading finer than the
-    /// small one is noise, broader than the large one is the room's light.
-    public var small = 0.0015
-    public var large = 0.008
+    // MARK: Weights: limits and terms of a score or an energy (10)
     /// A block's paper level is this quantile of its pixels' light, so thin strokes of
     /// print do not darken it.
     public var paperQuantile = 0.8
@@ -46,6 +41,13 @@ public struct WrinkleOptions {
     public var likelyMedianBendMM = 0.12
     /// Fewer usable blocks than this and nothing is said.
     public var minBlocks = 200
+    // MARK: Method: a step size, a count or a grid of the arithmetic (3)
+    /// Side of the blocks the picture is read in, metres.
+    public var block = 0.001
+    /// Half-widths of the small and the large window, metres: shading finer than the
+    /// small one is noise, broader than the large one is the room's light.
+    public var small = 0.0015
+    public var large = 0.008
     public init() {}
 }
 

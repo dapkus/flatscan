@@ -22,18 +22,29 @@ import Foundation
 // paper white is squeezed, so that it does not all end at 255 (see `softWhite`).
 
 public struct ShadingOptions {
-    /// Side of a grid cell, meters.
-    public var cell = 0.008
-    /// The level of bare paper in a cell: this fraction of its pixels are darker.
-    public var percentile = 0.8
+    // MARK: Choices: what the person asked for (1)
     /// What bare paper is brought to, 0…255, every channel.
     public var paperWhite = 240.0
+    // MARK: Switches: an on/off for a rule (3)
     /// Paper brighter than its surroundings (a facet of a crumple turned to the light)
     /// comes out above `paperWhite`. Rather than cut everything there off at 255, which
     /// wipes out faint print lying on such a facet, the levels above `paperWhite` are
     /// squeezed into what room is left below 255: lighter stays lighter than darker.
     /// Levels up to `paperWhite` are not touched.
     public var softWhite = true
+    /// Look in the picture for the jump in the paper's brightness that marks each crease,
+    /// and move the crease there; and take a jump the fold model has no crease for as
+    /// one more. Depth places a shallow crease only roughly, or misses it; the light
+    /// shows it sharply.
+    public var findCreases = true
+    /// Before the smooth light is fitted, look for fold lines where the paper's light
+    /// steps, and even the light across each (see SeamLight.swift). The fold model has
+    /// folds along one direction only: seams are looked for across it (along either of
+    /// the picture's directions when the model has no crease).
+    public var evenSeams = true
+    // MARK: Weights: limits and terms of a score or an energy (23)
+    /// The level of bare paper in a cell: this fraction of its pixels are darker.
+    public var percentile = 0.8
     /// The most and least a pixel may be scaled by.
     public var maxGain = 3.0
     public var minGain = 0.6
@@ -58,11 +69,6 @@ public struct ShadingOptions {
     /// At least this fraction of a panel's cells must be bare paper. A page printed all
     /// over (a poster) is left as it is.
     public var minPaperShare = 0.3
-    /// Look in the picture for the jump in the paper's brightness that marks each crease,
-    /// and move the crease there; and take a jump the fold model has no crease for as
-    /// one more. Depth places a shallow crease only roughly, or misses it; the light
-    /// shows it sharply.
-    public var findCreases = true
     /// How far from where the fold model has a crease its jump is looked for, meters.
     public var creaseReach = 0.025
     /// The least jump taken for a crease the model has (as a fraction), and for one it
@@ -74,11 +80,6 @@ public struct ShadingOptions {
     public var creaseTint = 0.06
     /// A crease the model does not have must leave panels at least this wide, meters.
     public var minPanel = 0.025
-    /// Before the smooth light is fitted, look for fold lines where the paper's light
-    /// steps, and even the light across each (see SeamLight.swift). The fold model has
-    /// folds along one direction only: seams are looked for across it (along either of
-    /// the picture's directions when the model has no crease).
-    public var evenSeams = true
     /// The least step taken for such a line (as a fraction, over and above the drift on
     /// either side), and the share of the page's strips it must show in.
     public var seamStep = 0.03
@@ -98,6 +99,9 @@ public struct ShadingOptions {
     public var seamSmooth = 0.06
     /// Half-width of the mix of the two sides on the line, meters.
     public var seamBlend = 0.001
+    // MARK: Method: a step size, a count or a grid of the arithmetic (1)
+    /// Side of a grid cell, meters.
+    public var cell = 0.008
     public init() {}
 }
 

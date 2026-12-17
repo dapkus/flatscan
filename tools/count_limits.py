@@ -11,6 +11,11 @@ Rows (each is a plain count, so the cleanup's progress is a number):
   bare limits per file             the same count, whole file, for the stage files
   options a caller can set         `public var` fields declared inside any `struct ...Options`
 
+Every "Bare limits" row is also given as "named" and "unnamed". A literal is named when it is
+the whole initial value of a `let` or `var` (`private let gapLimit: Double = 3.5`, an option's
+default `public var minConfidence: Float = 0.5`); it is unnamed when it stands inside an
+expression. Named + unnamed = the "Bare limits" figure, which is counted as before.
+
 A bare limit is a numeric literal in code, not in a comment or a string, other than
 0, 1, 2 and 0.5 (counting, halving and the identity are not limits). `0.12 * x` counts one;
 `1e-6` counts one; a literal in a line that is an array subscript still counts. This is
@@ -28,6 +33,7 @@ STAGES = {
     "PageEdges": ["PageEdges.swift"],
     "SheetMesh": ["SheetMesh.swift"],
     "Trim": ["Trim.swift"],
+    "stage files and PaperModel": None,
     "clean (Shading, SeamLight, EdgeStraighten, LinePolish)":
         ["Shading.swift", "SeamLight.swift", "EdgeStraighten.swift", "LinePolish.swift"],
 }
@@ -63,11 +69,17 @@ def code_lines(text):
         yield n, "".join(out)
 
 
-def limits(lines):
+NAMED = re.compile(r'^\s*(?:(?:public|private|fileprivate|internal|static|final|lazy)\s+)*(?:let|var)\s+\w+\s*'
+                   r'(?::\s*[\w<>\[\]?.]+)?\s*=\s*-?(?:\d[\d_]*\.?[\d_]*(?:[eE][-+]?\d+)?|\.\d+)\s*$')
+
+
+def limits(lines, named=False):
+    """Count the literals; with named=True only those that are a declaration's whole initial value."""
     c = 0
     for _, l in lines:
+        is_named = bool(NAMED.match(l))
         for m in NUM.finditer(l):
-            if m.group(0).replace("_", "") not in IGNORE:
+            if m.group(0).replace("_", "") not in IGNORE and (not named or is_named):
                 c += 1
     return c
 
@@ -94,12 +106,15 @@ def main():
     writes = [n for n, l in drv if w.search(l)]
     rows.append(("Writes to options inside it", "%d (lines %s)" % (len(writes), ", ".join(map(str, writes)))))
     rows.append(("Writes to the restart's copy (again)", str(len([1 for n, l in drv if again.search(l)]))))
-    rows.append(("Bare limits in the driver", str(limits(drv))))
+    rows.append(("Bare limits in the driver", "%d (named %d, unnamed %d)" % (limits(drv), limits(drv, True), limits(drv) - limits(drv, True))))
     for name, files in STAGES.items():
-        t = 0
+        if files is None:
+            files = sorted("Stages/" + f for f in os.listdir(os.path.join(a.kit, "Stages")) if f.endswith(".swift")) + ["PaperModel.swift"]
+        t = nm = 0
         for f in files:
-            t += limits(list(code_lines(open(os.path.join(a.kit, f)).read())))
-        rows.append(("Bare limits, " + name, str(t)))
+            ls = list(code_lines(open(os.path.join(a.kit, f)).read()))
+            t += limits(ls); nm += limits(ls, True)
+        rows.append(("Bare limits, " + name, "%d (named %d, unnamed %d)" % (t, nm, t - nm)))
     opts = 0
     for f in sorted(os.listdir(a.kit)):
         if not f.endswith(".swift"): continue

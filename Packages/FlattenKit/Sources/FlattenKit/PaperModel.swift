@@ -1,5 +1,51 @@
 import Foundation
 
+// Limits named by hand (cleanup row 16, docs/STAGES.md): each is a rule's limit, with its unit or share in the
+// comment where it is known. The value and type are the literal that stood in the code. Numbers whose meaning
+// is not known stay literals, and unit conversions and roundings stay where they are used.
+// outlinePaperInAnyLight
+private let lumaRed: Float = 0.299  // Rec. 601 luma weight
+private let lumaGreen: Float = 0.587  // Rec. 601 luma weight
+private let lumaBlue: Float = 0.114  // Rec. 601 luma weight
+private let anyLightLowShare: Float = 0.35  // of the paper's brightness `lm`; page search, paper in any light
+private let anyLightHighShare: Float = 1.3  // of the paper's brightness
+private let anyLightColourShare: Float = 0.12  // of the brighter of `lm` and the floor, per colour channel
+private let anyLightColourFloor: Float = 50  // grey levels; the brightness is not taken lower than this
+// outlineTableLike
+private let outlineTableColourShare: Float = 0.2  // of the table's brightness `lt`
+// outlineSameLightPaper
+private let sameLightColourShare: Float = 0.16  // of the paper's brightness; paper in the same light, page search
+// runsPastPaper
+private let runsPastColourShare: Double = 0.16  // of the page's own colour; Double, not the Float of sameLightColourShare
+// sideTableLike
+private let sideTableScaleMax: Double = 1.2
+private let sideTableScaleMin: Double = 0.4
+// overhangPaper
+private let overhangPaperLightShare: Double = 0.55  // of the page's light; trim
+// overhangTable
+private let overhangTableScaleMin: Double = 0.35
+private let overhangTableToleranceShare: Double = 0.8  // of `tableTolerance`
+// profileTable
+private let profileTableContrastSteps: Double = 3  // times `minContrast`
+private let profileTableDarkMin: Double = 60  // grey levels
+private let profileTableScaleMin: Double = 0.35
+private let profileTableToleranceShare: Double = 0.8  // of `tableTolerance`
+// rimTable
+private let rimTableScaleMax: Double = 1.05
+private let rimTableScaleMin: Double = 0.35
+private let rimTableChromaMin: Double = 20  // grey levels
+// rimPartTable
+private let rimPartScaleMax: Double = 1.15
+private let rimPartChromaMin: Double = 20  // grey levels
+// rimTableGoesOn
+private let rimGoesOnToleranceShare: Double = 0.6  // of `tableTolerance`
+private let rimGoesOnChromaMin: Double = 20  // grey levels
+// notPaperInsideEdge
+private let insideEdgeLightShare: Double = 0.8  // of the paper's light; trim
+private let insideEdgeTintStep: Double = 30  // grey levels
+// paperColour
+private let paperColourMinPixels: Int = 100  // pixels
+
 // The paper and table tests, in one place (docs/STAGES.md, row 14). Each one is the
 // expression it was where it came from, moved whole: the same arithmetic in the same
 // order, the same types (`Float` where the page search read the blurred photo as
@@ -20,28 +66,28 @@ enum PaperModel {
     /// Whether a colour could be the page's paper in another light: about the paper's
     /// tint, and not much darker than half of it.
     static func outlinePaperInAnyLight(_ c: (Float, Float, Float), paper m: (Float, Float, Float)) -> Bool {
-        let lc = 0.299 * c.0 + 0.587 * c.1 + 0.114 * c.2, lm = 0.299 * m.0 + 0.587 * m.1 + 0.114 * m.2
-        guard lm > 1, lc >= 0.35 * lm, lc <= 1.3 * lm else { return false }
+        let lc = lumaRed * c.0 + lumaGreen * c.1 + lumaBlue * c.2, lm = lumaRed * m.0 + lumaGreen * m.1 + lumaBlue * m.2
+        guard lm > 1, lc >= anyLightLowShare * lm, lc <= anyLightHighShare * lm else { return false }
         let k = lm / max(1, lc)
-        return max(abs(c.0 * k - m.0), abs(c.1 * k - m.1), abs(c.2 * k - m.2)) < 0.12 * max(50, lm)
+        return max(abs(c.0 * k - m.0), abs(c.1 * k - m.1), abs(c.2 * k - m.2)) < anyLightColourShare * max(anyLightColourFloor, lm)
     }
 
     /// The table's colour, as the strip between two outlines counts it (`lt` is the table's
     /// brightness, at least 50).
     static func outlineTableLike(_ c: (Float, Float, Float), table tb: (Float, Float, Float), lt: Float) -> Bool {
-        max(abs(c.0 - tb.0), abs(c.1 - tb.1), abs(c.2 - tb.2)) < 0.2 * lt
+        max(abs(c.0 - tb.0), abs(c.1 - tb.1), abs(c.2 - tb.2)) < outlineTableColourShare * lt
     }
 
     /// The paper's colour in the same light, as the strip between two outlines counts it
     /// (`lm` is the paper's brightness, at least 50).
     static func outlineSameLightPaper(_ c: (Float, Float, Float), paper m: (Float, Float, Float), lm: Float) -> Bool {
-        max(abs(c.0 - m.0), abs(c.1 - m.1), abs(c.2 - m.2)) < 0.16 * lm
+        max(abs(c.0 - m.0), abs(c.1 - m.1), abs(c.2 - m.2)) < sameLightColourShare * lm
     }
 
     /// Beyond a side of the unfolded outline: the colour is the paper's (`paper` is the
     /// middle colour of what lies just inside the sides, `unit` its brightness, at least 50).
     static func runsPastPaper(_ a: (Double, Double, Double), paper: (Double, Double, Double), unit: Double) -> Bool {
-        max(abs(a.0 - paper.0), abs(a.1 - paper.1), abs(a.2 - paper.2)) < 0.16 * unit
+        max(abs(a.0 - paper.0), abs(a.1 - paper.1), abs(a.2 - paper.2)) < runsPastColourShare * unit
     }
 
     // MARK: - The trim (Trim.swift), on the unrolled picture as Double
@@ -53,14 +99,14 @@ enum PaperModel {
 
     /// `findPageTrim`: a sample on the side's one table colour, or a shade of it.
     static func sideTableLike(_ c: (Double, Double, Double), table t: (Double, Double, Double), options o: TrimOptions) -> Bool {
-        let k = min(1.2, max(0.4, (c.0 + c.1 + c.2) / max(1, t.0 + t.1 + t.2)))
+        let k = min(sideTableScaleMax, max(sideTableScaleMin, (c.0 + c.1 + c.2) / max(1, t.0 + t.1 + t.2)))
         return max(abs(c.0 - t.0 * k), abs(c.1 - t.1 * k), abs(c.2 - t.2 * k)) <= o.tableTolerance
     }
 
     /// `followOverhang`: paper past the edge must look like the page: as bright for the most
     /// part, and no more coloured (a second surface under the page, wood say, is not it).
     static func overhangPaper(_ c: (Double, Double, Double), pageL: Double, pageTint: Double, options o: TrimOptions) -> Bool {
-        c.0 + c.1 + c.2 >= 0.55 * pageL && max(c.0, c.1, c.2) - min(c.0, c.1, c.2) <= pageTint + o.overhangTint
+        c.0 + c.1 + c.2 >= overhangPaperLightShare * pageL && max(c.0, c.1, c.2) - min(c.0, c.1, c.2) <= pageTint + o.overhangTint
     }
 
     /// `followOverhang`: the side's table colour, or (`shade`, when the page is the brighter)
@@ -72,8 +118,8 @@ enum PaperModel {
         let cl = c.0 + c.1 + c.2
         guard cl < tl else { return false }
         let k = cl / tl
-        guard k > 0.35 else { return false }
-        return dist(c, (t.0 * k, t.1 * k, t.2 * k)) <= o.tableTolerance * 0.8
+        guard k > overhangTableScaleMin else { return false }
+        return dist(c, (t.0 * k, t.1 * k, t.2 * k)) <= o.tableTolerance * overhangTableToleranceShare
     }
 
     /// `edgeOffset`: the table at one station: one of `tables`, or a darker shade of it when
@@ -83,12 +129,12 @@ enum PaperModel {
         for t in tables {
             if dist(c, t) <= o.tableTolerance { return true }
             let tl = t.0 + t.1 + t.2
-            guard innerL > tl + 3 * o.minContrast, tl > 60 else { continue }
+            guard innerL > tl + profileTableContrastSteps * o.minContrast, tl > profileTableDarkMin else { continue }
             let cl = c.0 + c.1 + c.2
             guard cl < tl else { continue }
             let k = cl / tl
-            guard k > 0.35 else { continue }
-            if dist(c, (t.0 * k, t.1 * k, t.2 * k)) <= o.tableTolerance * 0.8 { return true }
+            guard k > profileTableScaleMin else { continue }
+            if dist(c, (t.0 * k, t.1 * k, t.2 * k)) <= o.tableTolerance * profileTableToleranceShare { return true }
         }
         return false
     }
@@ -104,10 +150,10 @@ enum PaperModel {
         for t in tables {
             let tl = t.0 + t.1 + t.2
             guard tl > 1 else { continue }
-            let k = min(1.05, max(0.35, (c.0 + c.1 + c.2) / tl))
+            let k = min(rimTableScaleMax, max(rimTableScaleMin, (c.0 + c.1 + c.2) / tl))
             let e = (t.0 * k, t.1 * k, t.2 * k)
             guard max(abs(c.0 - e.0), abs(c.1 - e.1), abs(c.2 - e.2)) <= o.tableTolerance else { continue }
-            if chroma(e) > 20, chroma(c) < 0.5 * chroma(e) { continue }
+            if chroma(e) > rimTableChromaMin, chroma(c) < 0.5 * chroma(e) { continue }
             return true
         }
         return false
@@ -124,10 +170,10 @@ enum PaperModel {
                 guard aa > 1 else { continue }
                 let f = ((c.0 - p.0) * ax.0 + (c.1 - p.1) * ax.1 + (c.2 - p.2) * ax.2) / aa
                 guard f >= o.rimShare else { continue }
-                let g = min(f, 1.15)
+                let g = min(f, rimPartScaleMax)
                 let e = (p.0 + g * ax.0, p.1 + g * ax.1, p.2 + g * ax.2)
                 guard max(abs(c.0 - e.0), abs(c.1 - e.1), abs(c.2 - e.2)) <= o.tableTolerance else { continue }
-                if chroma(e) > 20, chroma(c) < 0.5 * chroma(e) { continue }
+                if chroma(e) > rimPartChromaMin, chroma(c) < 0.5 * chroma(e) { continue }
                 return true
             }
         }
@@ -138,9 +184,9 @@ enum PaperModel {
     /// little changed, while it keeps the table's tint and is well off the paper's colour.
     static func rimTableGoesOn(_ c: (Double, Double, Double), before b: (Double, Double, Double),
                                table t: (Double, Double, Double), paper p: (Double, Double, Double), options o: TrimOptions) -> Bool {
-        max(abs(c.0 - b.0), abs(c.1 - b.1), abs(c.2 - b.2)) <= 0.6 * o.tableTolerance
+        max(abs(c.0 - b.0), abs(c.1 - b.1), abs(c.2 - b.2)) <= rimGoesOnToleranceShare * o.tableTolerance
             && chroma(c) >= 0.5 * chroma(t) * min(1, (c.0 + c.1 + c.2) / max(1, t.0 + t.1 + t.2))
-            && chroma(c) >= 20
+            && chroma(c) >= rimGoesOnChromaMin
             && max(abs(c.0 - p.0), abs(c.1 - p.1), abs(c.2 - p.2)) >= o.minContrast
     }
 
@@ -149,7 +195,7 @@ enum PaperModel {
     /// `notPaperInsideEdge` (EdgeStraighten.swift): a sample that is not bare paper: much
     /// darker than the side's paper (`paperL`), or much more coloured (`paperTint`).
     static func notPaperInsideEdge(l: Double, tint: Double, paperL: Double, paperTint: Double) -> Bool {
-        l < 0.8 * paperL || tint > paperTint + 30
+        l < insideEdgeLightShare * paperL || tint > paperTint + insideEdgeTintStep
     }
 
     /// `evenShading` (Shading.swift): a cell of the panel whose red and blue share are the
@@ -197,7 +243,7 @@ func paperColour(_ image: RGB8Image, trim: PageTrim) -> (UInt8, UInt8, UInt8)? {
             }
         }
     }
-    guard n >= 100 else { return nil }
+    guard n >= paperColourMinPixels else { return nil }
     // More than 8 in 10 below: acc · 10 > n · 8 is acc > ⌊8n / 10⌋ for whole numbers.
     var out = [UInt8](repeating: 255, count: 3)
     for ch in 0..<3 { out[ch] = UInt8(paperBin(hist, base: ch * 256, bins: 256, want: n * 8 / 10)) }

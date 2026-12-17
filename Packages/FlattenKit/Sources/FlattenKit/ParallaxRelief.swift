@@ -22,24 +22,22 @@ import Foundation
 // heights are noise, and nothing is changed.
 
 public struct ParallaxOptions {
+    // MARK: Switches: an on/off for a rule (3)
     /// Off unless asked for.
     public var enabled = false
-    /// Photos are shrunk to about this width for matching.
-    public var workWidth = 2016
-    /// Half-size of a patch, in working pixels.
-    public var patch = 10
-    /// One patch per block of this many working pixels.
-    public var step = 20
-    /// How far the first, sparse search looks, in working pixels.
-    public var coarseSearch = 14
-    /// How far the search for every patch looks, once the photo is placed.
-    public var search = 5
+    /// Leave the surface's overall tilt as depth has it (true), or let the photos correct
+    /// that too (false); its mean height is depth's either way.
+    public var keepTilt = true
+    /// Let a large bend cost a fixed amount rather than one in proportion.
+    public var sharpCreases = true
+    // MARK: Sensor facts: measured once (1)
+    /// The typical patch's height must be known at least this well, metres.
+    public var maxHeightSigma = 0.0015
+    // MARK: Weights: limits and terms of a score or an energy (21)
     /// Least texture: RMS gradient in a patch's weaker direction, grey levels per pixel.
     public var minTexture = 4.0
     /// Least correlation for a match to count.
     public var minScore = 0.75
-    /// Cell of the sheet of corrections, metres.
-    public var cell = 0.005
     /// Bend between neighbouring cells that costs one unit, metres. Larger bends cost in
     /// proportion (not in square), so a crease is affordable.
     public var bendScale = 0.0003
@@ -52,14 +50,9 @@ public struct ParallaxOptions {
     /// Other photos needed. One pair has nothing to check it: on real mail a
     /// single extra photo moved the surface by up to 20 mm and lost the page.
     public var minOthers = 2
-    /// Turns taken between placing the photos and solving the heights.
-    public var rounds = 10
     /// How far a photo's camera is expected to be from where tracking put it: metres, radians.
     public var poseShift = 0.005
     public var poseTurn = 0.02
-    /// Leave the surface's overall tilt as depth has it (true), or let the photos correct
-    /// that too (false); its mean height is depth's either way.
-    public var keepTilt = true
     /// Keep only relief finer than about this, metres (the half-width of the blur taken
     /// away); 0 keeps all of it. Broad relief is left to depth: its size from parallax
     /// rests on the distance between the photos, which hand motion of a few centimetres
@@ -100,21 +93,33 @@ public struct ParallaxOptions {
     /// Relief never makes the paper shorter: a refit whose unrolled sheet shrinks by more
     /// than this share is refused too.
     public var shrinkSlack = 0.0025
-    /// Use this one of the other photos alone; for experiments.
-    public var only: Int? = nil
-    public var sheetRounds = 8
-    /// The typical patch's height must be known at least this well, metres.
-    public var maxHeightSigma = 0.0015
     public var minFeatures = 150
     /// No correction larger than this, metres.
     public var maxChange = 0.04
     /// The corrections are multiplied by this. 1 is what the geometry says; for experiments.
     public var gain = 1.0
-    /// Let a large bend cost a fixed amount rather than one in proportion.
-    public var sharpCreases = true
     /// The fold fit's charge for each extra crease or bend is multiplied by this when it is
     /// run again on the corrected surface, whose relief is print followed, not noise.
     public var fitPenalty = 0.5
+    // MARK: Method: a step size, a count or a grid of the arithmetic (8)
+    /// Photos are shrunk to about this width for matching.
+    public var workWidth = 2016
+    /// Half-size of a patch, in working pixels.
+    public var patch = 10
+    /// One patch per block of this many working pixels.
+    public var step = 20
+    /// How far the first, sparse search looks, in working pixels.
+    public var coarseSearch = 14
+    /// How far the search for every patch looks, once the photo is placed.
+    public var search = 5
+    /// Cell of the sheet of corrections, metres.
+    public var cell = 0.005
+    /// Turns taken between placing the photos and solving the heights.
+    public var rounds = 10
+    public var sheetRounds = 8
+    // MARK: To remove or justify (1)
+    /// Use this one of the other photos alone; for experiments.
+    public var only: Int? = nil
     public init() {}
 }
 

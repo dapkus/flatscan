@@ -16,6 +16,7 @@ import Foundation
 // worth making, and it undoes itself when the lines, traced again, are not straighter.
 
 public struct LinePolishOptions {
+    // MARK: Weights: limits and terms of a score or an energy (12)
     /// Shortest line of print that counts as evidence, mm.
     public var minLengthMM = 60.0
     /// No pixel is moved further than this, mm. A line that departs from straight by
@@ -38,9 +39,11 @@ public struct LinePolishOptions {
     public var minPredictedGain = 0.8
     /// … and undone when the bend measured afterwards is not below this share of before.
     public var keepBelow = 0.92
+    // MARK: Method: a step size, a count or a grid of the arithmetic (1)
     /// A sharp wrinkle is not taken out in one go, the field being smooth: the step is
     /// repeated on its own result up to this many times, each time on the same terms.
     public var rounds = 3
+    // MARK: Nested settings of the stages (not choices) (1)
     public var lines = LineScoreOptions()
     public init() {}
 }
