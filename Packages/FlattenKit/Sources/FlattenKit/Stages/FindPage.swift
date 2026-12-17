@@ -23,6 +23,11 @@ struct PageOutline {
     var edgeSeconds: Double
     /// True when this pass was told the search had failed and so did not run it.
     var searchFailed: Bool
+    /// The outline's number by the one score (OutlineJudge.swift), and how far it is ahead
+    /// of the best different candidate (negative when the judge would take another). Nil
+    /// when there is no outline, or no other candidate to compare it with.
+    var score: Double? = nil
+    var margin: Double? = nil
 }
 
 /// Finds the page in the reference depth reading and the photo: the plane of the middle
@@ -39,6 +44,7 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
     var cutRegion: PageRegion?
     var edgeDebug: RGB8Image?
     var edgeTime = 0.0
+    var outlineScore: Double?, outlineMargin: Double?
     if options.edgeSearchFailed { pageLookedFor = true }
     if options.findEdges && !options.edgeSearchFailed && opt.roi == nil {
         // The photo's place for now: its own pose, or the reference reading's. Fine
@@ -59,6 +65,8 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
             // and if that differs the search is run again on it.
             var plane = Plane(normal: n, point: onPlane)
             var best: (search: PageSearch, rect: RectifiedPhoto, heights: HeightMap)?
+            // Where the pool of the search that `best` came from sits in the run's list.
+            var bestPool: Int?
             var shrunk: (factor: Int, image: RGB8Image)?
             // The outline of the first round, in the world: the second round places it,
             // and does not choose again.
@@ -80,6 +88,9 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                 runLog.edgeLog.append(round == 0 ? "on the plane of the middle of the view:" : "again, on the plane of the outline found:")
                 runLog.edgeLog += search.log
                 search.log = []
+                search.pool.round = round
+                runLog.outlinePools.append(search.pool)
+                search.pool = OutlinePool()
                 if let b = best, (search.best?.confidence ?? 0) < (b.search.best?.confidence ?? 0) {
                     runLog.edgeLog.append("the second search was no better; the first stands")
                     break
@@ -109,6 +120,7 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                     }
                 }
                 best = (search, rect, heights)
+                bestPool = runLog.outlinePools.count - 1
                 guard round == 0, let found = search.best, found.confidence >= 0.3 else { break }
                 // The page's own plane.
                 let inside = depthMask(inside: found.cornersPixel, heights: heights,
@@ -144,6 +156,11 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                     if cut.count >= 200 {
                         coarsePage = found
                         cutRegion = cut
+                        if let i = bestPool {
+                            runLog.outlinePools[i].gaveTheOutline = true
+                            outlineScore = runLog.outlinePools[i].chosen?.score
+                            outlineMargin = runLog.outlinePools[i].margin
+                        }
                     } else {
                         runLog.edgeLog.append("the outline holds too few depth readings (\(cut.count)); not used")
                     }
@@ -172,5 +189,6 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
     }
     runLog.timings.region = runLog.lap()
     return PageOutline(coarse: coarsePage, page: page, debug: edgeDebug, lookedFor: pageLookedFor,
-                       edgeSeconds: edgeTime, searchFailed: options.edgeSearchFailed)
+                       edgeSeconds: edgeTime, searchFailed: options.edgeSearchFailed,
+                       score: outlineScore, margin: outlineMargin)
 }

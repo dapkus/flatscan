@@ -2287,3 +2287,44 @@ not touched.
   scrolled line was drawn half under the "Details" line. The notes' scroll area
   is clipped now; checked on all five tabs at default and accessibility XL
   text in the simulator.
+
+## 2026-12-17: outline by one score, step 1 (no change to any picture)
+
+The first new work after the cleanup. The plan is six steps (`docs/STAGES.md`
+section 6); this is the first, and it changes no outline.
+
+- **The frame.** Each page search puts its candidates into one pool
+  (`OutlinePool`): the 400 best of each attempt of the line search, the 100
+  best of its small sheets, and in the second search the outline of the first.
+  One judge (`OutlineJudge.swift`) measures any four corners from the picture
+  and the depth alone and scores them with eleven weighted terms; one of the
+  terms is agreement between proposers.
+- **The record.** `flatten.json` has two new optional keys: `outlineScore`,
+  and `outlineMargin`, the chosen outline's score less that of the best
+  candidate that is a different outline (negative when the judge would take
+  another). `flatscan-analyze --outline-pool` writes the whole pool;
+  `tools/outline_judge.py` reports on it and fits the weights.
+- **Measured, 105 dev scans.** The judge's best is the chosen outline on 90 of
+  100 searches and 89 of 97 pages found. Run as the chooser (a local patch,
+  not in the code) it changed 17 scans: 4 better, 11 worse, 2 mixed. Better:
+  two books with no page became the whole spread (reading errors 30.9 % to
+  0.6 %, 4.9 % to 0.5 %), the dropped page of 162312 came back, the sideways
+  book 191443 became the whole spread. Worse: three pages lost, sheets C
+  143550 and 155315 cut short, three spreads cut to one page, the band of
+  094826 cut off, the envelope taken for the note on 100942, the banknote
+  100824 cut. Sheet B: none changed. So the rules still choose.
+- **What is missing.** One evidence term, "the sheet goes on": the judge sees
+  paper beyond a side only by the rim's own colour, not a band of another
+  colour, the other page of a spread, or print running on. That is what the
+  rules `carry`, `band`, `whole-sheet`, `print-block` and `leaning` decide.
+  Also missing: marked true outlines (the weights are fitted to the rules'
+  choices), and the Vision masks, which no capture records.
+- **The margin.** Under 0 on 10 of 97 pages, under 0.05 on 15. Of four known
+  wrong or doubtful outlines it is under 0.05 on all four; the present mark
+  (confidence under 0.7) flags one. It misses a sheet 5 % too long (232919).
+  The mark does not read the margin yet: without marked outlines its false
+  alarms cannot be counted. That is step 2.
+- **Checked.** Every dev `flattened.jpg` the same bytes as main; `flatten.json`
+  the same but for the two keys and timings. The page search is about a
+  quarter of a second slower a scan on the Linux machine. No app change, no
+  version change. Not run: held-out, the Mac, the phone.

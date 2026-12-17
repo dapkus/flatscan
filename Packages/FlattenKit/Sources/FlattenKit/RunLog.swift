@@ -11,6 +11,9 @@ struct RunLog {
     var notes: [String] = []
     /// ... and `summary.warnings` (things that make the result doubtful).
     var warnings: [String] = []
+    /// The page search's pools of candidate outlines, one for each search
+    /// (OutlineJudge.swift), for `FlattenResult.outlinePools`.
+    var outlinePools: [OutlinePool] = []
     var timings = FlattenTimings()
     /// Called with the name of each stage as it starts.
     let progress: ((String) -> Void)?

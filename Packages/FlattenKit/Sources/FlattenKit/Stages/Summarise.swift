@@ -125,6 +125,8 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
     summary.edgeStraighten = edgeStraighten
     summary.parallax = parallaxReport
     summary.confidenceCuts = judgement.cuts
+    summary.outlineScore = outline.score.map { r3($0) }
+    summary.outlineMargin = outline.margin.map { r3($0) }
     summary.folds = surface.folds
     // How the page was captured, for the verdict (ScanQuality.swift).
     var quality = CaptureQualityReport()

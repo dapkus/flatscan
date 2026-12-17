@@ -2,6 +2,7 @@
 
 **Status, 17 December 2026: rows 1 to 18 are done and the cleanup is complete (row 16 only where the meaning of a limit is known).** "As built" says
 where the code differs from the design, and section 5 ends with the ablation of what was named.
+Section 6 is the first new work after it: the outline by one score, step 1 as built and the path.
 What follows is the design as it was written, with the counts of that day.
 
 A design, not code. It answers issue 96 and `STOCKTAKE.md` sections 2, 3d, 4, 6, and
@@ -149,8 +150,8 @@ time.
   `confidenceCuts` (the cuts of the outline's confidence that applied, each with its rule's
   name as `PageEdgeOptions.without` knows it, the factor, and the numbers it looked at;
   empty when none applied, absent when there was no outline) and `folds` (the depth fit's
-  folds on the sheet's axis, each with its source, always "depth" for now). Not written:
-  `outlineScore` and `outlineMargin` (no one score exists yet), `boundarySteps` (nothing
+  folds on the sheet's axis, each with its source, always "depth" for now). `outlineScore` and
+  `outlineMargin` are written since section 6, step 1. Not written: `boundarySteps` (nothing
   records who moved a side), `foldLinesPixel` (the pictures are turned after the fact, and
   these would have to be turned with them) and `layout` (no layout stage). The analyser
   and the app write the file with sorted keys; both read it with decoders that ignore
@@ -390,7 +391,7 @@ the frozen copies and `OutlineStabilityTests`; rules that look dead (they go lat
 with their ablation row, in a scored change).
 
 **After it, in order:** (1) the outline by one score (`STOCKTAKE.md` section 4, stage 1), which
-fills `outlineMargin` and lets the mark use it; (2) the layout stage, built on `PageLayout` and fed by
+fills `outlineMargin` and lets the mark use it (section 6: the record is written, the mark does not read it yet); (2) the layout stage, built on `PageLayout` and fed by
 `SheetSurface.folds` (PLAN item 3; PRs 86 and 89 feed it); (3) the paper variants made one model, and
 the depth limits one error model, each scored on dev and held-out; (4) shading moved out of the trim;
 (5) the boundary's moves made one decision.
@@ -554,3 +555,72 @@ main at 9874364, and the table of "As built"):
 | Bare limits, unnamed: stage files and `PaperModel` / clean group | 151 (of 192) / 266 (unchanged) |
 | Options a caller can set | 419 (unchanged; sorted, none removed) |
 | Rule switches `ablate.py` can reach | 27 rules of the page search, and 17 flags, in the table above |
+
+## 6. The outline by one score: the path
+
+The first new work after the cleanup (`STOCKTAKE.md` section 4, stage 1; `PLAN.md` item 4). The
+page's outline is to be chosen by one judge over a pool of proposals, and the rules of the old
+search switched off as the judge takes over each one's scans. Six steps. Step 1 is built; the rest
+are in order, each with the test it must pass. The standing rules hold throughout: nothing new in
+the old rule form, no option that is off and unproven, held-out scans run once at the end of a step.
+
+### Step 1, as built: the frame and the record (no picture changes)
+
+- **The pool.** Each search (`findPageOutline`) puts its candidates into one `OutlinePool`: the
+  400 best outlines of each attempt of the line search by its own score and the 100 best of its
+  small sheets, and, in the second search, the outline the first search chose. A candidate is four
+  corners and the name of its proposer, nothing else.
+- **The judge** (`OutlineJudge.swift`). `OutlineScene.evidence(ring:)` measures any four corners
+  from the picture and the depth alone, so a mask's outline or a hand-drawn one is measured like a
+  line candidate: the share of each side on photo edges, the paper's colour just beyond each side
+  and 12 mm out, the step in height across each side, the rim's one colour, the table's colour
+  inside, steps in height inside, squareness, size. `OutlineEvidence.score` is a sum of eleven
+  terms times the weights of `OutlineWeight`; the eleventh is agreement, the mean overlap with the
+  other proposers' own best outlines.
+- **The record.** `flatten.json` gains `outlineScore` (the chosen outline's number) and
+  `outlineMargin` (that less the best score of a candidate that is a different outline, one
+  overlapping the choice by under nine tenths; negative when the judge would take another). Both
+  optional, nil when no outline was found. `flatscan-analyze --outline-pool` writes every candidate
+  with its evidence to `outline-pool.json`; `tools/outline_judge.py` reads it (report, fit).
+- **The choice is unchanged.** The rules still choose. Every `flattened.jpg` of the dev set is the
+  same bytes as main, and `flatten.json` differs only by the two new keys.
+- **Weights.** Fitted by script to the outlines the rules chose (a logistic loss on score
+  differences), then rounded to a twentieth. Measured and left out, because they added nothing to
+  the fit: a common paper size, the middle of the view inside, the share of the inside that is
+  paper, the count of sides with a step down.
+- **Cost.** The page search takes about a quarter of a second longer a scan on the Linux machine
+  (52 s to 80 s over 105 scans).
+
+**Measured on the 105 dev scans** (`tools/outline_judge.py report`, and one run with the judge
+choosing in each search, a local patch that is not in the code):
+
+| Question | Answer |
+|---|---|
+| (a) The judge's best candidate is the outline chosen | 90 of 100 searches that chose one; 89 of the 97 pages found. Fitted on four fifths and counted on the fifth left out: 88 to 89 of 100 |
+| (b) With the judge choosing, scans that change | 17 of 105 |
+| ... better by evidence | 4: two books go from no page to the whole spread (reading errors 30.9 % to 0.6 % and 4.9 % to 0.5 %); the dropped page of 162312 comes back (159 × 242 mm to 328 × 238; the same spread measures 314 to 334 mm in its other scans); the sideways book 191443 becomes the whole spread (196 × 239 to 378 × 240; 378 and 359 in its other scans) |
+| ... worse by evidence | 11: the page lost on 3 (083800, 121717, 141537); the sheet cut short on sheets C 143550 and 155315 (size off 18 % and 8 %, not scored); a spread cut to one page on 114157, 120419 and 100304 (reading errors 30.9 to 63.1 %, 13.0 to 38.7 %, 15.0 to 19.5 %); the band of 094826 cut off (7.0 to 13.1 %); the envelope taken for the note on 100942; the banknote 100824 cut (not scored) |
+| ... mixed | 2 books (114130: reading errors 4.4 to 3.1 %, 42 mm narrower; 120328: 2 mm) |
+| By group, judge choosing against rules | sheets A and C (21 scans): 2 worse; sheet B (9): none changed; sheet D (4): 1 lost; real documents: 4 better, 8 worse, 2 mixed. `eval_loop`: 2 better, 12 worse, 91 unchanged |
+| (c) Pages found with a margin under 0 / under 0.05 / under 0.1 | 10 / 15 / 25 of 97 |
+| The known wrong outlines among them | 162312 (−0.074), 191443 (−0.112), 094826's sibling fault (−0.074, here the rules are right and the judge wrong), 162334 (+0.025). Their page confidence is 0.68, 0.80, 1.00 and 0.73: the present mark (confidence under 0.7) flags one of the four |
+| Not caught by the margin | a sheet 5 % too long (232919, +0.361); the five scans where no outline was chosen have no margin |
+
+So the judge is not yet the chooser, and step 1 lands as the record only. **What is missing is
+one evidence term: the sheet goes on.** The judge sees paper beyond a side only as the colour of
+the rim's paper. It does not see a band of another colour that ends in an edge, the other page of
+a spread in another light, or print and handwriting running on beyond a side, and it charges a
+rim of two colours in full. Those are the scans the rules `carry`, `band`, `whole-sheet`,
+`print-block` and `leaning` decide, and every scan the judge made worse but two (the note on the
+envelope needs "one paper inside"; the three lost pages come from the trial's stand-in for the
+confidence). The four it made better are four of the known faults, and no rule was added for them.
+
+### Steps 2 to 6
+
+| # | Step | What it builds | Its test |
+|---|---|---|---|
+| 2 | **Marked outlines, and the margin on the mark** | The true corners of each dev outline, marked in the captures repository (by hand or a small model; not strong-model work). `outline_judge.py` scores the rules' choice and the judge's best against them in mm, and the weights are fitted to the truth, not to the rules. Then `outlineMargin` under a limit marks the page "to check", in place of the second limit on confidence (`ScanQuality`, 0.7). | Outline error in mm by group for both choosers. The limit is the one that flags the most wrong outlines for the fewest right ones on dev; the mark changes only if it flags more of the wrong outlines than today's (1 of 4 known) at no more than today's count of right pages flagged. A version bump. |
+| 3 | **The term "the sheet goes on"** | One paper model for a search (`PaperModel`), and a region term in its place of `paperGoesOn` and `rimOneColour`: beyond a side there is the sheet's paper or print on it, at the same height with no step, as far as an edge with something else beyond. Print lines that cross a side count against it. "One paper inside" for nested candidates. | Property tests over random sheets with a band of colour, a block of print, a second sheet beside, a sheet on a larger one. On dev: the judge's best is right (step 2's truth) on every scan that `cut-short`, `band`, `carry`, `print-block`, `whole-sheet`, `runs-past`, `leaning` and `inner` decide, and still right on 162312, 191443 and the two books it found. |
+| 4 | **The judge chooses within a search** | `pool.best` is the search's outline; its confidence comes from the score and the margin. On by default only when it is better or equal to the rules on every measure of the dev table (sheets A, B, C and real documents apart), then held-out once. | `eval_loop` against main: none worse by case. Then the eight take-the-other rules are switched off one at a time; a rule goes when `ablate.py` shows it moves nothing with the judge on. The jitter count (`ablate.py --jitter`) must not rise. |
+| 5 | **More proposers** | The two Vision masks: the Mac session writes them for the existing captures and the app records them with each scan; each mask's best quad enters the pool from `findPage` and is measured by `OutlineScene`. A proposer for sheets with no four clean lines (the region of the paper model about the middle of the view). | The five dev scans with no outline chosen today get a candidate. Agreement of two proposers is right where the stock-take found it (four scans). The cost of the Vision requests on the phone is measured. |
+| 6 | **One pool for the whole page search** | The two searches, the kinked attempt and the other directions put their candidates into one pool on one plane; the judge replaces the two-search rule, the fallbacks and the three checks after the fit (they become terms: the fit's residual, the unfolded rectangle). "No candidate above a floor" is "no page", in place of the restart. Then the rule code and its frozen tests are deleted. | `ablate.py`: the rules of the page search fall from 27 to the judge's terms. Lines and bare limits of `findPageOutline` halve (`count_limits.py`). Held-out by group no worse than dev. |

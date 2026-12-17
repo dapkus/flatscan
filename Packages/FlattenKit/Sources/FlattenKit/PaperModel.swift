@@ -63,6 +63,12 @@ private let paperColourMinPixels: Int = 100  // pixels
 enum PaperModel {
     // MARK: - The page search (PageEdges.swift), on the blurred photo as Float
 
+    /// How bright a colour is (Rec. 601 luma), grey levels.
+    static func light(_ c: (Float, Float, Float)) -> Float { lumaRed * c.0 + lumaGreen * c.1 + lumaBlue * c.2 }
+    /// The paper's or the table's brightness is not taken lower than this, grey levels, where
+    /// a share of it is the limit of a colour test (`lm` and `lt` below).
+    static let outlineLightFloor: Float = 50
+
     /// Whether a colour could be the page's paper in another light: about the paper's
     /// tint, and not much darker than half of it.
     static func outlinePaperInAnyLight(_ c: (Float, Float, Float), paper m: (Float, Float, Float)) -> Bool {
