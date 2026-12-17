@@ -170,6 +170,16 @@ final class ScreensUITests: XCTestCase {
                 ? spoken(app.buttons.matching(pictureQuery).firstMatch).contains("Text")
                 : app.buttons.matching(labelled("Text")).allElementsBoundByIndex.contains { $0.isSelected }
             XCTAssertTrue(textOpen, "The Text tab did not open (\(sizeName) text)")
+            // The Shape tab: the sample page has a saved shape.
+            if largeText { pictureMenu.tap(); pause(1) }
+            tapFirstHittable(app.buttons.matching(labelled("Shape")), what: "the Shape tab")
+            pause(1.5)
+            shot("page-shape")
+            let shapeView = app.descendants(matching: .any).matching(identifier: "shapeView").firstMatch
+            XCTAssertTrue(shapeView.waitForExistence(timeout: 5), "The Shape view did not open (\(sizeName) text)")
+            XCTAssertEqual(shapeView.label, "3D shape of the page")
+            let surfaceSwitch = app.buttons.matching(NSPredicate(format: "label == 'Printed' OR label == 'Sheet' OR identifier == 'shapeSurface'")).firstMatch
+            XCTAssertTrue(surfaceSwitch.exists, "No Blank/Printed switch on the Shape view (\(sizeName) text)")
             tapFirstHittable(app.navigationBars.buttons.matching(labelled("Done")), what: "the page's Done")
             pause(1.5)
             XCTAssertTrue(documentBar.waitForExistence(timeout: 5),

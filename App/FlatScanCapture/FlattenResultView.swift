@@ -10,6 +10,7 @@ enum FlattenPicture: String, CaseIterable, Identifiable {
     case plain
     case photo
     case text
+    case shape
 
     var id: String { rawValue }
 
@@ -19,6 +20,7 @@ enum FlattenPicture: String, CaseIterable, Identifiable {
         case .plain: return "Plain"
         case .photo: return "Photo"
         case .text: return "Text"
+        case .shape: return "Shape"
         }
     }
 }
@@ -83,11 +85,17 @@ struct FlattenResultView: View {
 
     private var redoing: Bool { model.flatteningName == name }
 
+    /// The picture choices: Shape only for a page that has a saved shape (pages
+    /// made before it was kept have none).
+    private var choices: [FlattenPicture] {
+        FlattenPicture.allCases.filter { $0 != .shape || display.shape != nil }
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 8) {
                 Picker("Picture", selection: $picture) {
-                    ForEach(FlattenPicture.allCases) { choice in
+                    ForEach(choices) { choice in
                         Text(choice.title).tag(choice)
                     }
                 }
@@ -97,6 +105,9 @@ struct FlattenResultView: View {
 
                 if picture == .text {
                     textPane
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if picture == .shape, let shape = display.shape {
+                    ShapePane(shape: shape, picture: display.flattened)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                 ZStack {
@@ -178,6 +189,10 @@ struct FlattenResultView: View {
                 loading = true
             }
             .onChange(of: model.flattenGeneration) { _, _ in reload() }
+            .onChange(of: display.shape == nil) { _, none in
+                // A page made again may have no shape.
+                if none, picture == .shape, !loading { picture = .flattened }
+            }
             .onReceive(NotificationCenter.default.publisher(for: PageTurn.didChange)) { note in
                 // The page was turned, or its text read again the new way up.
                 if (note.object as? String) == name { reload() }
@@ -371,6 +386,7 @@ struct FlattenResultView: View {
         case .plain: return "Plain: the same photo corrected as one flat plane, as an ordinary scanner would."
         case .photo: return "Photo: as taken."
         case .text: return "Text: what the phone read on the flattened picture. The PDF shows the picture and can be searched."
+        case .shape: return "Shape: the paper's fitted surface in space, at its real size and height. Drag to turn it, pinch to zoom, double-tap to reset."
         }
     }
 
@@ -379,7 +395,7 @@ struct FlattenResultView: View {
         case .flattened: return "No flattened picture. Tap Redo to try again."
         case .plain: return "No plain picture."
         case .photo: return "The photo could not be read."
-        case .text: return ""
+        case .text, .shape: return ""
         }
     }
 
@@ -394,7 +410,7 @@ struct FlattenResultView: View {
             }
         case .plain: base = display.plain
         case .photo: base = display.photo
-        case .text: base = nil
+        case .text, .shape: base = nil
         }
         guard let base else { return nil }
         return FlattenResultView.turned(base, quarterTurns: quarterTurns)
