@@ -2028,6 +2028,15 @@ scorers in `tools/sheets`.
   scan's raw part is trimmed. No change to any picture.
 - **Not tried.** Not built or run on a phone from here (no Xcode).
 
+## 2026-12-16: Phase 0 decision recorded
+
+- **Go.** The owner closed the feasibility question on 15 December: depth joined
+  with evidence from the photos, parallax and shadows among it, can improve a
+  scan substantially by modelling the paper's shape and rendering it flat.
+- **What stays.** The tri-fold check remains a measure of quality, not a gate.
+  Each technique still has to earn its place by measurement.
+- First written up in PR 97, which had gone stale; this entry replaces it.
+
 ## 2026-12-17: cleanup 7, no change to any picture
 
 - **Done.** Fitting the surface moved out of `flattenOnce` into `fitFolds`
