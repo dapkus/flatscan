@@ -96,7 +96,7 @@ func fitFolds(stack: DepthStack, page: PageSetup, still: StillRecord, image: RGB
             }
             if moved {
                 // The numbers behind the warning, for whoever looks into it.
-                runLog.notes.append(String(format: "Burst check: the surface's shape differs by %.2f mm between the four quarters of the burst in time order, %.2f mm between quarters picked alternately (%.1f times; flagged above %.1f). Lining the readings up shifted a 0.25 by %.1f mm, alternate quarters by %.1f mm (flagged above %.1f mm and %.1f times).",
+                runLog.notes.append(String(format: "Burst check: the surface's shape differs by %.2f mm between the four quarters of the burst in time order, %.2f mm between quarters picked alternately (%.1f times; flagged above %.1f). Lining the readings up shifted a quarter by %.1f mm, alternate quarters by %.1f mm (flagged above %.1f mm and %.1f times).",
                                     motion.shapeChange * 1000, motion.control * 1000, motion.ratio, opt.motion.ratioThreshold,
                                     motion.rigidShift * 1000, motion.rigidControl * 1000,
                                     motion.rigidFloor * 1000, opt.motion.ratioThreshold))
@@ -104,7 +104,7 @@ func fitFolds(stack: DepthStack, page: PageSetup, still: StillRecord, image: RGB
         }
         windowed: if moved, opt.motion.fallBackToWindow, n >= 12, let corr = corrections {
             // The burst is not one consistent view. Before settling for one reading, which is off
-            // by a millimetre in patches, try the readings taken nearest the photo: a 0.25 of
+            // by a millimetre in patches, try the readings taken nearest the photo: a quarter of
             // the burst. Use them only if they agree among themselves.
             // Grow the window outward from the photo's reading while each reading's alignment
             // agrees with that reading's to a millimetre: a page that lifted or slid part-way
