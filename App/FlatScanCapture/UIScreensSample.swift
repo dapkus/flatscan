@@ -35,6 +35,7 @@ enum UIScreensSample {
             try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
             try? jpeg?.write(to: folder.appendingPathComponent(FlattenFiles.flattened))
             try? jpeg?.write(to: folder.appendingPathComponent(FlattenFiles.plain))
+            PageShapeFile.writeSample(in: folder)
             // The result screen shows the text only beside a flatten summary.
             try? Data(summaryJSON.utf8).write(to: folder.appendingPathComponent(FlattenFiles.summary))
             if let data = try? JSONEncoder().encode(reading(page: index + 1)) {
