@@ -216,7 +216,7 @@ public func shadingRoughness(_ image: RGB8Image, mmPerPixel: Double,
     var paper = [Bool](repeating: false, count: w * h)
     for c in 0..<(w * h) {
         let level = pageTop[c] / max(pageN[c], 1)
-        paper[c] = onPage[c] && top[c] > o.paperLevel * level && abs(chroma[c] - cast) < o.colourSpan
+        paper[c] = onPage[c] && PaperModel.wrinkleBlockIsPaper(top: top[c], level: level, chroma: chroma[c], cast: cast, options: o)
             && nearInk[c] < 0.5 && nearRim[c] < 0.5
     }
     // Light in the small window against light in the large one, over paper only.

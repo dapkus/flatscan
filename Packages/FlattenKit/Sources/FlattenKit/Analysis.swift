@@ -53,14 +53,14 @@ public enum CaptureLimits {
     /// burst divides a few millimetres of jitter by very little time.
     public static let minImplausiblePath = 0.03
     /// LiDAR depth is unreliable nearer than this, meters ...
-    public static let minReliableDistance = 0.25
+    public static let minReliableDistance = SensorFacts.minReliableDistance
     /// ... and too coarse for a page beyond this.
-    public static let maxReliableDistance = 0.6
+    public static let maxReliableDistance = SensorFacts.maxReliableDistance
     /// Mean page depth wandering by more than this fraction of the distance within one
     /// burst is called out as depth jumps.
-    public static let depthSpreadWarnFraction = 0.05
+    public static let depthSpreadWarnFraction = SensorFacts.depthSpreadWarnFraction
     /// A frame with fewer page points than this gets no noise figures.
-    public static let minFramePoints = 50
+    public static let minFramePoints = SensorFacts.minFramePoints
 }
 
 public struct PosePlausibility: Equatable {

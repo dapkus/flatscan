@@ -11,6 +11,9 @@ struct FlatPicture {
     var turn: Double; var shown: FlatBounds
     /// The margin the page is cropped with (the picture itself is made with `workMargin`).
     var margin: Double
+    /// The trim's options as this picture was made and is trimmed with: the caller's, with
+    /// the one the sheet's flatness decides (`overhangEndsAtADarkerStep`) set.
+    var trimOptions: TrimOptions
 }
 
 /// Unrolls the photo onto the flat sheet: chooses the picture's box, turn and DPI, makes
@@ -112,5 +115,5 @@ func unroll(model: FoldModel, fit: FoldFitResult, cells: (points: [Vec3], weight
             }
         }
     }
-    return FlatPicture(image: flattened, layout: layout, dpi: dpi, turn: turn, shown: shown, margin: margin)
+    return FlatPicture(image: flattened, layout: layout, dpi: dpi, turn: turn, shown: shown, margin: margin, trimOptions: trimOptions)
 }
