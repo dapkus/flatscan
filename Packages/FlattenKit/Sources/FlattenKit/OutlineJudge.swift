@@ -32,13 +32,34 @@ private let heightStepM = 0.006
 /// as an edge beyond the side that meets it, mm.
 private let runOnMM = 25.0
 
+// The side of a sheet (the side model). A sheet that lies flat has straight sides that meet
+// square. One that does not (a curled end, a fold standing up, a crumpled sheet, the arch of
+// an open book) has sides that bow, kink or curl between their corners in the picture, and
+// corners that are not square there. What says which is the height map: along a flat side the
+// heights are a straight line. So each side is measured as the path of edge pixels between
+// its two corners that may leave the straight line by `sideBowMM`, which is nothing where the
+// heights are a straight line, and every measure across the side (the edge under it, the
+// colours inside and beyond it, the step in height) is taken along that path. A side that may
+// bow by so much may also be turned by so much in the picture, and a corner is held to a
+// right angle only beyond the turn of its two sides.
+
+/// A side may leave the line between its corners by this many mm for each mm that the
+/// heights just inside it leave a straight line, and by `mostBowMM` at most.
+private let bowPerOffFlatMM = 2.0
+private let mostBowMM = 30.0
+/// A bowed side is followed as a path that moves at most one pixel sideways for every this
+/// many along the line: an edge at a steeper slope does not count as along the side (`edgeAlongSideRad`).
+private let pathAlongPerAcross = 3
+
 /// What the judge measured of one candidate outline. Sides go round with the corners:
 /// side `i` runs from corner `i` to corner `i + 1`.
 struct OutlineEvidence: Codable, Equatable {
-    /// For each side: the share of its length that lies on an edge of the photo.
+    /// For each side: the share of its length that lies on an edge of the photo, followed
+    /// as the side's path (the straight line where the side may not bow).
     var edgeShare: [Double]
     /// For each side: the share of what lies just outside it that is the colour of the
-    /// paper just inside the rim, and the same a little further out.
+    /// paper just inside the rim, and the same a little further out. Inside and outside are
+    /// to either side of the side's path.
     var paperBeyond: [Double]
     var paperBeyondFar: [Double]
     /// For each side: the step in height going outward across it, mm (positive: down, the
@@ -71,6 +92,12 @@ struct OutlineEvidence: Codable, Equatable {
     /// is: the best such candidate in the pool, by the share of its sides on edges and of
     /// its outside that is not its paper (0 to 1; 0 when the pool holds none). Set by the pool.
     var holdsASheet: Double = 0
+    /// For each side: how far it may bow from the line between its corners, mm (0 where the
+    /// heights along it are a straight line, or are not known).
+    var sideBowMM: [Double] = [0, 0, 0, 0]
+    /// How far the worst corner is from a right angle beyond what the bow of its two sides
+    /// may turn them, degrees.
+    var offSquareBeyondBowDeg: Double = 0
 }
 
 /// The picture and the depth a search looks at, made once and read by every measurement.
@@ -117,33 +144,125 @@ struct OutlineScene {
         }
         let skip = cornerSkipMM * mm
 
-        // The rim: edge pixels along each side, and the colours to either side of it.
+        // How far each side may bow: by how far the heights just inside it leave a straight line.
+        let depthReach = max(6.0, 9 * mm)
+        var bow = [Double](repeating: 0, count: 4)
+        if let hm = heights {
+            for (si, s) in sides.enumerated() {
+                var ts: [Double] = [], hs: [Double] = []
+                var total = 0
+                var t = depthReach
+                while t <= s.len - depthReach {
+                    total += 1
+                    if let h = hm.height(x: s.a.x + s.ux * t + s.nx * depthReach, y: s.a.y + s.uy * t + s.ny * depthReach) {
+                        ts.append(t); hs.append(h * 1000)
+                    }
+                    t += Double(hm.cell)
+                }
+                guard hs.count >= 4, hs.count * 2 >= total else { continue }
+                let n = Double(hs.count)
+                let mt = ts.reduce(0, +) / n, mh = hs.reduce(0, +) / n
+                var stt = 0.0, sth = 0.0
+                for k in ts.indices { stt += (ts[k] - mt) * (ts[k] - mt); sth += (ts[k] - mt) * (hs[k] - mh) }
+                let slope = stt > 0 ? sth / stt : 0
+                var offFlat = 0.0
+                for k in ts.indices { offFlat = max(offFlat, abs(hs[k] - mh - slope * (ts[k] - mt))) }
+                bow[si] = min(mostBowMM, bowPerOffFlatMM * offFlat)
+            }
+        }
+
+        // The rim: each side as the path of edge pixels between its corners, and the colours to either side of it.
         var edgeShare = [Double](repeating: 0, count: 4)
         var inner: [(Float, Float, Float)] = [], innerSide: [Int] = []
         var outerNear: [(Float, Float, Float)?] = [], outerFar: [(Float, Float, Float)?] = []
         let wander = max(1, Int((sideWanderMM * mm).rounded()))
+        /// For each side, how far its path lies inside the line at each pixel along it from `skip` on; empty for the line itself.
+        var paths = [[Int16]](repeating: [], count: 4)
+        func pathOffset(_ si: Int, _ t: Double) -> Double {
+            let p = paths[si]
+            guard !p.isEmpty else { return 0 }
+            return Double(p[max(0, min(p.count - 1, Int((t - skip).rounded())))])
+        }
         for (si, s) in sides.enumerated() {
             let normalAngle = atan2(s.ny, s.nx)
-            var seen = 0, hits = 0
-            var t = skip
-            while t <= s.len - skip {
+            let reach = Int((bow[si] * mm).rounded())
+            let count = s.len - skip >= skip ? Int(s.len - 2 * skip) + 1 : 0
+            guard count > 0 else { continue }
+            // Edge pixels along the side, at each pixel along it and each offset across it.
+            let across = 2 * (reach + wander) + 1
+            var isEdge = [Bool](repeating: false, count: count * across)
+            var seenAt = [Bool](repeating: false, count: count)
+            var seen = 0
+            for k in 0..<count {
+                let t = skip + Double(k)
                 let px = s.a.x + s.ux * t, py = s.a.y + s.uy * t
                 let x = Int(px.rounded()), y = Int(py.rounded())
-                if x >= 0, y >= 0, x < width, y < height, usable[y * width + x] {
-                    seen += 1
-                    for o in -wander...wander {
-                        let qx = Int((px + s.nx * Double(o)).rounded()), qy = Int((py + s.ny * Double(o)).rounded())
-                        guard qx >= 0, qy >= 0, qx < width, qy < height else { continue }
-                        let a = edgeAngle[qy * width + qx]
-                        if !a.isNaN && abs(angleBetweenLines(Double(a), normalAngle)) < edgeAlongSideRad { hits += 1; break }
-                    }
+                guard x >= 0, y >= 0, x < width, y < height, usable[y * width + x] else { continue }
+                seenAt[k] = true; seen += 1
+                for o in -(reach + wander)...(reach + wander) {
+                    let qx = Int((px + s.nx * Double(o)).rounded()), qy = Int((py + s.ny * Double(o)).rounded())
+                    guard qx >= 0, qy >= 0, qx < width, qy < height else { continue }
+                    let a = edgeAngle[qy * width + qx]
+                    if !a.isNaN && abs(angleBetweenLines(Double(a), normalAngle)) < edgeAlongSideRad { isEdge[k * across + o + reach + wander] = true }
                 }
-                t += 1
+            }
+            // For each step of the path and each offset: how many of the step's pixels have an edge pixel within the wander.
+            let states = 2 * reach + 1
+            let steps = (count + pathAlongPerAcross - 1) / pathAlongPerAcross
+            var onEdge = [Int32](repeating: 0, count: steps * states)
+            for k in 0..<count where seenAt[k] {
+                let row = k * across, g = (k / pathAlongPerAcross) * states
+                var within = 0
+                for d in 0..<(2 * wander) where isEdge[row + d] { within += 1 }
+                for i in 0..<states {
+                    if isEdge[row + i + 2 * wander] { within += 1 }
+                    if within > 0 { onEdge[g + i] += 1 }
+                    if isEdge[row + i] { within -= 1 }
+                }
+            }
+            var hits = 0
+            if reach == 0 {
+                for g in 0..<steps { hits += Int(onEdge[g]) }
+            } else {
+                // The path with the most edge pixels under it that starts and ends on the line.
+                let never = -1 << 30
+                var best = [Int](repeating: never, count: states), next = best
+                var from = [Int8](repeating: 0, count: steps * states)
+                best[reach] = 0
+                for g in 0..<steps {
+                    let room = min(g, steps - 1 - g)          // it must be back on the line at the end
+                    for o in -reach...reach {
+                        next[o + reach] = never
+                        guard abs(o) <= room else { continue }
+                        var prior = never
+                        var step: Int8 = 0
+                        // (Of equal paths the one nearer the line: a straight side stays the line.)
+                        let toLine = o > 0 ? -1 : (o < 0 ? 1 : 0)
+                        for turn in 0..<3 {
+                            let d = turn == 0 ? toLine : (turn == 1 ? (toLine == 0 ? -1 : 0) : (toLine == 0 ? 1 : -toLine))
+                            let p = o + d
+                            guard abs(p) <= reach, best[p + reach] > prior else { continue }
+                            prior = best[p + reach]; step = Int8(d)
+                        }
+                        guard prior > never else { continue }
+                        next[o + reach] = prior + Int(onEdge[g * states + o + reach]); from[g * states + o + reach] = step
+                    }
+                    swap(&best, &next)
+                }
+                hits = max(0, best[reach])
+                var path = [Int16](repeating: 0, count: count)
+                var o = 0
+                for g in stride(from: steps - 1, through: 0, by: -1) {
+                    for k in (g * pathAlongPerAcross)..<min(count, (g + 1) * pathAlongPerAcross) { path[k] = Int16(o) }
+                    o += Int(from[g * states + o + reach])
+                }
+                if path.contains(where: { $0 != 0 }) { paths[si] = path }
             }
             edgeShare[si] = seen > 0 ? Double(hits) / Double(seen) : 0
-            t = skip
+            var t = skip
             while t <= s.len - skip {
-                let p = Vec2(s.a.x + s.ux * t, s.a.y + s.uy * t)
+                let o = pathOffset(si, t)
+                let p = Vec2(s.a.x + s.ux * t + s.nx * o, s.a.y + s.uy * t + s.ny * o)
                 let d = rimInsetMM * mm, far = beyondFarMM * mm
                 if let ci = colourAt(Vec2(p.x + s.nx * d, p.y + s.ny * d)) {
                     inner.append(ci); innerSide.append(si)
@@ -239,14 +358,15 @@ struct OutlineScene {
         var stepDown = [Double?](repeating: nil, count: 4)
         var stepLength = 0.0
         if let hm = heights {
-            let d = max(6.0, 9 * mm)
+            let d = depthReach
             for (si, s) in sides.enumerated() {
                 var steps: [Double] = []
                 var total = 0
                 var t = 2 * d
                 while t <= s.len - 2 * d {
                     total += 1
-                    let px = s.a.x + s.ux * t, py = s.a.y + s.uy * t
+                    let o = pathOffset(si, t)
+                    let px = s.a.x + s.ux * t + s.nx * o, py = s.a.y + s.uy * t + s.ny * o
                     // Two heights on each side, carried to the line: a step shows, the slope
                     // of a panel folded up or down beyond a crease does not.
                     if let hi = hm.height(x: px + s.nx * d, y: py + s.ny * d), let hi2 = hm.height(x: px + s.nx * 2 * d, y: py + s.ny * 2 * d),
@@ -273,11 +393,15 @@ struct OutlineScene {
         }
 
         // Shape.
-        var offSquare = 0.0
+        var offSquare = 0.0, offSquareBeyondBow = 0.0
+        // A side that may bow by so much may be turned by so much in the picture.
+        let turn = (0..<4).map { atan(bow[$0] * mm / sides[$0].len) * 180 / Double.pi }
         for i in 0..<4 {
             let s = sides[i], p = sides[(i + 3) % 4]
             let cosine = abs(s.ux * p.ux + s.uy * p.uy)
-            offSquare = max(offSquare, asin(min(1, cosine)) * 180 / Double.pi)
+            let off = asin(min(1, cosine)) * 180 / Double.pi
+            offSquare = max(offSquare, off)
+            offSquareBeyondBow = max(offSquareBeyondBow, off - turn[i] - turn[(i + 3) % 4])
         }
         let sideA = 0.5 * (sides[0].len + sides[2].len) / mm, sideB = 0.5 * (sides[1].len + sides[3].len) / mm
         let perimeter = sides.reduce(0) { $0 + $1.len }
@@ -289,7 +413,8 @@ struct OutlineScene {
             offSquareDeg: offSquare, sidesMM: [sideA, sideB],
             sidesRunOn: sidesRunOn,
             paperLight: inner.isEmpty ? 0 : Double(PaperModel.light(paper)),
-            beyondLight: outsideLights.isEmpty ? 0 : Double(outsideLights[outsideLights.count / 2]))
+            beyondLight: outsideLights.isEmpty ? 0 : Double(outsideLights[outsideLights.count / 2]),
+            sideBowMM: bow, offSquareBeyondBowDeg: offSquareBeyondBow)
     }
 }
 
@@ -541,7 +666,7 @@ extension OutlineEvidence {
             ("tableInside", tableInside, W.tableInside),
             ("stepsInside", min(1, stepsInside / W.stepsInsideFull), W.stepsInside),
             ("sideStepsUp", stepsUp, W.sideStepsUp),
-            ("offSquare", max(0, offSquareDeg - W.squareSlackDeg), W.offSquare),
+            ("offSquare", max(0, offSquareBeyondBowDeg - W.squareSlackDeg), W.offSquare),
             ("size", min(1, (sidesMM[0] * sidesMM[1]).squareRoot() / W.fullSizeMM), W.size),
             ("agreement", agreement.isEmpty ? 0 : agreement.reduce(0, +) / Double(agreement.count), W.agreement),
             ("sheetRunsOn", runsOn, W.sheetRunsOn),

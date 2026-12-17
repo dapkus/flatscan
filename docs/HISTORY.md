@@ -2408,3 +2408,43 @@ Steps 2 and 3 of six (`docs/STAGES.md` section 6). No outline and no picture cha
   `tools/baselines/dev-main-6cf2720.sha1`; `flatten.json` differs by the margin of 100824 only
   (marked before and after); every `eval_loop` score is the same. The page search took 0.41 s a
   scan before and after. Not run: held-out, the Mac, the phone.
+
+## 2026-12-17: outline by one score, the side of a sheet that does not lie flat (no change to any picture)
+
+- **Why.** The judge took none of the ten right outlines the `paper-region` proposer had made
+  available: the four corners of a curled, folded or crumpled sheet have no edge under the
+  straight lines between them and are 5 to 14° off square in the search's picture. The evidence
+  presumed straight sides that meet square.
+- **Built** (`OutlineJudge.swift`): one change to how a side is measured. The heights just
+  inside a side say how far it may bow: 2 mm for each mm they leave a straight line, 30 mm at
+  most, nothing on a flat sheet. Within that reach the side is the path of edge pixels between
+  its two corners, and the edge share, the colours inside and beyond, and the step in height are
+  all read along that path. A corner counts as off square only beyond the turn that the bow of
+  its two sides allows. A flat sheet's sides are measured exactly as before. No weight changed
+  and no term was added.
+- **The judge's top pick** is right on 81 of 105 dev scans with the kit's weights (79 before)
+  and on 81 refitted and counted on the fifth left out (75 before): sheets A and C 16 (13),
+  sheet B 9, sheet D 4, real documents 52 (53). Six picks become right (four of the ten new
+  outlines: 143532, 143550, 171155, 171347; and 083624, 144909), four stop being right, each for
+  an outline near the line (100942, 120419, 154432, 191253). Mean overlap of the pick 0.945 to
+  0.952. Of the other six new outlines, four are now 0.03 to 0.12 of score behind a line outline
+  they nearly coincide with (0.4 to 0.7 before); 083754 is still 0.41 behind; 083806 is no
+  longer proposed in the search that gave the outline (the region's seeds moved).
+- **Step 3's test still fails**: of the 15 scans a take-the-other rule decides, the judge is
+  wrong on 5 (155315, 232750, 094826, 100942, 122121), 6 before.
+- **The judge as chooser**, run a third time: 17 scans change; 9 better (171155 is new: no page
+  to 0.96, reading errors 48 % to 4 %), 8 worse (083800, 094826, 100824, 100942, 114157, 120419
+  as before; 083624 by less; 083612 new, by reading errors). Right by the final outline 74
+  against the rules' 69. Eight worse by case, so the rules still choose; version 0.16 stays and
+  there is no new baseline.
+- **Tried and not built**: corners lifted into three dimensions by the height map (the same
+  angles within a degree); one fixed reach for every side; the path with colours read across the
+  straight line; 3 and 5 mm of bow per mm off flat. Not covered, and given no term each: the
+  gutter of a spread (114157, 120419), the band of 094826, the note on the envelope, a crumpled
+  side pulled in without being lifted (233435).
+- **The mark "to check"** changes on one scan: 143550 is now flagged (margin −0.06 to −0.19).
+  The search's outline there is wrong (0.91), the page's final outline right (0.98).
+- **Checked.** 433 tests pass (two new). Every dev `flattened.jpg` is the same bytes as
+  `tools/baselines/dev-main-6cf2720.sha1`; every `eval_loop` score is the same. The page
+  search takes about 0.2 s a scan longer (0.36 s to 0.55 s, serial, on the Linux machine). Not
+  run: held-out, the Mac, the phone.

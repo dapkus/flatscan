@@ -51,7 +51,9 @@ SAME_OUTLINE_OVERLAP = 0.9
 
 
 def terms(e):
-    """The value of each term, as OutlineEvidence.terms has it."""
+    """The value of each term, as OutlineEvidence.terms has it. (The kit measures each side along its path: the
+    line between its corners where the sheet is flat, a bowed path where the heights say it is not. `offSquare`
+    reads the worst corner beyond the bow of its sides; a pool written before that has `offSquareDeg` only.)"""
     support, goes_on, steps_up, runs_on = [], 0.0, 0.0, 0.0
     for i in range(4):
         step = e["stepDownMM"][i] or 0
@@ -67,7 +69,7 @@ def terms(e):
     return {"meanSideSupport": sum(support) / 4, "worstSideSupport": min(support), "rimOneColour": e["rimOneColour"],
             "outsideDiffers": 1 - sum(e["paperBeyond"]) / 4, "paperGoesOn": goes_on, "tableInside": e["tableInside"],
             "stepsInside": min(1, e["stepsInside"] / STEPS_INSIDE_FULL), "sideStepsUp": steps_up,
-            "offSquare": max(0, e["offSquareDeg"] - SQUARE_SLACK_DEG),
+            "offSquare": max(0, e.get("offSquareBeyondBowDeg", e["offSquareDeg"]) - SQUARE_SLACK_DEG),
             "size": min(1, math.sqrt(e["sidesMM"][0] * e["sidesMM"][1]) / FULL_SIZE_MM),
             "agreement": sum(ag) / len(ag) if ag else 0,
             "sheetRunsOn": runs_on, "holdsASheet": e.get("holdsASheet", 0)}
