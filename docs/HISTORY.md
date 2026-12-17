@@ -2235,3 +2235,17 @@ not touched.
 - **Where the records differ from `docs/STAGES.md`.** See "As built" there.
 - **Check.** See the pull request: dev set (102), plain pictures, nine scans twelve ways,
   417 tests.
+
+## 2026-12-17: Shape on self-flattened pages, Details clipped (version 0.15)
+
+- **Shape tab, guarded.** The owner saw no Shape tab on book pages scanned on 0.10,
+  before `shape.bin` existed; that is the expected gap for old pages ("Process
+  again" writes it). The two-page simulator test now opens page 1 of the
+  document it scanned and flattened itself, checks the Shape tab is offered and
+  shows the shape, then closes the app, opens it again (without `-simCapture`,
+  which would clear the captures) and checks again. The screen tour saw only
+  the sample page, whose shape is written for it.
+- **Details clipped.** On the phone, with Details open on the Text tab, a
+  scrolled line was drawn half under the "Details" line. The notes' scroll area
+  is clipped now; checked on all five tabs at default and accessibility XL
+  text in the simulator.
