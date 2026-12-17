@@ -2181,3 +2181,22 @@ scorers in `tools/sheets`.
   twelve ways (parallax, photo relief, crease layer, the two pairs, no page search,
   a small picture cap, ends-and-folds, no squaring, no shading, no line polish, no
   edge straightening): 108 of 108 the same in picture, `flatten.json` and log.
+
+## 2026-12-17: cleanup 13 to 15, no change to any picture
+
+- **Done.** Row 13: the loose values of the driver now sit on records (the plane and the
+  pose mode on `SheetSurface`, the trim options on `FlatPicture`, the confidence, its cuts
+  and the page-search seconds on `PageJudgement`), and `flatten.json` gains two keys,
+  `confidenceCuts` and `folds`. Row 14: the paper and table tests of six files are in
+  `PaperModel.swift` as named functions, each the expression it was, none merged with
+  another. Row 15: the depth sensor's figures are in `SensorFacts.swift`, and the driver's
+  one-panel-and-bulge-under-5-mm test is `FoldModel.isFlat`.
+- **Not the same test, so kept as two.** The 5 mm bulge test and `paperSnapAllowance`'s
+  3 mm single-plane RMS both say "flat" but ask different questions; the second keeps its
+  own named limit. In the page search the "paper in another light" test (0.12 of colour,
+  0.35 to 1.3 of light) and the "paper in the same light" test (0.16) are two functions;
+  likewise the runs-past test (`Double`, 0.16 of the page's own colour). No literal was
+  used as `Float` in one place and `Double` in another, so no constant was split by type.
+- **Where the records differ from `docs/STAGES.md`.** See "As built" there.
+- **Check.** See the pull request: dev set (102), plain pictures, nine scans twelve ways,
+  417 tests.
