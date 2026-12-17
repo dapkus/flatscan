@@ -2094,6 +2094,14 @@ scorers in `tools/sheets`.
 - **Photo follows the page.** The Photo tab now turns the photo (in the view only, the file is kept as taken) by the page's saved quarter turns, so it matches Flattened.
 - Not checked on a phone (no Xcode here): the UI tour now asserts both buttons
   exist apart.
+- **Seen in the simulator** (a simulated scan, and the sample page given two
+  warnings for the look, on 402- and 375-point phones). Two buttons with a gap,
+  and the top row fits at 375 points. Fixed there: the photo was a quarter turn
+  ahead of Flattened at every turn, as it is loaded already marked with the one
+  turn every saved page gets when made; it is now turned by the turns beyond
+  that one. And the red repeat is matched by name, not by text: the report
+  names the warning the heading was made from, as a blur, glare or shadow
+  heading words the same thing differently from its red sentence.
 
 ## 2026-12-17: cleanup 8 to 10, no change to any picture
 

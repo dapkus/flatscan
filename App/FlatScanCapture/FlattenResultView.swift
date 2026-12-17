@@ -365,8 +365,8 @@ struct FlattenResultView: View {
                 }
                 Text(report.headline)
                     .font(.callout)
-                // A warning the heading above already says (its reason is the
-                // first sentence of the warning) is not told again in red.
+                // The warning the heading above already says is not told again
+                // in red.
                 ForEach(Array(report.warnings.enumerated()), id: \.offset) { _, warning in
                     if !Self.isShown(warning, in: report) {
                         Text(warning)
@@ -396,19 +396,10 @@ struct FlattenResultView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Whether the verdict heading already carries this warning: the heading's
-    /// reason is the warning, or its first sentence with the first letter
-    /// lowered (see the verdict in FlattenCapture). Anything else is kept.
+    /// Whether the verdict heading already carries this warning (the report
+    /// names the one it was made from). Anything else is kept.
     private static func isShown(_ warning: String, in report: FlattenReport) -> Bool {
-        func plain(_ text: String) -> String {
-            var t = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            while t.hasSuffix(".") { t.removeLast() }
-            return t
-        }
-        let reason = plain(report.verdictReason)
-        guard !report.verdict.isEmpty, report.verdict != "good", !reason.isEmpty else { return false }
-        let first = warning.split(separator: ".").first.map(String.init) ?? warning
-        return plain(warning) == reason || plain(first) == reason
+        report.headingWarning == warning
     }
 
     private var caption: String {
@@ -420,7 +411,7 @@ struct FlattenResultView: View {
             return "Flattened: the photo with the folds found in the depth data unrolled."
         case .plain: return "Plain: the same photo corrected as one flat plane, as an ordinary scanner would."
         case .photo:
-            return display.savedTurns % 4 == 0 ? "Photo: as taken."
+            return display.photoTurns == 0 ? "Photo: as taken."
                 : "Photo: as taken, turned to match the page."
         case .text: return "Text: what the phone read on the flattened picture. The PDF shows the picture and can be searched."
         case .shape: return "Shape: the paper's fitted surface in space, at its real size and height. Drag to turn it, pinch to zoom, double-tap to reset."
@@ -448,7 +439,7 @@ struct FlattenResultView: View {
         case .plain: base = display.plain
         case .photo:
             // The photo file stays as taken; the view turns it to match the page.
-            base = display.photo.map { FlattenResultView.turned($0, quarterTurns: display.savedTurns) }
+            base = display.photo.map { FlattenResultView.turned($0, quarterTurns: display.photoTurns) }
         case .text, .shape: base = nil
         }
         guard let base else { return nil }
