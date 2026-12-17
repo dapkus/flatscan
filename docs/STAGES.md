@@ -1,6 +1,6 @@
 # Stages, records and parameters: the cleanup design
 
-**Status, 17 December 2026: rows 1 to 18 are done and the cleanup is complete.** "As built" says
+**Status, 17 December 2026: rows 1 to 18 are done and the cleanup is complete (row 16 only where the meaning of a limit is known).** "As built" says
 where the code differs from the design, and section 5 ends with the ablation of what was named.
 What follows is the design as it was written, with the counts of that day.
 
@@ -184,42 +184,31 @@ time.
 
 **As built (rows 16 to 18).** Where the code differs from the design above, in plain words:
 
-- *Row 16, limits named.* A script found every numeric literal that the compiler types as a
-  number in code (`swiftc -dump-ast` gives each literal's type and place, so a `Float` stays
-  `Float`, a `Double` `Double`, an `Int` `Int`; no literal was typed by guess) and hoisted it, in
-  place, to a `private let` at the top of its file, under a header naming the function that uses
-  it. The code is otherwise as it was: no expression was split, regrouped or precomputed.
-  Names were proposed from the operand next to the literal (`gapLimit`, `xFactor`, with a serial
-  number); the stage files and `PaperModel.swift` were then named by hand (`rectangleCutFactor`,
-  `cornersOffSquareLimitDeg`, `metresToMM`, `lumaRed`, ...) with unit or share where it is known,
-  and equal unit conversions and roundings (`* 1000` then `.rounded() / 1000`) share one name per
-  file. Files: the nine stage files, `PaperModel.swift`, `PageEdges.swift`, `SheetMesh.swift`,
-  `Trim.swift`, `Shading.swift`, `SeamLight.swift`, `EdgeStraighten.swift`, `LinePolish.swift`.
-  Not hoisted, because they are not limits and a name would say nothing: `0`, `1`, `2`, `0.5`;
-  table data (the elements of an array literal); subscript indices; case patterns and default
-  arguments; integers that are not compared (`* 3` for the colour channels, `+ 4`); a literal
-  that is already the whole initial value of a named `let` or `var`. Unit, bin and source were
-  *not* recorded for the proposed names (the header of each block says so); only the
-  hand-named ones have a unit. Not done: the files of "the rest" (`ParallaxRelief`,
-  `CreaseWitness`, `CreaseLayer`, `Synthetic`, `SmoothProfile`, `ScanRules` and the others).
-  `tools/count_limits.py` now also says how many of the bare limits stand as a named `let`
-  or `var`. The totals do not fall by naming (the literal moves into the declaration); the
-  unnamed count does. The set of distinct values in each file is the same before and after
-  (checked by script). Float and Double: no constant needed a type chosen differently from the
-  one the expression gave; the page search's `0.16` is a `Float` (`sameLightColourShare`) in one
-  place and a `Double` (`runsPastColourShare`) in another, and stays two.
+- *Row 16, limits named, by hand where the meaning is known.* A first pass hoisted every
+  literal of a dozen files to a `private let` with a name a script proposed from the operand
+  next to it (`gapLimit`, `xFactor`, a serial number). It was taken out again: such a name
+  says nothing the number did not, and the reader had to jump to the top of the file to learn
+  the number. What stays is named by hand, where the name states a rule's limit and its unit or
+  share: `PaperModel.swift` (the shade and table rules of the page search and the trim, each with
+  its share or grey levels, and the luma weights), the cut thresholds and shares of
+  `JudgeOutline.swift` (3.5 degrees, 0.04, 4 mm), the two-search choice in `FindPage.swift`, the
+  turn, the least DPI and the overhang cut in `Unroll.swift`, metres per inch in `StackDepth.swift`.
+  Unit conversions (`* 1000` for millimetres), roundings (`.rounded() / 100`), degrees of a half
+  turn, 1e-6 guards and counts of colour channels stay literals in the code, as does every
+  limit whose meaning is not known: naming those is done when a scored change touches them, by
+  whoever knows what the number is for. Types are those of the expressions (`Float` stays
+  `Float`; the page search's `0.16` is a `Float` in `sameLightColourShare` and a `Double` in
+  `runsPastColourShare`). `PageEdges`, `SheetMesh`, `Trim`, `Shading`, `SeamLight`,
+  `EdgeStraighten`, `LinePolish` and "the rest" are as they were. `tools/count_limits.py` now
+  also says how many bare limits stand as a named `let` or `var`.
 
-  | `count_limits.py` | before: total (named, unnamed) | after |
+  | `count_limits.py`, total (named, unnamed) | before | after |
   |---|---|---|
-  | PageEdges | 626 (13, 613) | 626 (375, 251) |
-  | SheetMesh | 411 (67, 344) | 411 (318, 93) |
-  | Trim | 257 (25, 232) | 257 (144, 113) |
-  | stage files and `PaperModel.swift` | 195 (3, 192) | 125 (87, 38) |
-  | clean (Shading, SeamLight, EdgeStraighten, LinePolish) | 324 (58, 266) | 324 (222, 102) |
-  | the driver | 6 (0, 6) | 6 (0, 6) |
+  | stage files and `PaperModel.swift` | 195 (3, 192) | 192 (41, 151) |
+  | PageEdges, SheetMesh, Trim | 626, 411, 257 | unchanged |
+  | clean (Shading, SeamLight, EdgeStraighten, LinePolish) | 324 (58, 266) | unchanged |
+  | the driver | 6 (0, 6) | unchanged; the timings' rounding |
 
-  The driver's six are the timings' rounding (`* 1000`, `/ 1000`) and are left. The stage and
-  `PaperModel` total falls because equal conversions share a constant.
 - *Row 17, options sorted.* In each of the 17 structs the fields are written in their bin, under
   a heading with the count: choices, switches, physics, sensor facts, weights, method, derived,
   nested settings of the stages, and "to remove or justify". `FlattenOptions`, `PageEdgeOptions`,
@@ -400,12 +389,11 @@ options; the meaning of the restart; existing `flatten.json` keys; analyser flag
 the frozen copies and `OutlineStabilityTests`; rules that look dead (they go later,
 with their ablation row, in a scored change).
 
-**After it, in order:** (1) the layout stage, built on `PageLayout` and fed by
-`SheetSurface.folds` (PLAN item 3; PRs 86 and 89 feed it); (2) the outline by one
-score (`STOCKTAKE.md` section 4, stage 1), which fills `outlineMargin` and lets the
-mark use it; (3) the paper variants made one model, and the depth limits one error
-model, each scored on dev and held-out; (4) shading moved out of the trim; (5) the
-boundary's moves made one decision.
+**After it, in order:** (1) the outline by one score (`STOCKTAKE.md` section 4, stage 1), which
+fills `outlineMargin` and lets the mark use it; (2) the layout stage, built on `PageLayout` and fed by
+`SheetSurface.folds` (PLAN item 3; PRs 86 and 89 feed it); (3) the paper variants made one model, and
+the depth limits one error model, each scored on dev and held-out; (4) shading moved out of the trim;
+(5) the boundary's moves made one decision.
 
 ## 5. How we know it worked
 
@@ -562,7 +550,7 @@ main at 9874364, and the table of "As built"):
 | Lines in `flattenCapture` | 26 (FC:427-452) |
 | Writes to options inside it | 0 |
 | Bare limits in the driver | 6, all timing roundings; none named |
-| Bare limits, unnamed: PageEdges / SheetMesh / Trim | 251 / 93 / 113 (of 626 / 411 / 257) |
-| Bare limits, unnamed: stage files and `PaperModel` / clean group | 38 (of 125) / 102 (of 324) |
+| Bare limits, unnamed: PageEdges / SheetMesh / Trim | 613 / 344 / 232 (unchanged; left as literals until a scored change touches them) |
+| Bare limits, unnamed: stage files and `PaperModel` / clean group | 151 (of 192) / 266 (unchanged) |
 | Options a caller can set | 419 (unchanged; sorted, none removed) |
 | Rule switches `ablate.py` can reach | 27 rules of the page search, and 17 flags, in the table above |

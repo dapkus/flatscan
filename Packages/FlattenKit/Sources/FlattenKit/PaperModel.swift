@@ -1,9 +1,8 @@
 import Foundation
 
-// Limits named by cleanup row 16 (docs/STAGES.md). Each value is the literal that stood in the code, in the
-// type the code gave it, and the code was not changed otherwise. The comment after a constant gives its unit or
-// share where that is known; where there is none, unit, bin and source were not recorded. Grouped by the
-// function that uses them; the header names the first.
+// Limits named by hand (cleanup row 16, docs/STAGES.md): each is a rule's limit, with its unit or share in the
+// comment where it is known. The value and type are the literal that stood in the code. Numbers whose meaning
+// is not known stay literals, and unit conversions and roundings stay where they are used.
 // outlinePaperInAnyLight
 private let lumaRed: Float = 0.299  // Rec. 601 luma weight
 private let lumaGreen: Float = 0.587  // Rec. 601 luma weight
@@ -44,13 +43,8 @@ private let rimGoesOnChromaMin: Double = 20  // grey levels
 // notPaperInsideEdge
 private let insideEdgeLightShare: Double = 0.8  // of the paper's light; trim
 private let insideEdgeTintStep: Double = 30  // grey levels
-// features
-private let channelCountMean: Double = 3  // as Double: the mean of three channels
 // paperColour
-private let channelCount: Int = 3  // colour channels
 private let paperColourMinPixels: Int = 100  // pixels
-private let whiteLevel: UInt8 = 255  // grey level
-private let levelBins: Int = 256  // grey levels
 
 // The paper and table tests, in one place (docs/STAGES.md, row 14). Each one is the
 // expression it was where it came from, moved whole: the same arithmetic in the same
@@ -223,7 +217,7 @@ extension PaperLook {
     /// Paper's colour in the photo (SheetMesh.swift), the net's test.
     @inline(__always)
     static func features(_ c: (Double, Double, Double)) -> (lum: Double, c1: Double, c2: Double) {
-        let l = max(1, (c.0 + c.1 + c.2) / channelCountMean)
+        let l = max(1, (c.0 + c.1 + c.2) / 3)
         return (l, (c.0 - c.1) / l, (c.1 - c.2) / l)
     }
 
@@ -237,7 +231,7 @@ extension PaperLook {
 /// The paper's colour: a high percentile of each channel over the trimmed page. Nil
 /// when the page holds too few pixels.
 func paperColour(_ image: RGB8Image, trim: PageTrim) -> (UInt8, UInt8, UInt8)? {
-    var hist = [Int](repeating: 0, count: channelCount * 256)
+    var hist = [Int](repeating: 0, count: 3 * 256)
     var n = 0
     let step = max(1, min(image.width, image.height) / 300)
     image.pixels.withUnsafeBufferPointer { px in
@@ -251,7 +245,7 @@ func paperColour(_ image: RGB8Image, trim: PageTrim) -> (UInt8, UInt8, UInt8)? {
     }
     guard n >= paperColourMinPixels else { return nil }
     // More than 8 in 10 below: acc · 10 > n · 8 is acc > ⌊8n / 10⌋ for whole numbers.
-    var out = [UInt8](repeating: whiteLevel, count: channelCount)
-    for ch in 0..<channelCount { out[ch] = UInt8(paperBin(hist, base: ch * 256, bins: levelBins, want: n * 8 / 10)) }
+    var out = [UInt8](repeating: 255, count: 3)
+    for ch in 0..<3 { out[ch] = UInt8(paperBin(hist, base: ch * 256, bins: 256, want: n * 8 / 10)) }
     return (out[0], out[1], out[2])
 }

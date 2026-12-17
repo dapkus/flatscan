@@ -347,9 +347,12 @@ at every step):
   depth here", fold height): `PaperModel.swift`, `SensorFacts.swift`,
   `FoldModel.isFlat`. The variants are still separate; making them agree
   changes pictures and is scored work.
-- **The count of bare limits** per stage is recorded before and after
-  (`tools/count_limits.py`); the ablation of what was named is in
-  `docs/STAGES.md`.
+- **The count of bare limits** per file is recorded before and after
+  (`tools/count_limits.py`). Limits are named by hand where the meaning is known
+  (the page search's shade rules, the outline's cut thresholds, the unroll's
+  turn and least DPI); the rest stay literals until a scored change touches
+  them, and whoever knows what the number is for names it then. The ablation of
+  the rules and switches is in `docs/STAGES.md`.
 - The design, the records and the ordered list of pull requests: `docs/STAGES.md`.
 
 *New work*, as numbered below. The next is item 4, the outline by one score,

@@ -1,15 +1,11 @@
 import Foundation
 
-// Limits named by cleanup row 16 (docs/STAGES.md). Each value is the literal that stood in the code, in the
-// type the code gave it, and the code was not changed otherwise. The comment after a constant gives its unit or
-// share where that is known; where there is none, unit, bin and source were not recorded. Grouped by the
-// function that uses them; the header names the first.
+// Limits named by hand (cleanup row 16, docs/STAGES.md): each is a rule's limit, with its unit or share in the
+// comment where it is known. The value and type are the literal that stood in the code. Numbers whose meaning
+// is not known stay literals, and unit conversions and roundings stay where they are used.
 // unroll
-private let widthFactor1: Double = 20
 private let turnMinRad: Double = 0.002  // rad; below this the picture is not turned
 private let minDPI: Double = 10  // dpi
-private let metresToCM: Double = 100  // metres to centimetres
-private let cornerCount: Double = 4  // as Double: the mean of four corners
 private let overhangCutStationsLimit: Int = 5  // stations
 
 /// The photo unrolled (docs/STAGES.md, stage 4), before the trim: the picture with some
@@ -56,7 +52,7 @@ func unroll(model: FoldModel, fit: FoldFitResult, cells: (points: [Vec3], weight
         func onSheet(_ u: Double, _ v: Double) -> (s: Double, t: Double)? {
             model.intersect(rayOrigin: c2w.t, direction: c2w.r * k.ray(u: u, v: v)).map { ($0.s, $0.t) }
         }
-        let d = Double(image.width) / widthFactor1
+        let d = Double(image.width) / 20
         if let p0 = k.project(w2c.transformPoint(model.surfacePoint(s: sc, t: tc))),
            let a = onSheet(p0.x - d, p0.y), let b = onSheet(p0.x + d, p0.y) {
             var angle = atan2(b.t - a.t, b.s - a.s)
@@ -87,7 +83,7 @@ func unroll(model: FoldModel, fit: FoldFitResult, cells: (points: [Vec3], weight
         layout = makeFlattenLayout(model: model, bounds: shown, dpi: dpi, margin: workMargin,
                                    intrinsics: k, worldToCamera: w2c, rotation: turn)
         runLog.notes.append(String(format: "The region is large (%.0f × %.0f cm), so the picture was made at %.0f DPI instead of %.0f.",
-                            shown.length * metresToCM, shown.width * metresToCM, dpi, options.dpi))
+                            shown.length * 100, shown.width * 100, dpi, options.dpi))
     }
     var flattened = net.map {
         flattenImageInBands(mesh: $0.mesh, layout: layout, still: image, intrinsics: k, worldToCamera: w2c, background: options.background)
@@ -101,7 +97,7 @@ func unroll(model: FoldModel, fit: FoldFitResult, cells: (points: [Vec3], weight
         if let probe = findPageTrim(flattened, page: q, pixelsPerMeter: layout.pixelsPerMeter, options: trimOptions) {
             let cr = cos(turn), sr = sin(turn)
             let turned = fp.corners.map { Vec2($0.x * cr + $0.y * sr, -$0.x * sr + $0.y * cr) }
-            let mid = Vec2(turned.reduce(0) { $0 + $1.x } / cornerCount, turned.reduce(0) { $0 + $1.y } / cornerCount)
+            let mid = Vec2(turned.reduce(0) { $0 + $1.x } / 4, turned.reduce(0) { $0 + $1.y } / 4)
             var wider = shown
             var sidesCut = 0
             let more = options.trim.overhangReach

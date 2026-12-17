@@ -1,16 +1,10 @@
 import Foundation
 
-// Limits named by cleanup row 16 (docs/STAGES.md). Each value is the literal that stood in the code, in the
-// type the code gave it, and the code was not changed otherwise. The comment after a constant gives its unit or
-// share where that is known; where there is none, unit, bin and source were not recorded. Grouped by the
-// function that uses them; the header names the first.
+// Limits named by hand (cleanup row 16, docs/STAGES.md): each is a rule's limit, with its unit or share in the
+// comment where it is known. The value and type are the literal that stood in the code. Numbers whose meaning
+// is not known stay literals, and unit conversions and roundings stay where they are used.
 // stackDepth
-private let metresToMM: Double = 1000  // metres to millimetres
-private let poseFreeMinFrames: Int = 3  // frames
-private let metresToCM: Double = 100  // metres to centimetres
 private let metresPerInch: Double = 0.0254  // m
-private let alignMinFrames: Int = 3  // frames
-private let dropMinFramesLeft: Int = 3  // frames
 
 /// The depth readings brought into the page's frame and lined up (docs/STAGES.md,
 /// stage 2). The fold fit reads all of it, and may cut it down to the readings nearest
@@ -47,7 +41,7 @@ func stackDepth(kept: [LoadedFrame], stackIdx: [Int], ref: Int, page: PageSetup,
     for fi in stackIdx {
         let got = pagePoints(of: kept[fi], isReference: fi == ref, page: page, confidence: confidence(kept[fi].rec),
                              poseFree: poseFree, options: opt, wantMask: false)
-        if let d = got.meanDepth { depthsMM.append(d * metresToMM) }
+        if let d = got.meanDepth { depthsMM.append(d * 1000) }
         // A reading that hardly touches the page (a depth jump, or a pose far off) adds
         // nothing to the stack.
         if fi != ref && got.points.count < CaptureLimits.minFramePoints { sparse += 1; continue }
@@ -59,19 +53,19 @@ func stackDepth(kept: [LoadedFrame], stackIdx: [Int], ref: Int, page: PageSetup,
     if sparse > 0 {
         runLog.warnings.append("\(sparse) of \(stackIdx.count) depth readings did not line up with the page and were left out.")
     }
-    if poseFree && frames.count < poseFreeMinFrames && frames.count > 1 {
+    if poseFree && frames.count < 3 && frames.count > 1 {
         frames = [frames[refSlot]]; framePoses = [framePoses[refSlot]]; timestamps = [timestamps[refSlot]]
         refSlot = 0
     }
     let verdict = assessPageDepth(depthsMM)
     if let v = verdict {
-        let cm = v.medianDistance * metresToCM, inches = v.medianDistance / metresPerInch
+        let cm = v.medianDistance * 100, inches = v.medianDistance / metresPerInch
         if v.distanceUnreliable && v.tooClose {
             runLog.warnings.append(String(format: "The page was %.0f cm (%.0f in) from the phone. LiDAR depth is unreliable under %.0f cm, so the shape found may be wrong. 30–40 cm (12–16 in) works best.",
-                                   cm, inches, CaptureLimits.minReliableDistance * metresToCM))
+                                   cm, inches, CaptureLimits.minReliableDistance * 100))
         } else if v.distanceUnreliable {
             runLog.warnings.append(String(format: "The page was %.0f cm (%.0f in) from the phone. Beyond %.0f cm LiDAR depth is too coarse for folds. 30–40 cm (12–16 in) works best.",
-                                   cm, inches, CaptureLimits.maxReliableDistance * metresToCM))
+                                   cm, inches, CaptureLimits.maxReliableDistance * 100))
         }
         if v.depthUnstable {
             runLog.warnings.append(String(format: "The measured distance to the page jumped between readings (%.0f to %.0f mm): the depth is unreliable here, or something moved.",
@@ -88,7 +82,7 @@ func stackDepth(kept: [LoadedFrame], stackIdx: [Int], ref: Int, page: PageSetup,
     var corrections: [RigidCorrection]?
     var stackFrames = frames
     var misfitWarning: String?
-    if n >= alignMinFrames {
+    if n >= 3 {
         runLog.stage("aligning \(n) readings")
         let alignOptions = poseFree ? poseFreeAlignOptions(opt.align) : opt.align
         var fa = fineAlign(frames: frames, grid: grid, stack: opt.stack, options: alignOptions)
@@ -100,9 +94,9 @@ func stackDepth(kept: [LoadedFrame], stackIdx: [Int], ref: Int, page: PageSetup,
         let known = misfits.compactMap { $0 }
         if !known.isEmpty {
             runLog.edgeLog.append(String(format: "readings sit %.2f mm (median) to %.2f mm (worst) from the stack once lined up; %d left out",
-                                  median(known) * metresToMM, (known.max() ?? 0) * metresToMM, out.count))
+                                  median(known) * 1000, (known.max() ?? 0) * 1000, out.count))
         }
-        if !out.isEmpty && n - out.count >= dropMinFramesLeft {
+        if !out.isEmpty && n - out.count >= 3 {
             let drop = Set(out)
             let keepIdx = (0..<n).filter { !drop.contains($0) }
             refSlot = keepIdx.firstIndex(of: refSlot) ?? 0

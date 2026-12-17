@@ -1,23 +1,5 @@
 import Foundation
 
-// Limits named by cleanup row 16 (docs/STAGES.md). Each value is the literal that stood in the code, in the
-// type the code gave it, and the code was not changed otherwise. The comment after a constant gives its unit or
-// share where that is known; where there is none, unit, bin and source were not recorded. Grouped by the
-// function that uses them; the header names the first.
-// fitFolds
-private let motionMinFrames: Int = 3  // frames
-private let metresToMM: Double = 1000  // metres to millimetres
-private let motionWindowMinFrames: Int = 12  // frames
-private let nearHomeLimit: Double = 0.001  // m
-private let windowMinFrames: Int = 4  // frames
-// spans
-private let spanMinPoints: Int = 50  // points
-private let quarter: Double = 0.25  // a quarter
-// photoRelief
-private let percentToShare: Double = 100  // percent to share
-private let toPercent: Double = 100  // share to percent
-private let roundTo3Places: Double = 1000  // rounds a figure to thousandths
-
 /// The sheet's surface as the fold fit left it (docs/STAGES.md, stage 3; the first half
 /// of the record, before the outline is judged on it and the net settled).
 struct SheetSurface {
@@ -98,31 +80,31 @@ func fitFolds(stack: DepthStack, page: PageSetup, still: StillRecord, image: RGB
         let hf = buildHeightField(frames: stackFrames, grid: grid, options: opt.stack)
         let c = hf.points(minCount: max(1, n / 4))
         var moved = false
-        if n >= motionMinFrames, let corr = corrections {
+        if n >= 3, let corr = corrections {
             let motion = checkPageMotion(frames: stackFrames, corrections: corr, pivot: pivot, grid: grid,
                                          stack: opt.stack, smoothingRadius: opt.align.smoothingRadius,
                                          options: opt.motion,
                                          cameraPositions: poseFree ? nil : framePoses.map { page.frame.toLocal($0.t) })
             moved = motion.pageMoved
             runLog.edgeLog.append(String(format: "burst check: shape change %.2f mm in time order, %.2f mm interleaved (ratio %.1f); shift %.1f mm in time order, %.1f mm interleaved; %@",
-                                  motion.shapeChange * metresToMM, motion.control * metresToMM, motion.ratio,
-                                  motion.rigidShift * metresToMM, motion.rigidControl * metresToMM, moved ? "flagged" : "not flagged"))
+                                  motion.shapeChange * 1000, motion.control * 1000, motion.ratio,
+                                  motion.rigidShift * 1000, motion.rigidControl * 1000, moved ? "flagged" : "not flagged"))
             if motion.phoneMoved {
                 runLog.edgeLog.append(String(format: "the phone moved %.0f mm about its mean position: shape change as read %.2f mm, %.2f mm once the part that follows the camera is taken out (flagged above %.2f mm); shift flagged above %.1f mm",
-                                      motion.cameraSpread * metresToMM, motion.shapeChangeAsRead * metresToMM, motion.shapeChange * metresToMM,
-                                      motion.shapeFloor * metresToMM, motion.rigidFloor * metresToMM))
+                                      motion.cameraSpread * 1000, motion.shapeChangeAsRead * 1000, motion.shapeChange * 1000,
+                                      motion.shapeFloor * 1000, motion.rigidFloor * 1000))
             }
             if moved {
                 // The numbers behind the warning, for whoever looks into it.
-                runLog.notes.append(String(format: "Burst check: the surface's shape differs by %.2f mm between the four quarters of the burst in time order, %.2f mm between quarters picked alternately (%.1f times; flagged above %.1f). Lining the readings up shifted a quarter by %.1f mm, alternate quarters by %.1f mm (flagged above %.1f mm and %.1f times).",
-                                    motion.shapeChange * metresToMM, motion.control * metresToMM, motion.ratio, opt.motion.ratioThreshold,
-                                    motion.rigidShift * metresToMM, motion.rigidControl * metresToMM,
-                                    motion.rigidFloor * metresToMM, opt.motion.ratioThreshold))
+                runLog.notes.append(String(format: "Burst check: the surface's shape differs by %.2f mm between the four quarters of the burst in time order, %.2f mm between quarters picked alternately (%.1f times; flagged above %.1f). Lining the readings up shifted a 0.25 by %.1f mm, alternate quarters by %.1f mm (flagged above %.1f mm and %.1f times).",
+                                    motion.shapeChange * 1000, motion.control * 1000, motion.ratio, opt.motion.ratioThreshold,
+                                    motion.rigidShift * 1000, motion.rigidControl * 1000,
+                                    motion.rigidFloor * 1000, opt.motion.ratioThreshold))
             }
         }
-        windowed: if moved, opt.motion.fallBackToWindow, n >= motionWindowMinFrames, let corr = corrections {
+        windowed: if moved, opt.motion.fallBackToWindow, n >= 12, let corr = corrections {
             // The burst is not one consistent view. Before settling for one reading, which is off
-            // by a millimetre in patches, try the readings taken nearest the photo: a quarter of
+            // by a millimetre in patches, try the readings taken nearest the photo: a 0.25 of
             // the burst. Use them only if they agree among themselves.
             // Grow the window outward from the photo's reading while each reading's alignment
             // agrees with that reading's to a millimetre: a page that lifted or slid part-way
@@ -133,12 +115,12 @@ func fitFolds(stack: DepthStack, page: PageSetup, still: StillRecord, image: RGB
             var lo = refSlot, hi = refSlot
             var openLo = true, openHi = true
             while hi - lo + 1 < cap && (openLo || openHi) {
-                if openHi { if hi + 1 < n, (at(hi + 1) - home).length < nearHomeLimit { hi += 1 } else { openHi = false } }
+                if openHi { if hi + 1 < n, (at(hi + 1) - home).length < 0.001 { hi += 1 } else { openHi = false } }
                 if hi - lo + 1 >= cap { break }
-                if openLo { if lo - 1 >= 0, (at(lo - 1) - home).length < nearHomeLimit { lo -= 1 } else { openLo = false } }
+                if openLo { if lo - 1 >= 0, (at(lo - 1) - home).length < 0.001 { lo -= 1 } else { openLo = false } }
             }
             let m = hi - lo + 1
-            let idx = m >= windowMinFrames ? Array(lo...hi) : []
+            let idx = m >= 4 ? Array(lo...hi) : []
             guard !idx.isEmpty else { break windowed }
             let sub = idx.map { stackFrames[$0] }
             let subCorr = idx.map { corr[$0] }
@@ -148,7 +130,7 @@ func fitFolds(stack: DepthStack, page: PageSetup, still: StillRecord, image: RGB
                                         options: opt.motion,
                                         cameraPositions: poseFree ? nil : subPoses.map { page.frame.toLocal($0.t) })
             runLog.edgeLog.append(String(format: "burst check on the %d readings nearest the photo: shape change %.2f mm (ratio %.1f), shift %.1f mm; %@",
-                                  m, again.shapeChange * metresToMM, again.ratio, again.rigidShift * metresToMM,
+                                  m, again.shapeChange * 1000, again.ratio, again.rigidShift * 1000,
                                   again.pageMoved ? "flagged" : "not flagged"))
             if !again.pageMoved {
                 let hfs = buildHeightField(frames: sub, grid: grid, options: opt.stack)
@@ -233,7 +215,7 @@ private func photoRelief(_ surface: inout SheetSurface, toward: Vec3, pivot: Vec
             parallaxOn = true
             photosMeasure = true
             runLog.edgeLog.append(String(format: "photos: %d other photos, the farthest %.0f mm away by tracking, may measure the paper's height: they are compared",
-                                  usable.count, (usable.compactMap { $0.pose.map { ($0.t - (still.pose?.t ?? $0.t)).length } }.max() ?? 0) * metresToMM))
+                                  usable.count, (usable.compactMap { $0.pose.map { ($0.t - (still.pose?.t ?? $0.t)).length } }.max() ?? 0) * 1000))
         }
     }
     // Fine relief from parallax between the photos: the depth points are moved to where
@@ -308,22 +290,22 @@ private func photoRelief(_ surface: inout SheetSurface, toward: Vec3, pivot: Vec
                 // turn with the fit's axes.
                 func spans(_ m: FoldModel, _ pts: [Vec3]) -> (s: Double, t: Double) {
                     let f = pts.map { m.unfold($0) }
-                    guard f.count >= spanMinPoints else { return (0, 0) }
+                    guard f.count >= 50 else { return (0, 0) }
                     let n = Double(f.count)
                     let ms = f.reduce(0) { $0 + $1.s } / n, mt = f.reduce(0) { $0 + $1.t } / n
                     var a = 0.0, b = 0.0, c = 0.0
                     for q in f { a += (q.s - ms) * (q.s - ms); b += (q.s - ms) * (q.t - mt); c += (q.t - mt) * (q.t - mt) }
                     a /= n; b /= n; c /= n
-                    let mid = 0.5 * (a + c), r = (quarter * (a - c) * (a - c) + b * b).squareRoot()
+                    let mid = 0.5 * (a + c), r = (0.25 * (a - c) * (a - c) + b * b).squareRoot()
                     return ((mid + r).squareRoot(), max(0, mid - r).squareRoot())
                 }
                 let was = spans(fit.model, cells.points), now = spans(again.model, movedPoints)
                 let grew = was.s > 0 && was.t > 0 ? (now.s / was.s - 1, now.t / was.t - 1) : (0, 0)
                 var adds = made.report.lengthGainPercent?.max() ?? 0
                 if parallaxOptions.maxLengthGain > 0 { adds = min(adds, parallaxOptions.maxLengthGain) }
-                let allowed = adds / percentToShare + options.parallax.outlineSlack
+                let allowed = adds / 100 + options.parallax.outlineSlack
                 let said = String(format: "the unrolled sheet changes by %+.1f%% along its length and %+.1f%% across; the relief itself adds %.1f%%",
-                                  grew.0 * toPercent, grew.1 * toPercent, adds)
+                                  grew.0 * 100, grew.1 * 100, adds)
                     + String(format: " (folds fitted to %.2f mm on depth, %.2f mm on the relief)", fit.residuals.rms * 1000, again.residuals.rms * 1000)
                 // Relief only lengthens the surface; a refit that shrinks the sheet is the
                 // fold fit going astray (on a folded sheet it narrowed the page 2%).
@@ -351,7 +333,7 @@ private func photoRelief(_ surface: inout SheetSurface, toward: Vec3, pivot: Vec
                      made.report.stills, made.report.kept, made.report.features, made.report.heightSigmaMM ?? 0,
                      made.report.changeRmsMM ?? 0, made.report.changeMaxMM ?? 0)
             : "not used: \(made.report.reason ?? "")"))
-        runLog.timings.parallax = ((now() - t) * roundTo3Places).rounded() / roundTo3Places
+        runLog.timings.parallax = ((now() - t) * 1000).rounded() / 1000
     }
     surface.fit = fit
     surface.cells = cells
@@ -366,9 +348,9 @@ private func photoRelief(_ surface: inout SheetSurface, toward: Vec3, pivot: Vec
 private func logFoldProfile(fit: FoldFitResult, cells: (points: [Vec3], weights: [Double]?), runLog: inout RunLog) {
     if let st = fit.smooth {
         runLog.edgeLog.append(String(format: "profile: smooth curve %.2f mm against %.2f mm for %d flat panel%@ (score %.0f against %.0f; %.1f free parameters, waves down to %.0f mm, %d crease%@ kept sharp): %@",
-                              st.weightedRMS * metresToMM, st.panelsWeightedRMS * metresToMM, st.panels,
+                              st.weightedRMS * 1000, st.panelsWeightedRMS * 1000, st.panels,
                               st.panels == 1 ? "" : "s", st.score, st.panelsScore, st.freedom,
-                              st.wavelength * metresToMM, st.kinks, st.kinks == 1 ? "" : "s",
+                              st.wavelength * 1000, st.kinks, st.kinks == 1 ? "" : "s",
                               st.used ? String(format: "curve used, bulge %.1f mm", fit.model.bulge * 1000) : "panels kept"))
     }
     if ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil {

@@ -1,406 +1,5 @@
 import Foundation
 
-// Limits named by cleanup row 16 (docs/STAGES.md). Each value is the literal that stood in the code, in the
-// type the code gave it, and the code was not changed otherwise. The comment after a constant gives its unit or
-// share where that is known; where there is none, unit, bin and source were not recorded. Grouped by the
-// function that uses them; the header names the first.
-// lift
-private let liftOffset1: Double = 1e-6
-private let liftOffset2: Double = 1e-6
-// boxDownsample
-private let minBandValue3: Int = 4
-// rectifyPhoto
-private let heightLimit4: Double = 0.02
-private let lengthLimit5: Double = 1e-6
-private let distFactor6: Double = 1000
-private let photoPerMMLimit7: Double = 0.8
-private let pixelsPerMMFactor8: Double = 1000
-private let wLimit9: Int = 40
-private let hLimit10: Int = 40
-private let hLimit11: Int = 4_000_000
-private let pixelsPerMMFactor12: Double = 1.5
-private let minBandValue13: Int = 8
-private let zLimit14: Double = 1e-6
-// makeHeightMap
-private let footprintFactor15: Double = 1.5
-private let makeHeightMapLimit16: Int = 8
-// findPageOutline
-private let pixelsPerMeterFactor17: Double = 1000
-private let minBandValue18: Int = 8
-private let findPageOutlineLimit19: Int = 3
-private let bOffset20: Float = 4
-private let hereFactor21: Float = 16
-private let hLimit22: Int = 4
-private let minBandValue23: Int = 8
-private let findPageOutlineLimit24: Int = 3
-private let leftFactor25: Float = 8
-private let upperFactor26: Float = 8
-private let gyyOffset27: Float = 4
-private let countLimit28: Int = 200
-private let findPageOutlineValue29: Float = 1.5
-private let countLimit30: Int = 100
-private let piFactor31: Double = 180
-private let countValue32: Int = 180
-private let scaleFactor33: Double = 100
-private let sigmaOffset34: Double = 0.15
-private let findPageOutlineLimit35: Int = 180
-private let piFactor36: Double = 4
-private let countValue37: Int = 180
-private let findPageOutlineLimit38: Int = 180
-private let countLimit39: Int = 3
-private let findPageOutlineLimit40: Int = 180
-private let bLimit41: Int = 20
-private let topLimit42: Double = 0.15
-private let piFactor43: Double = 4
-private let findPageOutlineValue44: Double = 12
-private let scaleFactor45: Double = 20
-private let scaleFactor46: Double = 12
-private let countValue47: Int = 4
-private let scaleFactor48: Double = 60
-private let rhoLimit49: Double = 4.5
-private let rhoLimit50: Double = 4.5
-// tracePath
-private let lineAngleLimit51: Double = 0.35
-private let floatFactor52: Float = 0.04
-private let tracePathValue53: Double = 3.0
-private let scaleFactor54: Double = 4
-private let tracePathValue55: Double = 4.0
-private let scaleFactor56: Double = 6.5
-// attempt
-private let attemptLimit57: Int = 4
-private let attemptLimit58: Int = 4
-// samePath
-private let tbLimit59: Double = 1.6
-private let onLimit60: Double = 0.7
-// attempt
-private let attemptLimit61: Int = 4
-private let attemptLimit62: Int = 4
-// intersect
-private let detLimit63: Double = 0.2
-// attempt
-private let scaleFactor64: Double = 4
-private let minBandValue65: Int = 4
-private let cov3Factor66: Double = 4
-private let quickLimit67: Double = 0.25
-private let keepValue68: Int = 3000
-private let keepValue69: Int = 1500
-private let maxAngleLimit70: Double = 6
-private let attemptValue71: Double = 6.0
-private let countValue72: Int = 3
-// score
-private let scoreLimit73: Int = 4
-private let countLimit75: Int = 12
-private let scoreLimit75: Int = 3
-private let scoreLimit76: Int = 3
-private let mFactor77: Float = 0.299
-private let mOffset78: Float = 0.587
-private let mOffset79: Float = 0.114
-private let scoreValue80: Float = 50
-private let countValue81: Int = 4
-private let countValue82: Int = 4
-private let countValue83: Int = 4
-private let mLimit84: Float = 0.22
-private let mLimit85: Float = 0.16
-private let mLimit86: Float = 0.16
-private let countLimit88: Int = 8
-private let countValue88: Int = 4
-private let scoreValue89: Double = 6.0
-private let scaleFactor90: Double = 9
-private let scoreLimit91: Int = 4
-private let stepLimit92: Double = 0.003
-private let countValue93: Int = 4
-private let countValue94: Int = 4
-private let scoreLimit95: Int = 4
-private let scoreValue96: Double = 0.75
-private let paperLimit97: Double = 0.7
-private let scoreFactor98: Double = 4
-private let scoreLimit99: Int = 4
-private let scoreValue100: Double = 1e-9
-private let radOffset101: Double = 90
-private let toleranceValue102: Double = 0.007
-private let countValue103: Int = 8
-private let scaleFactor104: Double = 15
-private let scoreLimit105: Int = 4
-private let iaLimit106: Double = 0.75
-private let edgeFactor107: Double = 0.55
-private let edgeOffset108: Double = 0.15
-private let cInOffset109: Double = 0.20
-private let sideAFactor110: Double = 1000
-private let sideBFactor111: Double = 1000
-// attempt
-private let minBandValue112: Int = 16
-// cliffCells
-private let scaleFactor113: Double = 6
-private let xFactor114: Double = 4
-private let yFactor115: Double = 4
-private let cliffCellsLimit116: Int = 4
-private let cliffCellsValue117: Double = 1e-9
-private let hLimit118: Float = 0.006
-private let hLimit119: Float = 0.006
-private let widthLimit120: Double = 0.15
-private let cliffCellsLimit121: Double = 0.9
-private let widthLimit122: Double = 60
-private let midLimit123: Double = 0.35
-private let midLimit124: Double = 0.65
-private let scaleFactor125: Double = 15
-private let outsideLimit126: Int = 10
-private let loLimit127: Double = 0.6
-private let countLimit128: Int = 10
-private let countLimit129: Int = 40
-private let middleLimit130: Float = 0.006
-private let countLimit131: Double = 0.2
-private let countLimit132: Double = 0.15
-private let mFactor133: Float = 0.299
-private let mOffset134: Float = 0.587
-private let mOffset135: Float = 0.114
-private let blurFactor136: Float = 0.299
-private let qOffset137: Float = 0.587
-private let blurOffset138: Float = 0.114
-private let lcLimit139: Float = 0.6
-private let lcLimit140: Float = 1.3
-private let sameLimit141: Double = 0.7
-private let cliffCellsValue142: Double = 0.7
-private let scaleFactor143: Double = 15
-// attempt
-private let sLimit144: Int = 10
-private let skippedLimit145: Int = 12
-private let attemptValue146: Int = 3
-private let scoreOffset147: Double = 0.08
-private let attemptLimit148: Int = 4
-private let areaFactor149: Double = 1.08
-private let scoreOffset150: Double = 0.03
-private let attemptOffset151: Double = 0.05
-private let sideLimit152: Double = 0.6
-private let attemptOffset153: Double = 0.25
-private let sLimit154: Int = 10
-// depthInside
-private let xFactor155: Double = 4
-private let yFactor156: Double = 4
-private let depthInsideLimit157: Int = 4
-private let depthInsideValue158: Double = 1e-9
-// between
-private let betweenValue159: Float = 50
-private let mFactor160: Float = 0.299
-private let mOffset161: Float = 0.587
-private let mOffset162: Float = 0.114
-private let betweenValue163: Float = 50
-private let tbFactor164: Float = 0.299
-private let tbOffset165: Float = 0.587
-private let tbOffset166: Float = 0.114
-private let scaleFactor167: Double = 3
-private let countLimit168: Int = 40
-// bend
-private let xFactor169: Double = 4
-private let yFactor170: Double = 4
-private let bendValue171: Double = 6.0
-private let scaleFactor172: Double = 9
-private let countLimit173: Int = 4
-// attempt
-private let scoreOffset174: Double = 0.12
-private let areaFactor175: Double = 1.15
-private let attemptLimit176: Double = 0.6
-private let attemptLimit177: Double = 0.7
-private let sLimit178: Int = 10
-private let paperLimit179: Double = 0.6
-private let tableLimit180: Double = 0.10
-private let toldLimit181: Int = 6
-private let scoreOffset182: Double = 0.25
-private let areaFactor183: Double = 1.08
-private let attemptLimit184: Int = 4
-private let cornersLimit185: Double = 8
-private let scoreOffset186: Double = 0.14
-private let areaFactor187: Double = 1.08
-private let attemptLimit188: Double = 0.4
-private let attemptOffset189: Double = 0.25
-private let attemptLimit190: Int = 4
-private let cornersLimit191: Double = 8
-private let bendLimit192: Double = 0.07
-private let stepLimit193: Double = 0.004
-private let absOffset194: Double = 0.012
-private let tableLimit195: Double = 0.12
-private let paperLimit196: Double = 0.6
-private let sLimit197: Int = 10
-private let scoreOffset198: Double = 0.12
-private let areaFactor199: Double = 1.08
-private let attemptLimit200: Int = 4
-private let sideLimit201: Double = 0.2
-private let sideLimit202: Double = 0.3
-private let stepLimit203: Double = 0.003
-private let tableLimit204: Double = 0.10
-private let attemptLimit205: Int = 3
-private let scoreOffset206: Double = 0.25
-private let areaFactor207: Double = 1.05
-private let scaleFactor208: Double = 3
-private let attemptLimit209: Int = 4
-private let sideLimit210: Double = 0.3
-private let attemptValue211: Float = 50
-private let ciFactor212: Float = 0.299
-private let ciOffset213: Float = 0.587
-private let ciOffset214: Float = 0.114
-private let unitLimit215: Float = 0.16
-private let covLimit216: Double = 0.6
-private let seenLimit217: Int = 3
-private let differsLimit218: Double = 0.6
-private let stepLimit219: Double = 0.003
-private let absOffset220: Double = 0.012
-private let tableLimit221: Double = 0.15
-private let sLimit222: Int = 10
-private let areaFactor223: Double = 1.05
-private let attemptOffset224: Double = 0.05
-private let sLimit225: Int = 10
-private let tableLimit226: Double = 0.12
-private let scoreOffset227: Double = 0.14
-private let areaFactor228: Double = 1.05
-private let attemptOffset229: Double = 0.25
-private let tableLimit230: Double = 0.12
-private let paperLimit231: Double = 0.6
-private let sLimit232: Int = 10
-private let scoreOffset233: Double = 0.2
-private let areaFactor234: Double = 0.75
-private let areaFactor235: Double = 0.1
-private let cornersLimit236: Double = 6
-private let attemptLimit237: Double = 0.7
-private let attemptLimit238: Double = 0.9
-private let scaleFactor239: Double = 3
-private let countLimit240: Int = 40
-private let midFactor241: Float = 0.299
-private let midOffset242: Float = 0.587
-private let midOffset243: Float = 0.114
-private let mFactor244: Float = 0.299
-private let mOffset245: Float = 0.587
-private let mOffset246: Float = 0.114
-private let maxFactor247: Float = 0.2
-private let attemptValue248: Float = 50
-private let cFactor249: Float = 0.299
-private let cOffset250: Float = 0.587
-private let cOffset251: Float = 0.114
-private let lLimit252: Float = 0.6
-private let plainLimit253: Double = 0.6
-private let darkerLimit254: Double = 0.9
-private let countLimit255: Int = 4
-private let scaleFactor256: Double = 6
-private let scoreOffset257: Double = 0.08
-private let sLimit258: Int = 10
-private let bestMissFactor259: Double = 4
-private let areaFactor260: Double = 1.05
-private let areaFactor261: Double = 1e4
-private let areaFactor262: Double = 1e4
-// area
-private let areaLimit263: Int = 4
-// attempt
-private let pickRingFactor264: Double = 1.05
-private let tableLimit265: Double = 0.12
-private let paperLimit266: Double = 0.6
-private let firstLimit267: Int = 10
-private let paperFactor268: Double = 100
-private let tableFactor269: Double = 100
-private let attemptLimit270: Int = 4
-private let yLimit271: Double = 30
-private let attemptValue272: Int = 3
-private let attemptLimit273: Int = 4
-private let countLimit274: Int = 20
-private let countLimit275: Double = 0.6
-private let nyLimit276: Double = 0.97
-private let partScoreOffset277: Double = 0.50
-private let attemptFactor278: Double = 0.30
-private let confidenceFactor279: Double = 100
-private let attemptFactor280: Double = 100
-// findPageOutline
-private let maxAngleValue281: Double = 4
-private let maxAngleValue282: Double = 9
-private let thicknessValue283: Int = 3
-// depthMask
-private let xFactor284: Double = 4
-private let yFactor285: Double = 4
-private let depthMaskLimit286: Int = 4
-private let depthMaskValue287: Double = 1e-9
-// debugPicture
-private let debugPictureValue288: Float = 255
-private let debugPictureValue289: Float = 255
-private let debugPictureValue290: Float = 255
-private let debugScaleOffset291: Double = 8
-private let debugScaleOffset292: Double = 8
-private let debugScaleOffset293: Double = 8
-private let debugScaleOffset294: Double = 8
-// drawSegment
-private let stepsLimit295: Int = 100_000
-// refinePageInFlat
-private let xFactor296: Double = 4
-private let yFactor297: Double = 4
-private let refinePageInFlatValue298: Double = 0.05
-private let zFactor299: Double = 1000
-private let photoPerMMFactor300: Double = 4
-// side
-private let lenLimit301: Double = 0.02
-private let sideValue302: Double = 0.008
-private let lenFactor303: Double = 0.05
-private let nuLimit304: Int = 30
-private let ivLimit305: Int = 3
-private let sideValue306: Double = 18
-private let cutsSeenLimit307: Int = 30
-private let countLimit308: Int = 15
-private let piFactor309: Double = 180
-private let dvFactor310: Double = 1000
-private let sideValue311: Double = 0.004
-private let sideValue312: Double = 0.03
-private let bestCountLimit313: Double = 0.55
-private let predLimit314: Double = 2.5
-private let cntLimit315: Double = 10
-private let detLimit316: Double = 1e-9
-private let offFactor317: Double = 1000
-private let tiltFactor318: Double = 180
-// meet
-private let meetLimit319: Int = 4
-private let detLimit320: Double = 0.3
-// refinePageInFlat
-private let refinePageInFlatValue321: Double = 3.0
-private let foldingOffset322: Double = 0.07
-private let countValue323: Int = 4
-private let refinePageInFlatLimit324: Int = 4
-private let reachValue325: Double = 0.004
-// unsquare
-private let worstAngleDegOffset326: Double = 100
-// refinePageInFlat
-private let refinePageInFlatLimit327: Int = 4
-private let beforeLimit328: Double = 3.0
-private let reachValue329: Double = 0.016
-private let maxTurnDegValue330: Double = 6
-private let afterLimit331: Double = 0.6
-// flatPage
-private let flatPageLimit332: Int = 4
-private let xFactor333: Double = 4
-private let sxFactor334: Double = 4
-private let flatPageLimit335: Int = 4
-private let flatPageValue336: Double = 1e-12
-private let cosAFactor337: Double = 180
-private let piOffset338: Double = 90
-// mismatch
-private let mismatchValue339: Double = 1e-9
-// sideThePageRunsPast
-private let countLimit340: Int = 4
-private let xFactor341: Double = 4
-private let yFactor342: Double = 4
-private let sideThePageRunsPastLimit343: Int = 4
-private let sideThePageRunsPastValue344: Double = 1e-9
-private let minBandValue345: Int = 4
-private let heightLimit346: Double = 0.05
-private let alongLimit347: Double = 0.12
-private let alongLimit348: Double = 0.88
-private let countLimit349: Int = 30
-private let sideThePageRunsPastValue350: Double = 50
-private let paperFactor351: Double = 0.299
-private let paperOffset352: Double = 0.587
-private let paperOffset353: Double = 0.114
-private let sideThePageRunsPastLimit354: Int = 4
-private let outNLimit355: Int = 30
-private let inNLimit356: Int = 30
-private let offFactor357: Double = 1000
-private let poFactor358: Double = 100
-private let piFactor359: Double = 100
-private let offLimit360: Double = 0.002
-private let poLimit361: Double = 0.4
-private let piOffset362: Double = 0.25
-
 // Finding the page's edges from the photo and the depth together.
 //
 // Depth alone takes in everything near the page's depth: the desk a page lies on, the
@@ -574,7 +173,7 @@ struct RectifiedPhoto {
     func lift(px: Double, py: Double) -> Double {
         guard reliefNX > 1, reliefNY > 1 else { return 0 }
         let c = Double(reliefCell)
-        let gx = max(0, min(Double(reliefNX - 1) - liftOffset1, px / c - 0.5)), gy = max(0, min(Double(reliefNY - 1) - liftOffset2, py / c - 0.5))
+        let gx = max(0, min(Double(reliefNX - 1) - 1e-6, px / c - 0.5)), gy = max(0, min(Double(reliefNY - 1) - 1e-6, py / c - 0.5))
         let i = Int(gx), j = Int(gy)
         let fx = Float(gx - Double(i)), fy = Float(gy - Double(j))
         let a = relief[j * reliefNX + i], b = relief[j * reliefNX + i + 1]
@@ -604,7 +203,7 @@ func boxDownsample(_ image: RGB8Image, factor f: Int) -> RGB8Image {
     image.pixels.withUnsafeBufferPointer { src in
         out.pixels.withUnsafeMutableBufferPointer { dst in
             // Each output row is summed alone: the rows run in bands at once.
-            concurrentBands(h, minBand: minBandValue3) { rows in
+            concurrentBands(h, minBand: 4) { rows in
                 var acc = [UInt32](repeating: 0, count: w * 3)
                 acc.withUnsafeMutableBufferPointer { a in
                     for y in rows {
@@ -653,7 +252,7 @@ func rectifyPhoto(still: RGB8Image, intrinsics k: Intrinsics, worldToCamera w2c:
     var n = plane.normal
     if (eye - (eye - n * plane.signedDistance(eye))).dot(n) < 0 { n = -n }
     let height = abs(plane.signedDistance(eye))
-    guard height > heightLimit4 else { return nil }
+    guard height > 0.02 else { return nil }
     func hit(u: Double, v: Double) -> Vec3? {
         let dir = c2w.r * k.ray(u: u, v: v)
         let denom = dir.dot(n)
@@ -664,14 +263,14 @@ func rectifyPhoto(still: RGB8Image, intrinsics k: Intrinsics, worldToCamera w2c:
     guard let origin = hit(u: W / 2, v: H / 2) else { return nil }
     let camX = c2w.r * Vec3(1, 0, 0), camY = c2w.r * Vec3(0, 1, 0)
     let exRaw = camX - n * camX.dot(n)
-    guard exRaw.length > lengthLimit5 else { return nil }
+    guard exRaw.length > 1e-6 else { return nil }
     let ex = exRaw.normalized
     var ey = n.cross(ex).normalized
     if ey.dot(camY) < 0 { ey = -ey }
     let dist = (origin - eye).length
     // The photo must resolve the scale: no point looking for edges in a thumbnail.
-    let photoPerMM = k.fx / dist / distFactor6
-    guard photoPerMM >= photoPerMMLimit7 * pixelsPerMM else { return nil }
+    let photoPerMM = k.fx / dist / 1000
+    guard photoPerMM >= 0.8 * pixelsPerMM else { return nil }
 
     var xMin = Double.infinity, xMax = -Double.infinity, yMin = Double.infinity, yMax = -Double.infinity
     let limit = 0.6
@@ -686,12 +285,12 @@ func rectifyPhoto(still: RGB8Image, intrinsics k: Intrinsics, worldToCamera w2c:
             xMin = min(xMin, sx); xMax = max(xMax, sx); yMin = min(yMin, sy); yMax = max(yMax, sy)
         }
     }
-    let ppm = pixelsPerMM * pixelsPerMMFactor8
+    let ppm = pixelsPerMM * 1000
     let w = Int(((xMax - xMin) * ppm).rounded(.up)) + 1, h = Int(((yMax - yMin) * ppm).rounded(.up)) + 1
-    guard w >= wLimit9, h >= hLimit10, w * h <= hLimit11 else { return nil }
+    guard w >= 40, h >= 40, w * h <= 4_000_000 else { return nil }
 
     // Shrink the photo first so that each sample averages the pixels it stands for.
-    let f = max(1, Int(photoPerMM / (pixelsPerMM * pixelsPerMMFactor12)))
+    let f = max(1, Int(photoPerMM / (pixelsPerMM * 1.5)))
     if shrunk?.factor != f { shrunk = (f, boxDownsample(still, factor: f)) }
     let small = shrunk!.image
     let fo = Double(f - 1) / 2, fs = 1 / Double(f)
@@ -714,13 +313,13 @@ func rectifyPhoto(still: RGB8Image, intrinsics k: Intrinsics, worldToCamera w2c:
     out.rgb.withUnsafeMutableBufferPointer { rgb in
         out.valid.withUnsafeMutableBufferPointer { valid in
             // Each pixel is worked out alone: the rows run in bands at once.
-            concurrentBands(h, minBand: minBandValue13) { rows in
+            concurrentBands(h, minBand: 8) { rows in
                 for j in rows {
                     let row = o + dy * Double(j)
                     for i in 0..<w {
                         var cam = row + dx * Double(i)
                         if lifted { cam = cam + dn * frame.lift(px: Double(i), py: Double(j)) }
-                        guard cam.z > zLimit14 else { continue }
+                        guard cam.z > 1e-6 else { continue }
                         let u = (k.fx * cam.x / cam.z + k.cx - fo) * fs, v = (k.fy * cam.y / cam.z + k.cy - fo) * fs
                         guard let c = small.sample(x: u, y: v) else { continue }
                         let q = (j * w + i) * 3
@@ -764,7 +363,7 @@ func makeHeightMap(rect: RectifiedPhoto, reading: DepthReading) -> HeightMap {
     // One depth pixel covers about distance / fx meters; the grid is a little coarser.
     let dist = (rect.origin - rect.eye).length
     let footprint = dist / k.fx * rect.pixelsPerMeter
-    let cell = max(2, Int((footprint * footprintFactor15).rounded(.up)))
+    let cell = max(2, Int((footprint * 1.5).rounded(.up)))
     let nx = rect.width / cell + 1, ny = rect.height / cell + 1
     var sum = [Float](repeating: 0, count: nx * ny)
     var cnt = [Float](repeating: 0, count: nx * ny)
@@ -790,7 +389,7 @@ func makeHeightMap(rect: RectifiedPhoto, reading: DepthReading) -> HeightMap {
     // Fill holes outward from the readings, a cell at a time, so that the rim of a page
     // with nothing measured beyond it is still lifted with the page.
     var filled = mean
-    for _ in 0..<makeHeightMapLimit16 {
+    for _ in 0..<8 {
         var next = filled
         var changed = false
         for j in 0..<ny {
@@ -936,7 +535,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     /// A rule or score term is on unless `options.without` names it.
     func on(_ rule: String) -> Bool { without.isEmpty || !without.contains(rule) }
     let w = rect.width, h = rect.height, n = w * h
-    let scale = rect.pixelsPerMeter / pixelsPerMeterFactor17        // pixels per millimetre
+    let scale = rect.pixelsPerMeter / 1000        // pixels per millimetre
     let centre = rect.pixel(Vec2(0, 0))
     let cx = centre.x, cy = centre.y
 
@@ -962,15 +561,15 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     if h > 2 {
         rect.rgb.withUnsafeBufferPointer { src in
             blur.withUnsafeMutableBufferPointer { dst in
-                concurrentBands(h - 2, minBand: minBandValue18) { band in
+                concurrentBands(h - 2, minBand: 8) { band in
                     for y in (band.lowerBound + 1)..<(band.upperBound + 1) {
                         for x in 1..<(w - 1) {
                             let i = (y * w + x) * 3
-                            for c in 0..<findPageOutlineLimit19 {
+                            for c in 0..<3 {
                                 let up = i - w * 3 + c, here = i + c, down = i + w * 3 + c
                                 let a: Float = src[up - 3] + src[up + 3] + src[down - 3] + src[down + 3]
                                 let b: Float = src[up] + src[down] + src[here - 3] + src[here + 3]
-                                dst[here] = (a + 2 * b + bOffset20 * src[here]) / hereFactor21
+                                dst[here] = (a + 2 * b + 4 * src[here]) / 16
                             }
                         }
                     }
@@ -980,28 +579,28 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     }
     var mag = [Float](repeating: 0, count: n)
     var ang = [Float](repeating: 0, count: n)
-    if h > hLimit22 {
+    if h > 4 {
         blur.withUnsafeBufferPointer { b in
             ok.withUnsafeBufferPointer { ok in
                 mag.withUnsafeMutableBufferPointer { mag in
                     ang.withUnsafeMutableBufferPointer { ang in
-                        concurrentBands(h - 4, minBand: minBandValue23) { band in
+                        concurrentBands(h - 4, minBand: 8) { band in
                             for y in (band.lowerBound + 2)..<(band.upperBound + 2) {
                                 for x in 2..<(w - 2) where ok[y * w + x] {
                                     let i = (y * w + x) * 3
                                     var gxx: Float = 0, gyy: Float = 0, gxy: Float = 0
-                                    for c in 0..<findPageOutlineLimit24 {
+                                    for c in 0..<3 {
                                         let up = i - w * 3 + c, here = i + c, down = i + w * 3 + c
                                         let tl: Float = b[up - 3], tc: Float = b[up], tr: Float = b[up + 3]
                                         let ml: Float = b[here - 3], mr: Float = b[here + 3]
                                         let bl: Float = b[down - 3], bc: Float = b[down], br: Float = b[down + 3]
                                         let right: Float = tr + 2 * mr + br, left: Float = tl + 2 * ml + bl
                                         let lower: Float = bl + 2 * bc + br, upper: Float = tl + 2 * tc + tr
-                                        let gx: Float = (right - left) / leftFactor25
-                                        let gy: Float = (lower - upper) / upperFactor26
+                                        let gx: Float = (right - left) / 8
+                                        let gy: Float = (lower - upper) / 8
                                         gxx += gx * gx; gyy += gy * gy; gxy += gx * gy
                                     }
-                                    let d = ((gxx - gyy) * (gxx - gyy) + gyyOffset27 * gxy * gxy).squareRoot()
+                                    let d = ((gxx - gyy) * (gxx - gyy) + 4 * gxy * gxy).squareRoot()
                                     mag[y * w + x] = (0.5 * (gxx + gyy + d)).squareRoot()
                                     ang[y * w + x] = 0.5 * atan2(2 * gxy, gxx - gyy)
                                 }
@@ -1016,10 +615,10 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     var sampleMags: [Float] = []
     var i = 0
     while i < n { if ok[i] { sampleMags.append(mag[i]) }; i += 7 }
-    guard sampleMags.count > countLimit28 else { result.log.append("too little of the photo falls on the plane"); return result }
+    guard sampleMags.count > 200 else { result.log.append("too little of the photo falls on the plane"); return result }
     sampleMags.sort()
     let medianMag = sampleMags[sampleMags.count / 2]
-    let threshold = max(findPageOutlineValue29, 2.0 * medianMag)
+    let threshold = max(1.5, 2.0 * medianMag)
 
     // Edge pixels: gradient above the threshold and largest along its own direction.
     var edgeAngle = [Float](repeating: .nan, count: n)
@@ -1036,22 +635,22 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         }
     }
     result.log.append("rectified \(w)x\(h) at \(scale) px/mm; \(edges.count) edge pixels; gradient threshold \(threshold)")
-    guard edges.count >= countLimit30 else { result.log.append("hardly any edges in the photo"); return result }
+    guard edges.count >= 100 else { result.log.append("hardly any edges in the photo"); return result }
 
     // The page's direction: the commonest edge direction, taken modulo a quarter turn
     // and counted more near the centre.
-    let rad = Double.pi / piFactor31
-    var hist = [Double](repeating: 0, count: countValue32)
-    let sigma = scaleFactor33 * scale
+    let rad = Double.pi / 180
+    var hist = [Double](repeating: 0, count: 180)
+    let sigma = 100 * scale
     for e in edges {
         let d2 = (Double(e.x) - cx) * (Double(e.x) - cx) + (Double(e.y) - cy) * (Double(e.y) - cy)
         var a = e.a.truncatingRemainder(dividingBy: Double.pi / 2)
         if a < 0 { a += Double.pi / 2 }
-        hist[min(179, Int(a / rad * 2))] += exp(-d2 / (2 * sigma * sigma)) + sigmaOffset34
+        hist[min(179, Int(a / rad * 2))] += exp(-d2 / (2 * sigma * sigma)) + 0.15
     }
     var bestBin = 0
     var bestVal = -1.0
-    for b in 0..<findPageOutlineLimit35 {
+    for b in 0..<180 {
         var s = 0.0
         for d in -3...3 { s += hist[(b + d + 180) % 180] }
         if s > bestVal { bestVal = s; bestBin = b }
@@ -1059,26 +658,26 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     var num = 0.0, den = 0.0
     for d in -4...4 { let v = hist[(bestBin + d + 180) % 180]; num += v * Double(d); den += v }
     var theta0 = (Double(bestBin) + 0.5 + (den > 0 ? num / den : 0)) / 2 * rad
-    if theta0 > Double.pi / piFactor36 { theta0 -= Double.pi / 2 }
+    if theta0 > Double.pi / 4 { theta0 -= Double.pi / 2 }
     // Other directions the picture's edges run in, most edges first: tried when the
     // commonest gives no page. A small page on a table with a grain, or beside larger
     // things, is not what most of the edges belong to.
     var otherDirections: [Double] = []
     if direction == nil, options.triesOtherDirections, !options.without.contains("directions") {
-        var sums = [Double](repeating: 0, count: countValue37)
-        for b in 0..<findPageOutlineLimit38 { for d in -3...3 { sums[b] += hist[(b + d + 180) % 180] } }
+        var sums = [Double](repeating: 0, count: 180)
+        for b in 0..<180 { for d in -3...3 { sums[b] += hist[(b + d + 180) % 180] } }
         func apart(_ a: Int, _ b: Int) -> Int { let d = abs(a - b) % 180; return min(d, 180 - d) }
         var taken = [bestBin]
-        while otherDirections.count < countLimit39 {
+        while otherDirections.count < 3 {
             var top = -1.0, at = -1
-            for b in 0..<findPageOutlineLimit40 where sums[b] > top && taken.allSatisfy({ apart($0, b) >= bLimit41 })
+            for b in 0..<180 where sums[b] > top && taken.allSatisfy({ apart($0, b) >= 20 })
                 && sums[b] >= sums[(b + 179) % 180] && sums[b] >= sums[(b + 1) % 180] { top = sums[b]; at = b }
-            guard at >= 0, top >= topLimit42 * bestVal else { break }
+            guard at >= 0, top >= 0.15 * bestVal else { break }
             taken.append(at)
             var n2 = 0.0, d2 = 0.0
             for d in -4...4 { let v = hist[(at + d + 180) % 180]; n2 += v * Double(d); d2 += v }
             var t = (Double(at) + 0.5 + (d2 > 0 ? n2 / d2 : 0)) / 2 * rad
-            if t > Double.pi / piFactor43 { t -= Double.pi / 2 }
+            if t > Double.pi / 4 { t -= Double.pi / 2 }
             otherDirections.append(t)
         }
     }
@@ -1116,7 +715,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     // Peaks, strongest first; near-duplicates of a stronger line are dropped.
     struct Peak { var v: Float; var q: Int; var r: Int }
     var peaks: [Peak] = []
-    let minVotes = Float(max(findPageOutlineValue44, scaleFactor45 * scale))
+    let minVotes = Float(max(12, 20 * scale))
     for q in 0..<(2 * nAngles) {
         let base = q * nRho
         for r in 2..<(nRho - 2) {
@@ -1126,9 +725,9 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         }
     }
     peaks.sort { $0.v > $1.v }
-    let minHalf = scaleFactor46 * scale
-    var groups = [[LineCandidate]](repeating: [], count: countValue47)
-    let span = scaleFactor48 * scale
+    let minHalf = 12 * scale
+    var groups = [[LineCandidate]](repeating: [], count: 4)
+    let span = 60 * scale
     for p in peaks {
         let f = p.q / nAngles
         let rho = Double(p.r - diag)
@@ -1139,7 +738,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         let a = cand.point(t: -span), b = cand.point(t: span)
         var duplicate = false
         for o in groups[g] {
-            if abs(a.x * o.nx + a.y * o.ny - o.rho) < rhoLimit49 && abs(b.x * o.nx + b.y * o.ny - o.rho) < rhoLimit50 { duplicate = true; break }
+            if abs(a.x * o.nx + a.y * o.ny - o.rho) < 4.5 && abs(b.x * o.nx + b.y * o.ny - o.rho) < 4.5 { duplicate = true; break }
         }
         if !duplicate { groups[g].append(cand) }
     }
@@ -1175,7 +774,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     let x = Int((p.x + cx).rounded()), y = Int((p.y + cy).rounded())
                     guard x >= 0, y >= 0, x < w, y < h else { continue }
                     let a = edgeAngle[y * w + x]
-                    if !a.isNaN && abs(angleDiff180(Double(a), lineAngle)) < lineAngleLimit51 { hit[ti * (no + 2) + oi] = true }
+                    if !a.isNaN && abs(angleDiff180(Double(a), lineAngle)) < 0.35 { hit[ti * (no + 2) + oi] = true }
                 }
             }
             @inline(__always) func covered(_ ti: Int, _ oi: Int) -> Bool {
@@ -1193,7 +792,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 for oi in 0..<no {
                     var reward: Float = 0
                     for ti in (b * block)..<min(len, (b + 1) * block) where covered(ti, oi) { reward += 1 }
-                    reward -= floatFactor52 * Float(abs(oi - reach))
+                    reward -= 0.04 * Float(abs(oi - reach))
                     if b > 0 {
                         var top = best[(b - 1) * no + oi]
                         var arg: Int8 = 0
@@ -1221,7 +820,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             c.cumStraight = [Int32](repeating: 0, count: len + 1)
             c.plus = [Float](repeating: .nan, count: len * 3)
             c.minus = [Float](repeating: .nan, count: len * 3)
-            let inset = [max(tracePathValue53, scaleFactor54 * scale), max(tracePathValue55, scaleFactor56 * scale)]
+            let inset = [max(3.0, 4 * scale), max(4.0, 6.5 * scale)]
             for ti in 0..<len {
                 let o = blockOffset[ti / block]
                 c.offset[ti] = Int8(o - reach)
@@ -1247,14 +846,14 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             }
         }
         // Each candidate is traced alone: they run in bands at once.
-        for g in 0..<attemptLimit57 {
+        for g in 0..<4 {
             groups[g].withUnsafeMutableBufferPointer { cands in
                 concurrentBands(cands.count, minBand: 2) { range in
                     for q in range { tracePath(&cands[q]) }
                 }
             }
         }
-        for g in 0..<attemptLimit58 { groups[g].removeAll { $0.offset.isEmpty } }
+        for g in 0..<4 { groups[g].removeAll { $0.offset.isEmpty } }
         // Two candidates that ended up following the same edge pixels are one edge: keep the
         // one that covers more.
         func samePath(_ a: LineCandidate, as b: LineCandidate) -> Bool {
@@ -1267,11 +866,11 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 let p = a.point(t: Double(a.tMin + ti), offset: Double(a.offset[ti]))
                 let tb = Int((-p.x * b.ny + p.y * b.nx).rounded()) - b.tMin
                 guard tb >= 0, tb < b.offset.count else { continue }
-                if abs(p.x * b.nx + p.y * b.ny - b.rho - Double(b.offset[tb])) <= tbLimit59 { on += 1 }
+                if abs(p.x * b.nx + p.y * b.ny - b.rho - Double(b.offset[tb])) <= 1.6 { on += 1 }
             }
-            return total > 0 && Double(on) >= onLimit60 * Double(total)
+            return total > 0 && Double(on) >= 0.7 * Double(total)
         }
-        for g in 0..<attemptLimit61 {
+        for g in 0..<4 {
             let byCover = groups[g].sorted { ($0.cumStraight.last ?? 0) > ($1.cumStraight.last ?? 0) }
             var keep: [LineCandidate] = []
             for c in byCover where !keep.contains(where: { samePath(c, as: $0) }) { keep.append(c) }
@@ -1279,7 +878,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         }
         if wantDebug { debugLines = groups.map { $0.map { ($0.nx, $0.ny, $0.rho, $0.tMin, $0.offset) } } }
         if verbose {
-            for g in 0..<attemptLimit62 {
+            for g in 0..<4 {
                 result.log.append("  DBG group \(g): " + groups[g].map { String(format: "%.0f(%d/%d)", $0.rho, $0.cumStraight.last ?? 0, $0.offset.count) }.joined(separator: " "))
             }
         }
@@ -1291,11 +890,11 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // Every choice of one line per side.
         func intersect(_ a: LineCandidate, _ b: LineCandidate) -> Vec2? {
             let det = a.nx * b.ny - a.ny * b.nx
-            guard abs(det) > detLimit63 else { return nil }
+            guard abs(det) > 0.2 else { return nil }
             return Vec2((a.rho * b.ny - b.rho * a.ny) / det, (b.rho * a.nx - a.rho * b.nx) / det)
         }
         @inline(__always) func along(_ l: LineCandidate, _ p: Vec2) -> Double { -p.x * l.ny + p.y * l.nx }
-        let cornerSkip = Int((scaleFactor64 * scale).rounded())
+        let cornerSkip = Int((4 * scale).rounded())
         let kinkWeight = 0.85
         /// Share of the side between t0 and t1 on line `l` that has edge pixels.
         func coverage(_ l: LineCandidate, _ ta: Double, _ tb: Double) -> Double {
@@ -1333,7 +932,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         let pairs = A0.count * A1.count
         var quadsOfPair = [[Quad]](repeating: [], count: pairs)
         quadsOfPair.withUnsafeMutableBufferPointer { out in
-            concurrentBands(pairs, minBand: minBandValue65) { range in
+            concurrentBands(pairs, minBand: 4) { range in
                 for pair in range {
                     let ia0 = pair / A1.count, ia1 = pair % A1.count
                     let la0 = A0[ia0], la1 = A1[ia1]
@@ -1360,8 +959,8 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                             if cov1 < least { least = cov1 }
                             if covB0 < least { least = covB0 }
                             if cov3 < least { least = cov3 }
-                            let quick = 0.5 * (cov0 + cov1 + covB0 + cov3) / cov3Factor66 + 0.5 * least
-                            guard quick > quickLimit67 else { continue }
+                            let quick = 0.5 * (cov0 + cov1 + covB0 + cov3) / 4 + 0.5 * least
+                            guard quick > 0.25 else { continue }
                             let small = lenB0 < fullPx || lenA0 < fullPx || lenA1 < fullPx || lenB1 < fullPx
                             found.append(Quad(a0: ia0, a1: ia1, b0: ib0, b1: ib1, quick: quick,
                                               c0: cov0, c1: cov1, c2: covB0, c3: cov3, small: small))
@@ -1400,7 +999,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         }
         // Small sheets' outlines are many (every box of print is one): the best of them
         // are kept beside the others, not in place of any.
-        quads = best(quads.filter { !$0.small }, keep: keepValue68) + best(quads.filter { $0.small }, keep: keepValue69)
+        quads = best(quads.filter { !$0.small }, keep: 3000) + best(quads.filter { $0.small }, keep: 1500)
         guard !quads.isEmpty else { result.log.append("no four lines make a page-sized outline"); return nil }
 
         // Full score of the most promising.
@@ -1426,12 +1025,12 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // Outlines a little further from square are scored too, but only ever taken as a
         // larger page around the one chosen (see "a crumpled sheet" below): a crumpled or
         // curled sheet seen from above leans at its corners.
-        let angleLimit = maxAngle < maxAngleLimit70 ? attemptValue71 : maxAngle
+        let angleLimit = maxAngle < 6 ? 6.0 : maxAngle
         // Scratch for one scorer: each band of quads below has its own.
         struct ScoreScratch {
             var inner: [(Float, Float, Float)] = [], outer: [(Float, Float, Float)?] = []
             var sideOf: [Int] = []
-            var channel = [[Float]](repeating: [], count: countValue72)
+            var channel = [[Float]](repeating: [], count: 3)
         }
         func score(_ q: Quad, _ inner: inout [(Float, Float, Float)], _ outer: inout [(Float, Float, Float)?],
                    _ sideOf: inout [Int], _ channel: inout [[Float]]) -> Scored? {
@@ -1442,7 +1041,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             // Colours just inside and just outside, every few pixels along each side.
             inner.removeAll(keepingCapacity: true); outer.removeAll(keepingCapacity: true)
             sideOf.removeAll(keepingCapacity: true)
-            for s in 0..<scoreLimit73 {
+            for s in 0..<4 {
                 let l = lines[s]
                 let ta = along(l, ends[s].0), tb = along(l, ends[s].1)
                 var t = Int(min(ta, tb).rounded()) + cornerSkip + 2
@@ -1455,33 +1054,33 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     t += 5
                 }
             }
-            guard inner.count >= countLimit75 else { return nil }
+            guard inner.count >= 12 else { return nil }
             // The paper's colour: the median of the inside colours (of a sample of them).
             let stride = max(1, inner.count / 64)
-            for c in 0..<scoreLimit75 { channel[c].removeAll(keepingCapacity: true) }
+            for c in 0..<3 { channel[c].removeAll(keepingCapacity: true) }
             var qi = 0
             while qi < inner.count {
                 channel[0].append(inner[qi].0); channel[1].append(inner[qi].1); channel[2].append(inner[qi].2)
                 qi += stride
             }
-            for c in 0..<scoreLimit76 { channel[c].sort() }
+            for c in 0..<3 { channel[c].sort() }
             let half = channel[0].count / 2
             let m = (channel[0][half], channel[1][half], channel[2][half])
-            let lum = mFactor77 * m.0 + mOffset78 * m.1 + mOffset79 * m.2
-            let unit = max(scoreValue80, lum)
+            let lum = 0.299 * m.0 + 0.587 * m.1 + 0.114 * m.2
+            let unit = max(50, lum)
             func dist(_ a: (Float, Float, Float), _ b: (Float, Float, Float)) -> Float {
                 max(abs(a.0 - b.0), abs(a.1 - b.1), abs(a.2 - b.2))
             }
             var same = 0, differs = 0, outerSeen = 0
-            var paperBySide = [Int](repeating: 0, count: countValue81), seenBySide = [Int](repeating: 0, count: countValue82)
-            var samplesBySide = [Int](repeating: 0, count: countValue83)
+            var paperBySide = [Int](repeating: 0, count: 4), seenBySide = [Int](repeating: 0, count: 4)
+            var samplesBySide = [Int](repeating: 0, count: 4)
             for i in inner.indices {
                 samplesBySide[sideOf[i]] += 1
-                if dist(inner[i], m) < mLimit84 * unit { same += 1 }
+                if dist(inner[i], m) < 0.22 * unit { same += 1 }
                 if let o = outer[i] {
                     outerSeen += 1
                     seenBySide[sideOf[i]] += 1
-                    if dist(o, m) > mLimit85 * unit { differs += 1 } else { paperBySide[sideOf[i]] += 1 }
+                    if dist(o, m) > 0.16 * unit { differs += 1 } else { paperBySide[sideOf[i]] += 1 }
                 }
             }
             let cIn = Double(same) / Double(inner.count)
@@ -1490,18 +1089,18 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             var table: (Float, Float, Float)?
             do {
                 var t0: [Float] = [], t1: [Float] = [], t2: [Float] = []
-                for o in outer { if let o = o, dist(o, m) > mLimit86 * unit { t0.append(o.0); t1.append(o.1); t2.append(o.2) } }
-                if t0.count >= countLimit88 {
+                for o in outer { if let o = o, dist(o, m) > 0.16 * unit { t0.append(o.0); t1.append(o.1); t2.append(o.2) } }
+                if t0.count >= 8 {
                     t0.sort(); t1.sort(); t2.sort()
                     table = (t0[t0.count / 2], t1[t1.count / 2], t2[t2.count / 2])
                 }
             }
             // Depth: a page stands at or above what is around it.
             var confirmed = 0, against = 0
-            var stepDown = [Bool](repeating: false, count: countValue88)
+            var stepDown = [Bool](repeating: false, count: 4)
             if let hm = heights {
-                let d = max(scoreValue89, scaleFactor90 * scale)
-                for s in 0..<scoreLimit91 {
+                let d = max(6.0, 9 * scale)
+                for s in 0..<4 {
                     let l = lines[s]
                     let sign = l.rho < 0 ? 1.0 : -1.0     // toward the inside
                     let ta = along(l, ends[s].0), tb = along(l, ends[s].1)
@@ -1522,20 +1121,20 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     }
                     guard total > 0, steps.count * 2 >= total else { continue }
                     let step = median(steps)
-                    if step > stepLimit92 { confirmed += 1; stepDown[s] = true } else if step < -0.005 { against += 1 }
+                    if step > 0.003 { confirmed += 1; stepDown[s] = true } else if step < -0.005 { against += 1 }
                 }
             }
             // A side with the page's own paper colour beyond it is poor evidence of an edge,
             // even with edge pixels all along it: it may be a crease, a printed rule, or a
             // box on the page. Discount each side by how much of its outside looks like paper.
             var cov = q.cov
-            var paperBeyond = [Bool](repeating: false, count: countValue93)
-            var paperOut = [Double](repeating: 0, count: countValue94)
-            for s in 0..<scoreLimit95 {
+            var paperBeyond = [Bool](repeating: false, count: 4)
+            var paperOut = [Double](repeating: 0, count: 4)
+            for s in 0..<4 {
                 if stepDown[s], on("t-step-down") {
                     // Depth steps down across this side: an edge, even where the photo
                     // cannot show it (white paper over white paper).
-                    cov[s] = max(cov[s], scoreValue96)
+                    cov[s] = max(cov[s], 0.75)
                     continue
                 }
                 // Where the outside is off the photo (a page that reaches the rim of the
@@ -1543,25 +1142,25 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 let paper = samplesBySide[s] > 0 ? Double(paperBySide[s]) / Double(samplesBySide[s]) : 1
                 paperOut[s] = paper
                 if on("t-paper-outside") { cov[s] *= 1 - 0.6 * paper }
-                paperBeyond[s] = paper >= paperLimit97
+                paperBeyond[s] = paper >= 0.7
             }
-            let edge = 0.5 * (cov[0] + cov[1] + cov[2] + cov[3]) / scoreFactor98 + 0.5 * cov.min()!
+            let edge = 0.5 * (cov[0] + cov[1] + cov[2] + cov[3]) / 4 + 0.5 * cov.min()!
 
             // Shape: corners near right angles, opposite sides near equal.
             func sub(_ a: Vec2, _ b: Vec2) -> Vec2 { Vec2(a.x - b.x, a.y - b.y) }
             func len(_ a: Vec2) -> Double { (a.x * a.x + a.y * a.y).squareRoot() }
             let ring = [p00, p10, p11, p01]
             var worstAngle = 0.0
-            for i in 0..<scoreLimit99 {
+            for i in 0..<4 {
                 let u = sub(ring[(i + 1) % 4], ring[i]), v = sub(ring[(i + 3) % 4], ring[i])
-                let c = (u.x * v.x + u.y * v.y) / max(scoreValue100, len(u) * len(v))
-                worstAngle = max(worstAngle, abs(acos(max(-1, min(1, c))) / rad - radOffset101))
+                let c = (u.x * v.x + u.y * v.y) / max(1e-9, len(u) * len(v))
+                worstAngle = max(worstAngle, abs(acos(max(-1, min(1, c))) / rad - 90))
             }
             guard worstAngle <= angleLimit else { return nil }
             let sideA = 0.5 * (len(sub(p01, p00)) + len(sub(p11, p10))) / rect.pixelsPerMeter
             let sideB = 0.5 * (len(sub(p10, p00)) + len(sub(p11, p01))) / rect.pixelsPerMeter
             let area = sideA * sideB
-            let paper = nearestPaperSize(sideA, sideB, tolerance: toleranceValue102) != nil
+            let paper = nearestPaperSize(sideA, sideB, tolerance: 0.007) != nil
 
             // Paper of the page's own colour all along the outside of a side, and no step
             // down in depth there: most likely a line on the page, not its edge.
@@ -1569,22 +1168,22 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             // A side whose edge runs on well past the corner belongs to something longer
             // than this outline: a larger page, a frame, a column of print.
             var runsOn = 0
-            var runsOnAt = [Bool](repeating: false, count: countValue103)
-            let beyond = Int((scaleFactor104 * scale).rounded())
-            for s in 0..<scoreLimit105 {
+            var runsOnAt = [Bool](repeating: false, count: 8)
+            let beyond = Int((15 * scale).rounded())
+            for s in 0..<4 {
                 let l = lines[s]
                 let ta = along(l, ends[s].0), tb = along(l, ends[s].1)
                 let lo = Int(min(ta, tb).rounded()), hi = Int(max(ta, tb).rounded())
                 for (k, (a, b)) in [(lo - cornerSkip - beyond, lo - cornerSkip), (hi + cornerSkip, hi + cornerSkip + beyond)].enumerated() {
                     let ia = a - l.tMin, ib = b - l.tMin
                     guard ia >= 0, ib < l.offset.count else { continue }
-                    if Double(l.cum[ib + 1] - l.cum[ia]) >= iaLimit106 * Double(ib - ia + 1) {
+                    if Double(l.cum[ib + 1] - l.cum[ia]) >= 0.75 * Double(ib - ia + 1) {
                         runsOn += 1
                         runsOnAt[s * 2 + ((k == 0) == (ta <= tb) ? 0 : 1)] = true
                     }
                 }
             }
-            var total = edgeFactor107 * edge + edgeOffset108 * cIn + cInOffset109 * cOut
+            var total = 0.55 * edge + 0.15 * cIn + 0.20 * cOut
             if on("t-runs-on") { total -= 0.01 * Double(runsOn) }
             if on("t-unproven") { total -= 0.12 * Double(unproven) }
             // The rim of a page is mostly one colour, its paper's. An outline whose rim is
@@ -1595,7 +1194,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             if on("t-area") { total += 0.06 * min(1, area.squareRoot() / 0.25) }
             if on("t-angle") { total -= 0.025 * max(0, worstAngle - 1.5) }
             return Scored(quad: q, score: total, corners: ring, area: area, depthOK: confirmed,
-                          numbers: [edge, cIn, cOut, Double(confirmed), Double(against), worstAngle, sideA * sideAFactor110, sideB * sideBFactor111,
+                          numbers: [edge, cIn, cOut, Double(confirmed), Double(against), worstAngle, sideA * 1000, sideB * 1000,
                                     paper ? 1 : 0] + cov + [Double(runsOn)], runsOn: runsOnAt,
                           paperColour: m, tableColour: table, paperOutside: paperOut, stepDown: stepDown)
         }
@@ -1610,7 +1209,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         var scoredAt = [Scored?](repeating: nil, count: quads.count)
         quads.withUnsafeBufferPointer { qs in
             scoredAt.withUnsafeMutableBufferPointer { out in
-                concurrentBands(qs.count, minBand: minBandValue112) { range in
+                concurrentBands(qs.count, minBand: 16) { range in
                     var k = ScoreScratch()
                     for i in range { out[i] = score(qs[i], &k.inner, &k.outer, &k.sideOf, &k.channel) }
                 }
@@ -1636,15 +1235,15 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         func cliffCells(_ q: Scored) -> Int { cliffCells(corners: q.corners, paper: q.paperColour) }
         func cliffCells(corners: [Vec2], paper: (Float, Float, Float)? = nil, tell: Bool = false) -> Int {
             guard on("cliff"), let hm = heights else { return 0 }
-            let inset = scaleFactor113 * scale
+            let inset = 6 * scale
             var sides: [(Double, Double, Double)] = []
             var mx = 0.0, my = 0.0
-            for p in corners { mx += p.x / xFactor114; my += p.y / yFactor115 }
+            for p in corners { mx += p.x / 4; my += p.y / 4 }
             var x0 = Double.infinity, x1 = -Double.infinity, y0 = Double.infinity, y1 = -Double.infinity
-            for i in 0..<cliffCellsLimit116 {
+            for i in 0..<4 {
                 let a = corners[i], b = corners[(i + 1) % 4]
                 var nx = -(b.y - a.y), ny = b.x - a.x
-                let len = max(cliffCellsValue117, (nx * nx + ny * ny).squareRoot())
+                let len = max(1e-9, (nx * nx + ny * ny).squareRoot())
                 nx /= len; ny /= len
                 if nx * (mx - a.x) + ny * (my - a.y) < 0 { nx = -nx; ny = -ny }
                 sides.append((nx, ny, nx * a.x + ny * a.y + inset))
@@ -1664,7 +1263,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     guard inside else { continue }
                     let h = hm.smooth[j * hm.nx + i]
                     cells.append((x, y, h))
-                    if abs(hm.smooth[j * hm.nx + i + 1] - h) > hLimit118 || abs(hm.smooth[(j + 1) * hm.nx + i] - h) > hLimit119 {
+                    if abs(hm.smooth[j * hm.nx + i + 1] - h) > 0.006 || abs(hm.smooth[(j + 1) * hm.nx + i] - h) > 0.006 {
                         count += 1
                         steps.append((x, y))
                     }
@@ -1684,7 +1283,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     let a = sides[k], b = sides[k + 2]
                     let width = -(a.2 - inset) - (b.2 - inset)
                     let across = steps.map { $0.x * a.0 + $0.y * a.1 }
-                    if width <= 0 || across.max()! - across.min()! > widthLimit120 * width { small = false }
+                    if width <= 0 || across.max()! - across.min()! > 0.15 * width { small = false }
                 }
                 if verbose, tell { result.log.append("     DBG steps \(count) in one patch: \(small)") }
                 if small { return 0 }
@@ -1693,45 +1292,45 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 for k in 0..<2 {
                     let a = sides[k], b = sides[k + 2]
                     // How far across, from side k (0) to the side facing it (1).
-                    let width = -(a.0 * b.0 + a.1 * b.1) > cliffCellsLimit121 ? -(a.2 - inset) - (b.2 - inset) : 0
-                    guard width > widthLimit122 * scale else { continue }
+                    let width = -(a.0 * b.0 + a.1 * b.1) > 0.9 ? -(a.2 - inset) - (b.2 - inset) : 0
+                    guard width > 60 * scale else { continue }
                     let across = steps.map { ($0.x * a.0 + $0.y * a.1 - (a.2 - inset)) }
                     let mid = across.sorted()[across.count / 2]
                     if verbose, tell { result.log.append(String(format: "     DBG steps %d, across side %d: middle at %.2f of %.0f", count, k, mid / width, width)) }
-                    guard mid > midLimit123 * width, mid < midLimit124 * width else { continue }
-                    let band = scaleFactor125 * scale
+                    guard mid > 0.35 * width, mid < 0.65 * width else { continue }
+                    let band = 15 * scale
                     var along: [Double] = []
                     var outside = 0
                     for (i, p) in steps.enumerated() {
                         if abs(across[i] - mid) <= band { along.append(-a.1 * p.x + a.0 * p.y) } else { outside += 1 }
                     }
                     if verbose, tell { result.log.append(String(format: "     DBG   %d off the line; along it %.2f of the side", outside, ((along.max() ?? 0) - (along.min() ?? 0)) / max(1, width))) }
-                    guard outside < outsideLimit126, let lo = along.min(), let hi = along.max() else { continue }
+                    guard outside < 10, let lo = along.min(), let hi = along.max() else { continue }
                     let c0 = corners[k], c1 = corners[(k + 1) % 4]
                     let length = ((c1.x - c0.x) * (c1.x - c0.x) + (c1.y - c0.y) * (c1.y - c0.y)).squareRoot()
-                    if hi - lo >= loLimit127 * length { return outside }
+                    if hi - lo >= 0.6 * length { return outside }
                 }
             }
-            guard count >= countLimit128, cells.count >= countLimit129, on("cliff-patch") else { return count }
+            guard count >= 10, cells.count >= 40, on("cliff-patch") else { return count }
             let middle = cells.map { $0.h }.sorted()[cells.count / 2]
-            let off = cells.filter { abs($0.h - middle) > middleLimit130 }
-            guard Double(off.count) < countLimit131 * Double(cells.count) else { return count }
+            let off = cells.filter { abs($0.h - middle) > 0.006 }
+            guard Double(off.count) < 0.2 * Double(cells.count) else { return count }
             // A patch of the page's own paper (a lifted corner) may run further along a side
             // than something else would be let.
             var reach = 0.4
-            if let m = paper, Double(off.count) < countLimit132 * Double(cells.count) {
-                let lm = mFactor133 * m.0 + mOffset134 * m.1 + mOffset135 * m.2
+            if let m = paper, Double(off.count) < 0.15 * Double(cells.count) {
+                let lm = 0.299 * m.0 + 0.587 * m.1 + 0.114 * m.2
                 var same = 0
                 for p in off {
                     let x = Int(p.x + cx), y = Int(p.y + cy)
                     guard x >= 0, y >= 0, x < w, y < h else { continue }
                     let q = (y * w + x) * 3
-                    let lc = blurFactor136 * blur[q] + qOffset137 * blur[q + 1] + blurOffset138 * blur[q + 2]
-                    if lc >= lcLimit139 * lm, lc <= lcLimit140 * lm { same += 1 }
+                    let lc = 0.299 * blur[q] + 0.587 * blur[q + 1] + 0.114 * blur[q + 2]
+                    if lc >= 0.6 * lm, lc <= 1.3 * lm { same += 1 }
                 }
-                if Double(same) >= sameLimit141 * Double(off.count) { reach = cliffCellsValue142 }
+                if Double(same) >= 0.7 * Double(off.count) { reach = 0.7 }
             }
-            let near = scaleFactor143 * scale + inset
+            let near = 15 * scale + inset
             for (k, sd) in sides.enumerated() {
                 let a = corners[k], b = corners[(k + 1) % 4]
                 let len = max(1, ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot())
@@ -1750,14 +1349,14 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // in the list: the rules below may take a larger outline around the choice.
         var skipped = 0, at: Int?
         for (i, s) in scored.enumerated() where upright(s) {
-            if cliffCells(s) < sLimit144 { at = i; break }
+            if cliffCells(s) < 10 { at = i; break }
             if skipped == 0 { result.log.append("  the best outline has a step in height inside it: more than one thing. Trying the next.") }
             skipped += 1
             if verbose {
                 result.log.append("     DBG skipped: " + describe(s))
                 _ = cliffCells(corners: s.corners, paper: s.paperColour, tell: true)
             }
-            if skipped > skippedLimit145 { break }
+            if skipped > 12 { break }
         }
         guard let first = at else {
             result.log.append(skipped > 0 ? "  every likely outline has a step in height inside it" : "no outline has four right angles")
@@ -1770,27 +1369,27 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // larger one shares the other three sides, is nearly as good overall, and its own
         // fourth side is the better edge, the larger one is the page.
         let oneRule = options.oneGrowRule
-        for _ in 0..<(oneRule ? 0 : attemptValue146) {
+        for _ in 0..<(oneRule ? 0 : 3) {
             var better: Scored?
             var carriedOn: Scored?
             for s in scored {
-                guard s.score >= pick.score - scoreOffset147 else { break }
+                guard s.score >= pick.score - 0.08 else { break }
                 let a = [pick.quad.a0, pick.quad.a1, pick.quad.b0, pick.quad.b1]
                 let b = [s.quad.a0, s.quad.a1, s.quad.b0, s.quad.b1]
-                let differing = (0..<attemptLimit148).filter { a[$0] != b[$0] }
-                guard differing.count == 1, s.area > pick.area * areaFactor149 else { continue }
+                let differing = (0..<4).filter { a[$0] != b[$0] }
+                guard differing.count == 1, s.area > pick.area * 1.08 else { continue }
                 let side = differing[0]
                 // The two sides that meet the one in question, and their ends there.
                 let n0 = (side < 2 ? 2 : 0) * 2 + side % 2, n1 = n0 + 2
-                if s.score >= pick.score - scoreOffset150 {
+                if s.score >= pick.score - 0.03 {
                     guard on("cut-short"), cliffCells(s) < 10 else { continue }
                     // …and its rim is as much one colour as the shorter one's (two sheets side
                     // by side are not).
-                    guard s.numbers[9 + side] >= pick.numbers[9 + side], s.numbers[1] >= pick.numbers[1] - attemptOffset151 else { continue }
+                    guard s.numbers[9 + side] >= pick.numbers[9 + side], s.numbers[1] >= pick.numbers[1] - 0.05 else { continue }
                     if s.area > (better?.area ?? 0) { better = s }
                 } else if on("band"), carriedOn == nil, pick.runsOn[n0], pick.runsOn[n1], !s.runsOn[n0], !s.runsOn[n1],
-                          s.numbers[9 + side] >= sideLimit152, s.numbers[1] >= pick.numbers[1] - attemptOffset153,
-                          cliffCells(s) < sLimit154 {
+                          s.numbers[9 + side] >= 0.6, s.numbers[1] >= pick.numbers[1] - 0.25,
+                          cliffCells(s) < 10 {
                     // A band of print along one side of a page (a coloured margin, a header)
                     // ends in a line as straight and long as the page's edge, and the band
                     // makes the true rim two colours, so the whole page scores well below
@@ -1815,12 +1414,12 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         /// negative outside). Ring in centred pixel coordinates, either winding.
         func depthInside(_ p: Vec2, _ ring: [Vec2]) -> Double {
             var mx = 0.0, my = 0.0
-            for c in ring { mx += c.x / xFactor155; my += c.y / yFactor156 }
+            for c in ring { mx += c.x / 4; my += c.y / 4 }
             var least = Double.infinity
-            for i in 0..<depthInsideLimit157 {
+            for i in 0..<4 {
                 let a = ring[i], b = ring[(i + 1) % 4]
                 var nx = -(b.y - a.y), ny = b.x - a.x
-                let len = max(depthInsideValue158, (nx * nx + ny * ny).squareRoot())
+                let len = max(1e-9, (nx * nx + ny * ny).squareRoot())
                 nx /= len; ny /= len
                 if nx * (mx - a.x) + ny * (my - a.y) < 0 { nx = -nx; ny = -ny }
                 least = min(least, nx * (p.x - a.x) + ny * (p.y - a.y))
@@ -1837,14 +1436,14 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         func between(_ small: [Vec2], _ large: [Vec2], paper m: (Float, Float, Float),
                      table: (Float, Float, Float)?, sameLight: Bool = false,
                      anyTable: Bool = false) -> (paper: Double, table: Double, count: Int)? {
-            let lm = max(betweenValue159, mFactor160 * m.0 + mOffset161 * m.1 + mOffset162 * m.2)
+            let lm = max(50, 0.299 * m.0 + 0.587 * m.1 + 0.114 * m.2)
             guard let tb = table, anyTable || !paperInAnyLight(tb, paper: m) else { return nil }
-            let lt = max(betweenValue163, tbFactor164 * tb.0 + tbOffset165 * tb.1 + tbOffset166 * tb.2)
+            let lt = max(50, 0.299 * tb.0 + 0.587 * tb.1 + 0.114 * tb.2)
             var x0 = Double.infinity, x1 = -Double.infinity, y0 = Double.infinity, y1 = -Double.infinity
             for c in large { x0 = min(x0, c.x + cx); x1 = max(x1, c.x + cx); y0 = min(y0, c.y + cy); y1 = max(y1, c.y + cy) }
             let ix0 = max(0, Int(x0)), ix1 = min(w - 1, Int(x1)), iy0 = max(0, Int(y0)), iy1 = min(h - 1, Int(y1))
             guard ix0 < ix1, iy0 < iy1 else { return nil }
-            let margin = scaleFactor167 * scale
+            let margin = 3 * scale
             var count = 0, paperLike = 0, tableLike = 0
             var y = iy0
             while y <= iy1 {
@@ -1863,7 +1462,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 }
                 y += 2
             }
-            guard count >= countLimit168 else { return nil }
+            guard count >= 40 else { return nil }
             return (Double(paperLike) / Double(count), Double(tableLike) / Double(count), count)
         }
         /// How sharply the surface bends across a side of an outline (the change in slope
@@ -1877,9 +1476,9 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             dx /= len; dy /= len
             var nx = -dy, ny = dx      // toward the inside
             var mx = 0.0, my = 0.0
-            for c in ring { mx += c.x / xFactor169; my += c.y / yFactor170 }
+            for c in ring { mx += c.x / 4; my += c.y / 4 }
             if nx * (mx - a.x) + ny * (my - a.y) < 0 { nx = -nx; ny = -ny }
-            let d = max(bendValue171, scaleFactor172 * scale)
+            let d = max(6.0, 9 * scale)
             var bends: [Double] = [], steps: [Double] = []
             var t = 2 * d, total = 0
             while t <= len - 2 * d {
@@ -1894,7 +1493,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 }
                 t += Double(hm.cell)
             }
-            guard total > 0, bends.count * 2 >= total, bends.count >= countLimit173 else { return nil }
+            guard total > 0, bends.count * 2 >= total, bends.count >= 4 else { return nil }
             return (median(bends), median(steps))
         }
         // One panel of a folded sheet: a larger outline holds this one, the picture between
@@ -1914,13 +1513,13 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         if on("print-block"), !oneRule {
             var page: Scored?
             for s in scored {
-                guard s.score >= pick.score - scoreOffset174 else { break }
-                guard s.area > pick.area * areaFactor175, s.score > (page?.score ?? -1) else { continue }
+                guard s.score >= pick.score - 0.12 else { break }
+                guard s.area > pick.area * 1.15, s.score > (page?.score ?? -1) else { continue }
                 guard pick.corners.allSatisfy({ depthInside($0, s.corners) >= 2 * scale }) else { continue }
-                guard s.numbers[1] >= attemptLimit176, s.numbers[2] >= attemptLimit177, cliffCells(s) < sLimit178 else { continue }
+                guard s.numbers[1] >= 0.6, s.numbers[2] >= 0.7, cliffCells(s) < 10 else { continue }
                 guard let strip = between(pick.corners, s.corners, paper: s.paperColour,
                                           table: s.tableColour ?? pick.tableColour, sameLight: true),
-                      strip.paper >= paperLimit179, strip.table <= tableLimit180 else { continue }
+                      strip.paper >= 0.6, strip.table <= 0.10 else { continue }
                 page = s
             }
             if let s = page {
@@ -1932,14 +1531,14 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         if verbose {
             // What the rule below makes of the larger outlines round the choice.
             var told = 0
-            for s in scored where told < toldLimit181 {
-                guard s.score >= pick.score - scoreOffset182 else { break }
-                guard s.area > pick.area * areaFactor183, pick.corners.allSatisfy({ depthInside($0, s.corners) >= -8 * scale }) else { continue }
+            for s in scored where told < 6 {
+                guard s.score >= pick.score - 0.25 else { break }
+                guard s.area > pick.area * 1.08, pick.corners.allSatisfy({ depthInside($0, s.corners) >= -8 * scale }) else { continue }
                 told += 1
                 var text = String(format: "     DBG whole-sheet %.0f×%.0f mm (score %.3f, least side %.2f, inside-same %.2f against %.2f):", s.numbers[6], s.numbers[7], s.score, s.numbers[9...12].min()!, s.numbers[1], pick.numbers[1])
-                for i in 0..<attemptLimit184 {
+                for i in 0..<4 {
                     let a = pick.corners[i], b = pick.corners[(i + 1) % 4]
-                    guard depthInside(Vec2((a.x + b.x) / 2, (a.y + b.y) / 2), s.corners) > cornersLimit185 * scale else { continue }
+                    guard depthInside(Vec2((a.x + b.x) / 2, (a.y + b.y) / 2), s.corners) > 8 * scale else { continue }
                     if let k = bend(across: a, b, ring: pick.corners) { text += String(format: " side left behind bends %.2f, steps %.1f mm;", k.bend, k.step * 1000) }
                     else { text += " side left behind: no depth;" }
                 }
@@ -1953,23 +1552,23 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         for _ in 0..<(on("whole-sheet") && !oneRule ? 3 : 0) {
             var whole: Scored?
             for s in scored {
-                guard s.score >= pick.score - scoreOffset186 else { break }
-                guard s.area > pick.area * areaFactor187, s.area > (whole?.area ?? 0) else { continue }
+                guard s.score >= pick.score - 0.14 else { break }
+                guard s.area > pick.area * 1.08, s.area > (whole?.area ?? 0) else { continue }
                 guard pick.corners.allSatisfy({ depthInside($0, s.corners) >= -8 * scale }) else { continue }
-                guard s.numbers[9...12].min()! >= attemptLimit188, s.numbers[1] >= pick.numbers[1] - attemptOffset189 else { continue }
+                guard s.numbers[9...12].min()! >= 0.4, s.numbers[1] >= pick.numbers[1] - 0.25 else { continue }
                 // The sides of the smaller one that the larger leaves behind.
                 var creased = 0, left = 0
-                for i in 0..<attemptLimit190 {
+                for i in 0..<4 {
                     let a = pick.corners[i], b = pick.corners[(i + 1) % 4]
                     let mid = Vec2((a.x + b.x) / 2, (a.y + b.y) / 2)
-                    guard depthInside(mid, s.corners) > cornersLimit191 * scale else { continue }
+                    guard depthInside(mid, s.corners) > 8 * scale else { continue }
                     left += 1
-                    if let k = bend(across: a, b, ring: pick.corners), abs(k.bend) >= bendLimit192, abs(k.step) < stepLimit193 + absOffset194 * abs(k.bend) { creased += 1 }
+                    if let k = bend(across: a, b, ring: pick.corners), abs(k.bend) >= 0.07, abs(k.step) < 0.004 + 0.012 * abs(k.bend) { creased += 1 }
                 }
                 guard left > 0, creased == left else { continue }
                 guard let strip = between(pick.corners, s.corners, paper: pick.paperColour, table: pick.tableColour ?? s.tableColour),
-                      strip.table <= tableLimit195, strip.paper >= paperLimit196 else { continue }
-                guard cliffCells(s) < sLimit197 else { continue }
+                      strip.table <= 0.12, strip.paper >= 0.6 else { continue }
+                guard cliffCells(s) < 10 else { continue }
                 whole = s
             }
             guard let s = whole else { break }
@@ -1989,24 +1588,24 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         for _ in 0..<(on("runs-past") && !oneRule ? 2 : 0) {
             var wider: Scored?
             for s in scored {
-                guard s.score >= pick.score - scoreOffset198 else { break }
-                guard s.area > pick.area * areaFactor199, s.score > (wider?.score ?? -1) else { continue }
+                guard s.score >= pick.score - 0.12 else { break }
+                guard s.area > pick.area * 1.08, s.score > (wider?.score ?? -1) else { continue }
                 let a = [pick.quad.a0, pick.quad.a1, pick.quad.b0, pick.quad.b1]
                 let b = [s.quad.a0, s.quad.a1, s.quad.b0, s.quad.b1]
-                let differing = (0..<attemptLimit200).filter { a[$0] != b[$0] }
+                let differing = (0..<4).filter { a[$0] != b[$0] }
                 guard differing.count == 1 else { continue }
                 let side = differing[0]
-                guard !pick.stepDown[side], pick.paperOutside[side] >= sideLimit201 else { continue }
-                guard s.stepDown[side] || s.paperOutside[side] < sideLimit202, s.numbers[9 + side] >= 0.5 else { continue }
+                guard !pick.stepDown[side], pick.paperOutside[side] >= 0.2 else { continue }
+                guard s.stepDown[side] || s.paperOutside[side] < 0.3, s.numbers[9 + side] >= 0.5 else { continue }
                 // The surface carries on across the choice's side, with no step there. (A
                 // bump inside the larger outline, something lying on the page or a lifted
                 // corner, is not two things; a step all along the side would be.)
                 let ends: [(Int, Int)] = [(0, 3), (1, 2), (0, 1), (3, 2)]
                 guard let k = bend(across: pick.corners[ends[side].0], pick.corners[ends[side].1], ring: pick.corners),
-                      abs(k.step) < stepLimit203 else { continue }
+                      abs(k.step) < 0.003 else { continue }
                 guard let strip = between(pick.corners, s.corners, paper: pick.paperColour,
                                           table: pick.tableColour ?? s.tableColour, sameLight: true),
-                      strip.table <= tableLimit204, strip.paper >= 0.5 else { continue }
+                      strip.table <= 0.10, strip.paper >= 0.5 else { continue }
                 wider = s
             }
             guard let s = wider else { break }
@@ -2025,19 +1624,19 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // the line with no step in height; and none of what lies between is the table.
         // Two things lying side by side seldom line up on both sides with no gap.
         if options.carriesOnPastABand, on("carry"), !oneRule {
-            for _ in 0..<attemptLimit205 {
+            for _ in 0..<3 {
                 var whole: Scored?
                 var why: [String] = []
                 for s in scored {
-                    guard s.score >= pick.score - scoreOffset206 else { break }
-                    guard s.area > pick.area * areaFactor207, s.score > (whole?.score ?? -1) else { continue }
+                    guard s.score >= pick.score - 0.25 else { break }
+                    guard s.area > pick.area * 1.05, s.score > (whole?.score ?? -1) else { continue }
                     let pl = [A0[pick.quad.a0], A1[pick.quad.a1], B0[pick.quad.b0], B1[pick.quad.b1]]
                     let sl = [A0[s.quad.a0], A1[s.quad.a1], B0[s.quad.b0], B1[s.quad.b1]]
                     let pickEnds: [(Int, Int)] = [(0, 3), (1, 2), (0, 1), (3, 2)]
                     // The same side: the same line, or one that lies along it.
-                    let close = scaleFactor208 * scale
+                    let close = 3 * scale
                     var differing: [Int] = []
-                    for i in 0..<attemptLimit209 {
+                    for i in 0..<4 {
                         let a = pick.corners[pickEnds[i].0], b = pick.corners[pickEnds[i].1], l = sl[i]
                         if abs(a.x * l.nx + a.y * l.ny - l.rho) > close || abs(b.x * l.nx + b.y * l.ny - l.rho) > close { differing.append(i) }
                     }
@@ -2045,7 +1644,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     let side = differing[0]
                     func note(_ text: String) { if verbose { why.append(String(format: "     DBG carry-on %.0f×%.0f mm (score %.3f): ", s.numbers[6], s.numbers[7], s.score) + text) } }
                     // The larger one's own side there is an edge, with something else beyond.
-                    guard s.numbers[9 + side] >= 0.5, s.stepDown[side] || s.paperOutside[side] < sideLimit210 else {
+                    guard s.numbers[9 + side] >= 0.5, s.stepDown[side] || s.paperOutside[side] < 0.3 else {
                         note(String(format: "its far side is no edge (%.2f, paper beyond %.2f)", s.numbers[9 + side], s.paperOutside[side])); continue
                     }
                     // The two sides that meet the line run on as edges to the larger one's corners.
@@ -2062,12 +1661,12 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                             let ti = t - l.tMin
                             if ti >= 0, ti < l.offset.count, let ci = colour(l, ti, inside: true), let co = colour(l, ti, inside: false) {
                                 seen += 1
-                                let unit = max(attemptValue211, ciFactor212 * ci.0 + ciOffset213 * ci.1 + ciOffset214 * ci.2)
-                                if max(abs(ci.0 - co.0), abs(ci.1 - co.1), abs(ci.2 - co.2)) > unitLimit215 * unit { differs += 1 }
+                                let unit = max(50, 0.299 * ci.0 + 0.587 * ci.1 + 0.114 * ci.2)
+                                if max(abs(ci.0 - co.0), abs(ci.1 - co.1), abs(ci.2 - co.2)) > 0.16 * unit { differs += 1 }
                             }
                             t += 3
                         }
-                        if cov < covLimit216 || seen < seenLimit217 || Double(differs) < differsLimit218 * Double(seen) {
+                        if cov < 0.6 || seen < 3 || Double(differs) < 0.6 * Double(seen) {
                             note(String(format: "side %d does not run on as an edge (covered %.2f, %d of %d places differ across it)", nb, cov, differs, seen))
                             runsOn = false; break
                         }
@@ -2077,14 +1676,14 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     guard let k = bend(across: pick.corners[pickEnds[side].0], pick.corners[pickEnds[side].1], ring: pick.corners) else {
                         note("depth does not reach both sides of the line"); continue
                     }
-                    guard abs(k.step) < stepLimit219 + absOffset220 * abs(k.bend) else { note(String(format: "a step of %.1f mm at the line", k.step * 1000)); continue }
+                    guard abs(k.step) < 0.003 + 0.012 * abs(k.bend) else { note(String(format: "a step of %.1f mm at the line", k.step * 1000)); continue }
                     // No table between the two.
                     guard let strip = between(pick.corners, s.corners, paper: pick.paperColour, table: pick.tableColour ?? s.tableColour,
                                               anyTable: true) else {
                         note("the table's colour is not known"); continue
                     }
-                    guard strip.table <= tableLimit221 else { note(String(format: "%.0f%% of what lies between is table", strip.table * 100)); continue }
-                    guard cliffCells(s) < sLimit222 else { note("a step in height inside it"); continue }
+                    guard strip.table <= 0.15 else { note(String(format: "%.0f%% of what lies between is table", strip.table * 100)); continue }
+                    guard cliffCells(s) < 10 else { note("a step in height inside it"); continue }
                     note(String(format: "taken (step %.1f mm, %.0f%% table between)", k.step * 1000, strip.table * 100))
                     whole = s
                 }
@@ -2105,11 +1704,11 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         if on("leaning"), !oneRule {
             var whole: Scored?
             for s in scored where !upright(s) {
-                guard s.score > pick.score, s.score > (whole?.score ?? -1), s.area > pick.area * areaFactor223 else { continue }
+                guard s.score > pick.score, s.score > (whole?.score ?? -1), s.area > pick.area * 1.05 else { continue }
                 guard pick.corners.allSatisfy({ depthInside($0, s.corners) >= -8 * scale }) else { continue }
-                guard s.numbers[1] >= pick.numbers[1] - attemptOffset224, cliffCells(s) < sLimit225 else { continue }
+                guard s.numbers[1] >= pick.numbers[1] - 0.05, cliffCells(s) < 10 else { continue }
                 if let strip = between(pick.corners, s.corners, paper: pick.paperColour, table: pick.tableColour ?? s.tableColour),
-                   strip.table > tableLimit226 { continue }
+                   strip.table > 0.12 { continue }
                 whole = s
             }
             if let s = whole {
@@ -2126,13 +1725,13 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         for _ in 0..<(oneRule ? 4 : 0) {
             var larger: Scored?
             for s in scored {
-                guard s.score >= pick.score - scoreOffset227 else { break }
-                guard s.area > pick.area * areaFactor228, s.area > (larger?.area ?? 0) else { continue }
+                guard s.score >= pick.score - 0.14 else { break }
+                guard s.area > pick.area * 1.05, s.area > (larger?.area ?? 0) else { continue }
                 guard pick.corners.allSatisfy({ depthInside($0, s.corners) >= -8 * scale }) else { continue }
-                guard s.numbers[1] >= pick.numbers[1] - attemptOffset229 else { continue }
+                guard s.numbers[1] >= pick.numbers[1] - 0.25 else { continue }
                 guard let strip = between(pick.corners, s.corners, paper: pick.paperColour, table: pick.tableColour ?? s.tableColour),
-                      strip.table <= tableLimit230, strip.paper >= paperLimit231 else { continue }
-                guard cliffCells(s) < sLimit232 else { continue }
+                      strip.table <= 0.12, strip.paper >= 0.6 else { continue }
+                guard cliffCells(s) < 10 else { continue }
                 larger = s
             }
             guard let s = larger else { break }
@@ -2152,12 +1751,12 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             var inner: Scored?
             var why: [String] = []
             for s in (scored + smallOnes).sorted(by: { $0.score > $1.score }) {
-                guard s.score >= pick.score - scoreOffset233 else { break }
-                guard upright(s), s.area < pick.area * areaFactor234, s.area > pick.area * areaFactor235, s.score > (inner?.score ?? -1) else { continue }
-                guard s.corners.allSatisfy({ depthInside($0, pick.corners) >= cornersLimit236 * scale }),
+                guard s.score >= pick.score - 0.2 else { break }
+                guard upright(s), s.area < pick.area * 0.75, s.area > pick.area * 0.1, s.score > (inner?.score ?? -1) else { continue }
+                guard s.corners.allSatisfy({ depthInside($0, pick.corners) >= 6 * scale }),
                       depthInside(Vec2(0, 0), s.corners) >= 0 else { continue }
                 func note(_ text: String) { if verbose { why.append(String(format: "     DBG inner %.0f×%.0f mm (score %.3f): ", s.numbers[6], s.numbers[7], s.score) + text) } }
-                guard s.numbers[9...12].min()! >= attemptLimit237, s.numbers[2] >= attemptLimit238 else {
+                guard s.numbers[9...12].min()! >= 0.7, s.numbers[2] >= 0.9 else {
                     note(String(format: "not an edge all round (least side %.2f, outside differs %.2f)", s.numbers[9...12].min()!, s.numbers[2])); continue
                 }
                 // What lies between the two outlines.
@@ -2165,7 +1764,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 for c in pick.corners { x0 = min(x0, c.x + cx); x1 = max(x1, c.x + cx); y0 = min(y0, c.y + cy); y1 = max(y1, c.y + cy) }
                 let ix0 = max(0, Int(x0)), ix1 = min(w - 1, Int(x1)), iy0 = max(0, Int(y0)), iy1 = min(h - 1, Int(y1))
                 guard ix0 < ix1, iy0 < iy1 else { continue }
-                let margin = scaleFactor239 * scale
+                let margin = 3 * scale
                 var ring: [(Float, Float, Float)] = []
                 var y = iy0
                 while y <= iy1 {
@@ -2180,22 +1779,22 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     }
                     y += 2
                 }
-                guard ring.count >= countLimit240 else { continue }
+                guard ring.count >= 40 else { continue }
                 let r0 = ring.map { $0.0 }.sorted(), r1 = ring.map { $0.1 }.sorted(), r2 = ring.map { $0.2 }.sorted()
                 let mid = (r0[ring.count / 2], r1[ring.count / 2], r2[ring.count / 2])
-                let lr = midFactor241 * mid.0 + midOffset242 * mid.1 + midOffset243 * mid.2
+                let lr = 0.299 * mid.0 + 0.587 * mid.1 + 0.114 * mid.2
                 let m = s.paperColour
-                let lm = mFactor244 * m.0 + mOffset245 * m.1 + mOffset246 * m.2
+                let lm = 0.299 * m.0 + 0.587 * m.1 + 0.114 * m.2
                 // One colour, to within a fifth of what the sheet stands out from it by.
-                let tol = maxFactor247 * max(attemptValue248, lm - lr)
+                let tol = 0.2 * max(50, lm - lr)
                 let plain = Double(ring.filter { max(abs($0.0 - mid.0), abs($0.1 - mid.1), abs($0.2 - mid.2)) < tol }.count) / Double(ring.count)
                 var dark = 0
                 for c in ring {
-                    let l: Float = cFactor249 * c.0 + cOffset250 * c.1 + cOffset251 * c.2
-                    if l <= lLimit252 * lm { dark += 1 }
+                    let l: Float = 0.299 * c.0 + 0.587 * c.1 + 0.114 * c.2
+                    if l <= 0.6 * lm { dark += 1 }
                 }
                 let darker = Double(dark) / Double(ring.count)
-                guard plain >= plainLimit253, darker >= darkerLimit254 else {
+                guard plain >= 0.6, darker >= 0.9 else {
                     note(String(format: "what lies round it is not one darker colour (%.0f%% one colour, %.0f%% darker; %.0f against the sheet's %.0f)", plain * 100, darker * 100, lr, lm)); continue
                 }
                 note(String(format: "taken (%.0f%% of what lies round it one colour, %.0f%% darker; %.0f against the sheet's %.0f)", plain * 100, darker * 100, lr, lm))
@@ -2213,8 +1812,8 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         var keepPrior: [Vec2]?
         // The outline the first search chose, as it lies in this picture: of the outlines
         // that come near all four of its corners, the nearest.
-        if let prior = prior, prior.count == countLimit255 {
-            let reach = scaleFactor256 * scale
+        if let prior = prior, prior.count == 4 {
+            let reach = 6 * scale
             func miss(_ s: Scored) -> (worst: Double, sum: Double) {
                 var worst = 0.0, sum = 0.0
                 for p in prior {
@@ -2227,19 +1826,19 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             var bestMiss = Double.infinity
             var nearest: Scored?
             for s in scored {
-                guard s.score >= pick.score - scoreOffset257 else { break }
+                guard s.score >= pick.score - 0.08 else { break }
                 let m = miss(s)
-                guard m.worst <= reach, m.sum < bestMiss, cliffCells(s) < sLimit258 else { continue }
+                guard m.worst <= reach, m.sum < bestMiss, cliffCells(s) < 10 else { continue }
                 bestMiss = m.sum; nearest = s
             }
             if let s = nearest {
-                let off = bestMiss / bestMissFactor259 / scale
+                let off = bestMiss / 4 / scale
                 if miss(pick).worst <= reach {
                     // The same outline both times. Of the lines a millimetre or two apart
                     // that could be its sides, take those nearest the first search's.
                     result.log.append(String(format: "  the outline of the first search is here (corners %.1f mm off on average, score %.3f)", off, s.score))
                     pick = s
-                } else if s.area > pick.area * areaFactor260 {
+                } else if s.area > pick.area * 1.05 {
                     // The two searches disagree, and the first one's outline is the larger.
                     // An outline that is a whole page cut short at a line of print is the
                     // usual wrong answer, and the two score within a few hundredths of each
@@ -2247,7 +1846,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     // that won a whole search, has no step in height inside it and still
                     // scores close to the best here is the page.
                     result.log.append(String(format: "  this search would cut the first one's outline short (%.0f cm², not %.0f; score %.3f, not %.3f); the first stands",
-                                             pick.area * areaFactor261, s.area * areaFactor262, pick.score, s.score))
+                                             pick.area * 1e4, s.area * 1e4, pick.score, s.score))
                     pick = s
                 } else {
                     result.log.append(String(format: "  the first search's outline is here too (score %.3f), but this search finds a larger or better one (score %.3f)", s.score, pick.score))
@@ -2261,16 +1860,16 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 let first = prior.map { Vec2($0.x - cx, $0.y - cy) }
                 func area(_ r: [Vec2]) -> Double {
                     var a = 0.0
-                    for i in 0..<areaLimit263 { a += r[i].x * r[(i + 1) % 4].y - r[(i + 1) % 4].x * r[i].y }
+                    for i in 0..<4 { a += r[i].x * r[(i + 1) % 4].y - r[(i + 1) % 4].x * r[i].y }
                     return abs(a) / 2
                 }
                 let pickRing = pick.corners
-                if area(first) > area(pickRing) * pickRingFactor264,
+                if area(first) > area(pickRing) * 1.05,
                    pickRing.allSatisfy({ depthInside($0, first) >= -8 * scale }),
                    let strip = between(pickRing, first, paper: pick.paperColour, table: pick.tableColour),
-                   strip.table <= tableLimit265, strip.paper >= paperLimit266, cliffCells(corners: first) < firstLimit267 {
+                   strip.table <= 0.12, strip.paper >= 0.6, cliffCells(corners: first) < 10 {
                     result.log.append(String(format: "  this search stops short of the first one's outline, with paper between them (%.0f%% paper, %.0f%% table); the first stands",
-                                             strip.paper * paperFactor268, strip.table * tableFactor269))
+                                             strip.paper * 100, strip.table * 100))
                     keepPrior = first
                 } else {
                     result.log.append("  nothing here matches the outline of the first search; choosing afresh")
@@ -2280,9 +1879,9 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // For the log: the best few outlines that are really different from each other.
         var shown: [Scored] = []
         for s in scored {
-            let isNew = shown.allSatisfy { o in (0..<attemptLimit270).contains { abs(o.corners[$0].x - s.corners[$0].x) + abs(o.corners[$0].y - s.corners[$0].y) > yLimit271 * scale } }
+            let isNew = shown.allSatisfy { o in (0..<4).contains { abs(o.corners[$0].x - s.corners[$0].x) + abs(o.corners[$0].y - s.corners[$0].y) > 30 * scale } }
             if isNew { shown.append(s) }
-            if shown.count == (verbose ? 12 : attemptValue272) { break }
+            if shown.count == (verbose ? 12 : 3) { break }
         }
         for (rank, s) in shown.enumerated() {
             result.log.append(String(format: "  #%d score %.3f: ", rank + 1, s.score) + describe(s))
@@ -2296,7 +1895,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         var lines = [A0[pick.quad.a0], A1[pick.quad.a1], B0[pick.quad.b0], B1[pick.quad.b1]]
         let ends: [(Vec2, Vec2)] = [(pick.corners[0], pick.corners[3]), (pick.corners[1], pick.corners[2]),
                                     (pick.corners[0], pick.corners[1]), (pick.corners[3], pick.corners[2])]
-        for s in 0..<attemptLimit273 {
+        for s in 0..<4 {
             let l = lines[s]
             let ta = along(l, ends[s].0), tb = along(l, ends[s].1)
             var pts: [Vec2] = []
@@ -2308,11 +1907,11 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 }
                 t += 1
             }
-            guard pts.count >= countLimit274 else { continue }
+            guard pts.count >= 20 else { continue }
             // Mostly on the line already? Then the rest are other things the path strayed
             // to. Only a kinked side uses every point.
             let near = pts.filter { abs($0.x * l.nx + $0.y * l.ny - l.rho) <= Double(wave) + 0.5 }
-            if Double(near.count) >= countLimit275 * Double(pts.count) { pts = near }
+            if Double(near.count) >= 0.6 * Double(pts.count) { pts = near }
             var mx = 0.0, my = 0.0
             for p in pts { mx += p.x; my += p.y }
             mx /= Double(pts.count); my /= Double(pts.count)
@@ -2321,7 +1920,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             let dirAngle = 0.5 * atan2(2 * sxy, sxx - syy)
             var nx = -sin(dirAngle), ny = cos(dirAngle)
             if nx * l.nx + ny * l.ny < 0 { nx = -nx; ny = -ny }
-            guard nx * l.nx + ny * l.ny > nyLimit276 else { continue }
+            guard nx * l.nx + ny * l.ny > 0.97 else { continue }
             lines[s].nx = nx; lines[s].ny = ny; lines[s].rho = mx * nx + my * ny
         }
         var ring = pick.corners
@@ -2333,9 +1932,9 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         let pixels = ring.map { Vec2($0.x + cx, $0.y + cy) }
         let planeCorners = pixels.map { rect.plane(px: $0.x, py: $0.y) }
         // Confidence: how far the score is above what clutter reaches.
-        let confidence = max(0, min(1, (max(pick.score, partScore) - partScoreOffset277) / attemptFactor278))
+        let confidence = max(0, min(1, (max(pick.score, partScore) - 0.50) / 0.30))
         let page = CoarsePage(cornersPixel: pixels, cornersPlane: planeCorners, cornersWorld: planeCorners.map { rect.world($0) },
-                              confidence: (confidence * confidenceFactor279).rounded() / attemptFactor280, coverage: pick.quad.cov,
+                              confidence: (confidence * 100).rounded() / 100, coverage: pick.quad.cov,
                               depthConfirmed: pick.depthOK, score: pick.score)
         return page
     }
@@ -2346,11 +1945,11 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     let waveReach = max(1, Int((2 * scale).rounded()))
     let kinkReach = max(waveReach, Int((options.kinkTolerance * rect.pixelsPerMeter).rounded()))
     result.log.append("straight sides:")
-    var page = attempt(reach: waveReach, maxAngle: maxAngleValue281)
+    var page = attempt(reach: waveReach, maxAngle: 4)
     var lines = debugLines
     if (page?.confidence ?? 0) < options.minConfidence && kinkReach > waveReach && on("kinked") {
         result.log.append("sides that may kink (a folded page):")
-        if let kinked = attempt(reach: kinkReach, maxAngle: maxAngleValue282), kinked.confidence > (page?.confidence ?? 0) {
+        if let kinked = attempt(reach: kinkReach, maxAngle: 9), kinked.confidence > (page?.confidence ?? 0) {
             page = kinked
             lines = debugLines
         }
@@ -2361,7 +1960,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         if page.confidence >= options.minConfidence { result.page = page }
         if result.debug != nil {
             drawPolygon(&result.debug!, page.cornersPixel.map { Vec2($0.x * debugScale, $0.y * debugScale) },
-                        colour: result.page != nil ? (40, 255, 60) : (255, 60, 60), thickness: thicknessValue283)
+                        colour: result.page != nil ? (40, 255, 60) : (255, 60, 60), thickness: 3)
         }
     }
     // No page along the commonest direction: the page may lie another way.
@@ -2386,11 +1985,11 @@ func depthMask(inside corners: [Vec2], heights: HeightMap, shrink: Double) -> [B
     // Inward normals of the four sides.
     var sides: [(nx: Double, ny: Double, c: Double)] = []
     var mx = 0.0, my = 0.0
-    for p in corners { mx += p.x / xFactor284; my += p.y / yFactor285 }
-    for i in 0..<depthMaskLimit286 {
+    for p in corners { mx += p.x / 4; my += p.y / 4 }
+    for i in 0..<4 {
         let a = corners[i], b = corners[(i + 1) % 4]
         var nx = -(b.y - a.y), ny = b.x - a.x
-        let len = max(depthMaskValue287, (nx * nx + ny * ny).squareRoot())
+        let len = max(1e-9, (nx * nx + ny * ny).squareRoot())
         nx /= len; ny /= len
         if nx * (mx - a.x) + ny * (my - a.y) < 0 { nx = -nx; ny = -ny }
         sides.append((nx, ny, nx * a.x + ny * a.y))
@@ -2417,8 +2016,8 @@ private func debugPicture(rect: RectifiedPhoto,
         for x in 0..<(rect.width * s) {
             let i = (y / s) * rect.width + x / s
             guard rect.valid[i] else { continue }
-            img.setPixel(x, y, (UInt8(max(0, min(debugPictureValue288, rect.rgb[i * 3]))), UInt8(max(0, min(debugPictureValue289, rect.rgb[i * 3 + 1]))),
-                                UInt8(max(0, min(debugPictureValue290, rect.rgb[i * 3 + 2])))))
+            img.setPixel(x, y, (UInt8(max(0, min(255, rect.rgb[i * 3]))), UInt8(max(0, min(255, rect.rgb[i * 3 + 1]))),
+                                UInt8(max(0, min(255, rect.rgb[i * 3 + 2])))))
         }
     }
     let c = rect.pixel(Vec2(0, 0))
@@ -2436,14 +2035,14 @@ private func debugPicture(rect: RectifiedPhoto,
         }
     }
     // The centre the page must enclose.
-    drawSegment(&img, Vec2(c.x * debugScale - debugScaleOffset291, c.y * debugScale), Vec2(c.x * debugScale + debugScaleOffset292, c.y * debugScale), (255, 0, 0), 1)
-    drawSegment(&img, Vec2(c.x * debugScale, c.y * debugScale - debugScaleOffset293), Vec2(c.x * debugScale, c.y * debugScale + debugScaleOffset294), (255, 0, 0), 1)
+    drawSegment(&img, Vec2(c.x * debugScale - 8, c.y * debugScale), Vec2(c.x * debugScale + 8, c.y * debugScale), (255, 0, 0), 1)
+    drawSegment(&img, Vec2(c.x * debugScale, c.y * debugScale - 8), Vec2(c.x * debugScale, c.y * debugScale + 8), (255, 0, 0), 1)
     return img
 }
 
 func drawSegment(_ img: inout RGB8Image, _ a: Vec2, _ b: Vec2, _ colour: (UInt8, UInt8, UInt8), _ thickness: Int) {
     let steps = max(1, Int(max(abs(b.x - a.x), abs(b.y - a.y)).rounded(.up)))
-    guard steps < stepsLimit295 else { return }
+    guard steps < 100_000 else { return }
     let r = (thickness - 1) / 2
     for i in 0...steps {
         let f = Double(i) / Double(steps)
@@ -2493,12 +2092,12 @@ func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RG
         return Vec2(u.s, u.t)
     }
     var mid = Vec2(0, 0)
-    for p in flat { mid.x += p.x / xFactor296; mid.y += p.y / yFactor297 }
+    for p in flat { mid.x += p.x / 4; mid.y += p.y / 4 }
 
     // Read the photo at about 4 pixels per millimetre: finer adds noise, not detail.
     let centreCam = w2c.transformPoint(model.surfacePoint(s: mid.x, t: mid.y))
-    let photoPerMM = k.fx / max(refinePageInFlatValue298, centreCam.z) / zFactor299
-    let f = max(1, Int(photoPerMM / photoPerMMFactor300))
+    let photoPerMM = k.fx / max(0.05, centreCam.z) / 1000
+    let f = max(1, Int(photoPerMM / 4))
     let small = boxDownsample(still, factor: f)
     let fo = Double(f - 1) / 2, fs = 1 / Double(f)
     func colour(_ s: Double, _ t: Double) -> (Double, Double, Double)? {
@@ -2521,15 +2120,15 @@ func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RG
         let nv = Int((2 * reach / dv).rounded()) + 1
         let a = flat[i], b = flat[(i + 1) % 4]
         let len = ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot()
-        guard len > lenLimit301 else { return (Line(px: a.x, py: a.y, dx: 1, dy: 0), false) }
+        guard len > 0.02 else { return (Line(px: a.x, py: a.y, dx: 1, dy: 0), false) }
         let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
         // Normal pointing out of the page.
         var nx = -uy, ny = ux
         if nx * (mid.x - a.x) + ny * (mid.y - a.y) > 0 { nx = -nx; ny = -ny }
         var line = Line(px: a.x, py: a.y, dx: ux, dy: uy)
-        let skip = max(sideValue302, lenFactor303 * len)
+        let skip = max(0.008, 0.05 * len)
         let nu = Int(((len - 2 * skip) / du).rounded(.down))
-        guard nu >= nuLimit304 else { return (line, false) }
+        guard nu >= 30 else { return (line, false) }
         // Edge points: across each cut through the side, where the colour changes most.
         var pts: [(u: Int, v: Int)] = []
         var cutsSeen = 0, cutsWithEdge = 0
@@ -2551,11 +2150,11 @@ func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RG
             var top = 0.0
             for iv in 0..<nv {
                 g[iv] = 0
-                guard iv >= ivLimit305, iv < nv - 3, let p = profile[iv - 3], let q = profile[iv + 3] else { continue }
+                guard iv >= 3, iv < nv - 3, let p = profile[iv - 3], let q = profile[iv + 3] else { continue }
                 g[iv] = abs(p.0 - q.0) + abs(p.1 - q.1) + abs(p.2 - q.2)
                 top = max(top, g[iv])
             }
-            let floor = max(sideValue306, 0.5 * top)
+            let floor = max(18, 0.5 * top)
             var any = false
             for iv in 3..<(nv - 3) where g[iv] >= floor && g[iv] >= g[iv - 1] && g[iv] > g[iv + 1]
                 && g[iv] >= g[iv - 2] && g[iv] >= g[iv + 2] {
@@ -2563,12 +2162,12 @@ func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RG
             }
             if any { cutsWithEdge += 1 }
         }
-        guard cutsSeen >= cutsSeenLimit307, pts.count >= countLimit308 else {
+        guard cutsSeen >= 30, pts.count >= 15 else {
             if wide { log.append("  side \(i), looked for further off: too little of it shows (\(cutsSeen) cuts of \(nu), \(pts.count) edge points)") }
             return (line, false)
         }
         // The straight line with the most edge points: offset and slope, by voting.
-        let maxSlope = tan(maxTurnDeg * Double.pi / piFactor309) * du / dv   // v steps per u step
+        let maxSlope = tan(maxTurnDeg * Double.pi / 180) * du / dv   // v steps per u step
         let nk = max(3, 2 * Int((maxSlope * Double(nu)).rounded(.up)) + 1)
         let uc = Double(nu) / 2
         var acc = [Float](repeating: 0, count: nk * nv)
@@ -2584,12 +2183,12 @@ func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RG
         for ik in 0..<nk {
             for iv in 1..<(nv - 1) {
                 let count = Double(acc[ik * nv + iv - 1] + acc[ik * nv + iv] + acc[ik * nv + iv + 1])
-                let offMM = abs(-reach + Double(iv) * dv) * dvFactor310
-                let sc = count * (1 - (wide ? sideValue311 : sideValue312) * offMM)
+                let offMM = abs(-reach + Double(iv) * dv) * 1000
+                let sc = count * (1 - (wide ? 0.004 : 0.03) * offMM)
                 if sc > bestScore { bestScore = sc; bestK = ik; bestV = iv; bestCount = count }
             }
         }
-        guard bestCount >= bestCountLimit313 * Double(wide ? max(cutsWithEdge, cutsSeen / 2) : cutsSeen) else {
+        guard bestCount >= 0.55 * Double(wide ? max(cutsWithEdge, cutsSeen / 2) : cutsSeen) else {
             if wide { log.append("  side \(i), looked for further off: no one line (\(Int(bestCount)) of \(cutsSeen) cuts agree, \(cutsWithEdge) show an edge)") }
             return (line, false)
         }
@@ -2598,12 +2197,12 @@ func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RG
         var su = 0.0, sv = 0.0, suu = 0.0, suv = 0.0, cnt = 0.0
         for p in pts {
             let pred = Double(bestV) + slope0 * (Double(p.u) - uc)
-            guard abs(Double(p.v) - pred) <= predLimit314 else { continue }
+            guard abs(Double(p.v) - pred) <= 2.5 else { continue }
             let uu = Double(p.u) - uc
             su += uu; sv += Double(p.v); suu += uu * uu; suv += uu * Double(p.v); cnt += 1
         }
         let det = cnt * suu - su * su
-        guard cnt >= cntLimit315, abs(det) > detLimit316 else { return (line, false) }
+        guard cnt >= 10, abs(det) > 1e-9 else { return (line, false) }
         let slope = (cnt * suv - su * sv) / det
         let v0 = (sv - slope * su) / cnt
         let off = -reach + v0 * dv
@@ -2614,25 +2213,25 @@ func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RG
         let dl = (1 + tilt * tilt).squareRoot()
         line.dx = (ux + nx * tilt) / dl; line.dy = (uy + ny * tilt) / dl
         log.append(String(format: "  side %d%@: moved %.1f mm, turned %.2f°, %d of %d cuts agree", i, wide ? ", looked for further off" : "",
-                          off * offFactor317, atan(tilt) * tiltFactor318 / Double.pi, Int(bestCount), cutsSeen))
+                          off * 1000, atan(tilt) * 180 / Double.pi, Int(bestCount), cutsSeen))
         return (line, true)
     }
     /// The four corners where the lines meet: corner i is where side i−1 meets side i.
     func meet(_ lines: [Line]) -> [Vec2]? {
         var out = flat
-        for i in 0..<meetLimit319 {
+        for i in 0..<4 {
             let l1 = lines[(i + 3) % 4], l2 = lines[i]
             let det = l1.dx * l2.dy - l1.dy * l2.dx
-            guard abs(det) > detLimit320 else { return nil }
+            guard abs(det) > 0.3 else { return nil }
             let t = ((l2.px - l1.px) * l2.dy - (l2.py - l1.py) * l2.dx) / det
             out[i] = Vec2(l1.px + l1.dx * t, l1.py + l1.dy * t)
         }
         return out
     }
-    let narrowTurn = min(refinePageInFlatValue321, 1.0 + foldingOffset322 * folding)
-    var foundAt = [Bool](repeating: false, count: countValue323)
-    for i in 0..<refinePageInFlatLimit324 {
-        let r = side(i, reach: reachValue325, maxTurnDeg: narrowTurn, wide: false)
+    let narrowTurn = min(3.0, 1.0 + 0.07 * folding)
+    var foundAt = [Bool](repeating: false, count: 4)
+    for i in 0..<4 {
+        let r = side(i, reach: 0.004, maxTurnDeg: narrowTurn, wide: false)
         lines.append(r.line); foundAt[i] = r.found
         if r.found { refined += 1 }
     }
@@ -2645,15 +2244,15 @@ func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RG
         func unsquare(_ l: [Line]) -> Double? {
             guard let c = meet(l) else { return nil }
             let fp = flatPage(corners: c, refinedSides: 0)
-            return fp.worstAngleDeg + worstAngleDegOffset326 * fp.sideMismatch
+            return fp.worstAngleDeg + 100 * fp.sideMismatch
         }
-        for i in 0..<refinePageInFlatLimit327 where !foundAt[i] {
-            guard let before = unsquare(lines), before > beforeLimit328 else { break }
-            let r = side(i, reach: reachValue329, maxTurnDeg: maxTurnDegValue330, wide: true)
+        for i in 0..<4 where !foundAt[i] {
+            guard let before = unsquare(lines), before > 3.0 else { break }
+            let r = side(i, reach: 0.016, maxTurnDeg: 6, wide: true)
             guard r.found else { continue }
             var trial = lines
             trial[i] = r.line
-            if let after = unsquare(trial), after < afterLimit331 * before {
+            if let after = unsquare(trial), after < 0.6 * before {
                 lines = trial; foundAt[i] = true; refined += 1
                 log.append(String(format: "    kept: the outline is nearer a rectangle (%.1f, was %.1f; degrees off square plus percent of side mismatch)", after, before))
             } else {
@@ -2672,12 +2271,12 @@ func flatPage(corners flat: [Vec2], refinedSides: Int) -> FlatPage {
     func len(_ v: Vec2) -> Double { (v.x * v.x + v.y * v.y).squareRoot() }
     // Direction modulo a quarter turn: average the angles times four.
     var sx = 0.0, sy = 0.0
-    for i in 0..<flatPageLimit332 {
+    for i in 0..<4 {
         let v = side(i)
-        let a = atan2(v.y, v.x) * xFactor333
+        let a = atan2(v.y, v.x) * 4
         sx += cos(a) * len(v); sy += sin(a) * len(v)
     }
-    let rotation = atan2(sy, sx) / sxFactor334        // within ±45°
+    let rotation = atan2(sy, sx) / 4        // within ±45°
     let c = cos(rotation), sn = sin(rotation)
     var b = FlatBounds(sMin: .infinity, sMax: -.infinity, tMin: .infinity, tMax: -.infinity)
     for p in flat {
@@ -2686,14 +2285,14 @@ func flatPage(corners flat: [Vec2], refinedSides: Int) -> FlatPage {
     }
     var alongS: [Double] = [], alongT: [Double] = []
     var worst = 0.0
-    for i in 0..<flatPageLimit335 {
+    for i in 0..<4 {
         let v = side(i), u = side((i + 1) % 4)
-        let cosA = (v.x * u.x + v.y * u.y) / max(flatPageValue336, len(v) * len(u))
-        worst = max(worst, abs(acos(max(-1, min(1, cosA))) * cosAFactor337 / Double.pi - piOffset338))
+        let cosA = (v.x * u.x + v.y * u.y) / max(1e-12, len(v) * len(u))
+        worst = max(worst, abs(acos(max(-1, min(1, cosA))) * 180 / Double.pi - 90))
         if abs(v.x * c + v.y * sn) >= abs(-v.x * sn + v.y * c) { alongS.append(len(v)) } else { alongT.append(len(v)) }
     }
     func mean(_ v: [Double]) -> Double { v.isEmpty ? 0 : v.reduce(0, +) / Double(v.count) }
-    func mismatch(_ v: [Double]) -> Double { v.count == 2 ? abs(v[0] - v[1]) / max(mismatchValue339, mean(v)) : 1 }
+    func mismatch(_ v: [Double]) -> Double { v.count == 2 ? abs(v[0] - v[1]) / max(1e-9, mean(v)) : 1 }
     return FlatPage(corners: flat, rotation: rotation, bounds: b, lengthAlongS: mean(alongS), lengthAlongT: mean(alongT),
                     refinedSides: refinedSides, worstAngleDeg: worst,
                     sideMismatch: max(mismatch(alongS), mismatch(alongT)))
@@ -2707,14 +2306,14 @@ func flatPage(corners flat: [Vec2], refinedSides: Int) -> FlatPage {
 func sideThePageRunsPast(page: FlatPage, model: FoldModel, depth: DepthReading, still: RGB8Image,
                          intrinsics k: Intrinsics, worldToCamera w2c: Mat4, log: inout [String]) -> Int? {
     let c = page.corners
-    guard c.count == countLimit340 else { return nil }
+    guard c.count == 4 else { return nil }
     var mid = Vec2(0, 0)
-    for p in c { mid.x += p.x / xFactor341; mid.y += p.y / yFactor342 }
+    for p in c { mid.x += p.x / 4; mid.y += p.y / 4 }
     struct Side { var ax: Double; var ay: Double; var ux: Double; var uy: Double; var nx: Double; var ny: Double; var len: Double }
     var sides: [Side] = []
-    for i in 0..<sideThePageRunsPastLimit343 {
+    for i in 0..<4 {
         let a = c[i], b = c[(i + 1) % 4]
-        let len = max(sideThePageRunsPastValue344, ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot())
+        let len = max(1e-9, ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot())
         let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
         var nx = -uy, ny = ux
         if nx * (mid.x - a.x) + ny * (mid.y - a.y) > 0 { nx = -nx; ny = -ny }     // outward
@@ -2729,7 +2328,7 @@ func sideThePageRunsPast(page: FlatPage, model: FoldModel, depth: DepthReading, 
     var rowInner = [[(Double, Double, Double)]](repeating: [], count: depth.height)
     rowSamples.withUnsafeMutableBufferPointer { rowSamples in
         rowInner.withUnsafeMutableBufferPointer { rowInner in
-            concurrentBands(depth.height, minBand: minBandValue345) { rows in
+            concurrentBands(depth.height, minBand: 4) { rows in
                 for v in rows {
                     var samples: [Sample] = []
                     var inner: [(Double, Double, Double)] = []
@@ -2738,7 +2337,7 @@ func sideThePageRunsPast(page: FlatPage, model: FoldModel, depth: DepthReading, 
                         guard isValidDepth(d) else { continue }
                         let p = depth.cameraToWorld.transformPoint(depth.intrinsics.lift(u: Double(u), v: Double(v), depth: Double(d)))
                         let f = model.unfold(p)
-                        guard abs(f.height) < heightLimit346 else { continue }
+                        guard abs(f.height) < 0.05 else { continue }
                         // Signed distance outside each side; the reading belongs to the side it is furthest outside of.
                         var worst = -Double.infinity, which = 0, along = 0.0
                         for (i, sd) in sides.enumerated() {
@@ -2751,7 +2350,7 @@ func sideThePageRunsPast(page: FlatPage, model: FoldModel, depth: DepthReading, 
                             continue
                         }
                         let sd = sides[which]
-                        guard along > alongLimit347 * sd.len, along < alongLimit348 * sd.len else { continue }
+                        guard along > 0.12 * sd.len, along < 0.88 * sd.len else { continue }
                         if worst >= near && worst <= far {
                             samples.append(Sample(side: which, outside: true, height: f.height, colour: col))
                         } else if worst <= -near {
@@ -2767,15 +2366,15 @@ func sideThePageRunsPast(page: FlatPage, model: FoldModel, depth: DepthReading, 
     }
     let samples = rowSamples.flatMap { $0 }
     let inner = rowInner.flatMap { $0 }
-    guard inner.count >= countLimit349 else { return nil }
+    guard inner.count >= 30 else { return nil }
     func med(_ v: [Double]) -> Double { let s = v.sorted(); return s[s.count / 2] }
     let paper = (med(inner.map { $0.0 }), med(inner.map { $0.1 }), med(inner.map { $0.2 }))
-    let unit = max(sideThePageRunsPastValue350, paperFactor351 * paper.0 + paperOffset352 * paper.1 + paperOffset353 * paper.2)
+    let unit = max(50, 0.299 * paper.0 + 0.587 * paper.1 + 0.114 * paper.2)
     func isPaper(_ a: (Double, Double, Double)) -> Bool {
         PaperModel.runsPastPaper(a, paper: paper, unit: unit)
     }
     var found: Int?
-    for i in 0..<sideThePageRunsPastLimit354 {
+    for i in 0..<4 {
         var outN = 0, outPaper = 0, inN = 0, inPaper = 0
         var heights: [Double] = []
         for s in samples where s.side == i {
@@ -2788,13 +2387,13 @@ func sideThePageRunsPast(page: FlatPage, model: FoldModel, depth: DepthReading, 
                 if isPaper(s.colour) { inPaper += 1 }
             }
         }
-        guard outN >= outNLimit355, inN >= inNLimit356 else { continue }
+        guard outN >= 30, inN >= 30 else { continue }
         // The middle height, so that depth noise does not hide a surface that carries on.
         let off = med(heights)
         let po = Double(outPaper) / Double(outN), pi = Double(inPaper) / Double(inN)
         log.append(String(format: "  beyond side %d: depth %.1f mm off the sheet carried on; paper colour %.0f%% outside, %.0f%% inside",
-                          i, off * offFactor357, po * poFactor358, pi * piFactor359))
-        if abs(off) <= offLimit360 && po >= poLimit361 && po >= pi - piOffset362 && found == nil { found = i }
+                          i, off * 1000, po * 100, pi * 100))
+        if abs(off) <= 0.002 && po >= 0.4 && po >= pi - 0.25 && found == nil { found = i }
     }
     return found
 }

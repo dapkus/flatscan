@@ -1,80 +1,5 @@
 import Foundation
 
-// Limits named by cleanup row 16 (docs/STAGES.md). Each value is the literal that stood in the code, in the
-// type the code gave it, and the code was not changed otherwise. The comment after a constant gives its unit or
-// share where that is known; where there is none, unit, bin and source were not recorded. Grouped by the
-// function that uses them; the header names the first.
-// evenShading
-private let countLimit1: Int = 4
-private let wLimit2: Int = 8
-private let hLimit3: Int = 8
-private let evenShadingLimit4: Int = 4
-private let evenShadingLimit5: Int = 4
-private let evenShadingValue6: Double = 8.0
-private let hLimit7: Int = 600_000
-private let evenShadingLimit8: Int = 3
-private let evenShadingValue9: Double = 12
-private let fullFactor10: Double = 0.15
-private let evenShadingLimit11: Int = 3
-private let countLimit15: Int = 3
-private let countLimit16: Int = 3
-private let countValue14: Int = 6
-// value
-private let countLimit17: Int = 3
-// fit
-private let countLimit18: Int = 24
-private let countLimit19: Int = 8
-// evenShading
-private let evenShadingLimit18: Int = 5
-private let fFactor19: Double = 1.12
-private let countLimit20: Int = 3
-private let fFactor21: Double = 1.15
-private let roundsLimit22: Int = 40
-private let evenShadingLimit23: Int = 3
-private let evenShadingValue24: Double = 255
-private let evenShadingLimit25: Int = 3
-private let evenShadingFactor26: Double = 1.15
-private let cLimit27: Double = 0.05
-private let cFactor28: Double = 0.3
-private let evenShadingValue29: Double = 30
-private let evenShadingValue30: Double = 60
-private let notPaperLimit31: Double = 0.15
-private let whiteOffset32: Double = 254.5
-private let evenShadingValue33: Double = 3
-private let evenShadingLimit34: Int = 3
-private let vLimit35: Double = 255
-private let evenShadingFactor36: Double = 10
-private let evenShadingFactor37: Double = 10
-// creasesFromLight
-private let creasesFromLightValue38: Double = 3.0
-private let pixelsPerMeterFactor39: Double = 0.0015
-// jumps
-private let nbLimit40: Int = 4
-private let hLimit41: Int = 600_000
-private let jumpsLimit42: Int = 3
-private let nLimit43: Int = 12
-private let jumpsLimit44: Int = 3
-private let lFactor45: Double = 4
-private let countLimit47: Int = 5
-private let agreeLimit47: Double = 0.7
-private let vLimit48: Double = 0.02
-private let countLimit49: Int = 5
-private let jumpsValue50: Double = 0.04
-private let countLimit51: Int = 5
-// creasesFromLight
-private let creasesFromLightFactor52: Double = 4
-private let creasesFromLightFactor53: Double = 4
-// settle
-private let pixelsPerMeterFactor54: Double = 1000
-// leastSquares
-private let leastSquaresValue55: Double = 1e-9
-private let colLimit56: Double = 1e-12
-// blur
-private let lFactor57: Double = 0.25
-private let xOffset58: Double = 0.25
-private let uFactor59: Double = 0.25
-private let xOffset60: Double = 0.25
-
 // Evening out the light on a flattened page.
 //
 // Each panel of a folded page faces the light at its own angle, so each comes out at
@@ -204,18 +129,18 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                         pixelsPerMeter: Double, options: ShadingOptions = ShadingOptions(),
                         applyBeyond: Double = 0) -> ShadingReport? {
     let w = image.width, h = image.height
-    guard page.count == countLimit1, w > wLimit2, h > hLimit3, pixelsPerMeter > 0 else { return nil }
+    guard page.count == 4, w > 8, h > 8, pixelsPerMeter > 0 else { return nil }
 
     // The page's sides as a·x + b·y + c, positive inside, in pixels.
     var area = 0.0
-    for i in 0..<evenShadingLimit4 {
+    for i in 0..<4 {
         let a = page[i], b = page[(i + 1) % 4]
         area += a.x * b.y - b.x * a.y
     }
     guard abs(area) > 1 else { return nil }
     let wind = area > 0 ? 1.0 : -1.0
     var sides: [(a: Double, b: Double, c: Double)] = []
-    for i in 0..<evenShadingLimit5 {
+    for i in 0..<4 {
         let p = page[i], q = page[(i + 1) % 4]
         let dx = q.x - p.x, dy = q.y - p.y
         let len = (dx * dx + dy * dy).squareRoot()
@@ -258,7 +183,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     }
     let panels = folds.count + 1
 
-    let cell = max(evenShadingValue6, options.cell * pixelsPerMeter)
+    let cell = max(8.0, options.cell * pixelsPerMeter)
     let gw = max(1, Int((Double(w) / cell).rounded(.up))), gh = max(1, Int((Double(h) / cell).rounded(.up)))
     let cells = gw * gh
     let keepOff = options.keepOff * pixelsPerMeter
@@ -267,7 +192,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     let bins = 128
     var hist = [UInt16](repeating: 0, count: panels * cells * 3 * bins)
     var count = [Int32](repeating: 0, count: panels * cells)
-    let step = w * h > hLimit7 ? 2 : 1
+    let step = w * h > 600_000 ? 2 : 1
     image.pixels.withUnsafeBufferPointer { px in
         var y = 0
         while y < h {
@@ -291,7 +216,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                 let ci = panel * cells + gy * gw + min(gw - 1, Int(fx / cell))
                 let i = (y * w + x) * 3
                 let base = ci * 3 * bins
-                for ch in 0..<evenShadingLimit8 {
+                for ch in 0..<3 {
                     let k = base + ch * bins + Int(px[i + ch]) >> 1
                     if hist[k] < UInt16.max { hist[k] += 1 }
                 }
@@ -301,7 +226,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
         }
     }
     let full = (cell / Double(step)) * (cell / Double(step))
-    let minCount = Int32(max(evenShadingValue9, full * fullFactor10))
+    let minCount = Int32(max(12, full * 0.15))
     // level[panel][channel][cell]; weight[panel][cell]
     var level = [[Double]](repeating: [Double](repeating: 0, count: cells * 3), count: panels)
     var weight = [[Double]](repeating: [Double](repeating: 0, count: cells), count: panels)
@@ -310,7 +235,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
             let n = count[p * cells + c]
             guard n >= minCount else { continue }
             let want = Int((Double(n) * options.percentile).rounded(.down))
-            for ch in 0..<evenShadingLimit11 {
+            for ch in 0..<3 {
                 let b = paperBin(hist, base: (p * cells + c) * 3 * bins + ch * bins, bins: bins, want: want)
                 level[p][c * 3 + ch] = Double(b) * 2 + 1
             }
@@ -328,7 +253,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     var cellsWithData = 0, notPaper = 0
     for p in 0..<panels {
         let have = (0..<cells).filter { weight[p][$0] > 0 }
-        guard have.count >= countLimit15 else { continue }
+        guard have.count >= 3 else { continue }
         // The panel's own tint: the middle red and blue share of its cells.
         let rs = have.map { level[p][$0 * 3] / max(1, lum(p, $0)) }.sorted()
         let bs = have.map { level[p][$0 * 3 + 2] / max(1, lum(p, $0)) }.sorted()
@@ -338,7 +263,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
             return PaperModel.shadingCellOfPanelTint(red: level[p][$0 * 3], blue: level[p][$0 * 3 + 2], light: l,
                                                      rMid: rMid, bMid: bMid, tolerance: options.tintTolerance)
         }
-        guard keep.count >= countLimit16 else { continue }
+        guard keep.count >= 3 else { continue }
         let neutral = keep
         cellsWithData += have.count
         if abs(rMid - 1) > options.paperRedTolerance || abs(bMid - 1) > options.paperBlueTolerance {
@@ -346,7 +271,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
             continue
         }
         // A surface through the brightness, refitted without the cells that fall below it.
-        var coef = [Double](repeating: 0, count: countValue14)
+        var coef = [Double](repeating: 0, count: 6)
         func terms(_ c: Int, _ order: Int) -> [Double] {
             let x = (Double(c % gw) + 0.5) / Double(gw) * 2 - 1, y = (Double(c / gw) + 0.5) / Double(gh) * 2 - 1
             switch order {
@@ -356,23 +281,23 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
             }
         }
         func value(_ k: [Double], _ c: Int) -> Double {
-            let t = terms(c, k.count == 1 ? 0 : (k.count == countLimit17 ? 1 : 2))
+            let t = terms(c, k.count == 1 ? 0 : (k.count == 3 ? 1 : 2))
             var v = 0.0
             for i in t.indices { v += k[i] * t[i] }
             return v
         }
         func fit(_ ids: [Int], _ get: (Int) -> Double) -> [Double] {
-            let order = ids.count >= countLimit18 ? 2 : (ids.count >= countLimit19 ? 1 : 0)
+            let order = ids.count >= 24 ? 2 : (ids.count >= 8 ? 1 : 0)
             return leastSquares(ids.map { terms($0, order) }, ids.map(get), ids.map { weight[p][$0] })
                 ?? [ids.map(get).reduce(0, +) / Double(ids.count)]
         }
         coef = fit(keep) { lum(p, $0) }
-        for _ in 0..<evenShadingLimit18 {
+        for _ in 0..<5 {
             let next = neutral.filter {
                 let f = value(coef, $0), v = lum(p, $0)
-                return v >= f * (1 - options.printDrop) && v <= f * fFactor19
+                return v >= f * (1 - options.printDrop) && v <= f * 1.12
             }
-            guard next.count >= countLimit20 else { break }
+            guard next.count >= 3 else { break }
             if next == keep { break }
             keep = next
             coef = fit(keep) { lum(p, $0) }
@@ -384,7 +309,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
         // Every channel through the kept cells; then what is left over, smoothed.
         var follow = neutral.filter {
             let f = value(coef, $0), v = lum(p, $0)
-            return v >= f * (1 - options.shadowDrop) && v <= f * fFactor21
+            return v >= f * (1 - options.shadowDrop) && v <= f * 1.15
         }
         // Light may also change its tint and fall off steeply, as in the valley of a
         // fold. It does so smoothly, where print has an edge: take in, step by step, the
@@ -392,7 +317,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
         var taken = [Bool](repeating: false, count: cells)
         for c in follow { taken[c] = true }
         var grew = true, rounds = 0
-        while grew, rounds < roundsLimit22 {
+        while grew, rounds < 40 {
             grew = false; rounds += 1
             for c in have where !taken[c] {
                 let x = c % gw, y = c / gw
@@ -400,7 +325,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                     guard nx >= 0, nx < gw, ny >= 0, ny < gh, taken[ny * gw + nx] else { continue }
                     let n = ny * gw + nx
                     var close = true
-                    for ch in 0..<evenShadingLimit23 {
+                    for ch in 0..<3 {
                         let a = level[p][c * 3 + ch], b = max(1, level[p][n * 3 + ch])
                         if abs(a / b - 1) > options.smoothStep { close = false; break }
                     }
@@ -408,9 +333,9 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                 }
             }
         }
-        let lo = keep.map { lum(p, $0) }.min() ?? 0, hi = keep.map { lum(p, $0) }.max() ?? evenShadingValue24
+        let lo = keep.map { lum(p, $0) }.min() ?? 0, hi = keep.map { lum(p, $0) }.max() ?? 255
         var mean = 0.0
-        for ch in 0..<evenShadingLimit25 {
+        for ch in 0..<3 {
             let k = fit(keep) { level[p][$0 * 3 + ch] }
             var ratio = [Double](repeating: 0, count: cells), rw = [Double](repeating: 0, count: cells)
             for c in follow {
@@ -420,13 +345,13 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
             }
             blur(&ratio, gw, gh); blur(&rw, gw, gh)
             let chLo = lo * (ch == 0 ? rMid : (ch == 2 ? bMid : 1)) * 0.5
-            let chHi = hi * (ch == 0 ? rMid : (ch == 2 ? bMid : 1)) * evenShadingFactor26
+            let chHi = hi * (ch == 0 ? rMid : (ch == 2 ? bMid : 1)) * 1.15
             for c in 0..<cells {
                 // Where no paper is near, trust the surface alone.
-                let q = rw[c] > cLimit27 ? ratio[c] / rw[c] : 1
-                let trust = min(1, rw[c] / cFactor28)
+                let q = rw[c] > 0.05 ? ratio[c] / rw[c] : 1
+                let trust = min(1, rw[c] / 0.3)
                 let v = value(k, c) * (1 + (q - 1) * trust)
-                field[p][c * 3 + ch] = min(max(v, max(evenShadingValue29, chLo)), max(chHi, evenShadingValue30))
+                field[p][c * 3 + ch] = min(max(v, max(30, chLo)), max(chHi, 60))
             }
             if ch == 1 { mean = keep.map { level[p][$0 * 3 + 1] }.reduce(0, +) / Double(keep.count) }
         }
@@ -434,7 +359,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
         usable[p] = true
     }
     // White paper over most of the page, or nothing is done.
-    guard usable.contains(true), Double(notPaper) <= notPaperLimit31 * Double(cellsWithData) else {
+    guard usable.contains(true), Double(notPaper) <= 0.15 * Double(cellsWithData) else {
         if seams > 0 { image.pixels = untouched }
         return nil
     }
@@ -451,7 +376,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     let blend = max(1.0, options.creaseBlend * pixelsPerMeter)
     let white = options.paperWhite
     // Room above paper white for what is brighter than paper; none when it is not wanted.
-    let room = options.softWhite ? whiteOffset32 - white : 0
+    let room = options.softWhite ? 254.5 - white : 0
     let flat = field.flatMap { $0 }
     let foldCount = folds.count
     let foldLines = folds, sideLines = sides
@@ -494,9 +419,9 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                         var mix = -1.0
                         if nearFold >= 0, abs(nearDist) < blend {
                             let u = (nearDist + blend) / (2 * blend)
-                            mix = u * u * (evenShadingValue33 - 2 * u)
+                            mix = u * u * (3 - 2 * u)
                         }
-                        for ch in 0..<evenShadingLimit34 {
+                        for ch in 0..<3 {
                             var l: Double
                             if mix >= 0 {
                                 l = light(nearFold, c00, c10, c01, c11, ax, ay, ch) * (1 - mix)
@@ -508,7 +433,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                             let gain = min(options.maxGain, max(options.minGain, white / l))
                             var v = Double(px[i + ch]) * gain
                             if v > white, room > 0 { v = white + room * (1 - exp((white - v) / room)) }
-                            px[i + ch] = v >= vLimit35 ? 255 : UInt8(v + 0.5)
+                            px[i + ch] = v >= 255 ? 255 : UInt8(v + 0.5)
                         }
                     }
                 }
@@ -516,7 +441,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
         }
     }
     return ShadingReport(panels: panels, creasesMoved: moved, creasesAdded: added, seams: seams,
-                         paperLevels: paperLevels.map { ($0 * evenShadingFactor36).rounded() / evenShadingFactor37 })
+                         paperLevels: paperLevels.map { ($0 * 10).rounded() / 10 })
 }
 
 /// Where the paper's brightness jumps along a line right across the page: the creases,
@@ -533,7 +458,7 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
     -> (folds: [(a: Double, b: Double, c: Double)], moved: Int, added: Int, seen: [LightSeen]) {
     let w = image.width, h = image.height
     let keepOff = options.keepOff * pixelsPerMeter
-    let bin = max(creasesFromLightValue38, pixelsPerMeterFactor39 * pixelsPerMeter)
+    let bin = max(3.0, 0.0015 * pixelsPerMeter)
     let strips = 8, levels = 64, gap = 1, span = 4
 
     struct Jump { var at: Double; var slope: Double; var size: Double; var allAcross: Bool }
@@ -543,10 +468,10 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
         let ds = page.map { nx * $0.x + ny * $0.y }, us = page.map { ux * $0.x + uy * $0.y }
         let dLo = ds.min()!, dHi = ds.max()!, uLo = us.min()!, uHi = us.max()!
         let nb = Int((dHi - dLo) / bin) + 1
-        guard nb > nbLimit40 * (gap + span), uHi > uLo else { return ([], dLo, dHi) }
+        guard nb > 4 * (gap + span), uHi > uLo else { return ([], dLo, dHi) }
         var hist = [UInt16](repeating: 0, count: strips * nb * 3 * levels)
         var count = [Int32](repeating: 0, count: strips * nb)
-        let step = w * h > hLimit41 ? 2 : 1
+        let step = w * h > 600_000 ? 2 : 1
         image.pixels.withUnsafeBufferPointer { px in
             var y = 0
             while y < h {
@@ -562,7 +487,7 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
                     let k = min(strips - 1, max(0, Int((ux * fx + uy * fy - uLo) / (uHi - uLo) * Double(strips))))
                     let i = (y * w + x) * 3
                     let base = (k * nb + b) * 3 * levels
-                    for ch in 0..<jumpsLimit42 {
+                    for ch in 0..<3 {
                         let j = base + ch * levels + Int(px[i + ch]) >> 2
                         if hist[j] < UInt16.max { hist[j] += 1 }
                     }
@@ -576,12 +501,12 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
         for k in 0..<strips {
             for b in 0..<nb {
                 let n = Int(count[k * nb + b])
-                guard n >= nLimit43 else { continue }
+                guard n >= 12 else { continue }
                 let want = Int(Double(n) * options.percentile)
                 var v = [0.0, 0.0, 0.0]
-                for ch in 0..<jumpsLimit44 {
+                for ch in 0..<3 {
                     let l = paperBin(hist, base: (k * nb + b) * 3 * levels + ch * levels, bins: levels, want: want)
-                    v[ch] = Double(l) * lFactor45 + 2
+                    v[ch] = Double(l) * 4 + 2
                 }
                 paper[k][b] = (v[0], v[1], v[2])
             }
@@ -612,12 +537,12 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
         var allAcross = [Bool](repeating: false, count: nb)
         for b in 0..<nb {
             let v = (0..<strips).compactMap { stepOf[$0][b] }
-            guard v.count >= countLimit47 else { continue }
+            guard v.count >= 5 else { continue }
             let m = median(v)
             let agree = v.filter { $0 * m > 0 && abs($0) >= 0.5 * abs(m) }.count
             let tint = median((0..<strips).filter { stepOf[$0][b] != nil }.map { tintOf[$0][b] })
             // A jump in brightness right across the page, with little change of tint.
-            if Double(agree) >= agreeLimit47 * Double(v.count), tint <= options.creaseTint {
+            if Double(agree) >= 0.7 * Double(v.count), tint <= options.creaseTint {
                 whole[b] = m
                 allAcross[b] = v.count >= strips - 1 && agree >= v.count - 1
             }
@@ -632,7 +557,7 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
             for k in 0..<strips {
                 var best: Int?
                 for o in max(0, b - 3)...min(nb - 1, b + 3) {
-                    guard let v = stepOf[k][o], v * whole[b] > 0, abs(v) >= vLimit48 else { continue }
+                    guard let v = stepOf[k][o], v * whole[b] > 0, abs(v) >= 0.02 else { continue }
                     if best == nil || abs(v) > abs(stepOf[k][best!]!) { best = o }
                 }
                 if let o = best {
@@ -640,17 +565,17 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
                 }
             }
             var at = dLo + Double(b) * bin, slope = 0.0
-            if pts.count >= countLimit49 {
+            if pts.count >= 5 {
                 let um = pts.map { $0.u }.reduce(0, +) / Double(pts.count)
                 let dm = pts.map { $0.d }.reduce(0, +) / Double(pts.count)
                 var suu = 0.0, sud = 0.0
                 for p in pts { suu += (p.u - um) * (p.u - um); sud += (p.u - um) * (p.d - dm) }
                 if suu > 0 {
-                    slope = max(-0.04, min(jumpsValue50, sud / suu))
+                    slope = max(-0.04, min(0.04, sud / suu))
                     at = dm - slope * um
                 }
             }
-            list.append(Jump(at: at, slope: pts.count >= countLimit51 ? slope : 0, size: abs(whole[b]), allAcross: allAcross[b]))
+            list.append(Jump(at: at, slope: pts.count >= 5 ? slope : 0, size: abs(whole[b]), allAcross: allAcross[b]))
         }
         // `at` is the offset at u = 0 when there is a slope.
         return (list.sorted { $0.size > $1.size }, dLo, dHi)
@@ -661,7 +586,7 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
         let len = (a * a + b * b).squareRoot()
         return (a / len, b / len, -j.at / len)
     }
-    let cx = page.map { $0.x }.reduce(0, +) / creasesFromLightFactor52, cy = page.map { $0.y }.reduce(0, +) / creasesFromLightFactor53
+    let cx = page.map { $0.x }.reduce(0, +) / 4, cy = page.map { $0.y }.reduce(0, +) / 4
     let reach = options.creaseReach * pixelsPerMeter, minPanel = options.minPanel * pixelsPerMeter
 
     func settle(_ nx: Double, _ ny: Double, _ given: [(a: Double, b: Double, c: Double)])
@@ -671,7 +596,7 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
         let uMid = ux * cx + uy * cy
         func offset(_ j: Jump) -> Double { j.at + j.slope * uMid }   // at the page's middle
         if let note = note {
-            let mm = pixelsPerMeterFactor54 / pixelsPerMeter
+            let mm = 1000 / pixelsPerMeter
             note(String(format: "jumps across (%.2f, %.2f), page %.0f mm: ", nx, ny, (found.hi - found.lo) * mm)
                 + found.list.sorted { offset($0) < offset($1) }.map {
                     String(format: "%.0f mm %.0f%%%@", (offset($0) - found.lo) * mm, $0.size * 100, $0.allAcross ? " across" : "")
@@ -746,11 +671,11 @@ private func leastSquares(_ rows: [[Double]], _ values: [Double], _ weights: [Do
             a[i][n] += wt * row[i] * values[r]
         }
     }
-    for i in 0..<n { a[i][i] += leastSquaresValue55 }
+    for i in 0..<n { a[i][i] += 1e-9 }
     for col in 0..<n {
         var pivot = col
         for r in col + 1..<n where abs(a[r][col]) > abs(a[pivot][col]) { pivot = r }
-        guard abs(a[pivot][col]) > colLimit56 else { return nil }
+        guard abs(a[pivot][col]) > 1e-12 else { return nil }
         a.swapAt(col, pivot)
         for r in 0..<n where r != col {
             let f = a[r][col] / a[col][col]
@@ -768,13 +693,13 @@ private func blur(_ v: inout [Double], _ gw: Int, _ gh: Int) {
         for y in 0..<gh {
             for x in 0..<gw {
                 let l = v[y * gw + max(0, x - 1)], r = v[y * gw + min(gw - 1, x + 1)]
-                t[y * gw + x] = lFactor57 * l + 0.5 * v[y * gw + x] + xOffset58 * r
+                t[y * gw + x] = 0.25 * l + 0.5 * v[y * gw + x] + 0.25 * r
             }
         }
         for y in 0..<gh {
             for x in 0..<gw {
                 let u = t[max(0, y - 1) * gw + x], d = t[min(gh - 1, y + 1) * gw + x]
-                v[y * gw + x] = uFactor59 * u + 0.5 * t[y * gw + x] + xOffset60 * d
+                v[y * gw + x] = 0.25 * u + 0.5 * t[y * gw + x] + 0.25 * d
             }
         }
     }

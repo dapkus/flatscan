@@ -1,15 +1,5 @@
 import Foundation
 
-// Limits named by cleanup row 16 (docs/STAGES.md). Each value is the literal that stood in the code, in the
-// type the code gave it, and the code was not changed otherwise. The comment after a constant gives its unit or
-// share where that is known; where there is none, unit, bin and source were not recorded. Grouped by the
-// function that uses them; the header names the first.
-// cleanPage
-private let roundTo4Places: Double = 1e4  // rounds a figure to ten-thousandths
-private let roundTo2Places: Double = 100  // rounds a figure to hundredths
-private let metresToMM: Double = 1000  // metres to millimetres
-private let foldMidStepT: Double = 0.05  // either side of a fold line's middle; source unknown
-
 /// The picture after the clean (docs/STAGES.md, stage 6): the trimmed, shaded, squared
 /// picture with its layout, and what the steps that made it report. The summary reads these.
 struct CleanPicture {
@@ -77,22 +67,22 @@ func cleanPage(_ unrolled: FlatPicture, surface: SheetSurface, model: FoldModel,
             runLog.notes.append(String(format: "The paper bows out past its straight outline (a curled or lifted edge), by up to %.0f mm. That part is kept, so the picture is a little larger than the page.", done.overhangMost * 1000))
         }
         if let f = done.scale {
-            scaledToPaper = [(f.x * roundTo4Places).rounded() / roundTo4Places, (f.y * roundTo4Places).rounded() / roundTo4Places]
+            scaledToPaper = [(f.x * 1e4).rounded() / 1e4, (f.y * 1e4).rounded() / 1e4]
             runLog.edgeLog.append(String(format: "picture stretched to the paper's size: %.3f across, %.3f down", f.x, f.y))
         }
         if let q = done.squared {
-            squared = [(q.angle * roundTo2Places).rounded() / roundTo2Places, (q.sides * roundTo2Places).rounded() / roundTo2Places]
+            squared = [(q.angle * 100).rounded() / 100, (q.sides * 100).rounded() / 100]
             runLog.edgeLog.append(String(format: "page squared: its corners were up to %.1f° off, opposite sides up to %.1f%% apart", q.angle, q.sides))
         }
         // The net held the print's lines straight itself; the polish still looks, and
         // changes nothing unless the lines come out measurably straighter.
         if options.polishLines, !(sheet != nil && options.mesh.lines && !options.mesh.polishAfter) {
             let t0 = now()
-            let scale = metresToMM / (layout.pixelsPerMeter * (layout.xScale + layout.yScale) / 2)
+            let scale = 1000 / (layout.pixelsPerMeter * (layout.xScale + layout.yScale) / 2)
             // Each sharp crease as two points on it in the picture.
             let mid = fp.corners.reduce(0) { $0 + $1.y } / Double(max(1, fp.corners.count))
             let creases = model.creaseVertices.map { v -> (Vec2, Vec2) in
-                let a = layout.pixel(s: model.vertexArc[v], t: mid - foldMidStepT), b = layout.pixel(s: model.vertexArc[v], t: mid + foldMidStepT)
+                let a = layout.pixel(s: model.vertexArc[v], t: mid - 0.05), b = layout.pixel(s: model.vertexArc[v], t: mid + 0.05)
                 return (Vec2(a.x, a.y), Vec2(b.x, b.y))
             }
             let (report, ink) = polishLinesKeepingInk(&flattened, mmPerPixel: scale, creases: creases, options: options.linePolish)
