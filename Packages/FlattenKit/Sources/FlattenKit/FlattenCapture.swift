@@ -514,15 +514,12 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     let pivot = stack.pivot
 
     // MARK: fit
-    let surface = try fitFolds(stack: stack, page: page, still: still, image: image, k: k,
+    var surface = try fitFolds(stack: stack, page: page, still: still, image: image, k: k,
                                extraStills: extraStills, options: options, runLog: &runLog)
     let fit = surface.fit
     let cells = surface.cells
     let n = surface.framesUsed
-    let refSlot = surface.refSlot
-    let framePoses = surface.framePoses
     let timestamps = surface.timestamps
-    let corrections = surface.corrections
     let l2w = surface.localToWorld
     let w2c = surface.stillWorldToCamera
     let parallaxReport = surface.parallax
@@ -568,31 +565,13 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     runLog.timings.fit = runLog.lap()
 
     // MARK: the fine net
-    var sheet: SheetMeshFit?
-    if options.sheetMesh, let fp = flatPage {
-        runLog.stage("settling the sheet")
-        let slot = min(refSlot, framePoses.count - 1)
-        var toWorld = framePoses[slot]
-        if let corr = corrections, slot < corr.count {
-            toWorld = l2w * corr[slot].matrix(pivot: pivot) * l2w.inverseRigid * toWorld
-        }
-        let refRec = kept[ref].rec
-        let reading = DepthReading(depth: kept[ref].depth, width: refRec.depthWidth, height: refRec.depthHeight,
-                                   intrinsics: refRec.depthIntrinsics(pixelCenterOffset: opt.pixelCenterOffset),
-                                   cameraToWorld: toWorld, band: options.edges.reliefBand)
-        let singleReading = n <= 1 || options.mesh.singleReading
-        var meshOptions = options.mesh
-        meshOptions.crease.enabled = creaseOn
-        meshOptions.singleReading = singleReading
-        sheet = fitSheetMesh(model: model, page: fp, points: cells.points.map { l2w.transformPoint($0) },
-                             weights: cells.weights, reading: reading, still: image, intrinsics: k,
-                             worldToCamera: w2c, shrink: options.edges.shrink, fallOff: fit.fallOff, relief: reliefField, options: meshOptions)
-        if let m = sheet {
-            flatPage = m.page
-            runLog.edgeLog.append(contentsOf: m.log)
-        }
-        runLog.timings.mesh = ((runLog.lap()) * 1000).rounded() / 1000
+    surface.page = flatPage
+    if options.sheetMesh, let fp = surface.page {
+        fitNet(&surface, page: fp, model: model, kept: kept, ref: ref, pivot: pivot, image: image, k: k,
+               options: options, runLog: &runLog)
     }
+    let sheet = surface.net
+    flatPage = surface.page
 
     // MARK: flatten
     runLog.stage("flattening the photo")
