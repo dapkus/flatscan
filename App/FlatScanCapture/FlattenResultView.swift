@@ -419,7 +419,9 @@ struct FlattenResultView: View {
             }
             return "Flattened: the photo with the folds found in the depth data unrolled."
         case .plain: return "Plain: the same photo corrected as one flat plane, as an ordinary scanner would."
-        case .photo: return "Photo: as taken."
+        case .photo:
+            return display.savedTurns % 4 == 0 ? "Photo: as taken."
+                : "Photo: as taken, turned to match the page."
         case .text: return "Text: what the phone read on the flattened picture. The PDF shows the picture and can be searched."
         case .shape: return "Shape: the paper's fitted surface in space, at its real size and height. Drag to turn it, pinch to zoom, double-tap to reset."
         }
@@ -444,7 +446,9 @@ struct FlattenResultView: View {
                 base = display.flattened
             }
         case .plain: base = display.plain
-        case .photo: base = display.photo
+        case .photo:
+            // The photo file stays as taken; the view turns it to match the page.
+            base = display.photo.map { FlattenResultView.turned($0, quarterTurns: display.savedTurns) }
         case .text, .shape: base = nil
         }
         guard let base else { return nil }

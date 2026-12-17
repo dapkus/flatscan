@@ -51,6 +51,10 @@ struct FlattenDisplay {
     var text: TextReading?
     /// The page's shape in space, when one was saved with it.
     var shape: ShapeGeometry?
+    /// Quarter turns clockwise the saved flattened and plain pictures have been
+    /// turned since the flattening (automatically or by hand). The photo file is
+    /// never turned; the view turns it by this much to match.
+    var savedTurns = 0
 }
 
 enum FlattenerError: Error, LocalizedError {
@@ -403,6 +407,7 @@ enum Flattener {
             if let data = try? Data(contentsOf: captureFolder.appendingPathComponent(FlattenFiles.summary)),
                let summary = try? JSONDecoder().decode(FlattenKit.FlattenSummary.self, from: data) {
                 var report = makeReport(summary)
+                display.savedTurns = ((summary.quarterTurnsClockwise % 4) + 4) % 4
                 display.text = TextReader.load(captureFolder: captureFolder)
                 if let text = display.text {
                     report.details.insert(text.plainWords, at: 0)

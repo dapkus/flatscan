@@ -2067,5 +2067,6 @@ scorers in `tools/sheets`.
 - **One warning, once.** The same sentence showed in the banner, the orange
   "Check:" heading and again in red. The red line is left out when the heading
   already says it; other warnings still show.
+- **Photo follows the page.** The Photo tab now turns the photo (in the view only, the file is kept as taken) by the page's saved quarter turns, so it matches Flattened.
 - Not checked on a phone (no Xcode here): the UI tour now asserts both buttons
   exist apart.
