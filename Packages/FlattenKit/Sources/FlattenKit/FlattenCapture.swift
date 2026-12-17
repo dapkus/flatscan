@@ -502,14 +502,12 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
                                confidence: confidence, runLog: &runLog)
     let coarsePage = outline.coarse
     let page = outline.page
-    let pageLookedFor = outline.lookedFor
     let edgeDebug = outline.debug
     var edgeTime = outline.edgeSeconds
 
     // MARK: points
     let stack = stackDepth(kept: kept, stackIdx: stackIdx, ref: ref, page: page, confidence: confidence,
                            poseFree: poseFree, borrowStillPose: borrowStillPose, options: opt, runLog: &runLog)
-    let verdict = stack.depthVerdict
     let toward = stack.toward
     let pivot = stack.pivot
 
@@ -522,7 +520,6 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     let timestamps = surface.timestamps
     let l2w = surface.localToWorld
     let w2c = surface.stillWorldToCamera
-    let parallaxReport = surface.parallax
     let reliefField = surface.relief
     // The two options the relief step turns on or off for this capture. `options` itself
     // is not written; every later read takes these.
@@ -581,219 +578,23 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     trimOptions.overhangEndsAtADarkerStep = darkerStepEnds
     let flatPicture = unroll(model: model, fit: fit, cells: cells, page: flatPage, net: sheet, worldToCamera: w2c,
                              intrinsics: k, image: image, trimOptions: trimOptions, options: options, runLog: &runLog)
-    var flattened = flatPicture.image
-    var layout = flatPicture.layout
-    let dpi = flatPicture.dpi
-    let turn = flatPicture.turn
-    let shown = flatPicture.shown
-    let margin = flatPicture.margin
-    var scaledToPaper: [Double]?, squared: [Double]?
-    var linePolish: LinePolishReport?
-    // The ink map of the picture as the polish left it; the wrinkle check reads the same
-    // picture (nothing changes it in between) and need not find it again.
-    var polishInk: FoundInk?
-    var edgeStraighten: EdgeStraightenReport?
-    if let fp = flatPage {
-        let across = layout.sAlongX ? fp.lengthAlongS : fp.lengthAlongT
-        let down = layout.sAlongX ? fp.lengthAlongT : fp.lengthAlongS
-        let paper = options.scaleToPaper
-            ? ((sheet != nil ? options.mesh.paper : nil) ?? paperSizeByShape(across, down).map { (short: $0.short, long: $0.long) }) : nil
-        let done = finishPagePicture(&flattened, layout: &layout, corners: fp.corners,
-                                     creaseS: (1..<max(1, model.panelCount)).map { model.arc[$0] },
-                                     follow: options.followPaperEdge, trimOptions: trimOptions,
-                                     whiteOutside: options.edges.whiteOutside,
-                                     shading: options.evenShading ? options.shading : nil, paper: paper,
-                                     square: options.squarePage,
-                                     straighten: options.straightenEdges ? options.edgeStraighten : nil,
-                                     background: options.background,
-                                     snapMost: paperSnapAllowance(
-                                        reliefRms: plane?.rms ?? singlePlaneModel(points: cells.points, weights: cells.weights, like: fit.model, toward: toward)?.rms ?? 0,
-                                        cusps: (sheet?.summary.creases ?? []).contains { $0.applied && $0.depthAtMM < 0 }))
-        edgeStraighten = done.straightened
-        if let r = done.straightened {
-            runLog.edgeLog.append(r.applied
-                ? String(format: "sides straightened: %d of 4, wander %.2f mm to %.2f mm, largest shift %.2f mm; outline %.2f mm to %.2f mm; %d stations held by table", r.sides, r.wanderMM, r.leftMM, r.peakMoveMM, r.outlineMM, r.outlineLeftMM, r.heldStations)
-                : "sides not straightened: \(r.why)")
-        }
-        if let r = done.shading {
-            runLog.edgeLog.append("light evened over \(r.panels) panels (creases moved to a jump in brightness: \(r.creasesMoved), added at one: \(r.creasesAdded)); paper was at \(r.paperLevels)")
-        }
-        runLog.edgeLog.append(contentsOf: done.notes)
-        runLog.edgeLog.append("trim: the paper's edge was seen at \(done.edgeStations) of \(done.stations) stations along the sides")
-        if done.overhangSides > 0 {
-            runLog.edgeLog.append(String(format: "trim: paper runs past the outline on %d side%@, %.1f mm at most; it is kept", done.overhangSides, done.overhangSides == 1 ? "" : "s", done.overhangMost * 1000))
-            runLog.notes.append(String(format: "The paper bows out past its straight outline (a curled or lifted edge), by up to %.0f mm. That part is kept, so the picture is a little larger than the page.", done.overhangMost * 1000))
-        }
-        if let f = done.scale {
-            scaledToPaper = [(f.x * 1e4).rounded() / 1e4, (f.y * 1e4).rounded() / 1e4]
-            runLog.edgeLog.append(String(format: "picture stretched to the paper's size: %.3f across, %.3f down", f.x, f.y))
-        }
-        if let q = done.squared {
-            squared = [(q.angle * 100).rounded() / 100, (q.sides * 100).rounded() / 100]
-            runLog.edgeLog.append(String(format: "page squared: its corners were up to %.1f° off, opposite sides up to %.1f%% apart", q.angle, q.sides))
-        }
-        // The net held the print's lines straight itself; the polish still looks, and
-        // changes nothing unless the lines come out measurably straighter.
-        if options.polishLines, !(sheet != nil && options.mesh.lines && !options.mesh.polishAfter) {
-            let t0 = now()
-            let scale = 1000 / (layout.pixelsPerMeter * (layout.xScale + layout.yScale) / 2)
-            // Each sharp crease as two points on it in the picture.
-            let mid = fp.corners.reduce(0) { $0 + $1.y } / Double(max(1, fp.corners.count))
-            let creases = model.creaseVertices.map { v -> (Vec2, Vec2) in
-                let a = layout.pixel(s: model.vertexArc[v], t: mid - 0.05), b = layout.pixel(s: model.vertexArc[v], t: mid + 0.05)
-                return (Vec2(a.x, a.y), Vec2(b.x, b.y))
-            }
-            let (report, ink) = polishLinesKeepingInk(&flattened, mmPerPixel: scale, creases: creases, options: options.linePolish)
-            linePolish = report
-            polishInk = ink
-            for p in report.passes {
-                let which = p.linesRunAlongX ? "across the picture" : "down the picture"
-                runLog.edgeLog.append(p.applied
-                    ? String(format: "print straightened by its own lines (%d lines %@): bend %.2f mm to %.2f mm, largest shift %.2f mm", p.linesUsed, which, p.bendBefore, p.bendAfter, p.peakShiftMM)
-                    : "print not straightened by lines \(which): \(p.why)")
-            }
-            runLog.edgeLog.append(String(format: "straightening by the print took %.2f s", now() - t0))
-        }
-    }
-    runLog.timings.flatten = runLog.lap()
+    let cleaned = cleanPage(flatPicture, surface: surface, model: model, plane: plane, toward: toward,
+                            trimOptions: trimOptions, options: options, runLog: &runLog)
 
     // MARK: plain
-    var plainImage: RGB8Image?
-    var plainLayout: FlattenLayout?
-    var plainModel: FoldModel?
-    if let p = plane {
-        runLog.stage("making the plain version")
-        let pm = p.model.transformed(by: l2w)
-        let b = FlatBounds(sMin: shown.sMin - margin, sMax: shown.sMax + margin,
-                           tMin: shown.tMin - margin, tMax: shown.tMax + margin)
-        let same = sameViewBounds(of: b, rotation: turn, on: model, onto: pm, cameraToWorld: w2c.inverseRigid)
-        let pl = makeFlattenLayout(model: pm, bounds: same.bounds, dpi: dpi, margin: 0, intrinsics: k,
-                                   worldToCamera: w2c, rotation: same.rotation)
-        plainImage = flattenImage(model: pm, layout: pl, still: image, intrinsics: k, worldToCamera: w2c,
-                                  background: options.background)
-        plainLayout = pl
-        plainModel = pm
-    }
-    runLog.timings.plain = runLog.lap()
+    let plain = makePlain(plane: plane, picture: flatPicture, model: model, localToWorld: l2w, worldToCamera: w2c,
+                          intrinsics: k, image: image, options: options, runLog: &runLog)
     runLog.timings.total = now() - start
 
     // MARK: the page, for the summary
-    var pageWidthMM: Double?, pageHeightMM: Double?, paperSize: String?
-    var paperShape: String?, paperShapeMM: [Double]?
-    var pageCorners: [[Double]]?, pageOutline: [[Double]]?
-    if let fp = flatPage {
-        let across = layout.sAlongX ? fp.lengthAlongS : fp.lengthAlongT
-        let down = layout.sAlongX ? fp.lengthAlongT : fp.lengthAlongS
-        pageWidthMM = (across * 1e4).rounded() / 10
-        pageHeightMM = (down * 1e4).rounded() / 10
-        paperSize = nearestPaperSize(across, down, tolerance: options.edges.paperSizeTolerance)
-        if let shape = paperSizeByShape(across, down) {
-            paperShape = shape.name
-            paperShapeMM = [(shape.short * 1e4).rounded() / 10, (shape.long * 1e4).rounded() / 10]
-        }
-        if fp.refinedSides < 4 {
-            runLog.notes.append("\(4 - fp.refinedSides) of the page's 4 edges could not be sharpened in the unfolded picture and are placed roughly.")
-        }
-        // Corners clockwise as the picture shows them, from its top-left.
-        var ring = fp.corners
-        let px = ring.map { layout.pixel(s: $0.x, t: $0.y) }
-        var area = 0.0
-        for i in 0..<4 { area += px[i].x * px[(i + 1) % 4].y - px[(i + 1) % 4].x * px[i].y }
-        if area < 0 { ring.reverse() }
-        let pr = ring.map { layout.pixel(s: $0.x, t: $0.y) }
-        let first = (0..<4).min { pr[$0].x + pr[$0].y < pr[$1].x + pr[$1].y } ?? 0
-        ring = Array(ring[first...] + ring[..<first])
-        func inPhoto(_ p: Vec2) -> [Double]? {
-            let on = sheet?.mesh.point(s: p.x, t: p.y) ?? model.surfacePoint(s: p.x, t: p.y)
-            guard let uv = k.project(w2c.transformPoint(on)) else { return nil }
-            return [(uv.x * 10).rounded() / 10, (uv.y * 10).rounded() / 10]
-        }
-        var corners: [[Double]] = [], outline: [[Double]] = []
-        for i in 0..<4 {
-            let a = ring[i], b = ring[(i + 1) % 4]
-            guard let pa = inPhoto(a) else { continue }
-            corners.append(pa); outline.append(pa)
-            // Where creases cross this side.
-            var cuts: [Double] = []
-            for j in 1..<max(1, model.panelCount) {
-                let s = model.arc[j]
-                if (a.x - s) * (b.x - s) < 0 { cuts.append((s - a.x) / (b.x - a.x)) }
-            }
-            for f in cuts.sorted() {
-                if let p = inPhoto(Vec2(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f)) { outline.append(p) }
-            }
-        }
-        if corners.count == 4 { pageCorners = corners; pageOutline = outline }
-    }
-    if pageLookedFor { runLog.timings.edges = edgeTime }
-
-    if sheet != nil {
-        runLog.notes.append("The page was flattened through a fine net settled on the depth readings (a prototype). It follows curl in two directions and a lifted corner as far as the depth sensor sees them; wrinkles finer than a centimetre are not unrolled, and lens distortion is not corrected.")
-    } else {
-    runLog.notes.append("The page is modelled as bent along one direction only: straight, parallel folds (four panels at most) or a smooth curve with straight rulings. Curl in two directions, a single lifted corner and wrinkles are not unrolled, and lens distortion is not corrected.")
-    }
-
-    func r3(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
-    runLog.timings.load = r3(runLog.timings.load); runLog.timings.region = r3(runLog.timings.region); runLog.timings.points = r3(runLog.timings.points)
-    runLog.timings.align = r3(runLog.timings.align); runLog.timings.fit = r3(runLog.timings.fit); runLog.timings.flatten = r3(runLog.timings.flatten)
-    runLog.timings.plain = r3(runLog.timings.plain); runLog.timings.total = r3(runLog.timings.total)
-    runLog.timings.edges = runLog.timings.edges.map(r3)
-    // Crease positions count from the page's edge when it was found, else from the edge
-    // of the fitted region. The page may be turned a little against the creases, so
-    // measure where each crease crosses the page's middle.
-    let cosTurn = cos(turn), sinTurn = sin(turn)
-    func creasePosition(_ flatS: Double) -> Double {
-        guard flatPage != nil else { return flatS - fit.bounds.sMin }
-        let tMid = 0.5 * (shown.tMin + shown.tMax)
-        // s = s′·cos − t′·sin on the crease, at t′ = tMid.
-        return (flatS + tMid * sinTurn) / max(0.5, cosTurn) - shown.sMin
-    }
-    var summary = FlattenSummary(
-        stillIndex: still.index, stillFile: still.imageFile, dpi: dpi,
-        widthPixels: layout.width, heightPixels: layout.height,
-        widthMM: r3(Double(layout.width) / layout.pixelsPerMeter * 1000),
-        heightMM: r3(Double(layout.height) / layout.pixelsPerMeter * 1000),
-        plainWidthPixels: plainLayout?.width, plainHeightPixels: plainLayout?.height,
-        panelCount: fit.panelCount,
-        creases: fit.creases.map {
-            FlattenCrease(positionMM: r3(creasePosition($0.flatS) * 1000),
-                          foldAngleDeg: ($0.foldAngleDeg * 100).rounded() / 100)
-        },
-        curved: fit.model.isCurved ? true : nil,
-        curveRiseMM: fit.model.isCurved ? r3(fit.model.bulge * 1000) : nil,
-        residualRmsMM: r3(fit.residuals.rms * 1000),
-        singlePlaneRmsMM: plane.map { r3($0.rms * 1000) },
-        poseMode: mode, stillPoseTracked: !borrowStillPose,
-        framesUsed: n, frameCount: manifest.depthFrames.count,
-        medianPageDistanceM: verdict.map { ($0.medianDistance * 1e4).rounded() / 1e4 },
-        timings: runLog.timings, warnings: runLog.warnings, notes: runLog.notes,
-        pageFound: pageLookedFor ? (pageCorners != nil) : nil,
-        pageWidthMM: pageWidthMM, pageHeightMM: pageHeightMM, pageConfidence: pageConfidence,
-        paperSize: paperSize, paperShape: paperShape, paperShapeMM: paperShapeMM,
-        scaledToPaper: scaledToPaper,
-        squared: squared,
-        pageCorners: pageCorners, pageOutline: pageOutline, sheetMesh: sheet?.summary)
-    summary.linePolish = linePolish
-    summary.edgeStraighten = edgeStraighten
-    summary.parallax = parallaxReport
-    // How the page was captured, for the verdict (ScanQuality.swift).
-    var quality = CaptureQualityReport()
-    quality.photoEdgeWidthPixels = still.sharpness?.edgeWidthPixels
-    quality.photoMotionBlurPixels = still.motion?.blurPixels
-    if let corners = pageCorners {
-        quality.cornersOffPhoto = cornersOffPhoto(corners, photoWidth: image.width, photoHeight: image.height)
-        quality.blownShare = blownShare(of: image, corners: corners).map { ($0 * 1000).rounded() / 1000 }
-        quality.glareSpotShare = glareSpot(of: image, corners: corners).map { ($0 * 1000).rounded() / 1000 }
-    }
-    summary.capture = quality
-    if options.reportWrinkles {
-        summary.wrinkles = wrinkleSignal(flattened, mmPerPixel: 1000 / layout.pixelsPerMeter,
-                                         background: options.background, ink: polishInk, options: options.wrinkles)
-        if summary.pageFound == false { summary.wrinkles?.likely = false }
-    }
-    return .done(FlattenResult(flattened: flattened, layout: layout, plain: plainImage, plainLayout: plainLayout,
-                               summary: summary, model: model, plainModel: plainModel, worldToCamera: w2c,
-                               edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, mesh: sheet?.mesh, relief: reliefField))
+    let summary = summarise(manifest: manifest, still: still, image: image, k: k, model: model, stack: stack,
+                            outline: outline, surface: surface, plane: plane, mode: mode,
+                            pageConfidence: pageConfidence, edgeTime: edgeTime, picture: cleaned, plain: plain,
+                            options: options, runLog: &runLog)
+    return .done(FlattenResult(flattened: cleaned.picture.image, layout: cleaned.picture.layout, plain: plain.image,
+                               plainLayout: plain.layout, summary: summary, model: model, plainModel: plain.model,
+                               worldToCamera: w2c, edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, mesh: surface.net?.mesh,
+                               relief: reliefField))
 }
 
 /// True when a good part of the frame's border belongs to the region: the surface found
