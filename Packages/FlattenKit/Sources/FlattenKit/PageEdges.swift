@@ -797,8 +797,9 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     result.log.append(String(format: "page direction %.1f°; line candidates %d/%d/%d/%d", theta0 / rad,
                              groups[0].count, groups[1].count, groups[2].count, groups[3].count))
 
-    let scene = OutlineScene(width: w, height: h, pixelsPerMM: scale, usable: ok, colour: blur,
+    var scene = OutlineScene(width: w, height: h, pixelsPerMM: scale, usable: ok, colour: blur,
                              edgeAngle: edgeAngle, heights: heights)
+    scene.regions = RegionGrid(scene: scene)
     result.scene = scene
     let candidates = groups
     var debugLines: [[(Double, Double, Double, Int, [Int8])]] = []
@@ -2067,6 +2068,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     }
     if direction == nil {
         result.pool.pixelsPerMM = scale
+        result.pool.proposeRegions(scene: scene)
         result.pool.judge(chosen: result.best.map { scene.evidence(ring: $0.cornersPixel) }, ring: result.best?.cornersPixel,
                           accepted: result.page != nil)
     }

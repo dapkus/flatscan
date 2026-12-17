@@ -2,7 +2,7 @@
 
 **Status, 17 December 2026: rows 1 to 18 are done and the cleanup is complete (row 16 only where the meaning of a limit is known).** "As built" says
 where the code differs from the design, and section 5 ends with the ablation of what was named.
-Section 6 is the first new work after it: the outline by one score, step 1 as built and the path.
+Section 6 is the first new work after it: the outline by one score, its steps as built and the path.
 What follows is the design as it was written, with the counts of that day.
 
 A design, not code. It answers issue 96 and `STOCKTAKE.md` sections 2, 3d, 4, 6, and
@@ -560,8 +560,8 @@ main at 9874364, and the table of "As built"):
 
 The first new work after the cleanup (`STOCKTAKE.md` section 4, stage 1; `PLAN.md` item 4). The
 page's outline is to be chosen by one judge over a pool of proposals, and the rules of the old
-search switched off as the judge takes over each one's scans. Six steps. Steps 1 to 3 are built;
-the rest are in order, each with the test it must pass. The standing rules hold throughout: nothing new in
+search switched off as the judge takes over each one's scans. Six steps. Steps 1 to 3 are built,
+and one proposer of step 5; the rest are in order, each with the test it must pass. The standing rules hold throughout: nothing new in
 the old rule form, no option that is off and unproven, held-out scans run once at the end of a step.
 
 ### Step 1, as built: the frame and the record (no picture changes)
@@ -754,15 +754,163 @@ second search, on the outline's own plane, though the pool of the first search r
 outline first on 100942: the judge's choice in one search moves the plane of the next, which the
 pool count above does not see.
 
+### Step 5 in part, as built: a proposer of the paper's four corners (no picture changes)
+
+Step 3's test cannot pass while the pool holds no right outline, so the proposer for sheets with
+no four clean lines was built ahead of step 4. First the 15 dev scans with no right candidate
+were looked at one by one (the mark carried into the search's picture, each side's distance from
+the nearest candidate's side):
+
+| Cases | What they are | Best in the pool | Why no candidate is right | Kind |
+|---|---|---|---|---|
+| 083754, 083806 | letters with a curled end | 0.93, 0.91 | The lift of the search's picture falls short at the lifted corners, so the true four corners are far off square there (opposite sides 309 and 382 mm, 310 and 342 mm), beyond the search's limit on corner angles; the curled side bows inside the line between its corners. Line outlines lie 25 to 100 mm inside at the lifted corner. | no such outline proposed |
+| 143532, 143550, 155315 | sheets C folded in thirds, the ends standing up | 0.94, 0.91, 0.95 | The sides kink at the folds; the mark joins the four corners. Straight lines along the kinked sides lie 3 to 30 mm inside, always inside. | a steady gap, one direction |
+| 232750, 233220, 233435, 233545 | crumpled sheets C | 0.94 each | The sides bow; lines along them lie 2 to 13 mm inside on most sides. The same gap, smaller, and near the mark's own doubt (2 to 5 mm). | a steady gap, partly the mark's doubt |
+| 171155, 171243, 171347 | open books | 0.90, 0.83, 0.93 | The far side is an arch of low contrast, never traced as a line; candidates end at a line of text or a plank of the table. | true side never traced |
+| 122121 | a spiral-bound cover full of pictures | 0.87 | The spiral side is never traced as a line, and the cover has no one paper colour. | true side never traced |
+| 095100 | a sign over a cone, one corner hidden | 0.92 | The mark is unsure (its own note). | within the mark's doubt |
+| 100957 | a round coaster | 0.87 | The mark is a square about a circle; any turn of it is as right. | within the mark's doubt |
+
+In none of the 15 was the right outline made and then dropped from the 400 kept: the pool's
+nearest sides to the true sides are the best candidate's own. There is no steady error of scale
+or of the lens: the gaps are all inside, on sides that are not straight.
+
+**What was built** (`OutlineProposers.swift`). One proposer, `paper-region`, into the same pool:
+for each of the pool's four best different outlines, the paper it lies on is grown as a region on
+a grid of 3 mm cells (a cell's colour is its paper's, the pixel three quarters of the way up by
+brightness; the paper's colour is the middle colour of a band 2 to 12 mm inside the outline;
+cells join when both are that paper in its own light, or when one is no sudden change from the
+next, by `PaperModel`), and the four corners of the region's hull are a candidate (corners of the
+hull are taken away, least area first, until four are left). A region of more than 0.7 of the
+picture is the table and proposes nothing; one under 50 mm square proposes nothing. The judge
+measures the candidate like any other. In the agreement term it is no witness for the others,
+and its own witnesses are those of the outline it was made from (`madeFrom`): an outline grown
+from a proposer's best agrees with that best by its making, which is no evidence. The pool does
+not feed the rules, so the rules choose as before.
+
+Not built: a proposer from the height map alone (a raised thing with no paper colour: 122121, one
+scan), and nothing for the two scans whose marks are in doubt.
+
+**The ceiling** (a right outline in the pool, of 105): 90 to **100** (sheets A and C 14 to 20 of
+21, sheet B 9 of 9, sheet D 4 of 4, real documents 63 to 67 of 71). Newly right: 083754, 083806,
+143532, 143550, 155315, 232750, 233435, 233545, 171155, 171347, each at 0.96 to 0.98, so not far
+over the line. Still none: 095100 (0.92), 100957 (0.87, no region), 122121 (0.87), 171243 (0.93:
+the region takes in the arch of the far page, the mark is the chord), 233220 (0.948).
+
+**The judge, re-measured** (`outline_judge.py truth`; top pick right, of 105):
+
+| | Right | Sheets A and C | Sheet B | Sheet D | Real documents |
+|---|---|---|---|---|---|
+| The rules' outline | 72 | 14 | 9 | 4 | 45 |
+| The judge, weights as built, pool of main | 79 | 13 | 9 | 4 | 53 |
+| The judge, weights as built, pool with the proposer | 79 | 13 | 9 | 4 | 53 |
+| Refitted, fifth left out, pool of main (the fit of step 2) | 78 | 13 | 9 | 4 | 52 |
+| Refitted, fifth left out, pool of main (the new fit) | 75 | 13 | 8 | 4 | 50 |
+| Refitted, fifth left out, pool with the proposer (the new fit) | 75 | 13 | 9 | 4 | 49 |
+
+The weights were not changed. The fit of step 2 (a logistic loss) fell apart once right outlines
+that the terms cannot reach were in the pool (55 right on the fold left out), so the script's fit
+is now a smooth count of the pools whose best right candidate beats its hardest clearly wrong
+one (overlap lower by 0.02 or more), held near the kit's weights. On main's pool it does worse
+than the old fit (75 against 78), so its numbers are a floor, not a gain. With the kit's weights
+the judge's best is as near the mark as on main in every search of every scan but two: 144939
+(a region, right either way) and the banknote 100824 (a region of part of the note, 0.45 against
+0.53, wrong either way). So the judge is where it was: the ceiling rose by ten and the top pick
+by none. (A build in which a region counted every line proposer as a witness gave 80, with the
+book 171347 right by its region and a region taken on 17 scans; that was the agreement term
+favouring an outline for agreeing with the one it was grown from, and it was put right.)
+
+**Why the judge does not take the new candidates.** On the ten pools with a newly right outline
+the judge takes it on none. The right outline loses to the line outlines inside it by 0.03 to
+0.94 of score: on `meanSideSupport` (0.1 to 0.4 lower: the line between two corners of a bowed
+side has no edge under it), on `offSquare` (the true four corners are 5 to 14° off square in the
+search's picture) and a little on `rimOneColour`. The evidence presumes straight sides that meet
+square. Three terms were tried against this in the script, on the dev marks, and none was kept:
+support by "the paper's rim follows the side" (a bowed side supported by the region's rim), "paper
+beyond the outline" (the share of the region's hull outside the candidate) and relief on
+`offSquare` where the rim follows. On an earlier build of the proposer the best gave 79 against
+76 on the fold left out, the others 72 to 78: a gain of one to three scans on 105, not to be
+trusted, and "paper beyond the outline" cost right book outlines where the region leaks onto the
+facing page. No term was added, so none sits in the kit at weight 0.
+
+**The test of step 3 still fails.** On the 15 scans where a take-the-other rule fired the judge
+with the kit's weights is right on the same 9 as before and wrong on the same 6 (143550 0.90,
+144909 0.91, 155315 0.93, 094826 0.86, 122121 0.61, 232750 0.94). Counted on the fold left out
+it is wrong on 7 (those and 100942). On 143550, 155315 and 232750 the right outline is now in
+the pool and not taken.
+
+**The judge as chooser, again** (one dev run with the judge's best taken in each search, the same
+local patch, not in the code; against a run of this build with the rules choosing): 14 scans
+change, all real documents; sheets A, B, C and D none.
+
+| Case | Against the mark (overlap) | Reading errors (%) | |
+|---|---|---|---|
+| 114130 book | 0.88 to 0.92 | 4.4 to 3.0 | better |
+| 122121 | no page to 0.60 | not scored | better |
+| 172012 book | no page to 0.97 | 4.9 to 0.5 | better |
+| 172247 book | no page to 0.98 | 30.9 to 0.6 | better |
+| 162312, 162334, 191443 books | about 0.5 to 0.96, 0.97, 0.99 | not scored | better |
+| 083624 curled letter | 0.94 to 0.88 | 7.5 to 9.9 | worse |
+| 083800 curled letter | 0.91 to no page | 39.3 to 53.9 | worse |
+| 094826 | 0.99 to 0.87 | 7.0 to 13.1 | worse |
+| 100824 the banknote | 0.64 to 0.46 | not scored | worse (better before the proposer: 0.64 to 0.96) |
+| 100942 | 0.85 to 0.35 | not scored | worse |
+| 114157 book | 0.90 to 0.49 | 30.9 to 62.5 | worse |
+| 120419 book | 0.86 to 0.46 | 13.0 to 38.7 | worse |
+
+Right by the final outline: the rules 69 of 105, the judge 73 (sheets A and C 16 and 16, B 9 and
+9, D 4 and 4, real documents 40 and 44). Better 7, worse 7, none mixed. Seven scans are worse by
+case, so the rules still choose: no version bump and no new picture baseline. The proposer cost
+the trial one scan: on the banknote the judge now takes a region of part of the note in the first
+search (more of its sides on an edge, a rim of one colour).
+
+What the judge lacks on the six that were worse before, from the terms of its best against the
+right outline in each search:
+
+- **083624** (curled letter). The right outline has less of its sides on an edge (the curled side
+  bows: `meanSideSupport` 0.07 to 0.09 lower) and is further off square in the picture (0.07).
+  Lacking: support for a side that is not straight, the same as for the new candidates above.
+- **083800** (curled letter). In the first search the judge's best is better than the rules'
+  (0.90 against 0.65), and then no page comes out: the path after the first search (the second
+  search and the checks) is the rules' and does not carry the judge's outline. Not a term; step 6.
+- **094826** (a coloured band at one end). The outline without the band wins by 0.002:
+  `rimOneColour` rewards it (0.07) more than `sheetRunsOn` and `size` cost it (0.045, 0.034).
+  Lacking: that the band is at the sheet's own height with no step, and ends at an edge with the
+  table beyond: the region term of step 3's plan, of which only the sides running on was built.
+- **100942** (a note on an envelope). On the first plane the envelope wins by `size` (0.21) and
+  `holdsASheet` counts nothing there; the search on the judge's plane then sees the envelope
+  only. On the rules' second plane the judge is right. Lacking: the smaller sheet seen in the
+  first search.
+- **114157, 120419** (book spreads). One page wins over the spread: `stepsInside` counts the
+  gutter against the spread (0.08, 0.12) and `size` gives back 0.09. Lacking: telling a gutter,
+  which both pages run down into, from a step between two things.
+
+Each is one or two scans, and a term for any one of them would be fitted to it. None was added.
+
+**Checked.** 431 tests pass (six new: the hull, the four corners, random sheets with one or two
+bowed sides get their four corners at 0.95 or more, no region where the table is the paper's
+colour, the region grown from an outline inside the sheet, the paper-region's witnesses). Every
+dev `flattened.jpg` is the same bytes as `tools/baselines/dev-main-6cf2720.sha1` (0 of 105
+differ). `flatten.json` differs in `outlineMargin` on one scan (100824, −0.123 to −0.199, marked
+"to check" before and after) and in nothing else but times; the mark "to check" flags the same
+five wrong pages and no right one; every reading and geometry score of `eval_loop` is the same.
+Cost: the page search took 0.41 s a scan before and after (the analyser's `region` time, 105 dev
+scans one at a time, twice each, the machine not wholly idle: 43.9 and 42.6 s in all on main,
+45.5 and 41.9 s with the proposer; timed on the build before the last change to the agreement
+term, which adds no work). The difference is under what two runs of one build differ by. Not
+run: held-out, the Mac, the phone.
+
 ### Steps 2 to 6
 
-Steps 2 and 3 are built (above). Step 3's test is not passed: on 6 of the 15 scans a
-take-the-other rule decides, the judge's best is not right by the mark. Step 4 waits for it.
+Steps 2 and 3 are built (above), and of step 5 the proposer for sheets with no four clean lines.
+Step 3's test is not passed: on 6 of the 15 scans a take-the-other rule decides, the judge's
+best is not right by the mark, with or without the new proposer. Step 4 waits for it. What is
+missing is evidence, not candidates: a right outline is in the pool on 100 of 105.
 
 | # | Step | What it builds | Its test |
 |---|---|---|---|
 | 2 | **Marked outlines, and the margin on the mark** | The true corners of each dev outline, marked in the captures repository (by hand or a small model; not strong-model work). `outline_judge.py` scores the rules' choice and the judge's best against them in mm, and the weights are fitted to the truth, not to the rules. Then `outlineMargin` under a limit marks the page "to check", in place of the second limit on confidence (`ScanQuality`, 0.7). | Outline error in mm by group for both choosers. The limit is the one that flags the most wrong outlines for the fewest right ones on dev; the mark changes only if it flags more of the wrong outlines than today's (1 of 4 known) at no more than today's count of right pages flagged. A version bump. |
 | 3 | **The term "the sheet goes on"** | One paper model for a search (`PaperModel`), and a region term in its place of `paperGoesOn` and `rimOneColour`: beyond a side there is the sheet's paper or print on it, at the same height with no step, as far as an edge with something else beyond. Print lines that cross a side count against it. "One paper inside" for nested candidates. | Property tests over random sheets with a band of colour, a block of print, a second sheet beside, a sheet on a larger one. On dev: the judge's best is right (step 2's truth) on every scan that `cut-short`, `band`, `carry`, `print-block`, `whole-sheet`, `runs-past`, `leaning` and `inner` decide, and still right on 162312, 191443 and the two books it found. |
 | 4 | **The judge chooses within a search** | `pool.best` is the search's outline; its confidence comes from the score and the margin. On by default only when it is better or equal to the rules on every measure of the dev table (sheets A, B, C and real documents apart), then held-out once. | `eval_loop` against main: none worse by case. Then the eight take-the-other rules are switched off one at a time; a rule goes when `ablate.py` shows it moves nothing with the judge on. The jitter count (`ablate.py --jitter`) must not rise. |
-| 5 | **More proposers** | The two Vision masks: the Mac session writes them for the existing captures and the app records them with each scan; each mask's best quad enters the pool from `findPage` and is measured by `OutlineScene`. A proposer for sheets with no four clean lines (the region of the paper model about the middle of the view). | The five dev scans with no outline chosen today get a candidate. Agreement of two proposers is right where the stock-take found it (four scans). The cost of the Vision requests on the phone is measured. |
+| 5 | **More proposers** | The two Vision masks: the Mac session writes them for the existing captures and the app records them with each scan; each mask's best quad enters the pool from `findPage` and is measured by `OutlineScene`. A proposer for sheets with no four clean lines: built (above) as the region of the paper model about the pool's best outlines. | The five dev scans with no outline chosen today get a candidate. Agreement of two proposers is right where the stock-take found it (four scans). The cost of the Vision requests on the phone is measured. |
 | 6 | **One pool for the whole page search** | The two searches, the kinked attempt and the other directions put their candidates into one pool on one plane; the judge replaces the two-search rule, the fallbacks and the three checks after the fit (they become terms: the fit's residual, the unfolded rectangle). "No candidate above a floor" is "no page", in place of the restart. Then the rule code and its frozen tests are deleted. | `ablate.py`: the rules of the page search fall from 27 to the judge's terms. Lines and bare limits of `findPageOutline` halve (`count_limits.py`). Held-out by group no worse than dev. |

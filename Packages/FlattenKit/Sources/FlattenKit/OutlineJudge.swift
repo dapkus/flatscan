@@ -85,6 +85,8 @@ struct OutlineScene {
     /// The direction of the edge at each edge pixel, radians; NaN elsewhere.
     let edgeAngle: [Float]
     let heights: HeightMap?
+    /// The regions of one paper in the picture (OutlineProposers.swift); nil in a scene made without them.
+    var regions: RegionGrid? = nil
 
     private func colourAt(_ p: Vec2) -> (Float, Float, Float)? {
         let x = Int(p.x.rounded()), y = Int(p.y.rounded())
@@ -304,9 +306,13 @@ private func angleBetweenLines(_ a: Double, _ b: Double) -> Double {
 struct OutlineCandidate: Codable {
     /// What proposed it: an attempt of the four-line search ("lines-straight", "lines-kinked",
     /// with the direction of its sides where that is not the commonest),
-    /// "first-search" (the outline the search on the first plane chose), "chosen" (the
-    /// outline the rules took, with its sides placed).
+    /// "first-search" (the outline the search on the first plane chose), "paper-region" (the
+    /// four corners of the paper one of the pool's best outlines lies on, OutlineProposers.swift),
+    /// "chosen" (the outline the rules took, with its sides placed).
     var proposer: String
+    /// For an outline made from another of the pool's (a paper-region): the proposer of that one.
+    /// Its witnesses are that proposer's: the others' best outlines, never its own.
+    var madeFrom: String?
     /// Corners in pixels of the search's picture, going round.
     var corners: [[Double]]
     var evidence: OutlineEvidence
@@ -429,8 +435,10 @@ public struct OutlinePool: Codable {
         // Agreement: each proposer's own best outline, by everything but agreement, is a
         // witness for the candidates of the others.
         for i in candidates.indices { candidates[i].evidence.agreement = []; candidates[i].score = candidates[i].evidence.score }
+        // (A proposer that makes its outlines from the pool's own is no witness: it has seen nothing the others have not.)
         var witness: [String: Int] = [:]
-        for (i, c) in candidates.enumerated() where c.score > (witness[c.proposer].map { candidates[$0].score } ?? -Double.infinity) {
+        for (i, c) in candidates.enumerated() where c.proposer != OutlinePool.paperRegionProposer
+            && c.score > (witness[c.proposer].map { candidates[$0].score } ?? -Double.infinity) {
             witness[c.proposer] = i
         }
         // (A dictionary's order changes from run to run: the witnesses are sorted by name below.)
@@ -439,7 +447,7 @@ public struct OutlinePool: Codable {
             witnesses.filter { $0.proposer != proposer }.map { outlineOverlap(ring, $0.ring) }
         }
         for i in candidates.indices {
-            candidates[i].evidence.agreement = agreement(of: candidates[i].ring, from: candidates[i].proposer)
+            candidates[i].evidence.agreement = agreement(of: candidates[i].ring, from: candidates[i].madeFrom ?? candidates[i].proposer)
             candidates[i].score = candidates[i].evidence.score
         }
         best = candidates.indices.max { candidates[$0].score < candidates[$1].score }
@@ -447,7 +455,7 @@ public struct OutlinePool: Codable {
         guard var e = evidence, let ring = ring else { return }
         e.holdsASheet = holds(ring, e)
         // The choice is a candidate with its sides placed: it has the proposer of the candidate nearest it.
-        let source = candidates.max { outlineOverlap($0.ring, ring) < outlineOverlap($1.ring, ring) }?.proposer ?? "chosen"
+        let source = candidates.max { outlineOverlap($0.ring, ring) < outlineOverlap($1.ring, ring) }.map { $0.madeFrom ?? $0.proposer } ?? "chosen"
         e.agreement = agreement(of: ring, from: source)
         var c = OutlineCandidate(proposer: "chosen", ring: ring, evidence: e)
         c.score = e.score

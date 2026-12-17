@@ -2371,3 +2371,40 @@ Steps 2 and 3 of six (`docs/STAGES.md` section 6). No outline and no picture cha
   `tools/baselines/dev-main-6cf2720.sha1`; `flatten.json` differs by the score, the margin and, on
   four scans (100824, 162312, 162334, 191443), the confidence, its cuts and one warning. Not run:
   held-out, the Mac, the phone.
+
+## 2026-12-17: outline by one score, a proposer of the paper's four corners (no change to any picture)
+
+- **Why.** The pool held a right outline on 90 of 105 dev scans, so the judge could not pass
+  step 3's test whatever its terms. The 15 without one were looked at one by one: two curled
+  letters, three sheets C folded in thirds with their ends standing up, four crumpled sheets C,
+  three open books, a spiral-bound cover, and two whose marks are in doubt (a sign with a hidden
+  corner, a round coaster). In none was the right outline made and then dropped from the 400
+  kept. On the sheets the sides are not straight in the search's picture (the lift falls short at
+  a lifted rim), so four lines along them lie 2 to 30 mm inside the four corners, always inside;
+  on the books the far side is an arch never traced as a line.
+- **Built.** One proposer, `paper-region` (`OutlineProposers.swift`): the paper about each of the
+  pool's four best outlines is grown as a region of one paper on 3 mm cells, and the four corners
+  of its hull are a candidate. It is no witness for the others in the agreement term, and counts
+  the witnesses of the outline it was made from. The rules do not read the pool.
+- **The ceiling** rose from 90 to 100 of 105 (sheets A and C 14 to 20 of 21, real documents 63 to
+  67 of 71). Still none on 095100, 100957, 122121, 171243, 233220 (0.948).
+- **The judge did not move.** Top pick right on 79 with the kit's weights, as before (75 refitted
+  and counted on the fifth left out, 75 on main's pool by the same fit). It takes none of the
+  ten newly right outlines: the four corners of a bowed sheet have less of their sides on an edge
+  and are 5 to 14° off square in the picture, and the evidence presumes straight sides that meet
+  square. Step 3's test fails on the same six scans.
+- **Tried and not kept** (in the script, on the dev marks): support from the paper's rim along a
+  bowed side, the share of the paper beyond the outline, relief on `offSquare` where the rim
+  follows. Gains of one to three scans on the fold left out, or losses; none trusted. A raised
+  thing found from the height map alone (122121) was not built for one scan.
+- **The fit** in `outline_judge.py truth` is now a smooth count held near the kit's weights; the
+  logistic fit fell apart with unreachable right outlines in the pool (55 on the fold left
+  out). On main's pool the new fit gives 75 where the old gave 78. No weight was changed.
+- **The judge as chooser**, run again: 14 scans change, all real documents; 7 better (five books,
+  122121, 114130), 7 worse (083624, 083800, 094826, 100942, 114157, 120419 as before, and now
+  the banknote 100824, where the judge takes a region of part of the note). Right by the final
+  outline 73 against the rules' 69. The rules still choose; version 0.16 stays.
+- **Checked.** 431 tests pass. Every dev `flattened.jpg` is the same bytes as
+  `tools/baselines/dev-main-6cf2720.sha1`; `flatten.json` differs by the margin of 100824 only
+  (marked before and after); every `eval_loop` score is the same. The page search took 0.41 s a
+  scan before and after. Not run: held-out, the Mac, the phone.
