@@ -364,6 +364,86 @@ final class OutlineJudgeTests: XCTestCase {
         }
     }
 
+    // MARK: The gutter of a spread
+
+    /// The value of one term of an outline's score.
+    private func term(_ name: String, of e: OutlineEvidence) -> Double {
+        e.terms.first { $0.name == name }?.value ?? .nan
+    }
+
+    /// Random spreads: two pages of one paper, one in a lower light, their two stacks at
+    /// different heights, meeting in a gutter near the middle; the gutter runs down the
+    /// picture or across it. The steps along the gutter are seen, are measured as the
+    /// gutter's, and do not count against the spread, which then outscores either page by
+    /// itself. The same steps count in full against an outline that takes in one page and
+    /// a strip of the other: there the step is not near the middle, and is no gutter (the
+    /// band across the other way holds no more of it than the strips beside that band do).
+    func testTheGutterOfASpreadIsNoStepInside() throws {
+        var rng = SeededRNG(seed: 417)
+        for trial in 0..<10 {
+            let turned: Bool = trial % 2 == 1                       // the gutter runs across the picture
+            let pageAcross: Int = (turned ? 115 : 150) + Int(rng.uniform() * 20)
+            let pageAlong: Int = (turned ? 230 : 190) + Int(rng.uniform() * 40)
+            let a0: Int = 30 + Int(rng.uniform() * 15)              // where the spread starts, across the gutter
+            let b0: Int = 40 + Int(rng.uniform() * 20)              // and along it
+            let a1: Int = a0 + 2 * pageAcross, b1: Int = b0 + pageAlong
+            let gutter: Int = a0 + pageAcross + Int((rng.uniform() - 0.5) * 16)
+            let firstHigh: Double = 0.012 + rng.uniform() * 0.012
+            let secondHigh: Double = 0.009 + rng.uniform() * 0.006
+            let light: Float = Float(225 + rng.uniform() * 25)
+            let paper: (Float, Float, Float) = (light, light, light - 6)
+            let shaded: (Float, Float, Float) = (light * 0.75, light * 0.75, light * 0.75 - 5)
+            let table: (Float, Float, Float) = (110, 75, 45)
+            // A point of the picture as (across the gutter, along it).
+            let place: (Int, Int) -> (Int, Int) = { x, y in turned ? (y, x) : (x, y) }
+            let inside: (Int, Int) -> Bool = { x, y in
+                let p = place(x, y)
+                return p.0 >= a0 && p.0 < a1 && p.1 >= b0 && p.1 < b1
+            }
+            let rect = painted(seed: UInt64(1200 + trial)) { x, y in
+                guard inside(x, y) else { return table }
+                return place(x, y).0 < gutter ? shaded : paper
+            }
+            let spreadHeights = heights(by: { (x: Int, y: Int) -> Double in
+                guard inside(x, y) else { return 0 }
+                let fromGutter: Int = place(x, y).0 - gutter
+                if abs(fromGutter) < 3 { return 0.001 }             // the bottom of the valley
+                return fromGutter < 0 ? firstHigh : secondHigh
+            })
+            let sc = try XCTUnwrap(findPageOutline(rect: rect, heights: spreadHeights, options: PageEdgeOptions(), wantDebug: false).scene)
+            func outline(_ fromA: Int, _ toA: Int) -> [Vec2] {
+                turned ? ring(Double(b0), Double(fromA), Double(b1), Double(toA)) : ring(Double(fromA), Double(b0), Double(toA), Double(b1))
+            }
+            let spread = sc.evidence(ring: outline(a0, a1))
+            let firstPage = sc.evidence(ring: outline(a0, gutter)), secondPage = sc.evidence(ring: outline(gutter, a1))
+            let pageAndAStrip = sc.evidence(ring: outline(gutter - 35, a1))
+            XCTAssertGreaterThan(spread.stepsInside, 0.1, "trial \(trial): the gutter is seen as steps")
+            XCTAssertLessThan(spread.stepsInside - spread.stepsAtAGutter, 0.01, "trial \(trial): \(spread.stepsInside) \(spread.stepsAtAGutter)")
+            XCTAssertLessThan(term("stepsInside", of: spread), 0.1, "trial \(trial)")
+            XCTAssertGreaterThan(spread.score, firstPage.score, "trial \(trial): the spread against its first page")
+            XCTAssertGreaterThan(spread.score, secondPage.score, "trial \(trial): the spread against its second page")
+            XCTAssertLessThan(pageAndAStrip.stepsAtAGutter, 0.1 * pageAndAStrip.stepsInside, "trial \(trial): a step near one side is no gutter")
+            XCTAssertGreaterThan(term("stepsInside", of: pageAndAStrip), 0.9, "trial \(trial): \(pageAndAStrip.stepsInside)")
+        }
+    }
+
+    /// A side that two outlines share is measured once and reads the same in both; an
+    /// outline measured a second time reads the same as the first.
+    func testASharedSideIsMeasuredTheSameInEveryOutline() throws {
+        let x0 = 60, y0 = 60, x1 = 320, y1 = 270
+        let inside = { (x: Int, y: Int) in x >= x0 && x < x1 && y >= y0 && y < y1 }
+        let rect = painted(seed: 77) { x, y in inside(x, y) ? (236, 236, 232) : (120, 82, 50) }
+        let shared = try scene(rect, inside: inside)
+        let whole = ring(Double(x0), Double(y0), Double(x1), Double(y1)), cut = ring(Double(x0), Double(y0), Double(x1), Double(y1 - 50))
+        // In a scene of its own each outline measures every side afresh.
+        let alone = try scene(rect, inside: inside)
+        let wholeAlone = alone.evidence(ring: whole)
+        let cutAlone = try scene(rect, inside: inside).evidence(ring: cut)
+        XCTAssertEqual(shared.evidence(ring: whole), wholeAlone)
+        XCTAssertEqual(shared.evidence(ring: cut), cutAlone)             // its top side was measured with the whole sheet
+        XCTAssertEqual(shared.evidence(ring: whole), wholeAlone)
+    }
+
     /// The mark "to check" reads the judge's margin: a margin under the limit puts the
     /// confidence under 0.7 with a cut on record; a margin at or above it, no margin, or no
     /// outline leave the confidence alone; and `without` switches the cut off.

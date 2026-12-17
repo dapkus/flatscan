@@ -2450,3 +2450,50 @@ Steps 2 and 3 of six (`docs/STAGES.md` section 6). No outline and no picture cha
   `tools/baselines/dev-main-6cf2720.sha1`; every `eval_loop` score is the same. The page
   search takes about 0.2 s a scan longer (0.36 s to 0.55 s, serial, on the Linux machine). Not
   run: held-out, the Mac, the phone.
+
+## 2026-12-17: outline by one score, the judge's wrong picks taken to their causes, and the gutter of a spread (version 0.18; no change to any picture, none to any mark on dev)
+
+The eight scans the judge as chooser made worse and the five of step 3's test it failed were
+each taken to a cause; one cause was a fault in the evidence that could be put right by what a
+spread is, and was. The rules still choose. `docs/STAGES.md` section 6 has the table.
+
+- **The diagnosis.** Of the eight worse scans the judge picked wrong on six and right on two.
+  Wrong evidence: the gutter of a book counted in full as steps inside (114157, 120419); a step
+  read across the cut side of a sheet that does not lie flat (the banknote 100824). Missing
+  evidence: nothing says a band at the sheet's own height is the sheet's (094826; `sheetRunsOn`
+  does bite there, 0.73, but the band's one-colour rim outweighs it); nothing sees a smaller
+  sheet lying on a dark one (100942). A stage after the choice: on 083612 and 083624 the judge's
+  pick is right (0.95, 0.96; the rules' 0.91, 0.93) and the surface fit that follows takes four
+  panels where it took a curve, and reads worse; on 083800 a wrong pick becomes no page because
+  nothing else is tried (step 6). Of step 3's other failures two are within the mark's doubt
+  (155315, 232750, each under 0.01 short of right) and one has no right candidate (122121).
+- **A gutter is no step inside** (`stepsAtAGutter`): the steps in the one band across the
+  outline, near its middle, that holds more of them than the strips beside it are a spread's
+  gutter and are left out of `stepsInside`. No weight changed.
+- **`tableInside` is taken out** with its measurement: at weight 0 since step 2, and it earns
+  none (three pools fewer at −0.1 or −0.3; nothing on the fold left out in the fit).
+- **Each side is measured once** for all the outlines that share it. Every dev pool is the same
+  bytes with and without; the page search is 0.12 s a scan quicker (0.52 s to 0.40 s, serial,
+  on the Linux machine; 0.36 s before the side model).
+- **The judge's top pick**: right on 81 of 105 with the kit's weights (81 before) and 80 on the
+  fold left out (81 before). The gutter does not move the fold-left-out count: over six ways of
+  dealing the folds the mean is 78.2 before and after, over all 185 searches 135 and 135. It
+  earns one pool of 185 with the kit's weights (142 against 141), the spread in place of a page
+  on both books' first search, and a refitted weight of `stepsInside` with the right sign
+  (−1.34; +0.2 before). Kept on those and on the trial below; said here so that nobody reads
+  it as a gain on the held count.
+- **Step 3's test still fails** on the same 5 of 15 with the kit's weights.
+- **The judge as chooser**, run a fourth time: 14 scans change; 8 better, 6 worse (9 and 8
+  before). Both books are off the worse list. 171155 is off the better list by the trial's
+  rule (the judge's right pick is now within 0.9 of the rules' outline, so the rules' corners
+  are kept, and they fail as before). Right by the final outline 73 against the rules' 69. Six
+  worse by case, so the rules still choose and there is no new picture baseline.
+- **Tried and not built**: `sheetRunsOn` counted only where what lies beyond is not the table,
+  or across a step down; the rim's one colour side by side; `holdsASheet` in any light; a
+  `paper-region` only where it covers its seed; every weight moved alone. None gained.
+- **The version is 0.18 though no picture and no mark changes on dev.** The margin behind the
+  mark "to check" changes on six scans (114430, 114521, 170924, 171822, and 162334 and 191443,
+  flagged before and after), so the mark may change on a scan outside the dev set.
+- **Checked.** 435 tests pass (two new). Every dev `flattened.jpg` is the same bytes as
+  `tools/baselines/dev-main-6cf2720.sha1`; every `eval_loop` score, every confidence and every
+  mark is the same. Not run: held-out, the Mac, the phone.
