@@ -310,7 +310,9 @@ let outDir = flags["--out"].map { URL(fileURLWithPath: $0) } ?? folder.appending
 if flags["--lean"] != nil || wantTarget || wantLines {
     do {
         let capture = try Capture(folder: folder)
-        guard !capture.manifest.stills.isEmpty else { fail("the capture has no photo") }
+        guard !capture.manifest.stills.isEmpty else {
+            fail(capture.manifest.skippedStills.isEmpty ? "the capture has no photo" : CaptureManifest.photoNotSavedMessage)
+        }
         let index = int("--still-index") ?? capture.manifest.stills[0].index
         guard let still = capture.manifest.stills.first(where: { $0.index == index }) else {
             fail("no photo with index \(index)")

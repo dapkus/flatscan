@@ -51,9 +51,13 @@ enum CaptureLibrary {
                                    notes: "", complete: false)
             let manifestURL = url.appendingPathComponent(CaptureFormat.manifestFileName)
             if let data = try? Data(contentsOf: manifestURL),
-               let manifest = try? JSONDecoder().decode(CaptureManifest.self, from: data) {
+               let manifest = try? CaptureFormat.manifestDecoder().decode(CaptureManifest.self, from: data) {
                 info.depthFrameCount = manifest.depthFrames.count
-                info.stillCount = manifest.stills.count
+                // Only the photos the flattener can use (it leaves out any whose
+                // calibration is not all numbers).
+                info.stillCount = manifest.stills.filter {
+                    CaptureFormat.unusableCameraReason(intrinsics: $0.intrinsics, cameraToWorld: $0.cameraToWorld) == nil
+                }.count
                 info.notes = manifest.notes
                 info.complete = true
             }
@@ -100,7 +104,7 @@ enum CaptureLibrary {
     static func recordScanChoice(_ choice: String, in folder: URL) {
         let url = folder.appendingPathComponent(CaptureFormat.manifestFileName)
         guard let data = try? Data(contentsOf: url),
-              var manifest = try? JSONDecoder().decode(CaptureManifest.self, from: data),
+              var manifest = try? CaptureFormat.manifestDecoder().decode(CaptureManifest.self, from: data),
               manifest.scan != nil else { return }
         manifest.scan?.afterTimeLimit = choice
         let encoder = JSONEncoder()
@@ -116,11 +120,8 @@ enum CaptureLibrary {
     /// and zipped. A capture.json that cannot be read back is left as it is.
     static func recordDocument(_ ref: CaptureDocumentRef, in folder: URL) {
         let url = folder.appendingPathComponent(CaptureFormat.manifestFileName)
-        let decoder = JSONDecoder()
-        decoder.nonConformingFloatDecodingStrategy = .convertFromString(
-            positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN")
         guard let data = try? Data(contentsOf: url),
-              var manifest = try? decoder.decode(CaptureManifest.self, from: data) else { return }
+              var manifest = try? CaptureFormat.manifestDecoder().decode(CaptureManifest.self, from: data) else { return }
         manifest.document = ref
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted]

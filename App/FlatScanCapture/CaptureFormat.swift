@@ -73,6 +73,31 @@ enum CaptureFormat {
     static func previewFileName(_ index: Int) -> String { String(format: "preview_%04d.jpg", index) }
     static func imageFileName(_ index: Int) -> String { String(format: "image_%04d.jpg", index) }
 
+    /// Why a camera's calibration (3×3 row-major) and pose (4×4) cannot be written
+    /// to capture.json, or nil when they can. A number that is not finite would be
+    /// written as a string that no reader takes for a number.
+    static func unusableCameraReason(intrinsics: [Double], cameraToWorld: [Double]?) -> String? {
+        if intrinsics.count != 9 || !intrinsics.allSatisfy({ $0.isFinite }) {
+            return "its calibration is not all numbers"
+        }
+        if let pose = cameraToWorld, !pose.allSatisfy({ $0.isFinite }) {
+            return "its pose is not all numbers"
+        }
+        if !(intrinsics[0] > 0) || !(intrinsics[4] > 0) {
+            return "its focal length is not positive"
+        }
+        return nil
+    }
+
+    /// Reads capture.json as written: a number written as "NaN" or "Infinity"
+    /// (see `CaptureWriter.finish`) is read back, not refused.
+    static func manifestDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.nonConformingFloatDecodingStrategy = .convertFromString(
+            positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN")
+        return decoder
+    }
+
     /// `<label>-<source>-<yyyyMMdd-HHmmss>` (local time). With no label (every
     /// scan but a Test sheets one) the first part is `scan`.
     static func folderName(label: String?, source: CaptureSource, date: Date) -> String {

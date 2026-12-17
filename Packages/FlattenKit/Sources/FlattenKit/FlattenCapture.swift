@@ -14,6 +14,9 @@ import Foundation
 
 public enum FlattenError: Error, CustomStringConvertible {
     case noStill(Int)
+    /// The capture's photos were all left out when it was read (see
+    /// `CaptureManifest.skippedStills`).
+    case photoNotSaved
     case noFrames
     case noPage(String)
     case noFit
@@ -21,6 +24,7 @@ public enum FlattenError: Error, CustomStringConvertible {
     public var description: String {
         switch self {
         case .noStill(let i): return "the capture has no photo number \(i)"
+        case .photoNotSaved: return CaptureManifest.photoNotSavedMessage
         case .noFrames: return "the capture has no depth readings"
         case .noPage(let s): return "could not find the page in the depth data: \(s)"
         case .noFit: return "could not fit a surface to the page"
@@ -483,6 +487,7 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     let opt = options.analysis
 
     guard let still = manifest.stills.first(where: { $0.index == stillIndex }) else {
+        if manifest.stills.isEmpty, !manifest.skippedStills.isEmpty { throw FlattenError.photoNotSaved }
         throw FlattenError.noStill(stillIndex)
     }
 
