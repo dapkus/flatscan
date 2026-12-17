@@ -321,8 +321,9 @@ December); no new optimising of flattening or reading had started meanwhile.
 **The work in hand is item 4 below, "outline by one score": steps 1 to 3 of six
 are built (the pool, the judge and the record; outlines marked by eye and the
 weights fitted to them; the margin marks "to check"; the terms "the sheet goes
-on" and "one paper inside"). The choice is still the rules'. Step 3's test is
-not passed, so step 4 waits (`docs/STAGES.md` section 6).**
+on" and "one paper inside"), and one proposer of step 5 (the paper's four
+corners). The choice is still the rules'. Step 3's test is not passed, so
+step 4 waits (`docs/STAGES.md` section 6).**
 
 *Wrap-up* (done): PR 108 merged (three export and storage faults, version 0.9);
 PR 91 merged (stock-take, a switch for each rule of the page search,
@@ -407,8 +408,19 @@ as the first stage with a clean boundary.
    are in the score; a third, print beyond a side, fitted the wrong way and
    was taken out. The judge is still not right on 6 of the 15 scans the
    take-the-other rules decide (the band of 094826 among them), so it does not
-   choose yet. Next: make the fit stable on those, and a proposer for the 15
-   scans with no right outline in the pool (sheets C, curled letters).
+   choose yet.
+   *A proposer of the paper's four corners is built (17 December, no picture
+   changes):* the region of one paper about each of the pool's best outlines,
+   its hull cut to four corners. A right outline is now in the pool on 100 of
+   105 dev scans (90 before). The judge did not move: right on 79 with the
+   kit's weights, none of the ten new right outlines taken, step 3's test
+   failing on the same six scans. With the judge choosing, 7 scans get better
+   and 7 worse, so the rules still choose. Next: evidence, not candidates. A
+   sheet's side that is not straight (curled, folded, crumpled) needs support
+   that follows the paper's rim; a band at the sheet's own height belongs to
+   it; a gutter is not a step between two things; and the path after the first
+   search must carry the judge's outline (step 6). Each of these is one to
+   three dev scans, so each needs made-up scenes first and more marked scans.
 5. **Book mode on a stand** (the owner's idea). The phone lies still above
    the table: learn the bare table once, shoot when the scene is still and
    differs from the last scan, ignore hands, a sound for each page and
