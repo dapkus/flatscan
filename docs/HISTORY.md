@@ -2236,7 +2236,7 @@ not touched.
 - **Check.** See the pull request: dev set (102), plain pictures, nine scans twelve ways,
   417 tests.
 
-## 2026-12-17: Shape on self-flattened pages, Details clipped
+## 2026-12-17: Shape on self-flattened pages, Details clipped (version 0.15)
 
 - **Shape tab, guarded.** The owner saw no Shape tab on book pages scanned on 0.10,
   before `shape.bin` existed; that is the expected gap for old pages ("Process
