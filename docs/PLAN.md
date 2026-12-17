@@ -318,9 +318,11 @@ What the day's measurements said:
 **The order was fixed (the owner, 16 December): wrap up what was in flight,
 then the cleanup, then new work.** The wrap-up and the cleanup are done (17
 December); no new optimising of flattening or reading had started meanwhile.
-**The work in hand is item 4 below, "outline by one score": step 1 of six is
-built (the pool, the judge, the record; the choice unchanged), and the next is
-step 2, marked outlines (`docs/STAGES.md` section 6).**
+**The work in hand is item 4 below, "outline by one score": steps 1 to 3 of six
+are built (the pool, the judge and the record; outlines marked by eye and the
+weights fitted to them; the margin marks "to check"; the terms "the sheet goes
+on" and "one paper inside"). The choice is still the rules'. Step 3's test is
+not passed, so step 4 waits (`docs/STAGES.md` section 6).**
 
 *Wrap-up* (done): PR 108 merged (three export and storage faults, version 0.9);
 PR 91 merged (stock-take, a switch for each rule of the page search,
@@ -393,6 +395,20 @@ as the first stage with a clean boundary.
    term "the sheet goes on", marked true outlines to fit and score against,
    and the Vision masks (not recorded in any capture, so no mask proposer
    yet). The five steps left, each with its test: `docs/STAGES.md` section 6.
+   *Steps 2 and 3 are done (17 December, version 0.16):* every dev scan has its
+   true outline marked by eye (captures repository). Against it the rules'
+   outline is right (overlap 0.95 or more) on 72 of 105 dev scans: sheets A
+   and C 14 of 21, sheet B 9 of 9, sheet D 4 of 4, real documents 45 of 71. A
+   right outline is in the pool on 90. The judge, its weights now fitted to
+   the marks, picks a right one on 78 to 80 (counted on the fifth left out).
+   A margin under −0.05 now marks the page "to check": 7 of the 25 wrong
+   outlines are flagged, against 3 before, and none of the 72 right ones. Two
+   new terms, "the sides run on past a side" and "holds a smaller sheet",
+   are in the score; a third, print beyond a side, fitted the wrong way and
+   weighs nothing. The judge is still not right on 6 of the 15 scans the
+   take-the-other rules decide (the band of 094826 among them), so it does not
+   choose yet. Next: make the fit stable on those, and a proposer for the 15
+   scans with no right outline in the pool (sheets C, curled letters).
 5. **Book mode on a stand** (the owner's idea). The phone lies still above
    the table: learn the bare table once, shoot when the scene is still and
    differs from the last scan, ignore hands, a sound for each page and

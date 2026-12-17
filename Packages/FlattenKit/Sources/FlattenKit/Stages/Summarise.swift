@@ -10,7 +10,12 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
     let fit = surface.fit
     let plane = surface.plane
     let mode = surface.poseMode
-    let pageConfidence = judgement.confidence
+    let judged = confidenceAfterTheJudge(confidence: judgement.confidence, cuts: judgement.cuts, margin: outline.margin,
+                                         without: options.edges.without)
+    let pageConfidence = judged.confidence
+    if judged.thin {
+        runLog.warnings.append("Another outline of the page scores about as well as the one taken. See that nothing is cut off or added.")
+    }
     let edgeTime = judgement.edgeSeconds
     let n = surface.framesUsed
     let w2c = surface.stillWorldToCamera
@@ -124,7 +129,7 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
     summary.linePolish = linePolish
     summary.edgeStraighten = edgeStraighten
     summary.parallax = parallaxReport
-    summary.confidenceCuts = judgement.cuts
+    summary.confidenceCuts = judged.cuts
     summary.outlineScore = outline.score.map { r3($0) }
     summary.outlineMargin = outline.margin.map { r3($0) }
     summary.folds = surface.folds

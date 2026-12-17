@@ -110,3 +110,24 @@ func judgeOutline(coarse coarsePage: CoarsePage?, surface: SheetSurface, model: 
     return PageJudgement(flat: fp, confidence: (conf * 100).rounded() / 100, rawConfidence: conf,
                          holds: !(conf < options.edges.minConfidence), cuts: cuts, edgeSeconds: edgeTime)
 }
+
+/// The judge's margin under which the page is marked "to check": the one score
+/// (OutlineJudge.swift) would take a different outline by more than this, in its own units.
+/// Chosen on the dev scans against outlines marked by eye (docs/STAGES.md section 6, step 2).
+let thinMarginLimit = -0.05
+/// What a thin margin multiplies the confidence by: a share that puts any confidence under
+/// the 0.7 of the mark "to check".
+private let thinMarginCutFactor = 0.6
+
+/// The page's confidence after the one judge has had its say: lowered, with a cut recorded,
+/// when the judge would take a different outline by more than `thinMarginLimit`. Read only
+/// for the summary and the mark; the flattening does not see it.
+func confidenceAfterTheJudge(confidence: Double?, cuts: [ConfidenceCut]?, margin: Double?,
+                             without: Set<String>) -> (confidence: Double?, cuts: [ConfidenceCut]?, thin: Bool) {
+    guard let c = confidence, let m = margin, m < thinMarginLimit, !without.contains("thin-margin") else {
+        return (confidence, cuts, false)
+    }
+    let cut = ConfidenceCut(rule: "thin-margin", factor: thinMarginCutFactor, measured: [
+        CutMeasure(name: "outlineMargin", value: (m * 1000).rounded() / 1000, unit: "score")])
+    return (((c * thinMarginCutFactor) * 100).rounded() / 100, (cuts ?? []) + [cut], true)
+}

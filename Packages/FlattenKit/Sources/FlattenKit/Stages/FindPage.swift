@@ -89,6 +89,8 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                 runLog.edgeLog += search.log
                 search.log = []
                 search.pool.round = round
+                search.pool.photoMap = photoMap(of: rect, intrinsics: k, worldToCamera: stillPose0.inverseRigid,
+                                                photoWidth: image.width, photoHeight: image.height)
                 runLog.outlinePools.append(search.pool)
                 search.pool = OutlinePool()
                 if let b = best, (search.best?.confidence ?? 0) < (b.search.best?.confidence ?? 0) {

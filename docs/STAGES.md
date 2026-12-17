@@ -560,8 +560,8 @@ main at 9874364, and the table of "As built"):
 
 The first new work after the cleanup (`STOCKTAKE.md` section 4, stage 1; `PLAN.md` item 4). The
 page's outline is to be chosen by one judge over a pool of proposals, and the rules of the old
-search switched off as the judge takes over each one's scans. Six steps. Step 1 is built; the rest
-are in order, each with the test it must pass. The standing rules hold throughout: nothing new in
+search switched off as the judge takes over each one's scans. Six steps. Steps 1 to 3 are built;
+the rest are in order, each with the test it must pass. The standing rules hold throughout: nothing new in
 the old rule form, no option that is off and unproven, held-out scans run once at the end of a step.
 
 ### Step 1, as built: the frame and the record (no picture changes)
@@ -615,7 +615,145 @@ rim of two colours in full. Those are the scans the rules `carry`, `band`, `whol
 envelope needs "one paper inside"; the three lost pages come from the trial's stand-in for the
 confidence). The four it made better are four of the known faults, and no rule was added for them.
 
+### Step 2, as built: outlines marked by eye, the weights refitted, the margin marks "to check"
+
+- **The marks.** Every dev scan has its true outline, marked by eye on the main still and kept in
+  the captures repository (`cases/<case>/outline_truth.json`): 67 sheets, 38 spreads, 2 marked
+  unsure (095100, 201413). A book is the whole spread, page block only. The marks carry about 2
+  to 5 mm of doubt, more on fanned book edges. FlattenKit does not read them.
+- **The comparison.** Each pool now records where its picture lies in the photo (`photoMap`: the
+  photo pixel shown at every 8th pixel of the search's picture, the surface lifted as the search
+  saw it), and the take-the-other rules that fired (`rulesTaken`). `tools/outline_judge.py truth`
+  carries each candidate's corners into the photo and compares them with the mark there: overlap
+  (area shared over area covered by either) and the worst corner distance, in mm by the picture's
+  own scale over the marked page. The way back, photo to picture, is not single-valued where the
+  surface steps, so the comparison is made in the photo. Checked on four scans by drawing both
+  outlines on the photo, and against `pageCorners` of `flatten.json`.
+- **Right** means overlap 0.95 or more. A page not found counts as wrong. The outline compared is
+  the rules' choice as the pool records it (before its sides are placed again on the unfolded
+  sheet; with `pageCorners` instead the count is 69, not 72).
+
+**The outline chosen on main, against the mark** (105 dev scans):
+
+| | Right | Sheets A and C | Sheet B | Sheet D | Real documents |
+|---|---|---|---|---|---|
+| The rules' outline | 72 | 14 of 21 | 9 of 9 | 4 of 4 | 45 of 71 |
+| The pool holds a right outline (the ceiling for any judge) | 90 | 14 | 9 | 4 | 63 |
+| The judge's best, step 1 weights | 77 | 13 | 9 | 4 | 51 |
+| The judge's best, weights refitted to the marks, counted on the fifth left out | 79 | 13 | 9 | 4 | 53 |
+
+Overlap of the 97 pages found: lowest 0.45, tenth 0.91, quarter 0.95, median 0.97; 90 at 0.90 or
+more, 47 at 0.97 or more. Worst corner: median 7 mm, three quarters under 12 mm, nine tenths under
+23 mm. The 33 wrong: no page on 8 (095100, 100957, 122121, 171155, 171243, 171347, 172012, 172247);
+far off on 7 (100824 0.64, the banknote; 162312, 162334 and 191443 about 0.5, a spread cut to one
+page; books 114130, 114430 and 120419 about 0.89, cover boards taken in); near the line, 0.90 to
+0.95, on 18: curled letters 083612, 083624, 083754, 083800 and 083806 (a curled strip cut off),
+sheets C 143532, 143550, 155315, 232750, 233220, 233435 and 233545, books 114405, 114521, 154222,
+172214, 191253 and 191547. No right outline is in the pool at all on 15 of the 33: six of the eight
+with no page (all but the books 172012 and 172247), the curled 083754 and 083806, and the seven
+sheets C (their best candidate overlaps 0.91 to 0.95). These need a better proposer, not a better judge.
+
+**The weights** are now fitted to the marks, not to the rules: a logistic loss on the best right
+candidate of each pool against its wrong ones, five folds within dev (fit on four fifths, count
+on the rest), then fitted on all and rounded to a twentieth. Size and the mean side support weigh
+more than before (0.70 and 0.90), `tableInside` fits to nothing (kept at 0).
+
+**The mark "to check".** A margin under −0.05 (the judge would take a different outline by more
+than that) now cuts the page's confidence by 0.6, recorded as the cut `thin-margin`, so the page
+falls under the 0.7 that marks it "to check". Read only by the summary and the mark: no outline or
+picture moves. Chosen by the test of the step on the 97 pages found (72 right, 25 wrong):
+
+| Mark | Wrong outlines flagged | Right outlines flagged |
+|---|---|---|
+| Today: confidence under 0.7 | 3 (083800, 100824, 162312) | 0 |
+| Margin under −0.05 alone, the kit's weights | 6 | 0 |
+| ... with weights fitted on the four fifths that left the scan out | 5 | 0 |
+| Both together, as built (`flatten.json` of the run) | 7: the three, and 143550, 114130, 162334, 191443 | 0 |
+| Margin under 0 | 8 | 2 |
+| Margin under 0.05 | 10 | 3 |
+
+The thinnest margin of a right page is −0.030 (120328; −0.036 counted on its left-out fold), so
+the limit has little room above it; −0.10 also passes (7 and 0 with the old mark) with more room.
+The 18 wrong outlines near the line (0.90 to 0.95) have margins well above 0: the judge prefers
+them too, and the margin cannot see them. Version 0.16.
+
+### Step 3, as built: the sheet goes on, and one paper inside
+
+Three measures were added to the evidence, as terms of the one score, never as rules:
+
+- **`sidesRunOn`**, per side: how far the two sides that meet it run on past it as edges of the
+  photo (the lesser of the two shares of 25 mm beyond each corner that lie on an edge along that
+  side's line). A sheet cut short at a band, a spine, a crease or print has its other sides running
+  on; a true corner does not. Counted only where depth does not step down across the side.
+  Weight −0.25.
+- **`printBeyond`**, per side: the share of the strip 3 to 15 mm beyond the side that is the
+  paper's colour with print on it, in patches of 10 mm. Fitted the wrong way (a reward: the fanned
+  page edges round books look like print on paper), so its weight is 0. It stays in the record.
+- **`holdsASheet`**: the pool's best smaller candidate lying wholly inside this one (6 mm in,
+  10 % to 75 % of its area) that is a sheet lying on what this one's rim is: lighter than what
+  lies just outside it (under 0.85 of its paper's brightness), with that brightness the outer
+  rim's own. Its value is that candidate's least side on an edge times the share of its outside
+  that is not its paper. Weight −0.15. A page with a dark block printed on it holds none.
+
+Property tests on made-up scenes: sheets with a band of colour or of paper in another light along
+one end (the cut side runs on, the whole sheet and the overgrown one do not), sheets printed all
+over (print beyond a cut side, none beyond the sheet's own sides), a note on an envelope (the
+envelope holds a sheet, the note does not, a page with a dark printed block does not), and the
+mark from a thin margin. 426 tests pass. Cost: each candidate is measured a little more (the two new measures read
+the photo beyond every side); not timed on a quiet machine.
+
+**On dev**, the judge's top pick against the mark (weights as built; `outline_judge.py truth`):
+
+| | Right | Sheets A and C | Sheet B | Sheet D | Real documents |
+|---|---|---|---|---|---|
+| The rules' outline | 72 | 14 | 9 | 4 | 45 |
+| The judge, step 2 terms only, refitted (fifth left out) | 79 | 13 | 9 | 4 | 53 |
+| The judge with the new terms, refitted (fifth left out) | 78 to 80 | 13 | 9 | 4 | 52 to 54 |
+| The judge with the new terms, weights as built | 79 | 13 | 9 | 4 | 53 |
+
+(78 to 80: the agreement term is read as the run wrote it, and it moves with the weights; two runs
+gave 80 and 78.) Left out one at a time (counted on the fold left out): without `holdsASheet` the
+note on the envelope 100942 is lost; without `sidesRunOn`, 100942 and the book 114248. Together
+they add one or two right outlines, and do not yet do the work of the rules.
+
+**The test of the step fails.** On the 15 scans where a take-the-other rule fired, the judge
+(counted on the fold left out) is right on 9 (083115, 142518, 144735, 144857, 144939, 100304,
+100942 `inner`, 154222, 171328) and not on 6: the band of 094826 is cut off (`carry`; overlap 0.99
+to 0.86; right when the weights are fitted on all scans, so the fit is not yet stable there),
+122121 has no page by the rules and a poor one by the judge, and four are near the line on both
+sides (143550 0.91 to 0.90, 155315 0.94 to 0.93, 144909 0.95 to 0.94, 232750 0.95 to 0.94). The
+books 162312 and 191443 and the two found before (172012, 172247) are right by the judge.
+
+**The judge as chooser** (one dev run with the judge's best taken in each search, a local patch
+that is not in the code; the page's final outline, `pageCorners`, against the mark, and the
+reading errors of `eval_loop`): 14 scans change, all real documents; sheets A, B, C and D none.
+
+| Case | Against the mark (overlap) | Reading errors (%) | |
+|---|---|---|---|
+| 100824 the banknote | 0.64 to 0.96 | not scored | better |
+| 114130 book | 0.88 to 0.92 | 4.4 to 3.0 | better |
+| 122121 | no page to 0.60 | not scored | better |
+| 172012 book | no page to 0.97 | 4.9 to 0.5 | better |
+| 172247 book | no page to 0.98 | 30.9 to 0.6 | better |
+| 162312, 162334, 191443 books | about 0.5 to 0.96, 0.97, 0.99 (the whole spread) | not scored | better |
+| 083624 curled letter | 0.94 to 0.88 | 7.5 to 9.9 | worse |
+| 083800 curled letter | 0.91 to no page | 39.3 to 53.9 | worse |
+| 094826 | 0.99 to 0.87 (the band cut off) | 7.0 to 13.1 | worse |
+| 100942 | 0.85 to 0.35 (the envelope, not the note) | not scored | worse |
+| 114157 book | 0.90 to 0.49 (one page of the spread) | 30.9 to 62.5 | worse |
+| 120419 book | 0.86 to 0.46 (one page of the spread) | 13.0 to 38.7 | worse |
+
+Right by the final outline: the rules 69 of 105, the judge 74 (sheets A and C 16 and 16, B 9 and
+9, D 4 and 4, real documents 40 and 45). Six scans are worse by case, so the judge does not choose
+in this pull request. In the run, 100942 and the two spreads 114157 and 120419 go wrong in the
+second search, on the outline's own plane, though the pool of the first search ranks the right
+outline first on 100942: the judge's choice in one search moves the plane of the next, which the
+pool count above does not see.
+
 ### Steps 2 to 6
+
+Steps 2 and 3 are built (above). Step 3's test is not passed: on 6 of the 15 scans a
+take-the-other rule decides, the judge's best is not right by the mark. Step 4 waits for it.
 
 | # | Step | What it builds | Its test |
 |---|---|---|---|
