@@ -189,29 +189,13 @@ final class SimCaptureUITests: XCTestCase {
             finish()
             return
         }
-        documents.tap()
-        pause(1.5)
-        shot("library")
-        // The session's document, the only one (the library starts empty).
-        // Not the camera screen's "Done, 2 pages", still there behind the
-        // sheet: the row is the one that can be pressed.
-        let rows = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS '2 pages' AND NOT (label BEGINSWITH 'Done')"))
-        var row: XCUIElement?
-        let rowEnd = Date().addingTimeInterval(10)
-        while row == nil, Date() < rowEnd {
-            row = rows.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
-            if row == nil { pause(0.5) }
-        }
-        guard let row else {
-            XCTFail("Document not in Documents")
+        // On a slow runner a tap can be lost, and the library or the
+        // document can open late: each step taps again until its screen shows.
+        let documentBar = app.navigationBars["Document"]
+        guard openDocument(documents, documentBar: documentBar, when: "after scanning") else {
             finish()
             return
         }
-        note("Opening \"\(row.label)\"")
-        row.tap()
-        let documentBar = app.navigationBars["Document"]
-        XCTAssertTrue(documentBar.waitForExistence(timeout: 10), "Document did not open")
         pause(1.5)
         shot("document")
         for number in [1, 2] {
@@ -259,30 +243,9 @@ final class SimCaptureUITests: XCTestCase {
         app.launchArguments = []
         app.launch()
         let documentsAgain = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Documents'")).firstMatch
-        if documentsAgain.waitForExistence(timeout: 30) {
-            let hittableEnd = Date().addingTimeInterval(10)
-            while !documentsAgain.isHittable, Date() < hittableEnd { pause(0.5) }
-            // Just after launch the first tap can be lost: tap again until the
-            // library shows.
-            var rowAgain: XCUIElement?
-            let rowAgainEnd = Date().addingTimeInterval(20)
-            while rowAgain == nil, Date() < rowAgainEnd {
-                if documentsAgain.isHittable { documentsAgain.tap() }
-                pause(1.5)
-                rowAgain = rows.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
-            }
-            if let rowAgain {
-                rowAgain.tap()
-                if documentBar.waitForExistence(timeout: 10) {
-                    pause(1)
-                    checkShapeTab(when: "after the app was opened again")
-                } else {
-                    XCTFail("The document did not open after the app was opened again")
-                }
-            } else {
-                shot("relaunch-library")
-                XCTFail("The document is not in Documents after the app was opened again. On screen: "
-                        + app.staticTexts.allElementsBoundByIndex.prefix(30).map(\.label).joined(separator: " | "))
+        if documentsAgain.waitForExistence(timeout: 60) {
+            if openDocument(documentsAgain, documentBar: documentBar, when: "after the app was opened again") {
+                checkShapeTab(when: "after the app was opened again")
             }
         } else {
             XCTFail("No Documents button after the app was opened again")
@@ -290,29 +253,74 @@ final class SimCaptureUITests: XCTestCase {
         finish()
     }
 
+    /// Opens the session's document from the Documents button: taps the
+    /// button until the library lists it, then the row until the Document
+    /// screen shows. False, with the failure said, when it never does.
+    private func openDocument(_ documents: XCUIElement, documentBar: XCUIElement, when: String) -> Bool {
+        // The session's document, the only one (the library starts empty).
+        // Not the camera screen's "Done, 2 pages", still there behind the
+        // sheet: the row is the one that can be pressed.
+        let rows = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS '2 pages' AND NOT (label BEGINSWITH 'Done')"))
+        var row: XCUIElement?
+        let rowEnd = Date().addingTimeInterval(60)
+        var tapped = false
+        while row == nil, Date() < rowEnd {
+            if documents.exists, documents.isHittable { documents.tap(); tapped = true }
+            pause(2)
+            row = rows.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
+        }
+        shot("library-" + when.replacingOccurrences(of: " ", with: "-"))
+        guard let row else {
+            XCTFail(tapped ? "Document not in Documents (\(when))" : "The Documents button could not be pressed (\(when))")
+            return false
+        }
+        note("Opening \"\(row.label)\" (\(when))")
+        let barEnd = Date().addingTimeInterval(30)
+        while !documentBar.exists, Date() < barEnd {
+            if row.exists, row.isHittable { row.tap() }
+            _ = documentBar.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(documentBar.exists, "Document did not open (\(when))")
+        return documentBar.exists
+    }
+
     /// From the Document screen: opens page 1, checks it offers the Shape
-    /// tab and that the tab shows the shape, and goes back.
+    /// tab and that the tab shows the shape, and goes back. Each tap is
+    /// repeated until its screen shows, for a slow runner.
     private func checkShapeTab(when: String) {
-        let page = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page 1,'"))
-            .allElementsBoundByIndex.first { $0.isHittable }
-        guard let page else {
-            XCTFail("Page 1 cannot be opened (\(when))")
+        let pages = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page 1,'"))
+        let shapeTab = app.buttons.matching(NSPredicate(format: "label == 'Shape'")).firstMatch
+        let pageDone = app.buttons["resultDoneButton"].firstMatch
+        let openEnd = Date().addingTimeInterval(40)
+        while !pageDone.exists, Date() < openEnd {
+            pages.allElementsBoundByIndex.first { $0.isHittable }?.tap()
+            _ = pageDone.waitForExistence(timeout: 5)
+        }
+        guard pageDone.exists else {
+            XCTFail("Page 1 did not open (\(when))")
             return
         }
-        page.tap()
-        let shapeTab = app.buttons.matching(NSPredicate(format: "label == 'Shape'")).firstMatch
-        XCTAssertTrue(shapeTab.waitForExistence(timeout: 10),
+        // The page's pictures and shape load after it opens.
+        XCTAssertTrue(shapeTab.waitForExistence(timeout: 30),
                       "A page the app flattened itself has no Shape tab (\(when))")
         if shapeTab.exists {
-            shapeTab.tap()
             let shapeView = app.descendants(matching: .any).matching(identifier: "shapeView").firstMatch
-            XCTAssertTrue(shapeView.waitForExistence(timeout: 10), "The Shape tab shows no shape (\(when))")
+            let viewEnd = Date().addingTimeInterval(30)
+            while !shapeView.exists, Date() < viewEnd {
+                if shapeTab.isHittable { shapeTab.tap() }
+                _ = shapeView.waitForExistence(timeout: 5)
+            }
+            XCTAssertTrue(shapeView.exists, "The Shape tab shows no shape (\(when))")
             pause(1)
             shot("page-shape-" + when.replacingOccurrences(of: " ", with: "-"))
         }
-        app.navigationBars.buttons.matching(NSPredicate(format: "label == 'Done'"))
-            .allElementsBoundByIndex.first { $0.isHittable }?.tap()
-        pause(1.5)
+        let closeEnd = Date().addingTimeInterval(30)
+        while pageDone.exists, Date() < closeEnd {
+            if pageDone.isHittable { pageDone.tap() }
+            pause(2)
+        }
+        XCTAssertFalse(pageDone.exists, "Page 1 did not close (\(when))")
     }
 
     // MARK: Helpers
