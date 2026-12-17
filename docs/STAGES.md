@@ -139,6 +139,45 @@ the mark reads `PageJudgement.confidence` and its cuts in place of a second limi
 net's and the trim's moves of the boundary are written down side by side for the first
 time.
 
+**As built (rows 11 to 15).** Where the code differs from the design above, in plain words:
+
+- *Row 13, `flatten.json`.* Two new keys, both optional and written after every old key:
+  `confidenceCuts` (the cuts of the outline's confidence that applied, each with its rule's
+  name as `PageEdgeOptions.without` knows it, the factor, and the numbers it looked at;
+  empty when none applied, absent when there was no outline) and `folds` (the depth fit's
+  folds on the sheet's axis, each with its source, always "depth" for now). Not written:
+  `outlineScore` and `outlineMargin` (no one score exists yet), `boundarySteps` (nothing
+  records who moved a side), `foldLinesPixel` (the pictures are turned after the fact, and
+  these would have to be turned with them) and `layout` (no layout stage). The analyser
+  and the app write the file with sorted keys; both read it with decoders that ignore
+  unknown keys, so a reader that does not know the new keys sees no difference.
+- *`PageJudgement`* holds the confidence, the cuts and the seconds the page search took in
+  all (`edgeSeconds`); the summary reads them from it. It does not hold the second limit of
+  the "to check" mark (ScanQuality), which is still its own 0.7.
+- *`SheetSurface`* gains the pose mode (told from how many readings the fit kept, as
+  `DepthStack` could not know it) and the single plane (`plane`: its model and RMS, fitted
+  after the outline is judged, nil when the plain picture is not asked for). `isFlat` is not
+  on it: the test reads the model after it is moved to the world frame, so it is
+  `FoldModel.isFlat`.
+- *`FlatPicture`* holds the trim options it was made and is trimmed with (the caller's, with
+  `overhangEndsAtADarkerStep` set from `isFlat`); `cleanPage` reads them there.
+- *Row 14, `PaperModel.swift`.* One `enum PaperModel` whose functions are the tests, moved
+  whole with the values they captured now passed in: the page search's four (`Float`), the
+  trim's seven (`findPageTrim`, `followOverhang`, `edgeOffset`, `cleanRim`), the straightening's
+  not-paper test, the shading's panel-tint test, the wrinkle report's paper test, and
+  `PaperLook.isPaper` (an extension), plus `paperColour`. The old sites call them through
+  one-line local functions of the old name. None is merged; each says which code asks it.
+  Not moved: the grid estimators of the paper's level in `SeamLight` and `PageLook`.
+  `findTrimAndCleanRim` and `paintAndSquarePage` are untouched.
+- *Row 15, `SensorFacts.swift`.* Seventeen figures of the depth sensor (reliable distance
+  range, spread and frame-size limits, the page slab, the plane's inlier distance, the depth
+  step, the outline shrink, the relief band, the blur, the net's point sigma, Huber limit, the
+  single-reading factor, the edge drop, the near-print weight and the two relief figures)
+  named once; the option defaults and `CaptureLimits` read them. `isFlat` is the driver's
+  one-panel-and-bulge-under-5-mm test, which had one copy. `paperSnapAllowance`'s flat limit
+  (the single plane's RMS under 3 mm) is not the same question and keeps its own name,
+  `snapFlatReliefRms`.
+
 ## 3. The parameters
 
 ### Judgements with more than one owner

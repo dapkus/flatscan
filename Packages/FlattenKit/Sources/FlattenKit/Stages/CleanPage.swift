@@ -18,8 +18,8 @@ struct CleanPicture {
 /// of `flattenOnce`, in the same order; the second `singlePlaneModel` (for the snap
 /// allowance, when the plain picture was not asked for) is still fitted here, after the
 /// paper size is chosen and before the trim.
-func cleanPage(_ unrolled: FlatPicture, surface: SheetSurface, model: FoldModel, plane: (model: FoldModel, rms: Double)?, toward: Vec3,
-               trimOptions: TrimOptions, options: FlattenOptions, runLog: inout RunLog) -> CleanPicture {
+func cleanPage(_ unrolled: FlatPicture, surface: SheetSurface, model: FoldModel, toward: Vec3,
+               options: FlattenOptions, runLog: inout RunLog) -> CleanPicture {
     func now() -> Double { ProcessInfo.processInfo.systemUptime }
     var flattened = unrolled.image
     var layout = unrolled.layout
@@ -27,6 +27,8 @@ func cleanPage(_ unrolled: FlatPicture, surface: SheetSurface, model: FoldModel,
     let cells = surface.cells
     let flatPage = surface.page
     let sheet = surface.net
+    let plane = surface.plane
+    let trimOptions = unrolled.trimOptions
     var scaledToPaper: [Double]?, squared: [Double]?
     var linePolish: LinePolishReport?
     // The ink map of the picture as the polish left it; the wrinkle check reads the same

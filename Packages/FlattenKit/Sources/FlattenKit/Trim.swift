@@ -257,8 +257,7 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
                 var like = 0
                 for q in 0..<unsorted[0].count {
                     let c = (unsorted[0][q], unsorted[1][q], unsorted[2][q])
-                    let k = min(1.2, max(0.4, (c.0 + c.1 + c.2) / max(1, t.0 + t.1 + t.2)))
-                    if max(abs(c.0 - t.0 * k), abs(c.1 - t.1 * k), abs(c.2 - t.2 * k)) <= o.tableTolerance { like += 1 }
+                    if PaperModel.sideTableLike(c, table: t, options: o) { like += 1 }
                 }
                 plain = Double(like) / Double(unsorted[0].count)
             }
@@ -398,7 +397,7 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
             // and no more coloured (a second surface under the page, wood say, is not it).
             let pageTint = tints[tints.count / 2]
             func isPaper(_ c: (Double, Double, Double)) -> Bool {
-                c.0 + c.1 + c.2 >= 0.55 * pageL && max(c.0, c.1, c.2) - min(c.0, c.1, c.2) <= pageTint + o.overhangTint
+                PaperModel.overhangPaper(c, pageL: pageL, pageTint: pageTint, options: o)
             }
             let inkRun = max(2, Int((o.overhangInk * ppm / step).rounded()))
             let seam = 0.002 * ppm
@@ -406,13 +405,7 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
             let shade = pageL > tl + 3 * o.minContrast && tl > 60
             guard dist((pageL / 3, pageL / 3, pageL / 3), t) > o.minContrast || abs(pageL - tl) > 3 * o.minContrast else { continue }
             func isTable(_ c: (Double, Double, Double)) -> Bool {
-                if dist(c, t) <= o.tableTolerance { return true }
-                guard shade else { return false }
-                let cl = c.0 + c.1 + c.2
-                guard cl < tl else { return false }
-                let k = cl / tl
-                guard k > 0.35 else { return false }
-                return dist(c, (t.0 * k, t.1 * k, t.2 * k)) <= o.tableTolerance * 0.8
+                PaperModel.overhangTable(c, table: t, tl: tl, shade: shade, options: o)
             }
             // The table must show along this side at the end of the ordinary reach.
             var shows = 0, looked = 0
@@ -535,17 +528,7 @@ private func edgeOffset(_ p: [(Double, Double, Double)], sideTable: (Double, Dou
     for k in (p.count - innerSpan)..<p.count { inner.0 += p[k].0; inner.1 += p[k].1; inner.2 += p[k].2 }
     let innerL = (inner.0 + inner.1 + inner.2) / Double(innerSpan)
     func isTable(_ c: (Double, Double, Double)) -> Bool {
-        for t in tables {
-            if dist(c, t) <= o.tableTolerance { return true }
-            let tl = t.0 + t.1 + t.2
-            guard innerL > tl + 3 * o.minContrast, tl > 60 else { continue }
-            let cl = c.0 + c.1 + c.2
-            guard cl < tl else { continue }
-            let k = cl / tl
-            guard k > 0.35 else { continue }
-            if dist(c, (t.0 * k, t.1 * k, t.2 * k)) <= o.tableTolerance * 0.8 { return true }
-        }
-        return false
+        PaperModel.profileTable(c, tables: tables, innerL: innerL, options: o)
     }
     // The outermost samples must be table, or there is nothing to step from.
     guard isTable(p[0]), isTable(p[refSpan - 1]) else { return nil }
@@ -577,7 +560,7 @@ private func edgeOffset(_ p: [(Double, Double, Double)], sideTable: (Double, Dou
     // again for two millimetres (its own colour, not a shade), look for the edge again
     // from there. Only as far in as a few millimetres past the outline's side, so that
     // print of the table's colour deeper in the page is never taken for table.
-    func isPlainTable(_ c: (Double, Double, Double)) -> Bool { tables.contains { dist(c, $0) <= o.tableTolerance } }
+    func isPlainTable(_ c: (Double, Double, Double)) -> Bool { PaperModel.profilePlainTable(c, tables: tables, options: o) }
     let run = max(4, Int((0.002 / o.sample).rounded()))
     var q0 = f + 1
     while q0 + run < limit, v(q0 + run) > -0.004 * (1 / o.sample) * step {
@@ -619,28 +602,6 @@ private func edgeOffset(_ p: [(Double, Double, Double)], sideTable: (Double, Dou
         q += 1
     }
     return (v(f) + 0.5 * step, true)
-}
-
-/// The paper's colour: a high percentile of each channel over the trimmed page. Nil
-/// when the page holds too few pixels.
-func paperColour(_ image: RGB8Image, trim: PageTrim) -> (UInt8, UInt8, UInt8)? {
-    var hist = [Int](repeating: 0, count: 3 * 256)
-    var n = 0
-    let step = max(1, min(image.width, image.height) / 300)
-    image.pixels.withUnsafeBufferPointer { px in
-        for y in stride(from: 0, to: image.height, by: step) {
-            for x in stride(from: 0, to: image.width, by: step) where !trim.isOutside(Double(x), Double(y)) {
-                let i = (y * image.width + x) * 3
-                hist[Int(px[i])] += 1; hist[256 + Int(px[i + 1])] += 1; hist[512 + Int(px[i + 2])] += 1
-                n += 1
-            }
-        }
-    }
-    guard n >= 100 else { return nil }
-    // More than 8 in 10 below: acc · 10 > n · 8 is acc > ⌊8n / 10⌋ for whole numbers.
-    var out = [UInt8](repeating: 255, count: 3)
-    for ch in 0..<3 { out[ch] = UInt8(paperBin(hist, base: ch * 256, bins: 256, want: n * 8 / 10)) }
-    return (out[0], out[1], out[2])
 }
 
 /// Gives the paper's colour to what is still table just inside the trimmed edge (see
@@ -694,35 +655,12 @@ func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Doub
         /// Table: the table's colour or a darker shade of it, with the table's own
         /// colour in it (black print is near a dark shade of brown, but has no brown).
         func isTable(_ c: (Double, Double, Double), _ tables: [(Double, Double, Double)]) -> Bool {
-            for t in tables {
-                let tl = t.0 + t.1 + t.2
-                guard tl > 1 else { continue }
-                let k = min(1.05, max(0.35, (c.0 + c.1 + c.2) / tl))
-                let e = (t.0 * k, t.1 * k, t.2 * k)
-                guard max(abs(c.0 - e.0), abs(c.1 - e.1), abs(c.2 - e.2)) <= o.tableTolerance else { continue }
-                if chroma(e) > 20, chroma(c) < 0.5 * chroma(e) { continue }
-                return true
-            }
-            return false
+            PaperModel.rimTable(c, tables, options: o)
         }
         /// Part table, part paper (the edge's own blur): on the line from the paper's
         /// colour to the table's, a fair way along it.
         func partTable(_ c: (Double, Double, Double), _ p: (Double, Double, Double), _ tables: [(Double, Double, Double)]) -> Bool {
-            for t in tables {
-                for k in [1.0, 0.7, 0.45] {
-                    let ax = (t.0 * k - p.0, t.1 * k - p.1, t.2 * k - p.2)
-                    let aa = ax.0 * ax.0 + ax.1 * ax.1 + ax.2 * ax.2
-                    guard aa > 1 else { continue }
-                    let f = ((c.0 - p.0) * ax.0 + (c.1 - p.1) * ax.1 + (c.2 - p.2) * ax.2) / aa
-                    guard f >= o.rimShare else { continue }
-                    let g = min(f, 1.15)
-                    let e = (p.0 + g * ax.0, p.1 + g * ax.1, p.2 + g * ax.2)
-                    guard max(abs(c.0 - e.0), abs(c.1 - e.1), abs(c.2 - e.2)) <= o.tableTolerance else { continue }
-                    if chroma(e) > 20, chroma(c) < 0.5 * chroma(e) { continue }
-                    return true
-                }
-            }
-            return false
+            PaperModel.rimPartTable(c, p, tables, options: o)
         }
         // The edge's blur: this many pixels of part table are let by, once.
         let blur = max(2, Int((0.0004 * ppm / 0.7).rounded()))
@@ -766,10 +704,7 @@ func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Doub
                     // while it keeps the table's tint and is well off the paper's colour.
                     var goesOn = false
                     if coloured, soft == 0, let b = before {
-                        goesOn = max(abs(c.0 - b.0), abs(c.1 - b.1), abs(c.2 - b.2)) <= 0.6 * o.tableTolerance
-                            && chroma(c) >= 0.5 * chroma(t) * min(1, (c.0 + c.1 + c.2) / max(1, t.0 + t.1 + t.2))
-                            && chroma(c) >= 20
-                            && max(abs(c.0 - p.0), abs(c.1 - p.1), abs(c.2 - p.2)) >= o.minContrast
+                        goesOn = PaperModel.rimTableGoesOn(c, before: b, table: t, paper: p, options: o)
                     }
                     if soft == 0, isTable(c, tables) || goesOn {
                         before = c

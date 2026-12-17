@@ -256,8 +256,8 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
         let rMid = rs[rs.count / 2], bMid = bs[bs.count / 2]
         var keep = have.filter {
             let l = max(1, lum(p, $0))
-            return abs(level[p][$0 * 3] / l - rMid) <= options.tintTolerance
-                && abs(level[p][$0 * 3 + 2] / l - bMid) <= options.tintTolerance
+            return PaperModel.shadingCellOfPanelTint(red: level[p][$0 * 3], blue: level[p][$0 * 3 + 2], light: l,
+                                                     rMid: rMid, bMid: bMid, tolerance: options.tintTolerance)
         }
         guard keep.count >= 3 else { continue }
         let neutral = keep

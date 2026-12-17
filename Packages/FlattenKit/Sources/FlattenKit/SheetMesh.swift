@@ -54,7 +54,7 @@ public struct SheetMeshOptions {
     /// Only where what lies just past the outline there is at least this much further
     /// from the camera than the sheet carried on (meters): an edge that rests on the
     /// table has nothing below it to mix with.
-    public var edgeDrop = 0.004
+    public var edgeDrop = SensorFacts.edgeDrop
     /// Lifted ends and folds together (`--ends-and-folds`): `liftedEnds`,
     /// and `sideReliefWhole`, which are judged as one. Each alone shows the
     /// other's error: low ends made the paper's sides overstate the folds, which gave
@@ -90,9 +90,9 @@ public struct SheetMeshOptions {
     /// smooth over a centimetre or so, and a net that trusted each point would follow it.
     /// (Tried on real pages: 0.5 mm bent printed lines more than the quick pass does;
     /// 4 mm lost sharp shapes.)
-    public var dataSigma = 0.0015
+    public var dataSigma = SensorFacts.depthPointSigma
     /// A depth point further off than this pulls with a constant force, not a growing one.
-    public var dataHuber = 0.002
+    public var dataHuber = SensorFacts.depthPointHuber
     /// How much a string of the net may change length, meters.
     public var stretchSigma = 0.00004
     /// How large a second difference between neighbouring nodes is ordinary, meters.
@@ -197,9 +197,9 @@ public struct SheetMeshOptions {
     public var photoRounds = 10
     public var traces = 1
     /// Depth points within reach of traced print count this much (1: as elsewhere).
-    public var depthNearPrint = 0.4
+    public var depthNearPrint = SensorFacts.depthNearPrint
     /// With one depth reading only, a depth point's error is taken this many times larger.
-    public var singleReadingSigma = 3.0
+    public var singleReadingSigma = SensorFacts.singleReadingSigma
     public var singleReading = false
     /// A fold the depth missed, as the print shows it: where lines of print bend as paper
     /// standing off the net would bend them, the net is raised by that height before the
@@ -220,8 +220,8 @@ public struct SheetMeshOptions {
     /// The lines are traced again, and what is left is raised, up to this many times in all.
     public var reliefPasses = 3
     /// Depth points where the net is raised by `reliefDeaf` or more count this much.
-    public var reliefDeaf = 0.003
-    public var reliefDepthShare = 0.05
+    public var reliefDeaf = SensorFacts.reliefDeaf
+    public var reliefDepthShare = SensorFacts.reliefDepthShare
     /// The same from the paper's own sides: where two opposite sides both bend, in the
     /// flat sheet, as paper standing off the net would bend them, the net between them
     /// is raised by that height. Lines of print that cross a fold say this better and
@@ -1380,12 +1380,6 @@ struct PaperLook {
     /// on the page: an edge seen in this picture lies that much too far out.
     var spread = 0.0
 
-    @inline(__always)
-    static func features(_ c: (Double, Double, Double)) -> (lum: Double, c1: Double, c2: Double) {
-        let l = max(1, (c.0 + c.1 + c.2) / 3)
-        return (l, (c.0 - c.1) / l, (c.1 - c.2) / l)
-    }
-
     /// `mmPerPixel`: what one photo pixel covers on the page.
     init(still: RGB8Image, mmPerPixel: Double) {
         factor = max(1, Int((1 / max(1e-6, mmPerPixel)).rounded(.down)))
@@ -1435,12 +1429,6 @@ struct PaperLook {
         // Paper in shadow is still paper: allow well under the darkest tenth.
         minLum = 0.45 * lums[lums.count / 10]
         return true
-    }
-
-    @inline(__always)
-    func isPaper(_ c: (Double, Double, Double)) -> Bool {
-        let f = PaperLook.features(c)
-        return f.lum >= minLum && abs(f.c1 - c1) <= tol1 && abs(f.c2 - c2) <= tol2
     }
 }
 
