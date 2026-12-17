@@ -12,7 +12,11 @@ For each rule the analyser is run on the set with that one rule switched off
 default's. A scan has moved when the page is found in one run and not the other,
 or a side of the page or of the picture differs by more than --mm (default 1).
 Nothing is read or scored here, so a run of the whole table costs about as
-much as one evaluation. Which way a scan moved (better or worse) is for
+much as one evaluation. A second figure says how many pictures changed at all
+(the SHA-1 of the flattened picture differs): a rule can leave every outline
+where it was and still change the picture, and one that changes neither can go.
+The run of the default also counts which cuts of the outline's confidence fired
+(`confidenceCuts` of flatten.json; docs/STAGES.md, "As built"). Which way a scan moved (better or worse) is for
 tools/eval_loop.py --variant "--without NAME" to say.
 
 A rule that moves nothing can go. A rule that moves one or two scans is a
@@ -85,6 +89,8 @@ def run_one(job):
         for f in ("flattened.ppm", "plain.ppm"):              # only the numbers are kept
             p = os.path.join(rundir, f)
             if os.path.exists(p):
+                if f == "flattened.ppm":
+                    open(os.path.join(rundir, "pic.sha1"), "w").write(hashlib.sha1(open(p, "rb").read()).hexdigest())
                 os.remove(p)
         if r.returncode == 0 or "could not find the page" in r.stdout + r.stderr:
             open(done, "w").close()
@@ -93,7 +99,10 @@ def run_one(job):
     if not os.path.exists(summary):
         return None                                           # the analyser ran and gave no picture
     s = json.load(open(summary))
+    pic = os.path.join(rundir, "pic.sha1")
     return {"found": bool(s.get("pageFound")),
+            "pic": open(pic).read() if os.path.exists(pic) else None,
+            "cuts": [c.get("rule") for c in s.get("confidenceCuts") or []],
             "page": [s.get("pageWidthMM") or 0, s.get("pageHeightMM") or 0],
             "out": [s.get("widthMM") or 0, s.get("heightMM") or 0]}
 
@@ -104,6 +113,13 @@ def moved(a, b, mm):
     if a["found"] != b["found"]:
         return True
     return any(abs(x - y) > mm for k in ("page", "out") for x, y in zip(a[k], b[k]))
+
+
+def picture_changed(a, b):
+    """The flattened picture's bytes differ (or the picture exists in one run only)."""
+    if a is None or b is None:
+        return a is not b
+    return a.get("pic") != b.get("pic")
 
 
 def main():
@@ -170,17 +186,26 @@ def main():
         print(f"\n{len(unsteady)} of {len(cases)} scans gave another outline under one level of noise in the photo"
               + (f" (flags {a.variants})" if extra else "") + f"; {time.time() - t:.0f} s")
         return
-    print(f"{'switched off':<34} {'moved':>5}  {'lost':>4} {'gained':>6}   (moved: a side differs by more than {a.mm:g} mm, or the page is found in one run only)")
+    cuts = {}
+    for r in base.values():
+        for rule in (r or {}).get("cuts", []):
+            cuts[rule] = cuts.get(rule, 0) + 1
+    print("cuts of the outline's confidence that fired in the default run (scans): "
+          + (", ".join(f"{k} {v}" for k, v in sorted(cuts.items())) or "none"))
+    print(f"{'switched off':<34} {'moved':>5}  {'lost':>4} {'gained':>6} {'picture':>8}   (moved: a side differs by more than {a.mm:g} mm, or the page is found in one run only; picture: bytes differ)")
     rows = []
     for name, variant in variants:
         got = run(name, variant)
         who = [c for c in cases if moved(base[c], got[c], a.mm)]
         lost = sum(1 for c in who if base[c] and base[c]["found"] and not (got[c] and got[c]["found"]))
         gained = sum(1 for c in who if got[c] and got[c]["found"] and not (base[c] and base[c]["found"]))
-        rows.append((name, len(who), lost, gained, who))
-        print(f"{name:<34} {len(who):>5}  {lost:>4} {gained:>6}" + ("   " + " ".join(c[-6:] for c in who) if a.names else ""), flush=True)
+        pics = sum(1 for c in cases if picture_changed(base[c], got[c]))
+        rows.append((name, len(who), lost, gained, who, pics))
+        print(f"{name:<34} {len(who):>5}  {lost:>4} {gained:>6} {pics:>8}" + ("   " + " ".join(c[-6:] for c in who) if a.names else ""), flush=True)
     few = [r[0] for r in rows if r[1] <= 2]
-    print(f"\n{len(few)} of {len(rows)} move two scans or fewer: " + ", ".join(few))
+    print(f"\n{len(few)} of {len(rows)} move two outlines or fewer: " + ", ".join(few))
+    none = [r[0] for r in rows if r[5] == 0]
+    print(f"{len(none)} of {len(rows)} change no picture: " + (", ".join(none) or "none"))
     print(f"{time.time() - t:.0f} s")
 
 
