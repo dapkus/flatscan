@@ -2036,3 +2036,24 @@ scorers in `tools/sheets`.
 - **What stays.** The tri-fold check remains a measure of quality, not a gate.
   Each technique still has to earn its place by measurement.
 - First written up in PR 97, which had gone stale; this entry replaces it.
+
+## 2026-12-16: the Shape view (version 0.11)
+
+- **What.** Each page made from now on keeps a small `shape.bin` (about 80 KB):
+  72 by about 52 points laid over the flattened picture, each with where that
+  paper point was in space, in meters. A new Shape tab on the page shows it as a
+  white sheet to turn about, with the real height and no colour for depth. A
+  switch puts the flattened picture on it.
+- **How.** Points come from the fine net when the page was fitted with one,
+  otherwise from the fold model: the same surface the picture was made through.
+  The file is in the sheet's own frame, so a quarter turn of the saved picture
+  only changes the texture, and the tab follows it. Old pages have no file and
+  no tab. Tested in `PageShapeTests`; the drawing is SceneKit and was not run
+  on a phone.
+- **Seen in the simulator.** The sample page and a simulated two-page scan, on a
+  402- and a 375-point-wide phone. Fixed there: Printed stopped the app (SceneKit
+  was given the JPEG as loaded, in a pixel format Metal refuses; the picture is
+  now always drawn afresh); the picture was upside down (no v flip is needed);
+  a page saved turned showed sideways (the sheet now turns with its picture, so
+  its top is at the far edge); and the key light is lower, as a 12 mm bow barely
+  shaded before. Double-tap resets the view; the five tabs fit at 375 points.
