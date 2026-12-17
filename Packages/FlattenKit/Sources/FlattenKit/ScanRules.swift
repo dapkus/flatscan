@@ -37,6 +37,9 @@ public enum ScanCheck: String, CaseIterable, Sendable {
 public struct ScanRuleTuning: Equatable, Sendable {
     public var minSeconds: Double = 0.8
     public var lightPatienceSeconds: Double = 2.0
+    /// How long the light must have been too dark, steadily, before the
+    /// flashlight is offered (TorchOfferWatch). An untuned guess.
+    public var torchOfferPatienceSeconds: Double = 1.5
     public var secondViewPatienceSeconds: Double = 2.0
     public var pageValidShare: Float = 0.6
     public var nearMeters: Float = 0.25
@@ -304,13 +307,63 @@ public struct ScanScreen: Equatable, Sendable {
     public var progress: Double = 0
     /// The phone is still and the page is in view, this instant.
     public var holding = false
+    /// The light check fails because the picture is too dark (not for glare),
+    /// this instant. Data for the flashlight offer; it changes no decision.
+    public var lowLight = false
+    /// The flashlight is on offer: the light has been too dark for a while and
+    /// the torch is there and off. Set by `ScanRules.offeringTorch`, never by
+    /// the rules themselves; the cue then reads `ScanRules.torchOfferCue`.
+    public var torchOffer = false
 
     public init() {}
+}
+
+/// Says when the light has been too dark for long enough to offer the
+/// flashlight. Fed one reading at a time (`lowLight` from `ScanScreen`).
+public struct TorchOfferWatch: Equatable, Sendable {
+    public let patienceSeconds: Double
+    private var since: TimeInterval?
+
+    public init(patienceSeconds: Double) {
+        self.patienceSeconds = patienceSeconds
+    }
+
+    /// Whether to offer now. `lowLight` false at any reading starts the wait
+    /// afresh; so does time running backwards.
+    public mutating func update(lowLight: Bool, time: TimeInterval) -> Bool {
+        guard lowLight else {
+            since = nil
+            return false
+        }
+        if let start = since, time >= start {
+            return time - start >= patienceSeconds
+        }
+        since = time
+        return patienceSeconds <= 0
+    }
+
+    public mutating func reset() {
+        since = nil
+    }
 }
 
 // MARK: - Rules without memory
 
 public enum ScanRules {
+    /// The cue while the picture is too dark.
+    public static let lowLightCue = "More light"
+    /// The cue in its place while the flashlight is on offer.
+    public static let torchOfferCue = "Low light. Turn on the flashlight?"
+
+    /// The screen with the flashlight on offer: the flag set, and the dark-light
+    /// cue (only that one) replaced by the offer. Nothing else changes.
+    public static func offeringTorch(_ screen: ScanScreen) -> ScanScreen {
+        var offered = screen
+        offered.torchOffer = true
+        if offered.cue == lowLightCue { offered.cue = torchOfferCue }
+        return offered
+    }
+
     /// Recorded under `missing` when every check was met at the end but no
     /// sharp photo was taken with the whole page in view.
     public static let holdName = "hold"
@@ -461,7 +514,8 @@ public enum ScanRules {
         var lightCue: String?
         if let light = reading.light {
             if light.meanLuma < tuning.minMeanLuma {
-                lightCue = "More light"
+                lightCue = lowLightCue
+                snapshot.lowLight = true
             } else if light.blownShare > tuning.maxBlownShare {
                 lightCue = "Tilt to lose the glare"
             } else {
@@ -969,11 +1023,13 @@ public final class ScanRun {
         }
 
         var lightMet = true
+        var lowLightNow = false
         var lightCue: String?
         if let light = reading.light {
             if light.meanLuma < tuning.minMeanLuma {
                 lightMet = false
-                lightCue = "More light"
+                lightCue = ScanRules.lowLightCue
+                lowLightNow = true
             } else if light.blownShare > tuning.maxBlownShare {
                 lightMet = false
                 lightCue = "Tilt to lose the glare"
@@ -1077,6 +1133,7 @@ public final class ScanRun {
         snapshot.cueSymbol = cueSymbol
         snapshot.fraction = needed.isEmpty ? 1 : Double(needed.count - unmet.count) / Double(needed.count)
         snapshot.holding = pageMet && steadyNow && !focusing
+        snapshot.lowLight = lowLightNow
         // The ring stops short of full until every check is met as well.
         snapshot.progress = unmet.isEmpty && !tooNearNow ? holdShare : min(0.9, holdShare)
 

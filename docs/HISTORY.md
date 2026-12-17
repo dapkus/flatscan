@@ -2037,6 +2037,30 @@ scorers in `tools/sheets`.
   Each technique still has to earn its place by measurement.
 - First written up in PR 97, which had gone stale; this entry replaces it.
 
+## 2026-12-17: cleanup 7, no change to any picture
+
+- **Done.** Fitting the surface moved out of `flattenOnce` into `fitFolds`
+  (returns `SheetSurface`, in `Stages/FitFolds.swift`): the burst check with its
+  fall back to the readings nearest the photo or to one reading, the fold fit,
+  placing the photo, and the optional photo relief (`photoRelief`). Code moved
+  whole, in the same order. The two switches the relief turns (parallax relief,
+  the crease layer) come back in the record and reach the restart and the net as
+  before. The profile dump for `FLATSCAN_EDGE_VERBOSE` is a helper.
+- **Where the record differs from `docs/STAGES.md`.** It holds the whole
+  `FoldFitResult` in the page's frame, not a model, bounds and residuals apart:
+  the model in the world's frame is made later, and rows 8 to 12 still read the
+  fit. It carries the points, poses, times and alignment as the fit left them,
+  and where the photo was taken from, because the fall back cuts them down
+  after stacking. `folds` is worked out from the fit's creases and nothing reads
+  it yet. The net, the page as the net left it, the plain model and `isFlat`
+  come with rows 9 to 12.
+- **Check.** Dev set, 98 scans, Linux, release: every `flattened.jpg` the same
+  bytes as main (98 of 98); `flatten.json` the same with timings left out
+  (98 of 98); 407 tests, none failing. Nine scans (folded, crumpled, thirds,
+  sweeps, curled and zigzag mail, a book) run five more ways, with parallax
+  relief, photo relief and the crease layer on, alone and together, on the
+  commit before and on this one: 45 of 45 pictures and `flatten.json` the same.
+
 ## 2026-12-16: the Shape view (version 0.11)
 
 - **What.** Each page made from now on keeps a small `shape.bin` (about 80 KB):
@@ -2058,7 +2082,7 @@ scorers in `tools/sheets`.
   its top is at the far edge); and the key light is lower, as a 12 mm bow barely
   shaded before. Double-tap resets the view; the five tabs fit at 375 points.
 
-## 2026-12-17: result screen tidy (version 0.12)
+## 2026-12-17: result screen tidy (version 0.13)
 
 - **Rotate and Done were one button.** On iOS 26 the top bar draws one glass
   capsule round everything in a bar item, and the two buttons sat in one item.
@@ -2070,3 +2094,52 @@ scorers in `tools/sheets`.
 - **Photo follows the page.** The Photo tab now turns the photo (in the view only, the file is kept as taken) by the page's saved quarter turns, so it matches Flattened.
 - Not checked on a phone (no Xcode here): the UI tour now asserts both buttons
   exist apart.
+
+## 2026-12-17: cleanup 8 to 10, no change to any picture
+
+- **Done.** Three more steps moved out of `flattenOnce`, one commit each, code moved
+  whole and in the same order. Row 8: judging the outline on the unfolded sheet
+  (`judgeOutline` in `Stages/JudgeOutline.swift`, returns `PageJudgement`); the driver
+  still starts again when it does not hold. Row 9: settling the fine net (`fitNet` in
+  `Stages/FitNet.swift`); the net and the page as it left it are now on `SheetSurface`.
+  Row 10: unrolling the photo, up to the second unrolling where paper runs past
+  (`unroll` in `Stages/Unroll.swift`, returns `FlatPicture`).
+- **Where the records differ from `docs/STAGES.md`.** `PageJudgement` has no list of
+  cuts and no one limit field: the cuts keep writing their warnings as before, and
+  the limit is still `options.edges.minConfidence`. It keeps the confidence before
+  rounding, for the restart's log line. `SheetSurface` takes the whole `SheetMeshFit`
+  (`net`) rather than its mesh and summary apart, and `page`. `SheetSurface.folds` is
+  left as it was: worked out from the fit's creases only, since nothing reads it and
+  the net's creases would change nothing that is read. `FlatPicture` is the picture,
+  layout, DPI, turn, the box shown and the page margin; the trim, clean, corners and
+  fold lines wait for rows 11 and 12.
+- **Seam for row 10.** It stops where the picture has been made and made again. The
+  trim, shading and cleaning that follow in the driver belong to row 11
+  (`finishPagePicture`) and are not touched; the driver unpacks the record into the
+  locals they use.
+- **Check.** Dev set, 98 scans, Linux, release: every `flattened.jpg` the same bytes
+  as main (98 of 98); `flatten.json` and `log.txt` the same with timings left out
+  (98 of 98 each); 412 tests, none failing. Nine scans run eight more ways (parallax
+  relief, photo relief, the crease layer, the pairs of these, no page search, a small
+  picture size cap, ends-and-folds) on the commit before and on this one: 72 of 72
+  pictures, `flatten.json` and logs the same; whole verbose edge logs of 62 runs the
+  same.
+## 2026-12-17: a flashlight button (version 0.12)
+
+- **What.** The scan screen has a flashlight button, top right beside Details,
+  on phones that have a torch. It is never turned on by itself. When the light
+  has been too dark for 1.5 s and the torch is off, the button lights up and the
+  instruction reads "Low light. Turn on the flashlight?" in place of "More
+  light". Switched off by hand, it is not offered again until the app returns
+  from the background. It goes off when the screen goes away, the session
+  pauses or the app leaves the foreground.
+- **Why not automatic.** Light from the phone changes the picture: glare on
+  gloss, and no fold shadows. The person decides.
+- **How.** The torch is set through the capture device ARKit runs, at level 0.5
+  (an untuned guess, to limit the hot spot on glossy paper). The offer is data in
+  `ScanRules` (`ScanScreen.lowLight`, `TorchOfferWatch`, `offeringTorch`), tested in
+  `TorchOfferTests`; the rules' own decisions and recorded scans are unchanged.
+  Each photo records `torchOn` and `torchLevel` in capture.json; flattening does
+  not read them.
+- **Not seen on a phone.** The torch itself, the highlight and the level were
+  not run on a device. The simulator shows the button as a state toggle only.

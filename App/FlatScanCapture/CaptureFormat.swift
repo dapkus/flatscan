@@ -218,6 +218,11 @@ struct StillRecord: Codable {
     /// little print to tell. Lens position (0 near … 1 far) and ISO when known.
     var sharpness: StillSharpnessRecord?
     var lensPosition: Double?
+    /// ARKit: the flashlight when the photo was asked for: whether it was on
+    /// (absent when the phone has none) and at what level, 0 to 1. Recorded
+    /// only; the flattener does not read it.
+    var torchOn: Bool?
+    var torchLevel: Double?
     var iso: Double?
     /// ARKit: the camera's exposure offset (EV) when the photo was taken, if known.
     var exposureOffset: Double?
@@ -275,6 +280,8 @@ struct StillRecord: Codable {
         try c.encodeIfPresent(checksMet, forKey: .checksMet)
         try c.encodeIfPresent(sharpness, forKey: .sharpness)
         try c.encodeIfPresent(lensPosition, forKey: .lensPosition)
+        try c.encodeIfPresent(torchOn, forKey: .torchOn)
+        try c.encodeIfPresent(torchLevel, forKey: .torchLevel)
         try c.encodeIfPresent(iso, forKey: .iso)
         try c.encodeIfPresent(distanceMeters, forKey: .distanceMeters)
         try c.encodeIfPresent(pixelsPerMM, forKey: .pixelsPerMM)

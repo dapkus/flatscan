@@ -454,10 +454,6 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     let start = startedAt ?? now()
     var runLog = RunLog(startedAt: start, progress: progress)
     let opt = options.analysis
-    // The two options this function turns on or off for this capture. `options` itself
-    // is not written; every later read takes these.
-    var parallaxOn = options.parallax.enabled
-    var creaseOn = options.mesh.crease.enabled
 
     guard let still = manifest.stills.first(where: { $0.index == stillIndex }) else {
         throw FlattenError.noStill(stillIndex)
@@ -513,285 +509,25 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     // MARK: points
     let stack = stackDepth(kept: kept, stackIdx: stackIdx, ref: ref, page: page, confidence: confidence,
                            poseFree: poseFree, borrowStillPose: borrowStillPose, options: opt, runLog: &runLog)
-    var frames = stack.framePoints
-    var framePoses = stack.framePoses
-    var timestamps = stack.timestamps
-    var refSlot = stack.refSlot
     let verdict = stack.depthVerdict
     let toward = stack.toward
-    let grid = stack.grid
     let pivot = stack.pivot
-    var n = frames.count
-    var corrections = stack.corrections
-    var stackFrames = stack.alignedPoints
-    let misfitWarning = stack.misfitWarning
 
     // MARK: fit
-    runLog.stage("fitting the folds")
-    var fit: FoldFitResult?
-    var cells: (points: [Vec3], weights: [Double]?) = (frames[refSlot], nil)
-    if n >= 2 {
-        let hf = buildHeightField(frames: stackFrames, grid: grid, options: opt.stack)
-        let c = hf.points(minCount: max(1, n / 4))
-        var moved = false
-        if n >= 3, let corr = corrections {
-            let motion = checkPageMotion(frames: stackFrames, corrections: corr, pivot: pivot, grid: grid,
-                                         stack: opt.stack, smoothingRadius: opt.align.smoothingRadius,
-                                         options: opt.motion,
-                                         cameraPositions: poseFree ? nil : framePoses.map { page.frame.toLocal($0.t) })
-            moved = motion.pageMoved
-            runLog.edgeLog.append(String(format: "burst check: shape change %.2f mm in time order, %.2f mm interleaved (ratio %.1f); shift %.1f mm in time order, %.1f mm interleaved; %@",
-                                  motion.shapeChange * 1000, motion.control * 1000, motion.ratio,
-                                  motion.rigidShift * 1000, motion.rigidControl * 1000, moved ? "flagged" : "not flagged"))
-            if motion.phoneMoved {
-                runLog.edgeLog.append(String(format: "the phone moved %.0f mm about its mean position: shape change as read %.2f mm, %.2f mm once the part that follows the camera is taken out (flagged above %.2f mm); shift flagged above %.1f mm",
-                                      motion.cameraSpread * 1000, motion.shapeChangeAsRead * 1000, motion.shapeChange * 1000,
-                                      motion.shapeFloor * 1000, motion.rigidFloor * 1000))
-            }
-            if moved {
-                // The numbers behind the warning, for whoever looks into it.
-                runLog.notes.append(String(format: "Burst check: the surface's shape differs by %.2f mm between the four quarters of the burst in time order, %.2f mm between quarters picked alternately (%.1f times; flagged above %.1f). Lining the readings up shifted a quarter by %.1f mm, alternate quarters by %.1f mm (flagged above %.1f mm and %.1f times).",
-                                    motion.shapeChange * 1000, motion.control * 1000, motion.ratio, opt.motion.ratioThreshold,
-                                    motion.rigidShift * 1000, motion.rigidControl * 1000,
-                                    motion.rigidFloor * 1000, opt.motion.ratioThreshold))
-            }
-        }
-        windowed: if moved, opt.motion.fallBackToWindow, n >= 12, let corr = corrections {
-            // The burst is not one consistent view. Before settling for one reading, which is off
-            // by a millimetre in patches, try the readings taken nearest the photo: a quarter of
-            // the burst. Use them only if they agree among themselves.
-            // Grow the window outward from the photo's reading while each reading's alignment
-            // agrees with that reading's to a millimetre: a page that lifted or slid part-way
-            // through shows as a jump there, and the window stops at it.
-            let cap = max(6, n / 4)
-            let at = { (i: Int) -> Vec3 in corr[i].matrix(pivot: pivot).transformPoint(pivot) }
-            let home = at(refSlot)
-            var lo = refSlot, hi = refSlot
-            var openLo = true, openHi = true
-            while hi - lo + 1 < cap && (openLo || openHi) {
-                if openHi { if hi + 1 < n, (at(hi + 1) - home).length < 0.001 { hi += 1 } else { openHi = false } }
-                if hi - lo + 1 >= cap { break }
-                if openLo { if lo - 1 >= 0, (at(lo - 1) - home).length < 0.001 { lo -= 1 } else { openLo = false } }
-            }
-            let m = hi - lo + 1
-            let idx = m >= 4 ? Array(lo...hi) : []
-            guard !idx.isEmpty else { break windowed }
-            let sub = idx.map { stackFrames[$0] }
-            let subCorr = idx.map { corr[$0] }
-            let subPoses = idx.map { framePoses[$0] }
-            let again = checkPageMotion(frames: sub, corrections: subCorr, pivot: pivot, grid: grid,
-                                        stack: opt.stack, smoothingRadius: opt.align.smoothingRadius,
-                                        options: opt.motion,
-                                        cameraPositions: poseFree ? nil : subPoses.map { page.frame.toLocal($0.t) })
-            runLog.edgeLog.append(String(format: "burst check on the %d readings nearest the photo: shape change %.2f mm (ratio %.1f), shift %.1f mm; %@",
-                                  m, again.shapeChange * 1000, again.ratio, again.rigidShift * 1000,
-                                  again.pageMoved ? "flagged" : "not flagged"))
-            if !again.pageMoved {
-                let hfs = buildHeightField(frames: sub, grid: grid, options: opt.stack)
-                let cs = hfs.points(minCount: max(1, m / 4))
-                if let f = fitFoldModel(points: cs.points, weights: cs.weights, toward: toward, options: opt.fold) {
-                    fit = f
-                    cells = (cs.points, Optional(cs.weights))
-                    refSlot -= lo
-                    frames = idx.map { frames[$0] }
-                    stackFrames = sub
-                    corrections = subCorr
-                    framePoses = subPoses
-                    timestamps = idx.map { timestamps[$0] }
-                    runLog.warnings.append("The depth readings disagree with each other: the page or the phone moved during the capture. Only the \(m) readings nearest the photo were used.")
-                    n = m
-                    moved = false
-                }
-            }
-        }
-        if fit != nil {
-            // The window nearest the photo was used.
-        } else if moved {
-            // The burst is not one consistent view. Use the reading nearest the photo.
-            runLog.warnings.append("The depth readings disagree with each other: the page or the phone moved during the capture. Only the reading nearest the photo was used.")
-        } else {
-            if let w = misfitWarning { runLog.warnings.append(w) }
-            cells = (c.points, Optional(c.weights))
-            fit = fitFoldModel(points: c.points, weights: c.weights, toward: toward, options: opt.fold)
-        }
-    }
-    if fit == nil {
-        // One reading: by choice, because the page moved, or because the stack gave no fit.
-        n = 1
-        corrections = nil
-        cells = (frames[refSlot], nil)
-        framePoses = [framePoses[refSlot]]; timestamps = [timestamps[refSlot]]
-        fit = fitFoldModel(points: cells.points, toward: toward, options: opt.fold)
-    }
-    guard var fit = fit else { throw FlattenError.noFit }
-    let l2w = page.frame.localToWorld
-    let w2c = stillWorldToCamera(still: still, timestamps: timestamps, framePoses: framePoses,
-                                 poseFree: borrowStillPose, corrections: corrections, pivot: pivot,
-                                 pageFrame: page.frame)
-    // Photos that can measure (`reliefWhenPhotosMeasure`): parallax relief, and with the
-    // net the crease layer, run for this capture. Photos that cannot change nothing.
-    var photosMeasure = false
-    if options.reliefWhenPhotosMeasure, !parallaxOn, !borrowStillPose {
-        let usable = extraStills.filter { $0.record.index != still.index && $0.record.pose != nil
-            && $0.image.width == image.width && $0.image.height == image.height }.map(\.record)
-        if photosCanMeasure(stills: [still] + usable, stillIndex: still.index, options: options.parallax) {
-            parallaxOn = true
-            photosMeasure = true
-            runLog.edgeLog.append(String(format: "photos: %d other photos, the farthest %.0f mm away by tracking, may measure the paper's height: they are compared",
-                                  usable.count, (usable.compactMap { $0.pose.map { ($0.t - (still.pose?.t ?? $0.t)).length } }.max() ?? 0) * 1000))
-        }
-    }
-    // Fine relief from parallax between the photos: the depth points are moved to where
-    // the print's shift between photos says the paper is, and the folds fitted again.
-    var parallaxReport: ParallaxReport?
-    var reliefField: ReliefField?
-    // With the crease layer on and parallax itself off, the photos are still compared
-    // where they can name heights, for the cusps' heights alone (CuspHeight.swift): the
-    // depth points are then left where depth has them.
-    let cuspHeightsOnly = !parallaxOn && options.sheetMesh && creaseOn && options.mesh.crease.layer
-        && options.mesh.crease.heightsFromPhotos
-    if parallaxOn || cuspHeightsOnly, !extraStills.isEmpty, !borrowStillPose {
-        let t = now()
-        runLog.stage("comparing the photos")
-        let f = max(1, Int((Double(image.width) / Double(max(1, options.parallax.workWidth))).rounded()))
-        var others: [ParallaxView] = []
-        for e in extraStills where e.record.index != still.index && e.record.pose != nil
-            && e.image.width == image.width && e.image.height == image.height {
-            let ke = e.record.intrinsics(forWidth: e.image.width, height: e.image.height, pixelCenterOffset: opt.pixelCenterOffset)
-            let we = stillWorldToCamera(still: e.record, timestamps: timestamps, framePoses: framePoses,
-                                        poseFree: false, corrections: corrections, pivot: pivot, pageFrame: page.frame)
-            others.append(ParallaxView(gray: GrayImage(e.image, factor: f), k: ke.binned(f), worldToCamera: we))
-        }
-        let world = cells.points.map { l2w.transformPoint($0) }
-        var parallaxOptions = options.parallax
-        parallaxOptions.enabled = parallaxOn
-        if photosMeasure, parallaxOptions.maxLengthGain <= 0 { parallaxOptions.maxLengthGain = parallaxOptions.measuredLengthGain }
-        if photosMeasure, parallaxOptions.maxStripStretch <= 0 { parallaxOptions.maxStripStretch = parallaxOptions.measuredStripStretch }
-        if cuspHeightsOnly { parallaxOptions.minBaseline = max(parallaxOptions.minBaseline, parallaxOptions.witnessBaseline) }
-        var made = parallaxRelief(reference: ParallaxView(gray: GrayImage(image, factor: f), k: k.binned(f), worldToCamera: w2c),
-                                  others: others, points: world, options: parallaxOptions, pixelScale: Double(f),
-                                  log: { runLog.edgeLog.append($0) })
-        if photosMeasure {
-            // Once placed, the photos must still name heights (two or more placed, the
-            // farthest far enough away); if they do not, nothing of them is used.
-            if made.report.used, let field = made.field, field.namesHeights {
-                if options.sheetMesh { creaseOn = true }
-            } else {
-                made.field = nil
-                if made.report.used { made.report.reason = "the photos, once placed, are too near each other to measure the paper's height" }
-                made.report.used = false
-                made.report.changeRmsMM = nil; made.report.changeMaxMM = nil
-            }
-        }
-        if cuspHeightsOnly {
-            // Only the patches are kept, for the cusps; the surface stays depth's.
-            if var field = made.field, field.namesHeights {
-                for q in field.grid.v.indices { field.grid.v[q] = 0 }
-                reliefField = field
-                made.report.reason = "the photos are kept for the height of creases only"
-            } else if made.report.used {
-                made.report.reason = "the photos are too near each other to name a crease's height"
-            }
-            made.report.used = false
-            made.report.changeRmsMM = nil; made.report.changeMaxMM = nil
-        }
-        parallaxReport = made.report
-        if !cuspHeightsOnly, let field = made.field {
-            let movedPoints = world.map { page.frame.toLocal(field.corrected($0)) }
-            var foldOptions = opt.fold
-            foldOptions.penalty *= options.parallax.fitPenalty
-            var refit = fitFoldModel(points: movedPoints, weights: cells.weights, toward: toward, options: foldOptions)
-            if photosMeasure, let again = refit {
-                // Paper does not stretch: the photos' relief may lengthen the unrolled sheet
-                // by what it adds itself (`lengthGainPercent`), and no more. A refit whose
-                // unrolled sheet grows or shrinks beyond that went astray, and is refused.
-                // The unrolled points' spread along their own two main axes, which does not
-                // turn with the fit's axes.
-                func spans(_ m: FoldModel, _ pts: [Vec3]) -> (s: Double, t: Double) {
-                    let f = pts.map { m.unfold($0) }
-                    guard f.count >= 50 else { return (0, 0) }
-                    let n = Double(f.count)
-                    let ms = f.reduce(0) { $0 + $1.s } / n, mt = f.reduce(0) { $0 + $1.t } / n
-                    var a = 0.0, b = 0.0, c = 0.0
-                    for q in f { a += (q.s - ms) * (q.s - ms); b += (q.s - ms) * (q.t - mt); c += (q.t - mt) * (q.t - mt) }
-                    a /= n; b /= n; c /= n
-                    let mid = 0.5 * (a + c), r = (0.25 * (a - c) * (a - c) + b * b).squareRoot()
-                    return ((mid + r).squareRoot(), max(0, mid - r).squareRoot())
-                }
-                let was = spans(fit.model, cells.points), now = spans(again.model, movedPoints)
-                let grew = was.s > 0 && was.t > 0 ? (now.s / was.s - 1, now.t / was.t - 1) : (0, 0)
-                var adds = made.report.lengthGainPercent?.max() ?? 0
-                if parallaxOptions.maxLengthGain > 0 { adds = min(adds, parallaxOptions.maxLengthGain) }
-                let allowed = adds / 100 + options.parallax.outlineSlack
-                let said = String(format: "the unrolled sheet changes by %+.1f%% along its length and %+.1f%% across; the relief itself adds %.1f%%",
-                                  grew.0 * 100, grew.1 * 100, adds)
-                    + String(format: " (folds fitted to %.2f mm on depth, %.2f mm on the relief)", fit.residuals.rms * 1000, again.residuals.rms * 1000)
-                // Relief only lengthens the surface; a refit that shrinks the sheet is the
-                // fold fit going astray (on a folded sheet it narrowed the page 2%).
-                if max(grew.0, grew.1) > allowed || min(grew.0, grew.1) < -options.parallax.shrinkSlack {
-                    runLog.edgeLog.append("parallax: " + said + ": paper does not stretch, and the relief is refused")
-                    refit = nil
-                    made.report.reason = "the relief changed the page's size more than it lengthens the paper"
-                } else {
-                    runLog.edgeLog.append("parallax: " + said)
-                }
-            }
-            if let again = refit {
-                cells.points = movedPoints
-                reliefField = field
-                fit = again
-            } else {
-                parallaxReport?.used = false
-                parallaxReport?.reason = made.report.reason ?? "no fold fit on the corrected surface"
-                if options.sheetMesh, photosMeasure { creaseOn = false }
-                made.report.used = false
-            }
-        }
-        runLog.edgeLog.append("parallax: " + (made.report.used
-            ? String(format: "used; %d photos, %d of %d patches, heights to %.2f mm, surface moved %.2f mm RMS, %.2f mm at most",
-                     made.report.stills, made.report.kept, made.report.features, made.report.heightSigmaMM ?? 0,
-                     made.report.changeRmsMM ?? 0, made.report.changeMaxMM ?? 0)
-            : "not used: \(made.report.reason ?? "")"))
-        runLog.timings.parallax = ((now() - t) * 1000).rounded() / 1000
-    }
-    if let st = fit.smooth {
-        runLog.edgeLog.append(String(format: "profile: smooth curve %.2f mm against %.2f mm for %d flat panel%@ (score %.0f against %.0f; %.1f free parameters, waves down to %.0f mm, %d crease%@ kept sharp): %@",
-                              st.weightedRMS * 1000, st.panelsWeightedRMS * 1000, st.panels,
-                              st.panels == 1 ? "" : "s", st.score, st.panelsScore, st.freedom,
-                              st.wavelength * 1000, st.kinks, st.kinks == 1 ? "" : "s",
-                              st.used ? String(format: "curve used, bulge %.1f mm", fit.model.bulge * 1000) : "panels kept"))
-    }
-    if ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil {
-        let m = fit.model
-        var bins: [Int: [Double]] = [:]
-        for p in cells.points {
-            let q = p - m.origin
-            bins[Int((q.dot(m.profileAxis) / 0.005).rounded(.down)), default: []].append(q.dot(m.normalAxis))
-        }
-        let line = bins.keys.sorted().map { k -> String in
-            let v = bins[k]!.sorted()
-            return String(format: "%d:%.1f", k * 5, v[v.count / 2] * 1000)
-        }.joined(separator: " ")
-        runLog.edgeLog.append("DBG profile mm (across folds : height): " + line)
-        // The same every 2 mm (about a depth pixel), with the model's height beside it.
-        var fine: [Int: [Double]] = [:]
-        for p in cells.points {
-            let q = p - m.origin
-            fine[Int((q.dot(m.profileAxis) / 0.002).rounded(.down)), default: []].append(q.dot(m.normalAxis))
-        }
-        func modelHeight(_ a: Double) -> Double {
-            var k = 0
-            while k < m.alphas.count - 2 && a >= m.alphas[k + 1] { k += 1 }
-            let f = (a - m.alphas[k]) / (m.alphas[k + 1] - m.alphas[k])
-            return m.betas[k] + f * (m.betas[k + 1] - m.betas[k])
-        }
-        runLog.edgeLog.append("DBG profile fine mm (across : height : model): " + fine.keys.sorted().map { k -> String in
-            let v = fine[k]!.sorted()
-            return String(format: "%d:%.2f:%.2f", k * 2 + 1, v[v.count / 2] * 1000, modelHeight(Double(k) * 0.002 + 0.001) * 1000)
-        }.joined(separator: " "))
-        runLog.edgeLog.append("DBG model creases at mm: " + m.creaseVertices.map { String(format: "%.0f", m.alphas[$0] * 1000) }.joined(separator: " "))
-        runLog.edgeLog.append("DBG model knots: " + zip(m.alphas, m.betas).map { String(format: "%.0f:%.1f", $0 * 1000, $1 * 1000) }.joined(separator: " "))
-    }
+    var surface = try fitFolds(stack: stack, page: page, still: still, image: image, k: k,
+                               extraStills: extraStills, options: options, runLog: &runLog)
+    let fit = surface.fit
+    let cells = surface.cells
+    let n = surface.framesUsed
+    let timestamps = surface.timestamps
+    let l2w = surface.localToWorld
+    let w2c = surface.stillWorldToCamera
+    let parallaxReport = surface.parallax
+    let reliefField = surface.relief
+    // The two options the relief step turns on or off for this capture. `options` itself
+    // is not written; every later read takes these.
+    let parallaxOn = surface.parallaxOn
+    let creaseOn = surface.creaseOn
     let mode: FlattenPoseMode = n == 1 ? .singleFrame : (poseFree ? .poseFree : .tracked)
     if mode == .poseFree && !selection.poseImplausible {
         runLog.notes.append("This capture has no motion tracking: the depth readings were lined up by their own shape.")
@@ -810,98 +546,32 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
         }
     }
     // The page in the unfolded sheet: each side found again where it is straight.
-    var flatPage: FlatPage?
-    var pageConfidence: Double?
-    if let cp = coarsePage {
-        let t = now()
-        let fp = refinePageInFlat(coarse: cp, eye: w2c.inverseRigid.t, model: model, still: image, intrinsics: k,
-                                  worldToCamera: w2c, wideSearch: options.edges.wideSideSearch, log: &runLog.edgeLog)
-        flatPage = fp
-        edgeTime += now() - t
-        runLog.edgeLog.append(String(format: "outline unfolded: %.0f × %.0f mm, corners off square by %.2f°, opposite sides differ by %.2f%%",
-                              fp.lengthAlongS * 1000, fp.lengthAlongT * 1000, fp.worstAngleDeg, fp.sideMismatch * 100))
-        // An outline that is not a rectangle once unfolded is doubtful: either a side is
-        // wrong or the surface is.
-        var conf = cp.confidence
-        let off = options.edges.without
-        if (fp.worstAngleDeg > 3.5 || fp.sideMismatch > 0.04), !off.contains("check-rectangle") {
-            conf *= 0.8
-            runLog.warnings.append(String(format: "The page outline is not a clean rectangle once unfolded (corners off square by up to %.0f°). An edge may be wrong.",
-                                   fp.worstAngleDeg))
-        }
-        // Depth inside the outline that the folded sheet does not explain: the outline
-        // probably takes in something beside the page, at another height.
-        if fit.residuals.rms > 0.004, !off.contains("check-one-sheet") {
-            conf *= 0.4
-            runLog.warnings.append(String(format: "The surface inside the outline is not one folded sheet (fit error %.0f mm). The outline may take in more than the page.",
-                                   fit.residuals.rms * 1000))
-        }
-        // The page going on beyond a side: that side is a line on the page, not its edge.
-        let refRec = kept[ref].rec
-        let reading = DepthReading(depth: kept[ref].depth, width: refRec.depthWidth, height: refRec.depthHeight,
-                                   intrinsics: refRec.depthIntrinsics(pixelCenterOffset: opt.pixelCenterOffset),
-                                   cameraToWorld: poseFree ? Mat4.identity : (refRec.pose ?? .identity),
-                                   band: options.edges.reliefBand)
-        let t2 = now()
-        if !off.contains("check-runs-past"),
-           sideThePageRunsPast(page: fp, model: model, depth: reading, still: image, intrinsics: k,
-                               worldToCamera: w2c, log: &runLog.edgeLog) != nil {
-            conf *= 0.4
-            runLog.warnings.append("The page seems to go on beyond the outline found. The outline may have stopped at a line printed on the page.")
-        }
-        edgeTime += now() - t2
-        pageConfidence = (conf * 100).rounded() / 100
-        if conf < options.edges.minConfidence {
-            // Not sure enough to crop to it: the driver starts again on the whole depth region.
-            let spent = now() - start
-            var again = options
-            again.parallax.enabled = parallaxOn
-            again.mesh.crease.enabled = creaseOn
-            again.edgeSearchFailed = true
-            return .outlineDidNotHold(restart: again, edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, confidence: conf, spent: spent)
-        }
+    let judged = judgeOutline(coarse: coarsePage, surface: surface, model: model, kept: kept, ref: ref,
+                              poseFree: poseFree, image: image, k: k, options: options,
+                              edgeTime: &edgeTime, runLog: &runLog)
+    if !judged.holds {
+        // Not sure enough to crop to it: the driver starts again on the whole depth region.
+        let spent = now() - start
+        var again = options
+        again.parallax.enabled = parallaxOn
+        again.mesh.crease.enabled = creaseOn
+        again.edgeSearchFailed = true
+        return .outlineDidNotHold(restart: again, edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, confidence: judged.rawConfidence ?? 0, spent: spent)
     }
+    let pageConfidence = judged.confidence
     let plane = options.makePlain
         ? singlePlaneModel(points: cells.points, weights: cells.weights, like: fit.model, toward: toward) : nil
     runLog.timings.fit = runLog.lap()
 
     // MARK: the fine net
-    var sheet: SheetMeshFit?
-    if options.sheetMesh, let fp = flatPage {
-        runLog.stage("settling the sheet")
-        let slot = min(refSlot, framePoses.count - 1)
-        var toWorld = framePoses[slot]
-        if let corr = corrections, slot < corr.count {
-            toWorld = l2w * corr[slot].matrix(pivot: pivot) * l2w.inverseRigid * toWorld
-        }
-        let refRec = kept[ref].rec
-        let reading = DepthReading(depth: kept[ref].depth, width: refRec.depthWidth, height: refRec.depthHeight,
-                                   intrinsics: refRec.depthIntrinsics(pixelCenterOffset: opt.pixelCenterOffset),
-                                   cameraToWorld: toWorld, band: options.edges.reliefBand)
-        let singleReading = n <= 1 || options.mesh.singleReading
-        var meshOptions = options.mesh
-        meshOptions.crease.enabled = creaseOn
-        meshOptions.singleReading = singleReading
-        sheet = fitSheetMesh(model: model, page: fp, points: cells.points.map { l2w.transformPoint($0) },
-                             weights: cells.weights, reading: reading, still: image, intrinsics: k,
-                             worldToCamera: w2c, shrink: options.edges.shrink, fallOff: fit.fallOff, relief: reliefField, options: meshOptions)
-        if let m = sheet {
-            flatPage = m.page
-            runLog.edgeLog.append(contentsOf: m.log)
-        }
-        runLog.timings.mesh = ((runLog.lap()) * 1000).rounded() / 1000
+    surface.page = judged.flat
+    if options.sheetMesh, let fp = surface.page {
+        fitNet(&surface, page: fp, model: model, kept: kept, ref: ref, pivot: pivot, image: image, k: k,
+               options: options, runLog: &runLog)
     }
+    let sheet = surface.net
+    let flatPage = surface.page
 
-    // MARK: flatten
-    runLog.stage("flattening the photo")
-    var dpi = options.dpi
-    // With the page found the picture is the page and a little more, turned so its sides
-    // run along the picture's. Otherwise it is the fitted region and a wider margin.
-    var shown = flatPage?.bounds ?? fit.bounds
-    let margin = flatPage != nil ? options.edges.cropMargin : options.margin
-    // With the page found the picture is first made with some table round it, in which
-    // the paper's edge is looked for; it is cropped afterwards (Trim.swift).
-    let workMargin = flatPage != nil ? max(margin, options.trim.workMargin) : margin
     // Paper bows out past its straight outline only where the sheet is curled or folded.
     // On a sheet found lying flat (one panel, bulging under 5 mm), something darker past the outline is not the page in
     // shadow (see `overhangEndsAtADarkerStep`); on a bent one it may be.
@@ -909,88 +579,14 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
         && !(model.panelCount > 1 || (model.isCurved && abs(model.bulge) >= 0.005))
     var trimOptions = options.trim
     trimOptions.overhangEndsAtADarkerStep = darkerStepEnds
-    var turn = flatPage?.rotation ?? 0
-    if flatPage == nil {
-        // No page outline: the fitted region's own axes follow its creases, which may lie
-        // any way round (and mean nothing when the region takes in the desk). Keep the
-        // picture the way the photo is: turn it so that the photo's horizontal, laid on
-        // the sheet, runs along the picture's rows or columns, whichever is nearer.
-        let sc = 0.5 * (fit.bounds.sMin + fit.bounds.sMax), tc = 0.5 * (fit.bounds.tMin + fit.bounds.tMax)
-        let c2w = w2c.inverseRigid
-        func onSheet(_ u: Double, _ v: Double) -> (s: Double, t: Double)? {
-            model.intersect(rayOrigin: c2w.t, direction: c2w.r * k.ray(u: u, v: v)).map { ($0.s, $0.t) }
-        }
-        let d = Double(image.width) / 20
-        if let p0 = k.project(w2c.transformPoint(model.surfacePoint(s: sc, t: tc))),
-           let a = onSheet(p0.x - d, p0.y), let b = onSheet(p0.x + d, p0.y) {
-            var angle = atan2(b.t - a.t, b.s - a.s)
-            angle -= (angle / (Double.pi / 2)).rounded() * (Double.pi / 2)
-            if abs(angle) > 0.002 {
-                // The region's box in the turned coordinates.
-                let ca = cos(angle), sa = sin(angle)
-                var box = FlatBounds(sMin: .infinity, sMax: -.infinity, tMin: .infinity, tMax: -.infinity)
-                for p in cells.points {
-                    let f = fit.model.unfold(p)
-                    guard f.s >= fit.bounds.sMin, f.s <= fit.bounds.sMax, f.t >= fit.bounds.tMin, f.t <= fit.bounds.tMax else { continue }
-                    let fs = f.s * ca + f.t * sa, ft = -f.s * sa + f.t * ca
-                    box.sMin = min(box.sMin, fs); box.sMax = max(box.sMax, fs)
-                    box.tMin = min(box.tMin, ft); box.tMax = max(box.tMax, ft)
-                }
-                if box.sMin < box.sMax, box.tMin < box.tMax {
-                    turn = angle
-                    shown = box
-                }
-            }
-        }
-    }
-    var layout = makeFlattenLayout(model: model, bounds: shown, dpi: dpi, margin: workMargin,
-                                   intrinsics: k, worldToCamera: w2c, rotation: turn)
-    if layout.width * layout.height > options.maxOutputPixels {
-        dpi = (dpi * (Double(options.maxOutputPixels) / Double(layout.width * layout.height)).squareRoot()).rounded(.down)
-        dpi = max(10, dpi)
-        layout = makeFlattenLayout(model: model, bounds: shown, dpi: dpi, margin: workMargin,
-                                   intrinsics: k, worldToCamera: w2c, rotation: turn)
-        runLog.notes.append(String(format: "The region is large (%.0f × %.0f cm), so the picture was made at %.0f DPI instead of %.0f.",
-                            shown.length * 100, shown.width * 100, dpi, options.dpi))
-    }
-    var flattened = sheet.map {
-        flattenImageInBands(mesh: $0.mesh, layout: layout, still: image, intrinsics: k, worldToCamera: w2c, background: options.background)
-    } ?? flattenImage(model: model, layout: layout, still: image, intrinsics: k, worldToCamera: w2c,
-                      background: options.background)
-    // A curled-up corner or a lifted edge can bow out past the outline further than the
-    // table shown round it. Where the paper is still paper at the picture's end, the
-    // picture is made again with more room on that side (Trim.swift follows it there).
-    if let fp = flatPage, options.trim.followOverhang {
-        let q = fp.corners.map { c -> Vec2 in let p = layout.pixel(s: c.x, t: c.y); return Vec2(p.x, p.y) }
-        if let probe = findPageTrim(flattened, page: q, pixelsPerMeter: layout.pixelsPerMeter, options: trimOptions) {
-            let cr = cos(turn), sr = sin(turn)
-            let turned = fp.corners.map { Vec2($0.x * cr + $0.y * sr, -$0.x * sr + $0.y * cr) }
-            let mid = Vec2(turned.reduce(0) { $0 + $1.x } / 4, turned.reduce(0) { $0 + $1.y } / 4)
-            var wider = shown
-            var sidesCut = 0
-            let more = options.trim.overhangReach
-            for (i, side) in probe.sides.enumerated() where side.overhangCut >= 5 {
-                let a = turned[i], b = turned[(i + 1) % 4]
-                let dx = (a.x + b.x) / 2 - mid.x, dy = (a.y + b.y) / 2 - mid.y
-                if abs(dx) >= abs(dy) {
-                    if dx >= 0 { wider.sMax = shown.sMax + more } else { wider.sMin = shown.sMin - more }
-                } else {
-                    if dy >= 0 { wider.tMax = shown.tMax + more } else { wider.tMin = shown.tMin - more }
-                }
-                sidesCut += 1
-            }
-            if sidesCut > 0 {
-                shown = wider
-                layout = makeFlattenLayout(model: model, bounds: shown, dpi: dpi, margin: workMargin,
-                                           intrinsics: k, worldToCamera: w2c, rotation: turn)
-                flattened = sheet.map {
-                    flattenImageInBands(mesh: $0.mesh, layout: layout, still: image, intrinsics: k, worldToCamera: w2c, background: options.background)
-                } ?? flattenImage(model: model, layout: layout, still: image, intrinsics: k, worldToCamera: w2c,
-                                  background: options.background)
-                runLog.edgeLog.append("trim: the paper runs past the picture on \(sidesCut) side\(sidesCut == 1 ? "" : "s") (a curled or lifted edge); the picture was made again with \(Int(more * 1000)) mm more room there")
-            }
-        }
-    }
+    let flatPicture = unroll(model: model, fit: fit, cells: cells, page: flatPage, net: sheet, worldToCamera: w2c,
+                             intrinsics: k, image: image, trimOptions: trimOptions, options: options, runLog: &runLog)
+    var flattened = flatPicture.image
+    var layout = flatPicture.layout
+    let dpi = flatPicture.dpi
+    let turn = flatPicture.turn
+    let shown = flatPicture.shown
+    let margin = flatPicture.margin
     var scaledToPaper: [Double]?, squared: [Double]?
     var linePolish: LinePolishReport?
     // The ink map of the picture as the polish left it; the wrinkle check reads the same
