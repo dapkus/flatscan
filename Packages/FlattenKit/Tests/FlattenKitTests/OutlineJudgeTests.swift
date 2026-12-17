@@ -264,6 +264,9 @@ final class OutlineJudgeTests: XCTestCase {
         return HeightMap(cell: cell, nx: nx, ny: ny, mean: mean, smooth: mean, px: [], py: [], above: [])
     }
 
+    /// A share held between nothing and all.
+    private static func clampedToUnit(_ share: Double) -> Double { max(0, min(1, share)) }
+
     /// Random sheets whose right side bows inside the line between its corners. Where the
     /// heights along that side are a straight line the sheet is flat and its side may not
     /// bow: the line between the corners has no edge under it. Where the heights say the
@@ -274,22 +277,31 @@ final class OutlineJudgeTests: XCTestCase {
     func testASideBowsOnlyWhereTheSheetIsNotFlat() throws {
         var rng = SeededRNG(seed: 211)
         for trial in 0..<10 {
-            let x0 = 50 + Int(rng.uniform() * 30), y0 = 50 + Int(rng.uniform() * 30)
-            let x1 = x0 + 220 + Int(rng.uniform() * 60), y1 = y0 + 180 + Int(rng.uniform() * 40)
-            let bowed = 8 + rng.uniform() * 4
+            let x0: Int = 50 + Int(rng.uniform() * 30)
+            let y0: Int = 50 + Int(rng.uniform() * 30)
+            let x1: Int = x0 + 220 + Int(rng.uniform() * 60)
+            let y1: Int = y0 + 180 + Int(rng.uniform() * 40)
+            let bowed: Double = 8 + rng.uniform() * 4
+            let left = Double(x0), top = Double(y0), right = Double(x1), bottom = Double(y1)
             let inside: (Int, Int) -> Bool = { x, y in
                 guard x >= x0, y >= y0, y <= y1 else { return false }
-                return Double(x) <= Double(x1) - bowed * sin(Double.pi * Double(y - y0) / Double(y1 - y0))
+                let down: Double = (Double(y) - top) / (bottom - top)
+                let arch: Double = sin(Double.pi * down)
+                let edge: Double = right - bowed * arch
+                return Double(x) <= edge
             }
             let paper: (Float, Float, Float) = (236, 236, 232), table: (Float, Float, Float) = (120, 82, 50)
             let rect = painted(seed: UInt64(900 + trial)) { x, y in inside(x, y) ? paper : table }
             // The right end lifted in an arch, 16 mm at the most; or nothing lifted at all.
-            let lifted = heights { x, y in
-                0.016 * max(0, min(1, Double(x - (x1 - 60)) / 50)) * sin(Double.pi * max(0, min(1, Double(y - y0) / Double(y1 - y0))))
-            }
-            let flatScene = try XCTUnwrap(findPageOutline(rect: rect, heights: heights { _, _ in 0 }, options: PageEdgeOptions(), wantDebug: false).scene)
+            let lifted = heights(by: { (x: Int, y: Int) -> Double in
+                let across: Double = Self.clampedToUnit((Double(x) - (right - 60)) / 50)
+                let down: Double = Self.clampedToUnit((Double(y) - top) / (bottom - top))
+                let arch: Double = sin(Double.pi * down)
+                return 0.016 * across * arch
+            })
+            let flatScene = try XCTUnwrap(findPageOutline(rect: rect, heights: heights(by: { (_: Int, _: Int) -> Double in 0 }), options: PageEdgeOptions(), wantDebug: false).scene)
             let liftedScene = try XCTUnwrap(findPageOutline(rect: rect, heights: lifted, options: PageEdgeOptions(), wantDebug: false).scene)
-            let corners = ring(Double(x0), Double(y0), Double(x1), Double(y1))
+            let corners = ring(left, top, right, bottom)
             let flat = flatScene.evidence(ring: corners), bows = liftedScene.evidence(ring: corners)
             // Side 1 runs from (x1, y0) to (x1, y1).
             XCTAssertEqual(flat.sideBowMM, [0, 0, 0, 0], "trial \(trial): a flat sheet's sides are straight lines")
@@ -303,9 +315,14 @@ final class OutlineJudgeTests: XCTestCase {
             XCTAssertEqual(bows.edgeShare[3], flat.edgeShare[3], "trial \(trial): the side on the table is measured as before")
             for i in 0..<4 { XCTAssertGreaterThanOrEqual(bows.edgeShare[i], flat.edgeShare[i], "trial \(trial), side \(i)") }
             // The same outline with its top side 16 mm out on the table, where the heights are lifted too.
-            let liftedTop = heights { x, y in 0.016 * sin(Double.pi * max(0, min(1, Double(x - x0) / Double(x1 - x0)))) * max(0, min(1, Double(y0 + 60 - y) / 50)) }
+            let liftedTop = heights(by: { (x: Int, y: Int) -> Double in
+                let across: Double = Self.clampedToUnit((Double(x) - left) / (right - left))
+                let arch: Double = sin(Double.pi * across)
+                let up: Double = Self.clampedToUnit((top + 60 - Double(y)) / 50)
+                return 0.016 * arch * up
+            })
             let topScene = try XCTUnwrap(findPageOutline(rect: rect, heights: liftedTop, options: PageEdgeOptions(), wantDebug: false).scene)
-            let out = topScene.evidence(ring: ring(Double(x0), Double(y0) - 16, Double(x1), Double(y1)))
+            let out = topScene.evidence(ring: ring(left, top - 16, right, bottom))
             let on = topScene.evidence(ring: corners)
             XCTAssertGreaterThan(out.sideBowMM[0], 16, "trial \(trial): \(out.sideBowMM)")
             XCTAssertLessThan(out.edgeShare[0], 0.8, "trial \(trial): \(out.edgeShare)")
@@ -318,15 +335,25 @@ final class OutlineJudgeTests: XCTestCase {
     func testACornerIsHeldSquareOnlyBeyondTheBowOfItsSides() throws {
         var rng = SeededRNG(seed: 223)
         for trial in 0..<8 {
-            let x0 = 60.0 + rng.uniform() * 20, y0 = 60.0 + rng.uniform() * 20
-            let x1 = x0 + 230 + rng.uniform() * 40, y1 = y0 + 180 + rng.uniform() * 30
-            let lean = 8 + rng.uniform() * 10                 // the top right corner pushed out by so many mm
-            let leaning = [Vec2(x0, y0), Vec2(x1 + lean, y0), Vec2(x1, y1), Vec2(x0, y1)]
+            let x0: Double = 60.0 + rng.uniform() * 20
+            let y0: Double = 60.0 + rng.uniform() * 20
+            let x1: Double = x0 + 230 + rng.uniform() * 40
+            let y1: Double = y0 + 180 + rng.uniform() * 30
+            let lean: Double = 8 + rng.uniform() * 10         // the top right corner pushed out by so many mm
+            let leaning: [Vec2] = [Vec2(x0, y0), Vec2(x1 + lean, y0), Vec2(x1, y1), Vec2(x0, y1)]
+            let paper: (Float, Float, Float) = (236, 236, 232), table: (Float, Float, Float) = (120, 82, 50)
             let rect = painted(seed: UInt64(950 + trial)) { x, y in
-                Double(x) >= x0 && Double(x) < x1 && Double(y) >= y0 && Double(y) < y1 ? (236, 236, 232) : (120, 82, 50)
+                let px = Double(x), py = Double(y)
+                let onSheet: Bool = px >= x0 && px < x1 && py >= y0 && py < y1
+                return onSheet ? paper : table
             }
-            let flatScene = try XCTUnwrap(findPageOutline(rect: rect, heights: heights { _, _ in 0 }, options: PageEdgeOptions(), wantDebug: false).scene)
-            let lifted = heights { x, y in 0.012 * sin(Double.pi * max(0, min(1, (Double(y) - y0) / (y1 - y0)))) * max(0, min(1, (Double(x) - (x1 - 80)) / 50)) }
+            let flatScene = try XCTUnwrap(findPageOutline(rect: rect, heights: heights(by: { (_: Int, _: Int) -> Double in 0 }), options: PageEdgeOptions(), wantDebug: false).scene)
+            let lifted = heights(by: { (x: Int, y: Int) -> Double in
+                let down: Double = Self.clampedToUnit((Double(y) - y0) / (y1 - y0))
+                let arch: Double = sin(Double.pi * down)
+                let across: Double = Self.clampedToUnit((Double(x) - (x1 - 80)) / 50)
+                return 0.012 * arch * across
+            })
             let liftedScene = try XCTUnwrap(findPageOutline(rect: rect, heights: lifted, options: PageEdgeOptions(), wantDebug: false).scene)
             let flat = flatScene.evidence(ring: leaning), bows = liftedScene.evidence(ring: leaning)
             XCTAssertGreaterThan(flat.offSquareDeg, 2, "trial \(trial)")
