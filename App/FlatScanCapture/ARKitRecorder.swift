@@ -107,6 +107,21 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     /// "Move back a little" stood on the last reading.
     private var nearLatched = false
 
+    // The flashlight. Written on `queue` unless noted.
+    /// Main thread only: whether a torch can be switched from here. True with a
+    /// torch on the camera ARKit runs, or in a simulated Debug session.
+    private(set) var torchAvailable = false
+    /// Called on the main queue with whether a torch can be switched and
+    /// whether it is on, when either changes (or fails to change as asked).
+    var onTorch: ((_ available: Bool, _ on: Bool) -> Void)?
+    private var torchOn = false
+    /// A simulated session has no device: the torch is a state only.
+    private var torchSimulated = false
+    private var torchPresent = false
+    /// The person switched it off by hand: no more offers this session.
+    private var torchDeclined = false
+    private var torchWatch = TorchOfferWatch(patienceSeconds: ScanTuning.torchOfferPatienceSeconds)
+
     private final class Burst {
         let id: Int
         let writer: CaptureWriter
@@ -173,6 +188,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         var exposureOffset: Double?
         var lensPosition: Double?
         var sharpness: SharpnessReading?
+        /// The torch when the photo was asked for: nil with no torch.
+        var torchOn: Bool?
+        var torchLevel: Double?
     }
 
     override init() {
@@ -186,11 +204,18 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
 
     /// Main thread. Also used to apply a changed smoothing toggle.
     func start(smoothedDepth: Bool) {
+        queue.async {
+            self.torchDeclined = false
+            self.torchWatch.reset()
+        }
         #if targetEnvironment(simulator)
         // No camera in the simulator: no session is run. The screen shows a
         // placeholder (ContentView.preview), or with -simCapture the
         // simulated session's pictures.
         #if DEBUG
+        torchAvailable = true
+        onTorch?(true, false)
+        queue.sync { self.torchSimulated = true; self.torchPresent = true }
         startSimulated()
         #endif
         return
@@ -204,6 +229,8 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     /// Main thread.
     func stop() {
         runningOnMain = false
+        // The torch never stays lit when the session pauses.
+        setTorch(false, byHand: false)
         session.pause()
         #if DEBUG && targetEnvironment(simulator)
         simPlayer?.pause()
@@ -265,7 +292,10 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         let smoothed = smoothedOnMain
         let reset = !runningOnMain
         runningOnMain = true
+        torchAvailable = device?.hasTorch == true
+        onTorch?(torchAvailable, false)
         queue.sync {
+            self.torchPresent = device?.hasTorch == true
             self.useSmoothedDepth = smoothed
             self.running = true
             self.videoFormatDescription = description
@@ -273,6 +303,63 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             self.cameraDevice = device
         }
         session.run(configuration, options: reset ? [.resetTracking, .removeExistingAnchors] : [])
+    }
+
+    // MARK: Torch
+
+    /// Any thread. Turns the torch on or off. `byHand`: the person did it; an
+    /// off by hand stops the offers for this session. The state it ends in
+    /// goes to `onTorch`.
+    func setTorch(_ on: Bool, byHand: Bool) {
+        queue.async {
+            if byHand, !on { self.torchDeclined = true }
+            self.applyTorch(on)
+        }
+    }
+
+    /// `queue`. Locks the camera ARKit runs, sets the torch, unlocks. A
+    /// simulated session has no camera: the state is all there is.
+    private func applyTorch(_ wanted: Bool) {
+        var now = wanted && torchPresent
+        if torchSimulated {
+            // Nothing to drive.
+        } else if let device = cameraDevice, device.hasTorch {
+            if device.torchMode != (now ? AVCaptureDevice.TorchMode.on : .off) {
+                do {
+                    try device.lockForConfiguration()
+                    defer { device.unlockForConfiguration() }
+                    if now {
+                        try device.setTorchModeOn(level: ScanTuning.torchLevel)
+                    } else {
+                        device.torchMode = .off
+                    }
+                } catch {
+                    now = false
+                }
+            }
+        } else {
+            now = false
+        }
+        torchOn = now
+        if !now { torchWatch.reset() }
+        let available = torchPresent
+        let onTorch = self.onTorch
+        DispatchQueue.main.async { onTorch?(available, now) }
+    }
+
+    /// `queue`. The scan screen with the flashlight offered, when it is time:
+    /// the light has been too dark for the patience, the torch is there and
+    /// off, and the person has not switched it off by hand.
+    private func withTorchOffer(_ snapshot: ScanSnapshot, at time: TimeInterval) -> ScanSnapshot {
+        let eligible = torchPresent && !torchOn && !torchDeclined
+        guard torchWatch.update(lowLight: snapshot.lowLight && eligible, time: time) else { return snapshot }
+        var screen = ScanScreen()
+        screen.cue = snapshot.cue
+        screen = ScanRules.offeringTorch(screen)
+        var offered = snapshot
+        offered.cue = screen.cue
+        offered.torchOffer = true
+        return offered
     }
 
     // MARK: Burst
@@ -388,6 +475,8 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         // Where the page is now, for measuring the photo's sharpness on it.
         let corners = pageFinder.current(at: time).reading?.imageCorners ?? []
         let lensPosition = cameraDevice.map { Double($0.lensPosition) }
+        let torchOn: Bool? = torchPresent ? self.torchOn : nil
+        let torchLevel: Double? = self.torchOn ? Double(ScanTuning.torchLevel) : nil
         let measureQueue = self.measureQueue
         stillSource.captureStill { [weak self] still, error in
             guard let self else { return }
@@ -404,7 +493,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                     iso: still.iso,
                     exposureOffset: still.exposureOffset,
                     lensPosition: lensPosition,
-                    sharpness: nil)
+                    sharpness: nil,
+                    torchOn: torchOn,
+                    torchLevel: torchLevel)
             }
             let errorText = error?.localizedDescription
             let arrived = payload
@@ -482,6 +573,8 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                 record.iso = payload.iso
                 record.exposureOffset = payload.exposureOffset
                 record.lensPosition = payload.lensPosition
+                record.torchOn = payload.torchOn
+                record.torchLevel = payload.torchLevel
                 if let sharpness = payload.sharpness {
                     record.sharpness = StillSharpnessRecord(
                         method: ScanMeasure.sharpnessMethod,
@@ -917,7 +1010,8 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
 
     /// Delegate queue. Sends a snapshot to the screen if it changed, at most
     /// about fifteen times a second.
-    private func publishScan(_ snapshot: ScanSnapshot, at time: TimeInterval) {
+    private func publishScan(_ unoffered: ScanSnapshot, at time: TimeInterval) {
+        let snapshot = withTorchOffer(unoffered, at: time)
         guard snapshot != lastScanSnapshot else { return }
         guard time - lastScanPublish >= 0.066 || time < lastScanPublish else { return }
         lastScanPublish = time

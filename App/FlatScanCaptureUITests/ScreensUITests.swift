@@ -265,6 +265,13 @@ final class ScreensUITests: XCTestCase {
         assertApart(done, gear, "Done", "Settings")
         assertApart(documentsButton, done, "Documents", "Done")
 
+        // The flashlight button: shown in the simulated session (a state with
+        // no light behind it), small enough not to cover the Details button.
+        let torch = app.buttons["Flashlight"].firstMatch
+        XCTAssertTrue(torch.waitForExistence(timeout: 3), "The Flashlight button is missing (\(sizeName) text)")
+        XCTAssertTrue(torch.exists && torch.isHittable, "The Flashlight button cannot be pressed (\(sizeName) text)")
+        XCTAssertEqual(torch.value as? String, "Off", "The flashlight starts off (\(sizeName) text)")
+
         // The instruction lies under the Details button, not over it, and
         // leaves most of the picture clear.
         let cue = app.descendants(matching: .any).matching(identifier: "scanCue").firstMatch
