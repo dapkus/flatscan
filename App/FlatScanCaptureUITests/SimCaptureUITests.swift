@@ -218,6 +218,9 @@ final class SimCaptureUITests: XCTestCase {
             XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page \(number),'")).firstMatch.exists,
                           "No page \(number)")
         }
+        // A page the app flattened itself offers its 3D shape (the screen tour
+        // sees only the sample page, whose shape is written for it).
+        checkShapeTab(when: "after flattening")
         for _ in 1...3 {
             if app.buttons["Save PDF…"].firstMatch.isHittable { break }
             app.swipeUp()
@@ -249,7 +252,67 @@ final class SimCaptureUITests: XCTestCase {
         } else {
             XCTFail("No Save PDF…")
         }
+
+        // Closed and opened again (without -simCapture, which would clear the
+        // captures): the page still offers its shape.
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        let documentsAgain = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Documents'")).firstMatch
+        if documentsAgain.waitForExistence(timeout: 30) {
+            let hittableEnd = Date().addingTimeInterval(10)
+            while !documentsAgain.isHittable, Date() < hittableEnd { pause(0.5) }
+            // Just after launch the first tap can be lost: tap again until the
+            // library shows.
+            var rowAgain: XCUIElement?
+            let rowAgainEnd = Date().addingTimeInterval(20)
+            while rowAgain == nil, Date() < rowAgainEnd {
+                if documentsAgain.isHittable { documentsAgain.tap() }
+                pause(1.5)
+                rowAgain = rows.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
+            }
+            if let rowAgain {
+                rowAgain.tap()
+                if documentBar.waitForExistence(timeout: 10) {
+                    pause(1)
+                    checkShapeTab(when: "after the app was opened again")
+                } else {
+                    XCTFail("The document did not open after the app was opened again")
+                }
+            } else {
+                shot("relaunch-library")
+                XCTFail("The document is not in Documents after the app was opened again. On screen: "
+                        + app.staticTexts.allElementsBoundByIndex.prefix(30).map(\.label).joined(separator: " | "))
+            }
+        } else {
+            XCTFail("No Documents button after the app was opened again")
+        }
         finish()
+    }
+
+    /// From the Document screen: opens page 1, checks it offers the Shape
+    /// tab and that the tab shows the shape, and goes back.
+    private func checkShapeTab(when: String) {
+        let page = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page 1,'"))
+            .allElementsBoundByIndex.first { $0.isHittable }
+        guard let page else {
+            XCTFail("Page 1 cannot be opened (\(when))")
+            return
+        }
+        page.tap()
+        let shapeTab = app.buttons.matching(NSPredicate(format: "label == 'Shape'")).firstMatch
+        XCTAssertTrue(shapeTab.waitForExistence(timeout: 10),
+                      "A page the app flattened itself has no Shape tab (\(when))")
+        if shapeTab.exists {
+            shapeTab.tap()
+            let shapeView = app.descendants(matching: .any).matching(identifier: "shapeView").firstMatch
+            XCTAssertTrue(shapeView.waitForExistence(timeout: 10), "The Shape tab shows no shape (\(when))")
+            pause(1)
+            shot("page-shape-" + when.replacingOccurrences(of: " ", with: "-"))
+        }
+        app.navigationBars.buttons.matching(NSPredicate(format: "label == 'Done'"))
+            .allElementsBoundByIndex.first { $0.isHittable }?.tap()
+        pause(1.5)
     }
 
     // MARK: Helpers

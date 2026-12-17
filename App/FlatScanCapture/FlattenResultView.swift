@@ -202,6 +202,9 @@ struct FlattenResultView: View {
                     // accessibility text sizes, with a note above the page
                     // and a status line, the picture was squeezed to nothing.
                     .frame(maxHeight: typeSize.isAccessibilitySize ? 100 : 220)
+                    // Scrolled lines stop at the top of the notes: unclipped,
+                    // they were drawn half under the "Details" line.
+                    .clipped()
                 }
                 .padding(.horizontal)
                 .padding(.bottom, 4)
