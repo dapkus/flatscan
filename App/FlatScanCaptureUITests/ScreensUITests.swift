@@ -180,6 +180,18 @@ final class ScreensUITests: XCTestCase {
             XCTAssertEqual(shapeView.label, "3D shape of the page")
             let surfaceSwitch = app.buttons.matching(NSPredicate(format: "label == 'Printed' OR label == 'Sheet' OR identifier == 'shapeSurface'")).firstMatch
             XCTAssertTrue(surfaceSwitch.exists, "No Blank/Printed switch on the Shape view (\(sizeName) text)")
+            // Rotate and Done are two buttons, side by side, not one capsule.
+            let rotate = app.buttons["rotateButton"].firstMatch
+            let pageDone = app.buttons["resultDoneButton"].firstMatch
+            XCTAssertTrue(rotate.exists, "No Rotate button on the page screen (\(sizeName) text)")
+            XCTAssertTrue(pageDone.exists, "No Done button on the page screen (\(sizeName) text)")
+            if rotate.exists, pageDone.exists {
+                XCTAssertEqual(rotate.label, "Rotate")
+                XCTAssertFalse(rotate.frame.intersects(pageDone.frame),
+                               "Rotate and Done overlap (\(sizeName) text)")
+                XCTAssertGreaterThanOrEqual(rotate.frame.height, 43, "Rotate is too small to press")
+                XCTAssertGreaterThanOrEqual(pageDone.frame.height, 43, "Done is too small to press")
+            }
             tapFirstHittable(app.navigationBars.buttons.matching(labelled("Done")), what: "the page's Done")
             pause(1.5)
             XCTAssertTrue(documentBar.waitForExistence(timeout: 5),

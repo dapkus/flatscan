@@ -2057,3 +2057,15 @@ scorers in `tools/sheets`.
   a page saved turned showed sideways (the sheet now turns with its picture, so
   its top is at the far edge); and the key light is lower, as a 12 mm bow barely
   shaded before. Double-tap resets the view; the five tabs fit at 375 points.
+
+## 2026-12-17: result screen tidy (version 0.12)
+
+- **Rotate and Done were one button.** On iOS 26 the top bar draws one glass
+  capsule round everything in a bar item, and the two buttons sat in one item.
+  They are now two items with a fixed gap, each at least 44 points, labelled
+  "Rotate" and "Done". The scan's name still gives way first.
+- **One warning, once.** The same sentence showed in the banner, the orange
+  "Check:" heading and again in red. The red line is left out when the heading
+  already says it; other warnings still show.
+- Not checked on a phone (no Xcode here): the UI tour now asserts both buttons
+  exist apart.

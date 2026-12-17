@@ -163,17 +163,33 @@ struct FlattenResultView: View {
                     Button("Redo") { redo() }
                         .disabled(redoing)
                 }
+                // Two items, not one HStack in one item: on iOS 26 the bar
+                // draws one shared glass capsule round everything in an item
+                // (and round neighbours in the same place), so the rotate icon
+                // and "Done" read as a single button. The fixed spacer between
+                // them splits the capsule in two.
                 ToolbarItem(placement: .topBarTrailing) {
-                    HStack {
-                        Button {
-                            turn()
-                        } label: {
-                            Image(systemName: "rotate.right")
-                        }
-                        .disabled(turning || redoing)
-                        .accessibilityLabel("Turn the page a quarter turn")
-                        Button("Done") { dismiss() }
+                    Button {
+                        turn()
+                    } label: {
+                        Image(systemName: "rotate.right")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .disabled(turning || redoing)
+                    .accessibilityLabel("Rotate")
+                    .accessibilityHint("Turns the page a quarter turn")
+                    .accessibilityIdentifier("rotateButton")
+                }
+                #if compiler(>=6.2)
+                if #available(iOS 26.0, *) {
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                }
+                #endif
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityIdentifier("resultDoneButton")
                 }
             }
             .sheet(item: $sharedPDF) { shared in
@@ -349,10 +365,14 @@ struct FlattenResultView: View {
                 }
                 Text(report.headline)
                     .font(.callout)
-                ForEach(report.warnings.indices, id: \.self) { index in
-                    Text(report.warnings[index])
-                        .font(.callout)
-                        .foregroundStyle(.red)
+                // A warning the heading above already says (its reason is the
+                // first sentence of the warning) is not told again in red.
+                ForEach(Array(report.warnings.enumerated()), id: \.offset) { _, warning in
+                    if !Self.isShown(warning, in: report) {
+                        Text(warning)
+                            .font(.callout)
+                            .foregroundStyle(.red)
+                    }
                 }
                 ForEach(report.details.indices, id: \.self) { index in
                     Text(report.details[index])
@@ -374,6 +394,21 @@ struct FlattenResultView: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Whether the verdict heading already carries this warning: the heading's
+    /// reason is the warning, or its first sentence with the first letter
+    /// lowered (see the verdict in FlattenCapture). Anything else is kept.
+    private static func isShown(_ warning: String, in report: FlattenReport) -> Bool {
+        func plain(_ text: String) -> String {
+            var t = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            while t.hasSuffix(".") { t.removeLast() }
+            return t
+        }
+        let reason = plain(report.verdictReason)
+        guard !report.verdict.isEmpty, report.verdict != "good", !reason.isEmpty else { return false }
+        let first = warning.split(separator: ".").first.map(String.init) ?? warning
+        return plain(warning) == reason || plain(first) == reason
     }
 
     private var caption: String {
