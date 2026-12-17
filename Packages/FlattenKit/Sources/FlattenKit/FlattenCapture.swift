@@ -549,57 +549,20 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
         }
     }
     // The page in the unfolded sheet: each side found again where it is straight.
-    var flatPage: FlatPage?
-    var pageConfidence: Double?
-    if let cp = coarsePage {
-        let t = now()
-        let fp = refinePageInFlat(coarse: cp, eye: w2c.inverseRigid.t, model: model, still: image, intrinsics: k,
-                                  worldToCamera: w2c, wideSearch: options.edges.wideSideSearch, log: &runLog.edgeLog)
-        flatPage = fp
-        edgeTime += now() - t
-        runLog.edgeLog.append(String(format: "outline unfolded: %.0f × %.0f mm, corners off square by %.2f°, opposite sides differ by %.2f%%",
-                              fp.lengthAlongS * 1000, fp.lengthAlongT * 1000, fp.worstAngleDeg, fp.sideMismatch * 100))
-        // An outline that is not a rectangle once unfolded is doubtful: either a side is
-        // wrong or the surface is.
-        var conf = cp.confidence
-        let off = options.edges.without
-        if (fp.worstAngleDeg > 3.5 || fp.sideMismatch > 0.04), !off.contains("check-rectangle") {
-            conf *= 0.8
-            runLog.warnings.append(String(format: "The page outline is not a clean rectangle once unfolded (corners off square by up to %.0f°). An edge may be wrong.",
-                                   fp.worstAngleDeg))
-        }
-        // Depth inside the outline that the folded sheet does not explain: the outline
-        // probably takes in something beside the page, at another height.
-        if fit.residuals.rms > 0.004, !off.contains("check-one-sheet") {
-            conf *= 0.4
-            runLog.warnings.append(String(format: "The surface inside the outline is not one folded sheet (fit error %.0f mm). The outline may take in more than the page.",
-                                   fit.residuals.rms * 1000))
-        }
-        // The page going on beyond a side: that side is a line on the page, not its edge.
-        let refRec = kept[ref].rec
-        let reading = DepthReading(depth: kept[ref].depth, width: refRec.depthWidth, height: refRec.depthHeight,
-                                   intrinsics: refRec.depthIntrinsics(pixelCenterOffset: opt.pixelCenterOffset),
-                                   cameraToWorld: poseFree ? Mat4.identity : (refRec.pose ?? .identity),
-                                   band: options.edges.reliefBand)
-        let t2 = now()
-        if !off.contains("check-runs-past"),
-           sideThePageRunsPast(page: fp, model: model, depth: reading, still: image, intrinsics: k,
-                               worldToCamera: w2c, log: &runLog.edgeLog) != nil {
-            conf *= 0.4
-            runLog.warnings.append("The page seems to go on beyond the outline found. The outline may have stopped at a line printed on the page.")
-        }
-        edgeTime += now() - t2
-        pageConfidence = (conf * 100).rounded() / 100
-        if conf < options.edges.minConfidence {
-            // Not sure enough to crop to it: the driver starts again on the whole depth region.
-            let spent = now() - start
-            var again = options
-            again.parallax.enabled = parallaxOn
-            again.mesh.crease.enabled = creaseOn
-            again.edgeSearchFailed = true
-            return .outlineDidNotHold(restart: again, edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, confidence: conf, spent: spent)
-        }
+    let judged = judgeOutline(coarse: coarsePage, surface: surface, model: model, kept: kept, ref: ref,
+                              poseFree: poseFree, image: image, k: k, options: options,
+                              edgeTime: &edgeTime, runLog: &runLog)
+    if !judged.holds {
+        // Not sure enough to crop to it: the driver starts again on the whole depth region.
+        let spent = now() - start
+        var again = options
+        again.parallax.enabled = parallaxOn
+        again.mesh.crease.enabled = creaseOn
+        again.edgeSearchFailed = true
+        return .outlineDidNotHold(restart: again, edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, confidence: judged.rawConfidence ?? 0, spent: spent)
     }
+    var flatPage = judged.flat
+    let pageConfidence = judged.confidence
     let plane = options.makePlain
         ? singlePlaneModel(points: cells.points, weights: cells.weights, like: fit.model, toward: toward) : nil
     runLog.timings.fit = runLog.lap()
