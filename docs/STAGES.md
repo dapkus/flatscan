@@ -561,8 +561,8 @@ main at 9874364, and the table of "As built"):
 The first new work after the cleanup (`STOCKTAKE.md` section 4, stage 1; `PLAN.md` item 4). The
 page's outline is to be chosen by one judge over a pool of proposals, and the rules of the old
 search switched off as the judge takes over each one's scans. Six steps. Steps 1 to 3 are built,
-one proposer of step 5, and the side model of the evidence (a side that bows where the sheet is
-not flat); the rest are in order, each with the test it must pass. The standing rules hold throughout: nothing new in
+one proposer of step 5, the side model of the evidence (a side that bows where the sheet is
+not flat), and the gutter of a spread; the rest are in order, each with the test it must pass. The standing rules hold throughout: nothing new in
 the old rule form, no option that is off and unproven, held-out scans run once at the end of a step.
 
 ### Step 1, as built: the frame and the record (no picture changes)
@@ -1020,13 +1020,158 @@ map across their whole reach, up to ten times the pixels of the straight line; t
 make that cheaper (no call for rounding or for the angle) gained nothing measurable and were
 taken out. Not run: held-out, the Mac, the phone.
 
+### The gutter of a spread, and what the judge gets wrong, case by case (version 0.18; no picture changes)
+
+The eight scans the judge as chooser made worse, and the five of step 3's test it failed, were
+taken one by one to a cause: evidence that is missing, evidence that is wrong, no right
+candidate, or a stage after the choice that loses or spoils a right pick. (Overlaps are with
+the mark; "first search" is the search on the plane of the middle of the view.)
+
+| Case | What the judge takes | Right by the mark? | Cause | Kind |
+|---|---|---|---|---|
+| 114157 book | one page of the spread in both searches (0.46); then no page | no | `stepsInside` counted the gutter in full against the spread: steps 0.38 of the perimeter long, every one of them along the gutter | wrong evidence; **put right here** |
+| 120419 book | one page in the first search (0.46) | no | the same (0.44 of the perimeter, all at the gutter) | wrong evidence; **put right here** as far as the rules' own outline (the spread with its cover boards, 0.90) |
+| 094826 a band at one end | the sheet less its band (0.86), ahead by 0.002 of score | no | `sheetRunsOn` does bite (the cut side's neighbours run on, 0.73) and so does `size`; `rimOneColour` holds the band against the whole sheet by more (0.07). Nothing says the band is the sheet's own | missing evidence |
+| 100942 a note on an envelope | the envelope in the first search (0.35); on the rules' second plane an outline of the note a few mm off (0.94) | no | `holdsASheet` counts nothing: its test that what lies round the note is the envelope's own rim compares brightness by a share of the envelope's, and the envelope is dark (59 against 73 grey levels, the limit 16 % of 59). With that put right the envelope is charged, and other outlines of the envelope that cut close to the note, and so hold no sheet, still lead the note by 0.09 on `size` | missing evidence |
+| 100824 a banknote | a `paper-region` of part of the note in the first search (0.45) | no | the part has a rim of one colour (0.07) and straighter sides (0.06); the sides of its cut side run on (0.73), but the heights read a step of 10 mm across that side (the note does not lie flat), and a side with a step down is taken as an end. The region was grown from a line outline of the same part, so it is not the proposer's fault | wrong evidence (a step read across a bend) |
+| 083800 curled letter | an outline too long at the curled end in the first search (0.89; the rules' first choice there is 0.65, their final one 0.90); then no page | no; a right one (0.95 to 0.97) is in the pool, 0.15 to 0.2 behind: one of its sides has an edge under 0.43 of it even as a path | then the pick's own plane is within 0.6° and 2.3 mm of the first, so there is no second search; the check after unfolding refuses the outline (opposite sides 7 % apart) and nothing else is tried | missing evidence, then a stage after the choice (no second candidate is tried; step 6) |
+| 083612 curled letter | the whole sheet in both searches (0.95; the rules' 0.91) | yes | the fit that follows models the longer sheet as four panels where it gave the shorter one a smooth curve (residual 0.9 to 1.7 mm); the final outline is 0.94 either way and the reading errors go from 9.3 to 13.7 % | a stage after the choice (the surface fit) |
+| 083624 curled letter | the whole sheet (0.96; the rules' 0.93) | yes | the same: four panels for a curve, residual 0.9 to 1.4 mm, reading errors 7.5 to 8.0 % | a stage after the choice (the surface fit) |
+| 155315 sheet C in thirds (step 3) | a line outline (0.945) | by 0.005 not | the paper's four corners (0.97) are 0.05 to 0.06 behind: the folds count as steps inside (0.03 of the perimeter), and the line outline has more agreement | within the mark's doubt |
+| 232750 crumpled sheet C (step 3) | a line outline (0.943) | by 0.007 not | the four corners (0.966) are 0.03 to 0.12 behind: one bowed side has paper beyond it on a sixth of its length | within the mark's doubt |
+| 122121 spiral cover (step 3) | 0.66 | no | no right outline in the pool (best 0.87) | no candidate |
+
+(094826 and 100942 are in both lists.) So of the eight, the judge picked wrong on six and right
+on two; on the two it picked right the surface fit, not the hand-over, spoils the page, and on
+083800 a wrong pick becomes no page because nothing else is tried.
+
+**What was built.** One change to the evidence, by the kind of thing outlined, and two
+housekeeping changes:
+
+- **A gutter is no step inside** (`stepsAtAGutter`). An open book or a sheet folded in two is two
+  halves of one paper meeting along a gutter: a step or valley in the heights running across the
+  outline between two opposite sides, near the middle. The steps inside are laid out across the
+  outline (each by its share of the way from one side to the opposite one, for both pairs of
+  sides); the gutter's steps are those in the one band 30 mm wide (`gutterBandMM`), its middle
+  within a tenth of the width of the outline's middle (`gutterOffMiddleShare`), that holds the
+  most steps more than the two strips beside it. A gutter lies along its band with nothing
+  beside it; the end of a sheet seen from the other pair of sides crosses the band and fills
+  the strips as well, so it is no gutter. The `stepsInside` term reads the steps less the
+  gutter's. No weight changed.
+- **`tableInside` is taken out**, with its measurement (a grid over the inside of every
+  candidate). It sat at weight 0 since step 2. Tried again here at −0.1 and −0.3: three pools
+  fewer right with the kit's weights, and 133 against 137 of 185 on the fold left out. Left
+  in the fit it gains nothing either: 78.0 scans right on the fold left out, the mean of six
+  ways of dealing the scans into folds, against 78.2 without it.
+- **Each side is measured once.** How far a side may bow, its path, the colours either side of
+  it and the step across it depend on the side alone, and the outlines of one search share
+  their sides (about 2000 sides in a pool, under half of them different). They are now kept by
+  side for the scene (`SideMeasures`). Every pool of the 105 dev scans is the same bytes with
+  and without it.
+
+**Tried and not built** (each measured on the pools of the dev scans, all 185 searches):
+
+- *What lies beyond a side is the table's* (the colour beyond the other three sides), to make
+  `sheetRunsOn` count only where the sheet goes on into something that is not the table, with
+  or without the gate on a step down: 136 to 140 pools right against 141, 134 to 137 on the
+  fold left out against 136. The table's colour is not one colour (wood grain): on 094826 no
+  side reads as table.
+- *`sheetRunsOn` counted across a step down too*: three pools fewer.
+- *The rim's one colour taken side by side* (a band along one side is then one colour): six pools
+  come right, 094826 among them, and seven go wrong.
+- *`holdsASheet` with the envelope's test in any light*: 100942 does not come right (above),
+  and a book's page then counts as a sheet lying on the spread (170924 lost).
+- *A `paper-region` only where the region covers its seed*: the banknote's region covers its seed.
+- *Other weights*: each weight was moved alone over a wide range; none gives more than two
+  pools of 185 net. The weights stay.
+
+**The judge's top pick** (`tools/outline_judge.py truth`, 105 dev scans, the pool of the search
+that gave the outline; right is an overlap of 0.95 or more with the mark):
+
+| | All | Sheets A and C | Sheet B | Sheet D | Real documents |
+|---|---|---|---|---|---|
+| The rules' outline | 72 | 14 of 21 | 9 of 9 | 4 of 4 | 45 of 71 |
+| The judge, the kit's weights | 81 (81 before) | 16 | 9 | 4 | 52 |
+| The judge, refitted, counted on the fifth left out | 80 (81 before) | 16 | 9 | 3 | 52 |
+| A right outline is in the pool | 99 (100 in any search) | 20 | 9 | 4 | 66 |
+
+**The gutter does not move the count on the fold left out, and that is said plainly.** The 81
+before was with `tableInside` in the fit; with it out and nothing else changed the same split
+gives 78, and the gutter then 80. Over six ways of dealing the scans into five folds the mean
+is 78.2 before and 78.2 after (78, 78, 76, 77, 80, 80 and 80, 77, 77, 76, 80, 79); over all 185
+searches 135 and 135. What the gutter does earn, with no weight touched: one pool more right
+of the 185 (142 against 141; 114157's first search, the spread in place of one page), the pick
+of 120419's first search from one page (0.46) to the spread with its boards (0.90), a mean
+overlap of the pick on the fold left out of 0.946 against 0.942, and the refitted weight of
+`stepsInside` at −1.34 where it fitted the wrong way before (+0.21 to +0.23, steps inside
+counting *for* an outline). It is kept on those, and on the chooser trial below, where both
+books leave the worse list; it is not kept on the count it was asked to move.
+
+**Step 3's test still fails.** Of the 15 scans a take-the-other rule decides, the judge with
+the kit's weights is not right on the same 5 (155315 0.945, 232750 0.943, 094826 0.861, 100942
+0.941, 122121 0.661); on the fold left out on 4 (155315, 232750, 100942, 122121; 5 before:
+094826 and 100304 in place of 155315).
+
+**The judge as chooser, a fourth time** (one dev run with the judge's best taken in each search
+where it overlaps the rules' outline under 0.9, the same local patch, not in the code; against
+a run of this build with the rules choosing): 14 scans change, 13 real documents and one sheet
+C; sheets A, B and D none.
+
+| Case | Against the mark (overlap) | Reading errors (%) | |
+|---|---|---|---|
+| 114130 book | 0.88 to 0.92 | 4.4 to 3.0 | better |
+| 122121 | no page to 0.66 | not scored | better |
+| 172012 book | no page to 0.96 | 4.9 to 0.5 | better |
+| 172247 book | no page to 0.98 | 30.9 to 0.6 | better |
+| 162312, 162334, 191443 books | about 0.5 to 0.96, 0.97, 0.99 | not scored | better |
+| 143550 sheet C | 0.98 to 0.98 | placement 1.30 to 1.10 mm | better, a little |
+| 083612 curled letter | 0.94 to 0.94 | 9.3 to 13.7 | worse (the judge's pick is right; the surface fit) |
+| 083624 curled letter | 0.94 to 0.94 | 7.5 to 8.0 | worse, a little (the same) |
+| 083800 curled letter | 0.91 to no page | 39.3 to 53.9 | worse |
+| 094826 | 0.99 to 0.87 | 7.0 to 13.1 | worse |
+| 100824 the banknote | 0.64 to 0.46 | not scored | worse |
+| 100942 | 0.85 to 0.35 | not scored | worse |
+
+Right by the final outline: the rules 69 of 105, the judge 73 (sheets A and C 16 and 16, B 9
+and 9, D 4 and 4, real documents 40 and 44). Better 8, worse 6 (9 and 8 before). The two books
+114157 and 120419 are off the worse list and now come out as with the rules. 171155 is off the
+better list by the trial's own rule, not by the judge: its pick is still right (0.97), but now
+overlaps the rules' outline by 0.9 or more, so the trial keeps the rules' corners, and those
+fail the check after unfolding as before. (Taking the judge's corners unless the overlap is
+0.98 or more was tried on fast runs only: 44 scans change, 15 better and 7 worse by the mark,
+171155 and 171347 found. Not taken up.) Six scans are worse by case, so the rules still
+choose: step 4 is not built and there is no new picture baseline.
+
+**Still open**, each with its cause above: the band of 094826 and the note on the envelope
+100942 (evidence that is missing: nothing says a band at the sheet's own height is the sheet's,
+and nothing sees a smaller sheet on a dark one); the banknote 100824 (a step read across a
+bend); 083800 (no second candidate tried; step 6); 083612 and 083624, where the judge is right
+and the surface fit that follows does worse with the better outline (a fault of the fit, to be
+taken up there, not in the judge). 155315 and 232750 are within the mark's doubt: more marked
+scans, or a mark with a band of doubt, would settle them, not a term.
+
+**Checked.** 435 tests pass (two new, over random made-up spreads: the gutter of a spread,
+down or across, is no step inside, the spread outscores either of its pages, and a page with a
+strip of the next is still charged its steps; a side shared by two outlines is measured the
+same in each). Every dev `flattened.jpg` is the same bytes as
+`tools/baselines/dev-main-6cf2720.sha1` (0 of 105 differ). Every score of `eval_loop` is the
+same, every page's confidence, and the mark "to check" on every scan (the same six flagged).
+What changes in the records is the margin behind the mark, on six scans: 114430 (+0.011 to
++0.032), 114521, 170924, 171822, and two that were flagged and stay flagged, 162334 (−0.15 to
+−0.28) and 191443 (−0.13 to −0.31). The version is 0.18 for that: the number the mark is cut
+from has changed, so on a scan outside the dev set the mark may change, though it does on none
+here. Cost: the page search is about 0.12 s a scan quicker than before, 0.52 s to 0.40 s (the analyser's `region` time over the 105 dev scans one at a time, twice each on the same machine: 55.7 and 53.8 s in all before; 41.4 and 42.1 s now), from measuring each side once and from the grid over the inside that went with `tableInside`. Of the 0.2 s the side model added (0.36 s before it) about two thirds are back; the pools are the same bytes with and without the side cache, so no result moved for it. Not run: held-out, the Mac, the phone.
+
 ### Steps 2 to 6
 
-Steps 2 and 3 are built (above), of step 5 the proposer for sheets with no four clean lines, and
-the side model. Step 3's test is not passed: on 5 of the 15 scans a take-the-other rule decides,
-the judge's best is not right by the mark (6 before the side model). Step 4 waits for it, and
-for the eight scans the judge as chooser makes worse. What is missing is still evidence, not
-candidates: a right outline is in the pool on 100 of 105, and the judge's best is right on 81.
+Steps 2 and 3 are built (above), of step 5 the proposer for sheets with no four clean lines,
+the side model, and the gutter of a spread. Step 3's test is not passed: on 5 of the 15 scans a
+take-the-other rule decides, the judge's best is not right by the mark. Step 4 waits for it, and
+for the six scans the judge as chooser makes worse (eight before the gutter), each now taken to
+its cause (above): on two of the six the judge is right and the surface fit that follows does
+worse, on one nothing else is tried after a wrong pick (step 6), and three want evidence the
+judge does not have. A right outline is in the pool on 100 of 105, and the judge's best is right
+on 81.
 
 | # | Step | What it builds | Its test |
 |---|---|---|---|

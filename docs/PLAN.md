@@ -322,9 +322,10 @@ December); no new optimising of flattening or reading had started meanwhile.
 are built (the pool, the judge and the record; outlines marked by eye and the
 weights fitted to them; the margin marks "to check"; the terms "the sheet goes
 on" and "one paper inside"), one proposer of step 5 (the paper's four
-corners), and the side model (a side bows where the heights say the sheet is
-not flat). The choice is still the rules'. Step 3's test is not passed, so
-step 4 waits (`docs/STAGES.md` section 6).**
+corners), the side model (a side bows where the heights say the sheet is
+not flat), and the gutter of a spread. The choice is still the rules'. Step
+3's test is not passed, and six scans are worse with the judge choosing, each
+taken to its cause, so step 4 waits (`docs/STAGES.md` section 6).**
 
 *Wrap-up* (done): PR 108 merged (three export and storage faults, version 0.9);
 PR 91 merged (stock-take, a switch for each rule of the page search,
@@ -436,6 +437,26 @@ as the first stage with a clean boundary.
    first search (step 6). Many of the judge's wrong picks are now an outline
    of 0.91 to 0.945 beside a right one of 0.96, within a few hundredths of
    score: more marked scans would say more than another term.
+   *The judge's wrong picks are taken to their causes, and the gutter of a
+   spread is built (17 December, version 0.18, no picture and no mark changes
+   on dev; the margin behind the mark does on six scans):* the steps along a
+   band across the middle of an outline are a spread's gutter and no longer
+   count against it; `tableInside`, at weight 0, is taken out; each side is
+   measured once (the page search 0.52 s to 0.40 s). The judge's best is right
+   on 81 of 105 as before, and the count on the fold left out does not move
+   (80 against 81; 78.2 and 78.2 over six ways of dealing the folds). With the
+   judge choosing, 8 scans get better and 6 worse (9 and 8 before; both books
+   are off the worse list), so the rules still choose. Step 3's test fails on
+   the same 5 of 15. What is left of the six, in the order it should be taken:
+   (a) the surface fit does worse with a better outline on two curled letters
+   (083612, 083624), which is the fit's fault and blocks step 4 whatever the
+   judge does; (b) after a wrong first pick nothing else is tried (083800;
+   step 6); (c) evidence that a band at the sheet's own height is the sheet's
+   (094826) and for a smaller sheet on a dark one (100942), each tried here in
+   two or three forms that lost more pools than they won; (d) a step read
+   across a bend (100824). Two of step 3's failures are under 0.01 from right
+   by the mark (155315, 232750): a mark with a band of doubt, or more marked
+   scans, before another term.
 5. **Book mode on a stand** (the owner's idea). The phone lies still above
    the table: learn the bare table once, shoot when the scene is still and
    differs from the last scan, ignore hands, a sound for each page and
