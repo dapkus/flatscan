@@ -23,9 +23,8 @@ private let cornerSkipMM = 4.0
 /// wider look at what lies beyond.
 private let rimInsetMM = 5.0
 private let beyondFarMM = 12.0
-/// Colours are read every this many mm along a side, and the inside on a grid this coarse.
+/// Colours are read every this many mm along a side.
 private let rimStepMM = 5.0
-private let insideGridMM = 4.0
 /// Neighbouring cells of the height map that differ by more than this are a step, m.
 private let heightStepM = 0.006
 /// How far past a corner the side that ends there is followed, to see whether it runs on
@@ -51,6 +50,21 @@ private let mostBowMM = 30.0
 /// many along the line: an edge at a steeper slope does not count as along the side (`edgeAlongSideRad`).
 private let pathAlongPerAcross = 3
 
+// The gutter of a spread (the model of the kind of thing outlined). An open book or a sheet
+// folded in two is two halves of one paper that meet along a gutter: a straight step or
+// valley in the heights that runs across the outline between two opposite sides, near the
+// middle. It is part of the thing outlined, so the steps along it are measured apart from
+// the other steps inside: a step anywhere else is the end of a sheet, or a second thing.
+
+/// The steps of a gutter lie within a band this wide across the outline, mm (the valley of
+/// a thick book is some 20 to 30 mm wide in the height map).
+private let gutterBandMM = 30.0
+/// The middle line of that band lies within this share of the outline's width of its
+/// middle: the two halves are about alike.
+private let gutterOffMiddleShare = 0.1
+/// The band is tried at places this share of its own width apart.
+private let gutterTryStepShare = 0.25
+
 /// What the judge measured of one candidate outline. Sides go round with the corners:
 /// side `i` runs from corner `i` to corner `i + 1`.
 struct OutlineEvidence: Codable, Equatable {
@@ -67,11 +81,11 @@ struct OutlineEvidence: Codable, Equatable {
     var stepDownMM: [Double?]
     /// The share of the inside of the rim that is one colour, the paper's.
     var rimOneColour: Double
-    /// The share of the inside that is the colour of what lies outside the rim and is not
-    /// the paper's (0 when that colour is not known).
-    var tableInside: Double
     /// The length of the steps in height inside, as a share of the outline's perimeter.
     var stepsInside: Double
+    /// The part of `stepsInside` that lies along a gutter: in the one band across the outline,
+    /// near its middle, that holds the most steps more than the strips beside it (0 when none lie there).
+    var stepsAtAGutter: Double = 0
     /// How far the worst corner is from a right angle, degrees.
     var offSquareDeg: Double
     /// The two side lengths (means of opposite sides), mm.
@@ -100,6 +114,47 @@ struct OutlineEvidence: Codable, Equatable {
     var offSquareBeyondBowDeg: Double = 0
 }
 
+/// One side of an outline: where it starts, its direction, the direction toward the inside, its length (pixels).
+struct OutlineSide { var a: Vec2; var ux: Double; var uy: Double; var nx: Double; var ny: Double; var len: Double }
+
+/// What is measured of one side by itself.
+struct SideMeasure {
+    /// How far the side may bow from the line between its corners, mm.
+    var bowMM: Double
+    /// The share of its length on an edge of the photo, followed as its path.
+    var edgeShare = 0.0
+    /// How far the path lies inside the line at each pixel along it from the corner skip on; empty for the line itself.
+    var path: [Int16] = []
+    /// The colours just inside the path, every `rimStepMM` along it, and just outside and further outside at the same places.
+    var inner: [(Float, Float, Float)] = []
+    var outerNear: [(Float, Float, Float)?] = []
+    var outerFar: [(Float, Float, Float)?] = []
+    /// The step in height going outward across the path, mm; nil where depth does not reach both sides.
+    var stepDownMM: Double? = nil
+
+    func offset(_ t: Double, skip: Double) -> Double {
+        guard !path.isEmpty else { return 0 }
+        return Double(path[max(0, min(path.count - 1, Int((t - skip).rounded())))])
+    }
+}
+
+/// A side as the key of its measure: every number the measure is made from.
+struct SideKey: Hashable { var ax, ay, ux, uy, nx, ny, len: Double }
+
+/// The sides measured so far in one scene. Outlines are measured from several threads at once.
+final class SideMeasures {
+    private var made: [SideKey: SideMeasure] = [:]
+    private let lock = NSLock()
+    func find(_ key: SideKey) -> SideMeasure? {
+        lock.lock(); defer { lock.unlock() }
+        return made[key]
+    }
+    func keep(_ measure: SideMeasure, for key: SideKey) {
+        lock.lock(); defer { lock.unlock() }
+        made[key] = measure
+    }
+}
+
 /// The picture and the depth a search looks at, made once and read by every measurement.
 struct OutlineScene {
     let width: Int
@@ -114,6 +169,8 @@ struct OutlineScene {
     let heights: HeightMap?
     /// The regions of one paper in the picture (OutlineProposers.swift); nil in a scene made without them.
     var regions: RegionGrid? = nil
+    /// Each side measured in this scene, kept so that outlines sharing a side measure it once.
+    let sideMeasures = SideMeasures()
 
     private func colourAt(_ p: Vec2) -> (Float, Float, Float)? {
         let x = Int(p.x.rounded()), y = Int(p.y.rounded())
@@ -122,33 +179,18 @@ struct OutlineScene {
         return (colour[i], colour[i + 1], colour[i + 2])
     }
 
-    /// Measures one outline. `ring` is its four corners in pixels of the picture, going round.
-    func evidence(ring: [Vec2]) -> OutlineEvidence {
-        precondition(ring.count == 4)
+    /// Measures one side of an outline: how far it may bow, its path of edge pixels, the colours to
+    /// either side of the path, and the step in height across it. All of it depends on the
+    /// side alone, and outlines of one search share most of their sides, so each side is
+    /// measured once for a scene (`sideMeasures`).
+    private func measure(_ s: OutlineSide) -> SideMeasure {
         let mm = pixelsPerMM
-        var mid = Vec2(0, 0)
-        for c in ring { mid.x += c.x / 4; mid.y += c.y / 4 }
-        struct Side { var a: Vec2; var ux: Double; var uy: Double; var nx: Double; var ny: Double; var len: Double }
-        var sides: [Side] = []
-        for i in 0..<4 {
-            let a = ring[i], b = ring[(i + 1) % 4]
-            let len = max(1e-9, ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot())
-            let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
-            var nx = -uy, ny = ux                         // toward the inside
-            if nx * (mid.x - a.x) + ny * (mid.y - a.y) < 0 { nx = -nx; ny = -ny }
-            sides.append(Side(a: a, ux: ux, uy: uy, nx: nx, ny: ny, len: len))
-        }
-        func inside(_ p: Vec2, margin: Double) -> Bool {
-            for s in sides where s.nx * (p.x - s.a.x) + s.ny * (p.y - s.a.y) < margin { return false }
-            return true
-        }
         let skip = cornerSkipMM * mm
-
-        // How far each side may bow: by how far the heights just inside it leave a straight line.
         let depthReach = max(6.0, 9 * mm)
-        var bow = [Double](repeating: 0, count: 4)
+        // How far the side may bow: by how far the heights just inside it leave a straight line.
+        var bow = 0.0
         if let hm = heights {
-            for (si, s) in sides.enumerated() {
+            flat: do {
                 var ts: [Double] = [], hs: [Double] = []
                 var total = 0
                 var t = depthReach
@@ -159,7 +201,7 @@ struct OutlineScene {
                     }
                     t += Double(hm.cell)
                 }
-                guard hs.count >= 4, hs.count * 2 >= total else { continue }
+                guard hs.count >= 4, hs.count * 2 >= total else { break flat }
                 let n = Double(hs.count)
                 let mt = ts.reduce(0, +) / n, mh = hs.reduce(0, +) / n
                 var stt = 0.0, sth = 0.0
@@ -167,27 +209,18 @@ struct OutlineScene {
                 let slope = stt > 0 ? sth / stt : 0
                 var offFlat = 0.0
                 for k in ts.indices { offFlat = max(offFlat, abs(hs[k] - mh - slope * (ts[k] - mt))) }
-                bow[si] = min(mostBowMM, bowPerOffFlatMM * offFlat)
+                bow = min(mostBowMM, bowPerOffFlatMM * offFlat)
             }
         }
 
-        // The rim: each side as the path of edge pixels between its corners, and the colours to either side of it.
-        var edgeShare = [Double](repeating: 0, count: 4)
-        var inner: [(Float, Float, Float)] = [], innerSide: [Int] = []
-        var outerNear: [(Float, Float, Float)?] = [], outerFar: [(Float, Float, Float)?] = []
+        var out = SideMeasure(bowMM: bow)
+        // The rim: the side as the path of edge pixels between its corners, and the colours to either side of it.
         let wander = max(1, Int((sideWanderMM * mm).rounded()))
-        /// For each side, how far its path lies inside the line at each pixel along it from `skip` on; empty for the line itself.
-        var paths = [[Int16]](repeating: [], count: 4)
-        func pathOffset(_ si: Int, _ t: Double) -> Double {
-            let p = paths[si]
-            guard !p.isEmpty else { return 0 }
-            return Double(p[max(0, min(p.count - 1, Int((t - skip).rounded())))])
-        }
-        for (si, s) in sides.enumerated() {
+        do {
             let normalAngle = atan2(s.ny, s.nx)
-            let reach = Int((bow[si] * mm).rounded())
+            let reach = Int((bow * mm).rounded())
             let count = s.len - skip >= skip ? Int(s.len - 2 * skip) + 1 : 0
-            guard count > 0 else { continue }
+            guard count > 0 else { return SideMeasure(bowMM: bow) }
             // Edge pixels along the side, at each pixel along it and each offset across it.
             let across = 2 * (reach + wander) + 1
             var isEdge = [Bool](repeating: false, count: count * across)
@@ -256,22 +289,92 @@ struct OutlineScene {
                     for k in (g * pathAlongPerAcross)..<min(count, (g + 1) * pathAlongPerAcross) { path[k] = Int16(o) }
                     o += Int(from[g * states + o + reach])
                 }
-                if path.contains(where: { $0 != 0 }) { paths[si] = path }
+                if path.contains(where: { $0 != 0 }) { out.path = path }
             }
-            edgeShare[si] = seen > 0 ? Double(hits) / Double(seen) : 0
+            out.edgeShare = seen > 0 ? Double(hits) / Double(seen) : 0
             var t = skip
             while t <= s.len - skip {
-                let o = pathOffset(si, t)
+                let o = out.offset(t, skip: skip)
                 let p = Vec2(s.a.x + s.ux * t + s.nx * o, s.a.y + s.uy * t + s.ny * o)
                 let d = rimInsetMM * mm, far = beyondFarMM * mm
                 if let ci = colourAt(Vec2(p.x + s.nx * d, p.y + s.ny * d)) {
-                    inner.append(ci); innerSide.append(si)
-                    outerNear.append(colourAt(Vec2(p.x - s.nx * d, p.y - s.ny * d)))
-                    outerFar.append(colourAt(Vec2(p.x - s.nx * far, p.y - s.ny * far)))
+                    out.inner.append(ci)
+                    out.outerNear.append(colourAt(Vec2(p.x - s.nx * d, p.y - s.ny * d)))
+                    out.outerFar.append(colourAt(Vec2(p.x - s.nx * far, p.y - s.ny * far)))
                 }
                 t += rimStepMM * mm
             }
         }
+        // The step in height across the side.
+        if let hm = heights {
+            let d = depthReach
+            do {
+                var steps: [Double] = []
+                var total = 0
+                var t = 2 * d
+                while t <= s.len - 2 * d {
+                    total += 1
+                    let o = out.offset(t, skip: skip)
+                    let px = s.a.x + s.ux * t + s.nx * o, py = s.a.y + s.uy * t + s.ny * o
+                    // Two heights on each side, carried to the line: a step shows, the slope
+                    // of a panel folded up or down beyond a crease does not.
+                    if let hi = hm.height(x: px + s.nx * d, y: py + s.ny * d), let hi2 = hm.height(x: px + s.nx * 2 * d, y: py + s.ny * 2 * d),
+                       let ho = hm.height(x: px - s.nx * d, y: py - s.ny * d), let ho2 = hm.height(x: px - s.nx * 2 * d, y: py - s.ny * 2 * d) {
+                        steps.append((2 * hi - hi2) - (2 * ho - ho2))
+                    }
+                    t += Double(hm.cell)
+                }
+                if total > 0, steps.count * 2 >= total { out.stepDownMM = median(steps) * 1000 }
+            }
+        }
+        return out
+    }
+
+    /// The measure of a side, made once for the scene.
+    private func measured(_ s: OutlineSide) -> SideMeasure {
+        let key = SideKey(ax: s.a.x, ay: s.a.y, ux: s.ux, uy: s.uy, nx: s.nx, ny: s.ny, len: s.len)
+        if let known = sideMeasures.find(key) { return known }
+        let made = measure(s)
+        sideMeasures.keep(made, for: key)
+        return made
+    }
+
+    /// Measures one outline. `ring` is its four corners in pixels of the picture, going round.
+    func evidence(ring: [Vec2]) -> OutlineEvidence {
+        precondition(ring.count == 4)
+        let mm = pixelsPerMM
+        var mid = Vec2(0, 0)
+        for c in ring { mid.x += c.x / 4; mid.y += c.y / 4 }
+        typealias Side = OutlineSide
+        var sides: [Side] = []
+        for i in 0..<4 {
+            let a = ring[i], b = ring[(i + 1) % 4]
+            let len = max(1e-9, ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot())
+            let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
+            var nx = -uy, ny = ux                         // toward the inside
+            if nx * (mid.x - a.x) + ny * (mid.y - a.y) < 0 { nx = -nx; ny = -ny }
+            sides.append(Side(a: a, ux: ux, uy: uy, nx: nx, ny: ny, len: len))
+        }
+        func inside(_ p: Vec2, margin: Double) -> Bool {
+            for s in sides where s.nx * (p.x - s.a.x) + s.ny * (p.y - s.a.y) < margin { return false }
+            return true
+        }
+        let skip = cornerSkipMM * mm
+
+        // Each side by itself: how far it may bow, its path, the colours to either side, the step across it.
+        let depthReach = max(6.0, 9 * mm)
+        let measures = sides.map { measured($0) }
+        let bow = measures.map { $0.bowMM }
+        let edgeShare = measures.map { $0.edgeShare }
+        var inner: [(Float, Float, Float)] = [], innerSide: [Int] = []
+        var outerNear: [(Float, Float, Float)?] = [], outerFar: [(Float, Float, Float)?] = []
+        for (si, m) in measures.enumerated() {
+            inner += m.inner
+            innerSide += [Int](repeating: si, count: m.inner.count)
+            outerNear += m.outerNear
+            outerFar += m.outerFar
+        }
+        let wander = max(1, Int((sideWanderMM * mm).rounded()))
         // The paper's colour: the middle colour of the inside of the rim.
         var paper: (Float, Float, Float) = (0, 0, 0)
         if !inner.isEmpty {
@@ -282,13 +385,12 @@ struct OutlineScene {
         func isPaper(_ c: (Float, Float, Float)) -> Bool { PaperModel.outlineSameLightPaper(c, paper: paper, lm: paperLight) }
         var same = 0
         var samples = [Int](repeating: 0, count: 4), nearPaper = [Int](repeating: 0, count: 4), farPaper = [Int](repeating: 0, count: 4)
-        var notPaper: [(Float, Float, Float)] = []
         for i in inner.indices {
             let s = innerSide[i]
             samples[s] += 1
             if isPaper(inner[i]) { same += 1 }
             // Where the outside is off the photo nothing is known about it: not held against the side.
-            if let o = outerNear[i] { if isPaper(o) { nearPaper[s] += 1 } else { notPaper.append(o) } }
+            if let o = outerNear[i], isPaper(o) { nearPaper[s] += 1 }
             if let o = outerFar[i], isPaper(o) { farPaper[s] += 1 }
         }
         let paperBeyond = (0..<4).map { samples[$0] > 0 ? Double(nearPaper[$0]) / Double(samples[$0]) : 0 }
@@ -326,69 +428,64 @@ struct OutlineScene {
         }
         let outsideLights = (outerNear.compactMap { $0 }).map { PaperModel.light($0) }.sorted()
         let paperBeyondFar = (0..<4).map { samples[$0] > 0 ? Double(farPaper[$0]) / Double(samples[$0]) : 0 }
-        // What the page lies on: the middle colour of what is outside the rim and is not paper.
-        var table: (Float, Float, Float)?
-        if notPaper.count >= 8 {
-            let r = notPaper.map { $0.0 }.sorted(), g = notPaper.map { $0.1 }.sorted(), b = notPaper.map { $0.2 }.sorted()
-            table = (r[r.count / 2], g[g.count / 2], b[b.count / 2])
-        }
 
-        // The inside, on a coarse grid.
         var x0 = Double.infinity, x1 = -Double.infinity, y0 = Double.infinity, y1 = -Double.infinity
         for c in ring { x0 = min(x0, c.x); x1 = max(x1, c.x); y0 = min(y0, c.y); y1 = max(y1, c.y) }
-        var insideCount = 0, insideTable = 0
-        let tableLight = table.map { max(PaperModel.outlineLightFloor, PaperModel.light($0)) }
-        let grid = max(1, Int((insideGridMM * mm).rounded()))
-        var y = max(0, Int(y0))
-        while y <= min(height - 1, Int(y1)) {
-            var x = max(0, Int(x0))
-            while x <= min(width - 1, Int(x1)) {
-                if usable[y * width + x], inside(Vec2(Double(x), Double(y)), margin: rimInsetMM * mm) {
-                    let i = (y * width + x) * 3
-                    let c = (colour[i], colour[i + 1], colour[i + 2])
-                    insideCount += 1
-                    if !isPaper(c), let tb = table, let lt = tableLight, PaperModel.outlineTableLike(c, table: tb, lt: lt) { insideTable += 1 }
-                }
-                x += grid
-            }
-            y += grid
-        }
 
         // Depth: the step across each side, and the steps inside.
-        var stepDown = [Double?](repeating: nil, count: 4)
-        var stepLength = 0.0
+        let stepDown = measures.map { $0.stepDownMM }
+        var stepLength = 0.0, gutterLength = 0.0
         if let hm = heights {
-            let d = depthReach
-            for (si, s) in sides.enumerated() {
-                var steps: [Double] = []
-                var total = 0
-                var t = 2 * d
-                while t <= s.len - 2 * d {
-                    total += 1
-                    let o = pathOffset(si, t)
-                    let px = s.a.x + s.ux * t + s.nx * o, py = s.a.y + s.uy * t + s.ny * o
-                    // Two heights on each side, carried to the line: a step shows, the slope
-                    // of a panel folded up or down beyond a crease does not.
-                    if let hi = hm.height(x: px + s.nx * d, y: py + s.ny * d), let hi2 = hm.height(x: px + s.nx * 2 * d, y: py + s.ny * 2 * d),
-                       let ho = hm.height(x: px - s.nx * d, y: py - s.ny * d), let ho2 = hm.height(x: px - s.nx * 2 * d, y: py - s.ny * 2 * d) {
-                        steps.append((2 * hi - hi2) - (2 * ho - ho2))
-                    }
-                    t += Double(hm.cell)
-                }
-                if total > 0, steps.count * 2 >= total { stepDown[si] = median(steps) * 1000 }
-            }
             let c = Double(hm.cell)
             let i0 = max(0, Int(x0 / c)), i1 = min(hm.nx - 2, Int(x1 / c)), j0 = max(0, Int(y0 / c)), j1 = min(hm.ny - 2, Int(y1 / c))
             if i0 <= i1, j0 <= j1 {
-                var cells = 0
+                var stepAt: [Vec2] = []
                 let limit = Float(heightStepM)
                 for j in j0...j1 {
                     for i in i0...i1 where inside(Vec2((Double(i) + 0.5) * c, (Double(j) + 0.5) * c), margin: 6 * mm) {
                         let h = hm.smooth[j * hm.nx + i]
-                        if abs(hm.smooth[j * hm.nx + i + 1] - h) > limit || abs(hm.smooth[(j + 1) * hm.nx + i] - h) > limit { cells += 1 }
+                        if abs(hm.smooth[j * hm.nx + i + 1] - h) > limit || abs(hm.smooth[(j + 1) * hm.nx + i] - h) > limit {
+                            stepAt.append(Vec2((Double(i) + 0.5) * c, (Double(j) + 0.5) * c))
+                        }
                     }
                 }
-                stepLength = Double(cells) * c
+                stepLength = Double(stepAt.count) * c
+                // The steps of a gutter: those in the band across the outline, near its middle, that holds the most
+                // more than the strips beside it do. A gutter lies along its band, with nothing beside it; a step
+                // that crosses the band (the end of a sheet, seen from the other pair of sides) fills the strips too.
+                var most = 0
+                for pair in 0..<2 where !stepAt.isEmpty {
+                    // The gutter would lie between these two opposite sides, and run from one of the other two to the other.
+                    let near = sides[pair + 1], far = sides[(pair + 3) % 4]
+                    let width = 0.5 * (sides[pair].len + sides[pair + 2].len)
+                    // Where each step lies between the two sides, as a share of the way from one to the other.
+                    var across: [Double] = []
+                    for p in stepAt {
+                        let fromNear = near.nx * (p.x - near.a.x) + near.ny * (p.y - near.a.y)
+                        let fromFar = far.nx * (p.x - far.a.x) + far.ny * (p.y - far.a.y)
+                        across.append(fromNear / max(1e-9, fromNear + fromFar))
+                    }
+                    across.sort()
+                    /// How many of the steps lie below `limit` across the outline.
+                    func below(_ limit: Double) -> Int {
+                        var lo = 0, hi = across.count
+                        while lo < hi {
+                            let mid = (lo + hi) / 2
+                            if across[mid] < limit { lo = mid + 1 } else { hi = mid }
+                        }
+                        return lo
+                    }
+                    let band = gutterBandMM * mm / max(1, width)
+                    var middle = 0.5 - gutterOffMiddleShare
+                    while middle <= 0.5 + gutterOffMiddleShare {
+                        let inBand = below(middle + band / 2) - below(middle - band / 2)
+                        let inBandAndBeside = below(middle + band) - below(middle - band)
+                        let beside = inBandAndBeside - inBand
+                        most = max(most, inBand - beside)
+                        middle += gutterTryStepShare * band
+                    }
+                }
+                gutterLength = Double(most) * c
             }
         }
 
@@ -408,8 +505,7 @@ struct OutlineScene {
         return OutlineEvidence(
             edgeShare: edgeShare, paperBeyond: paperBeyond, paperBeyondFar: paperBeyondFar, stepDownMM: stepDown,
             rimOneColour: inner.isEmpty ? 0 : Double(same) / Double(inner.count),
-            tableInside: insideCount > 0 ? Double(insideTable) / Double(insideCount) : 0,
-            stepsInside: stepLength / max(1, perimeter),
+            stepsInside: stepLength / max(1, perimeter), stepsAtAGutter: gutterLength / max(1, perimeter),
             offSquareDeg: offSquare, sidesMM: [sideA, sideB],
             sidesRunOn: sidesRunOn,
             paperLight: inner.isEmpty ? 0 : Double(PaperModel.light(paper)),
@@ -609,10 +705,8 @@ enum OutlineWeight {
     static let outsideDiffers = 0.35
     /// The paper's colour goes on well beyond a side with no step down there: per side, as a share of the four.
     static let paperGoesOn = -0.10
-    /// The colour of what lies outside is found inside too (a term of step 1). Fitted to about
-    /// nothing on the marked outlines (+0.02), so 0: a candidate for removal.
-    static let tableInside = 0.0
-    /// Steps in height inside; they count in full once they are `stepsInsideFull` of the perimeter long.
+    /// Steps in height inside that are not along a gutter; they count in full once they are
+    /// `stepsInsideFull` of the perimeter long.
     static let stepsInside = -0.15
     static let stepsInsideFull = 0.1
     /// Per side across which the surface steps up going outward.
@@ -663,8 +757,7 @@ extension OutlineEvidence {
             ("rimOneColour", rimOneColour, W.rimOneColour),
             ("outsideDiffers", 1 - paperBeyond.reduce(0, +) / 4, W.outsideDiffers),
             ("paperGoesOn", goesOn, W.paperGoesOn),
-            ("tableInside", tableInside, W.tableInside),
-            ("stepsInside", min(1, stepsInside / W.stepsInsideFull), W.stepsInside),
+            ("stepsInside", min(1, max(0, stepsInside - stepsAtAGutter) / W.stepsInsideFull), W.stepsInside),
             ("sideStepsUp", stepsUp, W.sideStepsUp),
             ("offSquare", max(0, offSquareBeyondBowDeg - W.squareSlackDeg), W.offSquare),
             ("size", min(1, (sidesMM[0] * sidesMM[1]).squareRoot() / W.fullSizeMM), W.size),

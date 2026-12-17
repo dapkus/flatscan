@@ -39,7 +39,7 @@ import argparse, json, math, os, sys
 
 # The same names, values and order as OutlineWeight in OutlineJudge.swift.
 WEIGHTS = {"meanSideSupport": 0.90, "worstSideSupport": 0.10, "rimOneColour": 0.20, "outsideDiffers": 0.35,
-           "paperGoesOn": -0.10, "tableInside": 0.0, "stepsInside": -0.15, "sideStepsUp": -0.05,
+           "paperGoesOn": -0.10, "stepsInside": -0.15, "sideStepsUp": -0.05,
            "offSquare": -0.05, "size": 0.70, "agreement": 0.30,
            "sheetRunsOn": -0.25, "holdsASheet": -0.15}
 STEPS_INSIDE_FULL, SQUARE_SLACK_DEG, FULL_SIZE_MM = 0.1, 1.5, 250.0
@@ -67,8 +67,8 @@ def terms(e):
             steps_up += 1
     ag = e.get("agreement") or []
     return {"meanSideSupport": sum(support) / 4, "worstSideSupport": min(support), "rimOneColour": e["rimOneColour"],
-            "outsideDiffers": 1 - sum(e["paperBeyond"]) / 4, "paperGoesOn": goes_on, "tableInside": e["tableInside"],
-            "stepsInside": min(1, e["stepsInside"] / STEPS_INSIDE_FULL), "sideStepsUp": steps_up,
+            "outsideDiffers": 1 - sum(e["paperBeyond"]) / 4, "paperGoesOn": goes_on,
+            "stepsInside": min(1, max(0, e["stepsInside"] - e.get("stepsAtAGutter", 0)) / STEPS_INSIDE_FULL), "sideStepsUp": steps_up,
             "offSquare": max(0, e.get("offSquareBeyondBowDeg", e["offSquareDeg"]) - SQUARE_SLACK_DEG),
             "size": min(1, math.sqrt(e["sidesMM"][0] * e["sidesMM"][1]) / FULL_SIZE_MM),
             "agreement": sum(ag) / len(ag) if ag else 0,
