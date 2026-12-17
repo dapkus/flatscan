@@ -1,5 +1,5 @@
-# FlattenKit pictures of the dev set (102 cases), built from main 2e03ffe plus cleanup rows 11-12 (kit hash ad3dec9fcf62)
-# Linux, swift 6.0, release (docker swift:6.0-noble, tools/eval_loop.py --set dev); same bytes as main 2e03ffe
+# FlattenKit pictures of the dev set (102 cases), built from main f15e4b5 plus cleanup rows 11-12 (kit hash ad3dec9fcf62)
+# Linux, swift 6.0, release (docker swift:6.0-noble, tools/eval_loop.py --set dev); same bytes as main (kit code unchanged since 2e03ffe)
 # Format: sha1  case/file; compare with tools/same_bytes.py compare
 c09e6b91c984a648aff7116ee587bc7361317ad7  flat-arkit-20261211-201103/flattened.jpg
 945ae915255a65b6c3b65175cea63c01561ab382  flat-arkit-20261211-201151/flattened.jpg

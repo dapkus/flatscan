@@ -2170,7 +2170,7 @@ scorers in `tools/sheets`.
   boundary list (nothing reads them). `PlainPicture` is the three optional pieces
   as they were. `summarise` takes the stage records and a few loose values (the plane,
   the pose mode, the page confidence, the edge time), not one record of everything.
-- **Baseline.** `tools/baselines/dev-main-2e03ffe.sha1` lists the 102 dev scans (four
+- **Baseline.** `tools/baselines/dev-main-f15e4b5.sha1` lists the 102 dev scans (four
   book scans were added to the dev set on 16 December). The old list of 98 is kept; the
   98 are the same bytes in both.
 - **Check.** Dev set, 102 scans, Linux, release: the 98 old scans have the same
