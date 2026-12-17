@@ -1419,13 +1419,8 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             }
             return least
         }
-        /// Whether a colour could be the page's paper in another light: about the paper's
-        /// tint, and not much darker than half of it.
         func paperInAnyLight(_ c: (Float, Float, Float), paper m: (Float, Float, Float)) -> Bool {
-            let lc = 0.299 * c.0 + 0.587 * c.1 + 0.114 * c.2, lm = 0.299 * m.0 + 0.587 * m.1 + 0.114 * m.2
-            guard lm > 1, lc >= 0.35 * lm, lc <= 1.3 * lm else { return false }
-            let k = lm / max(1, lc)
-            return max(abs(c.0 * k - m.0), abs(c.1 * k - m.1), abs(c.2 * k - m.2)) < 0.12 * max(50, lm)
+            PaperModel.outlinePaperInAnyLight(c, paper: m)
         }
         /// Of the picture between a smaller outline and a larger one around it: the share
         /// that could be the page's paper, the share that is the table's colour, and how
@@ -1452,8 +1447,8 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                         let i = (y * w + x) * 3
                         let c = (blur[i], blur[i + 1], blur[i + 2])
                         count += 1
-                        if max(abs(c.0 - tb.0), abs(c.1 - tb.1), abs(c.2 - tb.2)) < 0.2 * lt { tableLike += 1 }
-                        else if sameLight ? max(abs(c.0 - m.0), abs(c.1 - m.1), abs(c.2 - m.2)) < 0.16 * lm
+                        if PaperModel.outlineTableLike(c, table: tb, lt: lt) { tableLike += 1 }
+                        else if sameLight ? PaperModel.outlineSameLightPaper(c, paper: m, lm: lm)
                                           : paperInAnyLight(c, paper: m) { paperLike += 1 }
                     }
                     x += 2
@@ -2369,7 +2364,7 @@ func sideThePageRunsPast(page: FlatPage, model: FoldModel, depth: DepthReading, 
     let paper = (med(inner.map { $0.0 }), med(inner.map { $0.1 }), med(inner.map { $0.2 }))
     let unit = max(50, 0.299 * paper.0 + 0.587 * paper.1 + 0.114 * paper.2)
     func isPaper(_ a: (Double, Double, Double)) -> Bool {
-        max(abs(a.0 - paper.0), abs(a.1 - paper.1), abs(a.2 - paper.2)) < 0.16 * unit
+        PaperModel.runsPastPaper(a, paper: paper, unit: unit)
     }
     var found: Int?
     for i in 0..<4 {

@@ -1380,12 +1380,6 @@ struct PaperLook {
     /// on the page: an edge seen in this picture lies that much too far out.
     var spread = 0.0
 
-    @inline(__always)
-    static func features(_ c: (Double, Double, Double)) -> (lum: Double, c1: Double, c2: Double) {
-        let l = max(1, (c.0 + c.1 + c.2) / 3)
-        return (l, (c.0 - c.1) / l, (c.1 - c.2) / l)
-    }
-
     /// `mmPerPixel`: what one photo pixel covers on the page.
     init(still: RGB8Image, mmPerPixel: Double) {
         factor = max(1, Int((1 / max(1e-6, mmPerPixel)).rounded(.down)))
@@ -1435,12 +1429,6 @@ struct PaperLook {
         // Paper in shadow is still paper: allow well under the darkest tenth.
         minLum = 0.45 * lums[lums.count / 10]
         return true
-    }
-
-    @inline(__always)
-    func isPaper(_ c: (Double, Double, Double)) -> Bool {
-        let f = PaperLook.features(c)
-        return f.lum >= minLum && abs(f.c1 - c1) <= tol1 && abs(f.c2 - c2) <= tol2
     }
 }
 
