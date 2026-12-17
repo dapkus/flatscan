@@ -103,7 +103,7 @@ The result screen flips between four tabs:
 Pinch to zoom, drag to move, double-tap to zoom in or out. The zoom stays when
 you switch tabs, so you can compare one spot. Under the picture are the
 numbers in words, warnings in red, and the limits that apply. Read the
-warnings before trusting the picture. **Redo** runs flattening again; the turn
+warnings before trusting the picture. **More**, then **Process again**, runs flattening again; the turn
 button turns the page and reads it again.
 
 The results are saved in the capture folder: `flattened.jpg`, `plain.jpg`,

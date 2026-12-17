@@ -2181,3 +2181,26 @@ scorers in `tools/sheets`.
   twelve ways (parallax, photo relief, crease layer, the two pairs, no page search,
   a small picture cap, ends-and-folds, no squaring, no shading, no line polish, no
   edge straightening): 108 of 108 the same in picture, `flatten.json` and log.
+
+## 2026-12-17: result screen order (version 0.14)
+
+The page screen was hard to read at a glance: three ways to scan again, the
+warning twice, and "Done" lost among small buttons. Reordered; flattening is
+not touched.
+
+- **Done is the main button.** Filled, in the app's colour, top right.
+- **One way to scan again.** The note's "Scan again" button is gone; "Rescan" in
+  the bottom bar is the only one, and it takes the note's colour (amber, red for
+  a clear fault) when the page is flagged.
+- **Redo is now "Process again"**, in a More menu (the dots) at the top left.
+  The look button ("Original" and the others) stays in the bottom bar: it is not
+  a switch for the unprocessed photo (the Photo tab shows that), it picks how the
+  page is shown and saved.
+- **The title is "Page 2 of 5"**, not the capture's folder name. The bottom bar no
+  longer repeats it; it says "Worth a look" or "Needs a new scan" only when the
+  page is flagged.
+- **The warning is said once**, in the note. The big "Check:" line is gone. The
+  numbers, the text-reading line and any other warning are under a closed
+  "Details" line below the picture; the picture has the room. The Shape tab keeps
+  one short line of help.
+- Not checked on a phone (no Xcode here).

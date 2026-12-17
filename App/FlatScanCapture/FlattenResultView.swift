@@ -52,6 +52,12 @@ struct FlattenResultView: View {
     /// The look the flattened page is shown in (a page of a document may have
     /// one). The flattened picture itself is not changed.
     var look: ScanLook = .original
+    /// The screen's title, such as "Page 2 of 5". Without one (a capture
+    /// opened from the Captures list) the capture's folder name is used.
+    var title: String? = nil
+    /// The page is flagged, and the note above this screen already says why:
+    /// the warning that note carries is not told again under Details.
+    var flagged = false
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -80,8 +86,12 @@ struct FlattenResultView: View {
     @State private var flattenedStamp = ""
     @State private var makingPDF = false
     @State private var pdfFailed = false
+    /// The Details under the picture are open. Closed each time a page opens.
+    @State private var showingDetails = false
 
     private var name: String { captureFolder.lastPathComponent }
+
+    private var screenTitle: String { title ?? name }
 
     private var redoing: Bool { model.flatteningName == name }
 
@@ -109,6 +119,10 @@ struct FlattenResultView: View {
                 } else if picture == .shape, let shape = display.shape {
                     ShapePane(shape: shape, picture: display.flattened)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Text("Drag to turn, pinch to zoom, double-tap to reset.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal)
                 } else {
                 ZStack {
                     Color.black
@@ -136,32 +150,49 @@ struct FlattenResultView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
-                ScrollView {
-                    words
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal)
+                status
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+
+                DisclosureGroup("Details", isExpanded: $showingDetails) {
+                    ScrollView {
+                        words
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    // Open, the notes must not take the picture: at the
+                    // accessibility text sizes, with the Text tab, still less.
+                    .frame(maxHeight: picture == .text && typeSize.isAccessibilitySize ? 100 : 220)
                 }
-                // At the accessibility text sizes the notes took most of the
-                // Text tab, leaving three lines of text; there they get less.
-                .frame(maxHeight: picture == .text && typeSize.isAccessibilitySize ? 100 : 190)
+                .padding(.horizontal)
+                .padding(.bottom, 4)
+                .accessibilityIdentifier("detailsDisclosure")
             }
-            .navigationTitle(name)
+            .navigationTitle(screenTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if typeSize.isAccessibilitySize {
                     // The bar's own title is cut to "ui-screens-s…" at these
                     // sizes: this one shrinks to fit instead.
                     ToolbarItem(placement: .principal) {
-                        Text(name)
+                        Text(screenTitle)
                             .font(.headline)
                             .lineLimit(1)
                             .minimumScaleFactor(0.4)
                             .accessibilityAddTraits(.isHeader)
                     }
                 }
+                // Running the processing again is rare: it sits in this menu.
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Redo") { redo() }
-                        .disabled(redoing)
+                    Menu {
+                        Button("Process again") { redo() }
+                            .disabled(redoing)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("More")
+                    .accessibilityIdentifier("moreMenu")
                 }
                 // Two items, not one HStack in one item: on iOS 26 the bar
                 // draws one shared glass capsule round everything in an item
@@ -187,7 +218,9 @@ struct FlattenResultView: View {
                 }
                 #endif
                 ToolbarItem(placement: .topBarTrailing) {
+                    // The main button: filled, in the app's tint.
                     Button("Done") { dismiss() }
+                        .buttonStyle(.borderedProminent)
                         .frame(minWidth: 44, minHeight: 44)
                         .accessibilityIdentifier("resultDoneButton")
                 }
@@ -274,7 +307,7 @@ struct FlattenResultView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Text(display.text == nil
-                     ? "No text has been read for this capture. Tap Redo to flatten and read it."
+                     ? "No text has been read for this capture. Tap More, then Process again, to flatten and read it."
                      : "No text could be read on this page.")
                     .font(.callout)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -341,34 +374,34 @@ struct FlattenResultView: View {
         }
     }
 
-    /// The numbers in plain words, then warnings in red, then standing limits.
+    /// What is happening now, or went wrong: always in view, not under Details.
+    @ViewBuilder
+    private var status: some View {
+        if redoing {
+            Text(model.flattenStatus ?? "Flattening…")
+                .font(.callout)
+        } else if model.flattenStatusIsError, let status = model.flattenStatus {
+            Text(status)
+                .font(.callout)
+                .foregroundStyle(.red)
+        }
+    }
+
+    /// Under Details: what the picture is, the numbers in plain words, then
+    /// warnings in red, then standing limits.
     @ViewBuilder
     private var words: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(caption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if redoing {
-                Text(model.flattenStatus ?? "Flattening…")
-                    .font(.callout)
-            } else if let report = display.report {
-                if !report.verdict.isEmpty {
-                    // The quick answer first: move on, look again, or scan again.
-                    Label(report.verdict == "good" ? "Good scan"
-                            : report.verdict == "check" ? "Check: \(report.verdictReason)"
-                            : "Retake: \(report.verdictReason)",
-                          systemImage: report.verdict == "good" ? "checkmark.circle.fill"
-                            : report.verdict == "check" ? "exclamationmark.triangle.fill" : "xmark.octagon.fill")
-                        .font(.headline)
-                        .foregroundStyle(report.verdict == "good" ? Color.green
-                            : report.verdict == "check" ? Color.orange : Color.red)
-                }
+            if let report = display.report {
                 Text(report.headline)
                     .font(.callout)
-                // The warning the heading above already says is not told again
-                // in red.
+                // The warning the note above the screen already says is not
+                // told again; any other is kept here.
                 ForEach(Array(report.warnings.enumerated()), id: \.offset) { _, warning in
-                    if !Self.isShown(warning, in: report) {
+                    if !Self.isShown(warning, in: report, flagged: flagged) {
                         Text(warning)
                             .font(.callout)
                             .foregroundStyle(.red)
@@ -383,23 +416,19 @@ struct FlattenResultView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-            } else if !loading {
+            } else if !loading, !redoing {
                 Text("No numbers were saved for this capture.")
                     .font(.callout)
-            }
-            if model.flattenStatusIsError, let status = model.flattenStatus {
-                Text(status)
-                    .font(.callout)
-                    .foregroundStyle(.red)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// Whether the verdict heading already carries this warning (the report
-    /// names the one it was made from). Anything else is kept.
-    private static func isShown(_ warning: String, in report: FlattenReport) -> Bool {
-        report.headingWarning == warning
+    /// Whether the note above the screen already carries this warning (the
+    /// report names the one the page's verdict was made from). It does only
+    /// when the page is flagged; with no note, nothing is left out.
+    private static func isShown(_ warning: String, in report: FlattenReport, flagged: Bool) -> Bool {
+        flagged && report.headingWarning == warning
     }
 
     private var caption: String {
@@ -420,7 +449,7 @@ struct FlattenResultView: View {
 
     private var missingText: String {
         switch picture {
-        case .flattened: return "No flattened picture. Tap Redo to try again."
+        case .flattened: return "No flattened picture. Tap More, then Process again, to try again."
         case .plain: return "No plain picture."
         case .photo: return "The photo could not be read."
         case .text, .shape: return ""
