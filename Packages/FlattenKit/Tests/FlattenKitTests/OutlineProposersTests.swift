@@ -99,19 +99,25 @@ final class OutlineProposersTests: XCTestCase {
     }
 
     /// The paper-region proposer makes its outlines from the pool's own: it is no witness
-    /// for the others, and the others are witnesses for it.
+    /// for the others, and its own witnesses are those of the proposer it was made from.
     func testThePaperRegionIsNoWitness() throws {
         let paper = self.paper, table = self.table
         let rect = painted(seed: 15) { x, y in (60...330).contains(x) && (50...280).contains(y) ? paper : table }
         let scene = try XCTUnwrap(findPageOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false).scene)
-        let a = ring(60, 50, 330, 280), b = ring(60, 50, 300, 280)
+        let a = ring(60, 50, 330, 280), b = ring(60, 50, 300, 280), c = ring(60, 50, 330, 250)
         var pool = OutlinePool()
         pool.pixelsPerMM = 1
         pool.candidates.append(OutlineCandidate(proposer: "lines-straight", ring: a, evidence: scene.evidence(ring: a)))
-        pool.candidates.append(OutlineCandidate(proposer: OutlinePool.paperRegionProposer, ring: b, evidence: scene.evidence(ring: b)))
+        pool.candidates.append(OutlineCandidate(proposer: "first-search", ring: c, evidence: scene.evidence(ring: c)))
+        var region = OutlineCandidate(proposer: OutlinePool.paperRegionProposer, ring: b, evidence: scene.evidence(ring: b))
+        region.madeFrom = "lines-straight"
+        pool.candidates.append(region)
         pool.judge(chosen: nil, ring: nil, accepted: false)
-        XCTAssertEqual(pool.candidates[0].evidence.agreement, [], "no other proposer saw anything")
-        XCTAssertEqual(pool.candidates[1].evidence.agreement.count, 1)
-        XCTAssertEqual(pool.candidates[1].evidence.agreement[0], outlineOverlap(a, b), accuracy: 1e-9)
+        XCTAssertEqual(pool.candidates[0].evidence.agreement.count, 1, "the region is no witness for the outline it was made from")
+        XCTAssertEqual(pool.candidates[0].evidence.agreement[0], outlineOverlap(a, c), accuracy: 1e-9)
+        XCTAssertEqual(pool.candidates[1].evidence.agreement.count, 1, "nor for any other")
+        XCTAssertEqual(pool.candidates[1].evidence.agreement[0], outlineOverlap(c, a), accuracy: 1e-9)
+        XCTAssertEqual(pool.candidates[2].evidence.agreement.count, 1, "the outline it was made from is no witness for it")
+        XCTAssertEqual(pool.candidates[2].evidence.agreement[0], outlineOverlap(b, c), accuracy: 1e-9)
     }
 }

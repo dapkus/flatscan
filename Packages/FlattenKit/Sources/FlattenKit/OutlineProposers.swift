@@ -236,18 +236,20 @@ extension OutlinePool {
         guard let grid = scene.regions, !candidates.isEmpty else { return }
         let scores = candidates.map { $0.evidence.score }
         let order = candidates.indices.sorted { scores[$0] > scores[$1] }
-        var seeds: [[Vec2]] = []
+        var seeds: [(ring: [Vec2], proposer: String)] = []
         for i in order {
             let ring = candidates[i].ring
-            if seeds.allSatisfy({ outlineOverlap($0, ring) < OutlinePool.sameOutlineOverlap }) { seeds.append(ring) }
+            if seeds.allSatisfy({ outlineOverlap($0.ring, ring) < OutlinePool.sameOutlineOverlap }) { seeds.append((ring, candidates[i].proposer)) }
             if seeds.count == regionSeedCount { break }
         }
         var made: [[Vec2]] = []
         for seed in seeds {
-            guard let hull = grid.paperHull(about: seed), let ring = fourCorners(of: hull),
+            guard let hull = grid.paperHull(about: seed.ring), let ring = fourCorners(of: hull),
                   made.allSatisfy({ outlineOverlap($0, ring) < sameRegionOverlap }) else { continue }
             made.append(ring)
-            candidates.append(OutlineCandidate(proposer: OutlinePool.paperRegionProposer, ring: ring, evidence: scene.evidence(ring: ring)))
+            var candidate = OutlineCandidate(proposer: OutlinePool.paperRegionProposer, ring: ring, evidence: scene.evidence(ring: ring))
+            candidate.madeFrom = seed.proposer
+            candidates.append(candidate)
         }
     }
 }
