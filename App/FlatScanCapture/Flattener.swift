@@ -36,6 +36,10 @@ struct FlattenReport {
     var markReason: String = ""
     var details: [String]
     var warnings: [String]
+    /// The warning the verdict heading was made from, if any: the result screen
+    /// does not repeat it in red. A capture concern's sentence words it
+    /// differently from the heading, so it is named here, not matched by text.
+    var headingWarning: String? = nil
     var notes: [String]
     /// File name of the photo that was flattened.
     var stillFile: String
@@ -51,6 +55,14 @@ struct FlattenDisplay {
     var text: TextReading?
     /// The page's shape in space, when one was saved with it.
     var shape: ShapeGeometry?
+    /// Quarter turns clockwise the saved flattened and plain pictures have been
+    /// turned since the flattening (automatically or by hand).
+    var savedTurns = 0
+    /// Quarter turns clockwise the photo needs, beyond the one it is loaded with
+    /// (photoForDisplay marks it `.right`, the same first turn every saved page
+    /// gets when it is made), to stand as the saved pictures do. The photo file
+    /// is never turned.
+    var photoTurns: Int { ((savedTurns - 1) % 4 + 4) % 4 }
 }
 
 enum FlattenerError: Error, LocalizedError {
@@ -377,6 +389,20 @@ enum Flattener {
                               summary.widthPixels, summary.heightPixels))
         let verdict = summary.verdict
         let judged = summary.pageMark
+        // The warning the heading says (see FlattenSummary.verdict): a capture
+        // concern with the heading's reason, else the first flattening warning
+        // when the heading was made from it.
+        var headingWarning: String?
+        if verdict.grade != .good {
+            if let concern = summary.captureConcerns.first(where: { $0.reason == verdict.reason }) {
+                headingWarning = concern.sentence
+            } else if let first = summary.warnings.first {
+                let short = first.split(separator: ".").first.map(String.init) ?? first
+                if short.prefix(1).lowercased() + short.dropFirst() == verdict.reason {
+                    headingWarning = first
+                }
+            }
+        }
         return FlattenReport(headline: summary.plainWords,
                              verdict: verdict.grade.rawValue,
                              verdictReason: verdict.reason,
@@ -385,6 +411,7 @@ enum Flattener {
                              details: details,
                              // How it was shot first: those are the ones a new scan mends.
                              warnings: summary.captureConcerns.map(\.sentence) + summary.warnings,
+                             headingWarning: headingWarning,
                              notes: summary.notes,
                              stillFile: summary.stillFile)
     }
@@ -403,6 +430,7 @@ enum Flattener {
             if let data = try? Data(contentsOf: captureFolder.appendingPathComponent(FlattenFiles.summary)),
                let summary = try? JSONDecoder().decode(FlattenKit.FlattenSummary.self, from: data) {
                 var report = makeReport(summary)
+                display.savedTurns = ((summary.quarterTurnsClockwise % 4) + 4) % 4
                 display.text = TextReader.load(captureFolder: captureFolder)
                 if let text = display.text {
                     report.details.insert(text.plainWords, at: 0)
