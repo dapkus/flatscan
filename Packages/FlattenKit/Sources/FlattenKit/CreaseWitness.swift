@@ -66,7 +66,7 @@ public struct CreaseWitnessOptions {
     /// no fold, and no witness is asked.
     public var minTurnDeg = 4.0
     /// The depth sensor's blur across the page, meters (one sigma of a Gaussian).
-    public var depthBlur = 0.006
+    public var depthBlur = SensorFacts.depthBlur
     /// Where the place moved by more than this from depth's, the net bends freely at
     /// the new place instead, meters.
     public var moveCrease = 0.003

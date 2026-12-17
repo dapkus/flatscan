@@ -185,3 +185,16 @@ public struct FoldModel: Equatable {
                   alphas: alphas, betas: betas, creaseVertices: creaseVertices)
     }
 }
+
+/// A bulge under this, meters, still counts as a sheet lying flat.
+let flatBulgeLimit = 0.005
+
+extension FoldModel {
+    /// A sheet found lying flat: one panel (a smooth curve counts as one only while it
+    /// bulges under `flatBulgeLimit`). The driver's test for where something darker past the
+    /// outline is not the page, moved whole; `paperSnapAllowance` asks a different question
+    /// (the single plane's RMS, or a cusp) and keeps its own limit.
+    var isFlat: Bool {
+        !(panelCount > 1 || (isCurved && abs(bulge) >= flatBulgeLimit))
+    }
+}

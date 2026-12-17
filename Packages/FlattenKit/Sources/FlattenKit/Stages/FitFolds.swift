@@ -26,18 +26,29 @@ struct SheetSurface {
     /// The fine net, when it was settled (`fitNet`), and the page as the net left it
     /// (the outline judged, with its sides found again by the net). Set after the fit.
     var net: SheetMeshFit?; var page: FlatPage?
+    /// How the readings were brought together: one reading, lined up by their own shape, or
+    /// stacked on the phone's tracking. Told from how many readings the fit kept.
+    var poseMode: FlattenPoseMode
+    /// The same points through one plane: its model (in the page's frame) and its RMS
+    /// distance. Nil until the driver has fitted it, and when the plain picture is not
+    /// asked for.
+    var plane: (model: FoldModel, rms: Double)?
     /// The folds of the fit as the one list of folds (the net adds its own later).
     var folds: [SheetFold] {
         fit.creases.map { SheetFold(arcS: $0.flatS, angleDeg: $0.foldAngleDeg, heightMM: nil, source: "depth", applied: true) }
     }
 }
 
-/// One fold of the sheet, whoever found it (docs/STAGES.md section 2).
-struct SheetFold: Codable {
-    var arcS: Double; var angleDeg: Double; var heightMM: Double?
+/// One fold of the sheet, whoever found it (docs/STAGES.md section 2). As in `flatten.json`.
+public struct SheetFold: Codable, Equatable {
+    /// Where the fold lies along the sheet's own axis, metres, in the fitted region's frame.
+    public var arcS: Double
+    /// Signed fold, degrees away from flat; positive folds toward the camera.
+    public var angleDeg: Double
+    public var heightMM: Double?
     /// "depth", "light", "photos" or "witness".
-    var source: String
-    var applied: Bool
+    public var source: String
+    public var applied: Bool
 }
 
 /// Fits the folds to the stacked readings: checks that the burst is one consistent view
@@ -167,7 +178,8 @@ func fitFolds(stack: DepthStack, page: PageSetup, still: StillRecord, image: RGB
                                timestamps: timestamps, corrections: corrections, localToWorld: l2w,
                                stillWorldToCamera: w2c, relief: nil, parallax: nil,
                                parallaxOn: options.parallax.enabled, creaseOn: options.mesh.crease.enabled,
-                               net: nil, page: nil)
+                               net: nil, page: nil,
+                               poseMode: n == 1 ? .singleFrame : (poseFree ? .poseFree : .tracked), plane: nil)
     photoRelief(&surface, toward: toward, pivot: pivot, page: page, still: still, image: image, k: k,
                 extraStills: extraStills, borrowStillPose: borrowStillPose, options: options, runLog: &runLog)
     logFoldProfile(fit: surface.fit, cells: surface.cells, runLog: &runLog)

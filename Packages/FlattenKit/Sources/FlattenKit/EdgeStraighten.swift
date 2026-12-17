@@ -300,7 +300,7 @@ func notPaperInsideEdge(_ image: RGB8Image, trim: PageTrim, look: Double, rim: D
             for k in 0..<depths {
                 guard let c = at(j, s.offsets[j] - Double(k + 1) * step) else { continue }
                 let l = c.0 + c.1 + c.2, tint = max(c.0, c.1, c.2) - min(c.0, c.1, c.2)
-                if l < 0.8 * paperL || tint > paperTint + 30 { odd[j][k] = true; perDepth[k] += 1 }
+                if PaperModel.notPaperInsideEdge(l: l, tint: tint, paperL: paperL, paperTint: paperTint) { odd[j][k] = true; perDepth[k] += 1 }
             }
         }
         var band = [Bool](repeating: false, count: depths)
