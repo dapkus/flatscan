@@ -163,6 +163,9 @@ The app also writes these. Readers may use them but must not need them.
   `distanceMeters` (the depth map's median when the photo came) and
   `pixelsPerMM` (the photo's pixels to the millimeter of paper there: focal
   length over distance; 11.8 is 300 dpi), in a scan that judged itself.
+  `torchOn` (whether the phone's flashlight was on when the photo was asked
+  for; absent when the phone has none) and `torchLevel` (0 to 1, only when
+  on). Recorded only; the flattener does not read them. Old captures lack them.
 - Top level (ARKit): `scan`, how the scan went. `mode` is "auto" or "manual";
   `endWhenGood` says whether the scan ended itself (then `maxSeconds` and
   `steadyOnlyStills` are given) or was a fixed burst. `durationSeconds`;

@@ -2081,3 +2081,23 @@ scorers in `tools/sheets`.
   a page saved turned showed sideways (the sheet now turns with its picture, so
   its top is at the far edge); and the key light is lower, as a 12 mm bow barely
   shaded before. Double-tap resets the view; the five tabs fit at 375 points.
+
+## 2026-12-17: a flashlight button (version 0.12)
+
+- **What.** The scan screen has a flashlight button, top right beside Details,
+  on phones that have a torch. It is never turned on by itself. When the light
+  has been too dark for 1.5 s and the torch is off, the button lights up and the
+  instruction reads "Low light. Turn on the flashlight?" in place of "More
+  light". Switched off by hand, it is not offered again until the app returns
+  from the background. It goes off when the screen goes away, the session
+  pauses or the app leaves the foreground.
+- **Why not automatic.** Light from the phone changes the picture: glare on
+  gloss, and no fold shadows. The person decides.
+- **How.** The torch is set through the capture device ARKit runs, at level 0.5
+  (an untuned guess, to limit the hot spot on glossy paper). The offer is data in
+  `ScanRules` (`ScanScreen.lowLight`, `TorchOfferWatch`, `offeringTorch`), tested in
+  `TorchOfferTests`; the rules' own decisions and recorded scans are unchanged.
+  Each photo records `torchOn` and `torchLevel` in capture.json; flattening does
+  not read them.
+- **Not seen on a phone.** The torch itself, the highlight and the level were
+  not run on a device. The simulator shows the button as a state toggle only.
