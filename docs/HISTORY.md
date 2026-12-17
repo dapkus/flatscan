@@ -2130,3 +2130,33 @@ scorers in `tools/sheets`.
   not read them.
 - **Not seen on a phone.** The torch itself, the highlight and the level were
   not run on a device. The simulator shows the button as a state toggle only.
+
+## 2026-12-17: cleanup 11 and 12, no change to any picture
+
+- **Done.** Row 11: `finishPagePicture` (Trim.swift) is cut into three functions,
+  called in the same order from the same function with the same signature:
+  find the paper's edge and clean the rim (`findTrimAndCleanRim`, returns `TrimFound`),
+  even the light (`shadePage`), and paint, crop, square and size the page
+  (`paintAndSquarePage`). Shading stays inside the trim. Row 12: the clean, the plain
+  picture and the summary are lifted out of `flattenOnce` into `cleanPage`
+  (`Stages/CleanPage.swift`, returns `CleanPicture`), `makePlain` (`Stages/MakePlain.swift`,
+  returns `PlainPicture`) and `summarise` (`Stages/Summarise.swift`). `flattenOnce` is now
+  about 150 lines, a list of stages. Code moved whole, in the same order.
+- **Where the records differ from `docs/STAGES.md`.** `CleanPicture` also holds the
+  scale to paper, the squaring and the edge-straightening report, because the summary
+  reads them; the wrinkle report is made in `summarise`, not in the clean, because it
+  reads `pageFound` from the summary just built. It has no `foldLinesPixel` or
+  boundary list (nothing reads them). `PlainPicture` is the three optional pieces
+  as they were. `summarise` takes the stage records and a few loose values (the plane,
+  the pose mode, the page confidence, the edge time), not one record of everything.
+- **Baseline.** `tools/baselines/dev-main-2e03ffe.sha1` lists the 102 dev scans (four
+  book scans were added to the dev set on 16 December). The old list of 98 is kept; the
+  98 are the same bytes in both.
+- **Check.** Dev set, 102 scans, Linux, release: the 98 old scans have the same
+  `flattened.jpg` bytes as the old list and as the run of main before this change; all
+  102 have the same `flattened.jpg`, `flatten.json` and `log.txt` (timings left out) as
+  main; 417 tests, none failing. Plain pictures: 24 scans run through the analyser on
+  main and on this build, `flattened` and `plain` both the same bytes. Nine scans run
+  twelve ways (parallax, photo relief, crease layer, the two pairs, no page search,
+  a small picture cap, ends-and-folds, no squaring, no shading, no line polish, no
+  edge straightening): 108 of 108 the same in picture, `flatten.json` and log.
