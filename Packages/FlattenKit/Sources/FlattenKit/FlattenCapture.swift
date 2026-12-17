@@ -298,6 +298,12 @@ public struct FlattenSummary: Codable, Equatable {
     /// the order they were asked. Empty when the outline was judged and none applied; nil
     /// when there was no outline to judge.
     public var confidenceCuts: [ConfidenceCut]? = nil
+    /// The outline's number by the one score of the page search (OutlineJudge.swift), and
+    /// its margin: the score less that of the best candidate that is a different outline.
+    /// A thin margin means another outline was nearly as good; a negative one, that the
+    /// one score would have taken another. Nil when no outline was found.
+    public var outlineScore: Double? = nil
+    public var outlineMargin: Double? = nil
     /// The folds the depth fit found, along the sheet's axis (the same ones `creases` counts
     /// from the page's edge), each with the name of what found it.
     public var folds: [SheetFold]? = nil
@@ -382,6 +388,10 @@ public struct FlattenResult {
     public var edgeDebug: RGB8Image? = nil
     /// What the edge search saw, for a developer.
     public var edgeLog: [String] = []
+    /// Every candidate outline the page search weighed, as the judge measured it, with the
+    /// outline chosen: one pool for each search. For a developer, and for
+    /// fitting the judge's weights by script (`flatscan-analyze --outline-pool`).
+    public var outlinePools: [OutlinePool] = []
     /// The fine net the picture was made through, when `FlattenOptions.sheetMesh` was on.
     public var mesh: SheetMesh? = nil
     /// The corrections from parallax between photos, when they were used.
@@ -435,7 +445,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
                            depth: depth, confidence: confidence) {
     case .done(let result):
         return result
-    case .outlineDidNotHold(let restart, let edgeDebug, let edgeLog, let conf, let spent):
+    case .outlineDidNotHold(let restart, let edgeDebug, let edgeLog, let pools, let conf, let spent):
         // Not sure enough to crop to it. Start again on the whole depth region.
         guard case .done(var result) = try flattenOnce(manifest: manifest, still: image, stillIndex: stillIndex,
                                                         options: restart, extraStills: extraStills, progress: progress,
@@ -443,6 +453,7 @@ public func flattenCapture(manifest: CaptureManifest, still image: RGB8Image, st
             preconditionFailure("a pass with the page search off cannot ask for another")
         }
         result.edgeDebug = edgeDebug
+        result.outlinePools = pools
         result.edgeLog = edgeLog + [String(format: "the outline did not hold up once the page was unfolded (confidence %.2f); not used", conf)]
         result.summary.timings.region = ((result.summary.timings.region + spent) * 1000).rounded() / 1000
         result.summary.timings.total = ((result.summary.timings.total + spent) * 1000).rounded() / 1000
@@ -457,7 +468,8 @@ private enum FlattenPass {
     /// The outline found was not trusted once the page was unfolded. `restart` is the
     /// options as this pass left them, with the page search off; the rest is what the
     /// second pass's result is patched with. `spent` is the seconds this pass took.
-    case outlineDidNotHold(restart: FlattenOptions, edgeDebug: RGB8Image?, edgeLog: [String], confidence: Double, spent: Double)
+    case outlineDidNotHold(restart: FlattenOptions, edgeDebug: RGB8Image?, edgeLog: [String], outlinePools: [OutlinePool],
+                           confidence: Double, spent: Double)
 }
 
 private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stillIndex: Int,
@@ -565,7 +577,8 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
         again.parallax.enabled = parallaxOn
         again.mesh.crease.enabled = creaseOn
         again.edgeSearchFailed = true
-        return .outlineDidNotHold(restart: again, edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, confidence: judged.rawConfidence ?? 0, spent: spent)
+        return .outlineDidNotHold(restart: again, edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, outlinePools: runLog.outlinePools,
+                                  confidence: judged.rawConfidence ?? 0, spent: spent)
     }
     surface.plane = options.makePlain
         ? singlePlaneModel(points: cells.points, weights: cells.weights, like: fit.model, toward: toward) : nil
@@ -601,10 +614,12 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
                             outline: outline, judgement: judged, surface: surface,
                             picture: cleaned, plain: plain,
                             options: options, runLog: &runLog)
-    return .done(FlattenResult(flattened: cleaned.picture.image, layout: cleaned.picture.layout, plain: plain.image,
+    var result = FlattenResult(flattened: cleaned.picture.image, layout: cleaned.picture.layout, plain: plain.image,
                                plainLayout: plain.layout, summary: summary, model: model, plainModel: plain.model,
                                worldToCamera: w2c, edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, mesh: surface.net?.mesh,
-                               relief: reliefField))
+                               relief: reliefField)
+    result.outlinePools = runLog.outlinePools
+    return .done(result)
 }
 
 /// True when a good part of the frame's border belongs to the region: the surface found

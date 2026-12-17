@@ -318,7 +318,9 @@ What the day's measurements said:
 **The order was fixed (the owner, 16 December): wrap up what was in flight,
 then the cleanup, then new work.** The wrap-up and the cleanup are done (17
 December); no new optimising of flattening or reading had started meanwhile.
-**The next work is item 4 below, "outline by one score".**
+**The work in hand is item 4 below, "outline by one score": step 1 of six is
+built (the pool, the judge, the record; the choice unchanged), and the next is
+step 2, marked outlines (`docs/STAGES.md` section 6).**
 
 *Wrap-up* (done): PR 108 merged (three export and storage faults, version 0.9);
 PR 91 merged (stock-take, a switch for each rule of the page search,
@@ -355,7 +357,7 @@ at every step):
   the rules and switches is in `docs/STAGES.md`.
 - The design, the records and the ordered list of pull requests: `docs/STAGES.md`.
 
-*New work*, as numbered below. The next is item 4, the outline by one score,
+*New work*, as numbered below. In hand is item 4, the outline by one score,
 which shrinks the page search's rules; item 3 (the layout stage) is to be built
 as the first stage with a clean boundary.
 
@@ -381,6 +383,16 @@ as the first stage with a clean boundary.
    one judge, a thin margin marks "to check". Rules are switched off one at a
    time as the score takes over, with the ablation table as the test. No new
    finder rule in the old form meanwhile.
+   *Step 1 is done (17 December):* each search's candidates go into a pool,
+   one judge scores any four corners from the picture and the depth, and
+   `flatten.json` carries `outlineScore` and `outlineMargin`. The rules still
+   choose; every dev picture is the same bytes. The judge's best is the
+   chosen outline on 89 of 97 dev pages. With the judge choosing, 4 scans got
+   better (two books found, the dropped page of 162312, the sideways book
+   191443) and 11 worse, so it does not choose yet. Missing: the evidence
+   term "the sheet goes on", marked true outlines to fit and score against,
+   and the Vision masks (not recorded in any capture, so no mask proposer
+   yet). The five steps left, each with its test: `docs/STAGES.md` section 6.
 5. **Book mode on a stand** (the owner's idea). The phone lies still above
    the table: learn the bare table once, shoot when the scene is still and
    differs from the last scan, ignore hands, a sound for each page and

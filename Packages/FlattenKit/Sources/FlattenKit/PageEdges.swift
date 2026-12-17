@@ -484,6 +484,13 @@ struct PageSearch {
     var best: CoarsePage?
     var debug: RGB8Image?
     var log: [String] = []
+    /// Every candidate outline this search weighed, from all its attempts, measured by
+    /// the judge (OutlineJudge.swift), with the outline the rules chose.
+    var pool = OutlinePool()
+    /// The picture and depth the search looked at, for measuring an outline that comes
+    /// from elsewhere (a proposer outside the line search, a test). Nil when the search
+    /// stopped before it had edges to look at.
+    var scene: OutlineScene?
 }
 
 private struct LineCandidate {
@@ -745,6 +752,9 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     result.log.append(String(format: "page direction %.1f°; line candidates %d/%d/%d/%d", theta0 / rad,
                              groups[0].count, groups[1].count, groups[2].count, groups[3].count))
 
+    let scene = OutlineScene(width: w, height: h, pixelsPerMM: scale, usable: ok, colour: blur,
+                             edgeAngle: edgeAngle, heights: heights)
+    result.scene = scene
     let candidates = groups
     var debugLines: [[(Double, Double, Double, Int, [Int8])]] = []
     /// One search over the line candidates. `reach` is how far, in pixels, a side may
@@ -1345,6 +1355,26 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         }
         /// Square enough to be chosen in its own right.
         func upright(_ s: Scored) -> Bool { s.numbers[5] <= maxAngle }
+        /// Puts this attempt's candidates into the pool, each measured by the judge. It reads
+        /// the candidates and changes nothing the rules look at.
+        func fillPool() {
+            // Each attempt is a proposer of its own: its sides straight or kinked, along its direction.
+            let name = (maxAngle < 6 ? "lines-straight" : "lines-kinked") + (direction == nil ? "" : String(format: "-%.0f", theta0 / rad))
+            // Its best outlines by its own score, and the best of its small sheets' outlines.
+            let rings = (scored.prefix(OutlinePool.mostFromLines) + smallOnes.prefix(OutlinePool.mostSmallFromLines))
+                .map { s in s.corners.map { Vec2($0.x + cx, $0.y + cy) } }
+            var measured = [OutlineEvidence?](repeating: nil, count: rings.count)
+            rings.withUnsafeBufferPointer { rs in
+                measured.withUnsafeMutableBufferPointer { out in
+                    concurrentBands(rs.count, minBand: 8) { range in
+                        for i in range { out[i] = scene.evidence(ring: rs[i]) }
+                    }
+                }
+            }
+            for (i, ring) in rings.enumerated() {
+                result.pool.candidates.append(OutlineCandidate(proposer: name, ring: ring, evidence: measured[i]!))
+            }
+        }
         // The best square enough and without a step in height inside it. The others stay
         // in the list: the rules below may take a larger outline around the choice.
         var skipped = 0, at: Int?
@@ -1360,6 +1390,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         }
         guard let first = at else {
             result.log.append(skipped > 0 ? "  every likely outline has a step in height inside it" : "no outline has four right angles")
+            fillPool()
             return nil
         }
         var pick = scored.remove(at: first)
@@ -1936,6 +1967,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         let page = CoarsePage(cornersPixel: pixels, cornersPlane: planeCorners, cornersWorld: planeCorners.map { rect.world($0) },
                               confidence: (confidence * 100).rounded() / 100, coverage: pick.quad.cov,
                               depthConfirmed: pick.depthOK, score: pick.score)
+        fillPool()
         return page
     }
 
@@ -1970,10 +2002,20 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                                         prior: prior, direction: other)
             result.log.append(String(format: "no page along the commonest edge direction; along %.1f°:", other / rad))
             result.log += again.log.dropFirst(2).map { "  " + $0 }
+            result.pool.candidates += again.pool.candidates
             guard let found = again.page, found.confidence > (result.page?.confidence ?? 0) else { continue }
             result.page = found; result.best = found
             if again.debug != nil { result.debug = again.debug }
         }
+    }
+    // The outline the first search chose is a candidate here too, from a proposer of its own.
+    if direction == nil, let p = prior, p.count == 4 {
+        result.pool.candidates.append(OutlineCandidate(proposer: "first-search", ring: p, evidence: scene.evidence(ring: p)))
+    }
+    if direction == nil {
+        result.pool.pixelsPerMM = scale
+        result.pool.judge(chosen: result.best.map { scene.evidence(ring: $0.cornersPixel) }, ring: result.best?.cornersPixel,
+                          accepted: result.page != nil)
     }
     return result
 }

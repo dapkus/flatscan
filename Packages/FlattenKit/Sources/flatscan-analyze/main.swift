@@ -82,6 +82,8 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --score-lines     the same three pictures by how straight and how parallel their
                         lines of print are: for any printed page, no target needed
       --edge-debug file with --lean: also write the picture the edges were looked for in
+      --outline-pool   with --lean: also write outline-pool.json beside the pictures: every candidate outline
+                       the page search weighed, as the judge measured it (tools/outline_judge.py reads it)
                         (the photo as seen from straight above the page's plane), with the line candidates in
                         colour and the outline chosen in green, or red when not trusted;
                         prints what the search saw. PPM on Linux, PNG on macOS.
@@ -122,7 +124,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--one-grow-rule", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--ends-and-folds", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--no-seams", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-no-print-check", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--one-grow-rule", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--ends-and-folds", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--no-seams", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-no-print-check", "--outline-pool", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -546,6 +548,11 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         try enc.encode(r.summary).write(to: outDir.appendingPathComponent("flatten.json"))
         let s = r.summary, t = s.timings
+        if flags["--outline-pool"] != nil {
+            let compact = JSONEncoder()
+            compact.outputFormatting = [.sortedKeys]
+            try compact.encode(r.outlinePools).write(to: outDir.appendingPathComponent("outline-pool.json"))
+        }
         if let path = flags["--edge-debug"] {
             for line in r.edgeLog { print("  edges: \(line)") }
             if let d = r.edgeDebug {

@@ -138,7 +138,7 @@ reader (`vcer`, `vkey`) picks its own turn and is unchanged.
 Under `--out` (outside this repository; the default is a scratch folder):
 
 - `cache/` unpacked captures, `bin/` analysers by kit hash, `build/` the Swift build folder
-- `runs/<kit>[-variant]/<case>/` `flattened.jpg` to look at, `flatten.json` (its keys `confidenceCuts` and `folds` are the stage records; see `docs/STAGES.md`, "As built"), `log.txt`, `result.json`
+- `runs/<kit>[-variant]/<case>/` `flattened.jpg` to look at, `flatten.json` (its keys `confidenceCuts` and `folds` are the stage records, see `docs/STAGES.md`, "As built"; `outlineScore` and `outlineMargin` are the one judge's, section 6 there), `log.txt`, `result.json`
 - `results/` every run's table and JSON, and `latest.json`
 - `baselines/NAME.json`
 

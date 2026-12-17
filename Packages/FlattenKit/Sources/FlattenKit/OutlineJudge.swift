@@ -1,0 +1,449 @@
+import Foundation
+
+// The outline by one score (docs/STOCKTAKE.md section 4, stage 1; docs/STAGES.md, "The outline by one score").
+//
+// Proposers put candidate outlines into one pool. A candidate is four corners and the
+// name of what proposed it, nothing else: the line search's quads, the outline the first
+// search chose, and later a mask's outline all look the same here. The judge measures
+// every candidate with the same evidence, read from the picture and the depth alone
+// (`OutlineScene.evidence`), and gives each one number (`OutlineEvidence.score`). The
+// best score less the best score of a different outline is the margin.
+
+// MARK: - What is measured
+
+/// How far to either side of a straight side an edge pixel still counts as on it, mm.
+/// Real paper is never quite straight.
+private let sideWanderMM = 3.0
+/// An edge pixel belongs to a side when its direction is within this of the side's, radians
+/// (the line search's own limit when it traces a line).
+private let edgeAlongSideRad = 0.35
+/// The corners are left out of every measure along a side by this much, mm.
+private let cornerSkipMM = 4.0
+/// Colours are read this far inside and outside a side, mm, and further out again for the
+/// wider look at what lies beyond.
+private let rimInsetMM = 5.0
+private let beyondFarMM = 12.0
+/// Colours are read every this many mm along a side, and the inside on a grid this coarse.
+private let rimStepMM = 5.0
+private let insideGridMM = 4.0
+/// Neighbouring cells of the height map that differ by more than this are a step, m.
+private let heightStepM = 0.006
+
+/// What the judge measured of one candidate outline. Sides go round with the corners:
+/// side `i` runs from corner `i` to corner `i + 1`.
+struct OutlineEvidence: Codable, Equatable {
+    /// For each side: the share of its length that lies on an edge of the photo.
+    var edgeShare: [Double]
+    /// For each side: the share of what lies just outside it that is the colour of the
+    /// paper just inside the rim, and the same a little further out.
+    var paperBeyond: [Double]
+    var paperBeyondFar: [Double]
+    /// For each side: the step in height going outward across it, mm (positive: down, the
+    /// page stands above what is outside). Nil where depth does not reach both sides.
+    var stepDownMM: [Double?]
+    /// The share of the inside of the rim that is one colour, the paper's.
+    var rimOneColour: Double
+    /// The share of the inside that is the colour of what lies outside the rim and is not
+    /// the paper's (0 when that colour is not known).
+    var tableInside: Double
+    /// The length of the steps in height inside, as a share of the outline's perimeter.
+    var stepsInside: Double
+    /// How far the worst corner is from a right angle, degrees.
+    var offSquareDeg: Double
+    /// The two side lengths (means of opposite sides), mm.
+    var sidesMM: [Double]
+    /// For each other proposer, the overlap of this outline with that proposer's own best
+    /// (area shared over area covered by either); empty when there is no other proposer.
+    var agreement: [Double] = []
+}
+
+/// The picture and the depth a search looks at, made once and read by every measurement.
+struct OutlineScene {
+    let width: Int
+    let height: Int
+    let pixelsPerMM: Double
+    /// Pixels that show the photo and are not next to its rim.
+    let usable: [Bool]
+    /// The photo, blurred a little: red, green, blue per pixel.
+    let colour: [Float]
+    /// The direction of the edge at each edge pixel, radians; NaN elsewhere.
+    let edgeAngle: [Float]
+    let heights: HeightMap?
+
+    private func colourAt(_ p: Vec2) -> (Float, Float, Float)? {
+        let x = Int(p.x.rounded()), y = Int(p.y.rounded())
+        guard x >= 0, y >= 0, x < width, y < height, usable[y * width + x] else { return nil }
+        let i = (y * width + x) * 3
+        return (colour[i], colour[i + 1], colour[i + 2])
+    }
+
+    /// Measures one outline. `ring` is its four corners in pixels of the picture, going round.
+    func evidence(ring: [Vec2]) -> OutlineEvidence {
+        precondition(ring.count == 4)
+        let mm = pixelsPerMM
+        var mid = Vec2(0, 0)
+        for c in ring { mid.x += c.x / 4; mid.y += c.y / 4 }
+        struct Side { var a: Vec2; var ux: Double; var uy: Double; var nx: Double; var ny: Double; var len: Double }
+        var sides: [Side] = []
+        for i in 0..<4 {
+            let a = ring[i], b = ring[(i + 1) % 4]
+            let len = max(1e-9, ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot())
+            let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
+            var nx = -uy, ny = ux                         // toward the inside
+            if nx * (mid.x - a.x) + ny * (mid.y - a.y) < 0 { nx = -nx; ny = -ny }
+            sides.append(Side(a: a, ux: ux, uy: uy, nx: nx, ny: ny, len: len))
+        }
+        func inside(_ p: Vec2, margin: Double) -> Bool {
+            for s in sides where s.nx * (p.x - s.a.x) + s.ny * (p.y - s.a.y) < margin { return false }
+            return true
+        }
+        let skip = cornerSkipMM * mm
+
+        // The rim: edge pixels along each side, and the colours to either side of it.
+        var edgeShare = [Double](repeating: 0, count: 4)
+        var inner: [(Float, Float, Float)] = [], innerSide: [Int] = []
+        var outerNear: [(Float, Float, Float)?] = [], outerFar: [(Float, Float, Float)?] = []
+        let wander = max(1, Int((sideWanderMM * mm).rounded()))
+        for (si, s) in sides.enumerated() {
+            let normalAngle = atan2(s.ny, s.nx)
+            var seen = 0, hits = 0
+            var t = skip
+            while t <= s.len - skip {
+                let px = s.a.x + s.ux * t, py = s.a.y + s.uy * t
+                let x = Int(px.rounded()), y = Int(py.rounded())
+                if x >= 0, y >= 0, x < width, y < height, usable[y * width + x] {
+                    seen += 1
+                    for o in -wander...wander {
+                        let qx = Int((px + s.nx * Double(o)).rounded()), qy = Int((py + s.ny * Double(o)).rounded())
+                        guard qx >= 0, qy >= 0, qx < width, qy < height else { continue }
+                        let a = edgeAngle[qy * width + qx]
+                        if !a.isNaN && abs(angleBetweenLines(Double(a), normalAngle)) < edgeAlongSideRad { hits += 1; break }
+                    }
+                }
+                t += 1
+            }
+            edgeShare[si] = seen > 0 ? Double(hits) / Double(seen) : 0
+            t = skip
+            while t <= s.len - skip {
+                let p = Vec2(s.a.x + s.ux * t, s.a.y + s.uy * t)
+                let d = rimInsetMM * mm, far = beyondFarMM * mm
+                if let ci = colourAt(Vec2(p.x + s.nx * d, p.y + s.ny * d)) {
+                    inner.append(ci); innerSide.append(si)
+                    outerNear.append(colourAt(Vec2(p.x - s.nx * d, p.y - s.ny * d)))
+                    outerFar.append(colourAt(Vec2(p.x - s.nx * far, p.y - s.ny * far)))
+                }
+                t += rimStepMM * mm
+            }
+        }
+        // The paper's colour: the middle colour of the inside of the rim.
+        var paper: (Float, Float, Float) = (0, 0, 0)
+        if !inner.isEmpty {
+            let r = inner.map { $0.0 }.sorted(), g = inner.map { $0.1 }.sorted(), b = inner.map { $0.2 }.sorted()
+            paper = (r[r.count / 2], g[g.count / 2], b[b.count / 2])
+        }
+        let paperLight = max(PaperModel.outlineLightFloor, PaperModel.light(paper))
+        func isPaper(_ c: (Float, Float, Float)) -> Bool { PaperModel.outlineSameLightPaper(c, paper: paper, lm: paperLight) }
+        var same = 0
+        var samples = [Int](repeating: 0, count: 4), nearPaper = [Int](repeating: 0, count: 4), farPaper = [Int](repeating: 0, count: 4)
+        var notPaper: [(Float, Float, Float)] = []
+        for i in inner.indices {
+            let s = innerSide[i]
+            samples[s] += 1
+            if isPaper(inner[i]) { same += 1 }
+            // Where the outside is off the photo nothing is known about it: not held against the side.
+            if let o = outerNear[i] { if isPaper(o) { nearPaper[s] += 1 } else { notPaper.append(o) } }
+            if let o = outerFar[i], isPaper(o) { farPaper[s] += 1 }
+        }
+        let paperBeyond = (0..<4).map { samples[$0] > 0 ? Double(nearPaper[$0]) / Double(samples[$0]) : 0 }
+        let paperBeyondFar = (0..<4).map { samples[$0] > 0 ? Double(farPaper[$0]) / Double(samples[$0]) : 0 }
+        // What the page lies on: the middle colour of what is outside the rim and is not paper.
+        var table: (Float, Float, Float)?
+        if notPaper.count >= 8 {
+            let r = notPaper.map { $0.0 }.sorted(), g = notPaper.map { $0.1 }.sorted(), b = notPaper.map { $0.2 }.sorted()
+            table = (r[r.count / 2], g[g.count / 2], b[b.count / 2])
+        }
+
+        // The inside, on a coarse grid.
+        var x0 = Double.infinity, x1 = -Double.infinity, y0 = Double.infinity, y1 = -Double.infinity
+        for c in ring { x0 = min(x0, c.x); x1 = max(x1, c.x); y0 = min(y0, c.y); y1 = max(y1, c.y) }
+        var insideCount = 0, insideTable = 0
+        let tableLight = table.map { max(PaperModel.outlineLightFloor, PaperModel.light($0)) }
+        let grid = max(1, Int((insideGridMM * mm).rounded()))
+        var y = max(0, Int(y0))
+        while y <= min(height - 1, Int(y1)) {
+            var x = max(0, Int(x0))
+            while x <= min(width - 1, Int(x1)) {
+                if usable[y * width + x], inside(Vec2(Double(x), Double(y)), margin: rimInsetMM * mm) {
+                    let i = (y * width + x) * 3
+                    let c = (colour[i], colour[i + 1], colour[i + 2])
+                    insideCount += 1
+                    if !isPaper(c), let tb = table, let lt = tableLight, PaperModel.outlineTableLike(c, table: tb, lt: lt) { insideTable += 1 }
+                }
+                x += grid
+            }
+            y += grid
+        }
+
+        // Depth: the step across each side, and the steps inside.
+        var stepDown = [Double?](repeating: nil, count: 4)
+        var stepLength = 0.0
+        if let hm = heights {
+            let d = max(6.0, 9 * mm)
+            for (si, s) in sides.enumerated() {
+                var steps: [Double] = []
+                var total = 0
+                var t = 2 * d
+                while t <= s.len - 2 * d {
+                    total += 1
+                    let px = s.a.x + s.ux * t, py = s.a.y + s.uy * t
+                    // Two heights on each side, carried to the line: a step shows, the slope
+                    // of a panel folded up or down beyond a crease does not.
+                    if let hi = hm.height(x: px + s.nx * d, y: py + s.ny * d), let hi2 = hm.height(x: px + s.nx * 2 * d, y: py + s.ny * 2 * d),
+                       let ho = hm.height(x: px - s.nx * d, y: py - s.ny * d), let ho2 = hm.height(x: px - s.nx * 2 * d, y: py - s.ny * 2 * d) {
+                        steps.append((2 * hi - hi2) - (2 * ho - ho2))
+                    }
+                    t += Double(hm.cell)
+                }
+                if total > 0, steps.count * 2 >= total { stepDown[si] = median(steps) * 1000 }
+            }
+            let c = Double(hm.cell)
+            let i0 = max(0, Int(x0 / c)), i1 = min(hm.nx - 2, Int(x1 / c)), j0 = max(0, Int(y0 / c)), j1 = min(hm.ny - 2, Int(y1 / c))
+            if i0 <= i1, j0 <= j1 {
+                var cells = 0
+                let limit = Float(heightStepM)
+                for j in j0...j1 {
+                    for i in i0...i1 where inside(Vec2((Double(i) + 0.5) * c, (Double(j) + 0.5) * c), margin: 6 * mm) {
+                        let h = hm.smooth[j * hm.nx + i]
+                        if abs(hm.smooth[j * hm.nx + i + 1] - h) > limit || abs(hm.smooth[(j + 1) * hm.nx + i] - h) > limit { cells += 1 }
+                    }
+                }
+                stepLength = Double(cells) * c
+            }
+        }
+
+        // Shape.
+        var offSquare = 0.0
+        for i in 0..<4 {
+            let s = sides[i], p = sides[(i + 3) % 4]
+            let cosine = abs(s.ux * p.ux + s.uy * p.uy)
+            offSquare = max(offSquare, asin(min(1, cosine)) * 180 / Double.pi)
+        }
+        let sideA = 0.5 * (sides[0].len + sides[2].len) / mm, sideB = 0.5 * (sides[1].len + sides[3].len) / mm
+        let perimeter = sides.reduce(0) { $0 + $1.len }
+        return OutlineEvidence(
+            edgeShare: edgeShare, paperBeyond: paperBeyond, paperBeyondFar: paperBeyondFar, stepDownMM: stepDown,
+            rimOneColour: inner.isEmpty ? 0 : Double(same) / Double(inner.count),
+            tableInside: insideCount > 0 ? Double(insideTable) / Double(insideCount) : 0,
+            stepsInside: stepLength / max(1, perimeter),
+            offSquareDeg: offSquare, sidesMM: [sideA, sideB])
+    }
+}
+
+/// The angle between two undirected lines, radians, in (−π/2, π/2].
+private func angleBetweenLines(_ a: Double, _ b: Double) -> Double {
+    var d = (a - b).truncatingRemainder(dividingBy: Double.pi)
+    if d > Double.pi / 2 { d -= Double.pi } else if d <= -Double.pi / 2 { d += Double.pi }
+    return d
+}
+
+// MARK: - The pool
+
+/// One proposed outline.
+struct OutlineCandidate: Codable {
+    /// What proposed it: an attempt of the four-line search ("lines-straight", "lines-kinked",
+    /// with the direction of its sides where that is not the commonest),
+    /// "first-search" (the outline the search on the first plane chose), "chosen" (the
+    /// outline the rules took, with its sides placed).
+    var proposer: String
+    /// Corners in pixels of the search's picture, going round.
+    var corners: [[Double]]
+    var evidence: OutlineEvidence
+    /// The judge's number.
+    var score = 0.0
+    /// Each term of the score times its weight, written for the choice and for the two
+    /// candidates it is compared with; nil for the rest.
+    var terms: [String: Double]?
+
+    init(proposer: String, ring: [Vec2], evidence: OutlineEvidence) {
+        self.proposer = proposer
+        corners = ring.map { [$0.x, $0.y] }
+        self.evidence = evidence
+    }
+
+    var ring: [Vec2] { corners.map { Vec2($0[0], $0[1]) } }
+
+    mutating func writeTerms() {
+        terms = Dictionary(uniqueKeysWithValues: evidence.terms.map { ($0.name, $0.value * $0.weight) })
+    }
+}
+
+/// The pool of one search: every candidate from every proposer, and what the rules and
+/// the judge each made of it.
+public struct OutlinePool: Codable {
+    /// Which search: 0 on the plane of the middle of the view, 1 on the outline's own plane.
+    var round = 0
+    var pixelsPerMM = 1.0
+    var candidates: [OutlineCandidate] = []
+    /// The outline the rules chose in this search, measured like any candidate; nil when
+    /// none. `accepted` is whether the search was sure enough of it to give it as the page.
+    var chosen: OutlineCandidate?
+    var accepted = false
+    /// True for the one search whose choice became the page's outline.
+    var gaveTheOutline = false
+    /// The judge's own best candidate (an index into `candidates`), and the best that is a
+    /// different outline from the rules' choice.
+    var best: Int?
+    var bestOther: Int?
+    /// The chosen outline's score less the best different candidate's: how far the choice
+    /// is ahead by the one score, and negative when the judge would take another. Nil when
+    /// nothing was chosen or there is no different candidate.
+    var margin: Double?
+
+    /// How many of the line search's outlines enter the pool from one attempt, best first
+    /// by its own score, and how many of its small sheets' outlines.
+    static let mostFromLines = 400
+    static let mostSmallFromLines = 100
+    /// Two outlines that overlap by this share or more are the same outline, placed twice.
+    static let sameOutlineOverlap = 0.9
+
+    /// Scores every candidate and the rules' choice, and takes the margin.
+    mutating func judge(chosen evidence: OutlineEvidence?, ring: [Vec2]?, accepted: Bool) {
+        self.accepted = accepted
+        // Agreement: each proposer's own best outline, by everything but agreement, is a
+        // witness for the candidates of the others.
+        for i in candidates.indices { candidates[i].evidence.agreement = []; candidates[i].score = candidates[i].evidence.score }
+        var witness: [String: Int] = [:]
+        for (i, c) in candidates.enumerated() where c.score > (witness[c.proposer].map { candidates[$0].score } ?? -Double.infinity) {
+            witness[c.proposer] = i
+        }
+        // (A dictionary's order changes from run to run: the witnesses are sorted by name below.)
+        let witnesses = witness.sorted { $0.key < $1.key }.map { (proposer: $0.key, ring: candidates[$0.value].ring) }
+        func agreement(of ring: [Vec2], from proposer: String) -> [Double] {
+            witnesses.filter { $0.proposer != proposer }.map { outlineOverlap(ring, $0.ring) }
+        }
+        for i in candidates.indices {
+            candidates[i].evidence.agreement = agreement(of: candidates[i].ring, from: candidates[i].proposer)
+            candidates[i].score = candidates[i].evidence.score
+        }
+        best = candidates.indices.max { candidates[$0].score < candidates[$1].score }
+        if let i = best { candidates[i].writeTerms() }
+        guard var e = evidence, let ring = ring else { return }
+        // The choice is a candidate with its sides placed: it has the proposer of the candidate nearest it.
+        let source = candidates.max { outlineOverlap($0.ring, ring) < outlineOverlap($1.ring, ring) }?.proposer ?? "chosen"
+        e.agreement = agreement(of: ring, from: source)
+        var c = OutlineCandidate(proposer: "chosen", ring: ring, evidence: e)
+        c.score = e.score
+        c.writeTerms()
+        chosen = c
+        let others = candidates.indices.filter { outlineOverlap(candidates[$0].ring, ring) < OutlinePool.sameOutlineOverlap }
+        bestOther = others.max { candidates[$0].score < candidates[$1].score }
+        margin = bestOther.map { c.score - candidates[$0].score }
+        if let i = bestOther { candidates[i].writeTerms() }
+    }
+}
+
+// MARK: - The one score
+
+/// The judge's weights: what one unit of each term adds to an outline's score. Fitted by
+/// script (tools/outline_judge.py) to the outlines chosen on the dev scans, then rounded
+/// to a twentieth; few on purpose. A term is a share (0 to 1) unless its unit is given.
+enum OutlineWeight {
+    /// The mean over the four sides of how well each is supported as an edge, and the worst side's.
+    static let meanSideSupport = 0.60
+    static let worstSideSupport = 0.30
+    /// The inside of the rim is one colour.
+    static let rimOneColour = 0.25
+    /// What lies just outside the rim is not the paper's colour.
+    static let outsideDiffers = 0.15
+    /// The paper's colour goes on well beyond a side with no step down there: per side, as a share of the four.
+    static let paperGoesOn = -0.40
+    /// The colour of what lies outside is found inside too.
+    static let tableInside = -0.30
+    /// Steps in height inside; they count in full once they are `stepsInsideFull` of the perimeter long.
+    static let stepsInside = -0.20
+    static let stepsInsideFull = 0.1
+    /// Per side across which the surface steps up going outward.
+    static let sideStepsUp = -0.05
+    /// Per degree that the worst corner is off square beyond `squareSlackDeg`.
+    static let offSquare = -0.05
+    static let squareSlackDeg = 1.5
+    /// The outline's size: the square root of its area, as a share of `fullSizeMM`, 1 at most.
+    static let size = 0.35
+    static let fullSizeMM = 250.0
+    /// The mean overlap with the other proposers' own best outlines.
+    static let agreement = 0.40
+
+    /// A side counts as an edge by depth alone, at this support, when the surface steps
+    /// down across it by `stepDownMM` or more; it steps up at `stepUpMM` the other way.
+    static let supportByDepthAlone = 0.75
+    static let stepDownMM = 3.0
+    static let stepUpMM = 5.0
+    /// How much of a side's support is taken away when all that lies just beyond it is paper.
+    static let paperBeyondDiscount = 0.6
+}
+
+extension OutlineEvidence {
+    /// The terms of the score: each one's name, its value from the evidence, and its weight.
+    var terms: [(name: String, value: Double, weight: Double)] {
+        typealias W = OutlineWeight
+        var support: [Double] = []
+        var goesOn = 0.0, stepsUp = 0.0
+        for i in 0..<4 {
+            let step = stepDownMM[i] ?? 0
+            let photo = edgeShare[i] * (1 - W.paperBeyondDiscount * paperBeyond[i])
+            let down = step >= W.stepDownMM
+            support.append(down ? max(photo, W.supportByDepthAlone) : photo)
+            if !down { goesOn += paperBeyondFar[i] / 4 }
+            if step <= -W.stepUpMM { stepsUp += 1 }
+        }
+        return [
+            ("meanSideSupport", support.reduce(0, +) / 4, W.meanSideSupport),
+            ("worstSideSupport", support.min() ?? 0, W.worstSideSupport),
+            ("rimOneColour", rimOneColour, W.rimOneColour),
+            ("outsideDiffers", 1 - paperBeyond.reduce(0, +) / 4, W.outsideDiffers),
+            ("paperGoesOn", goesOn, W.paperGoesOn),
+            ("tableInside", tableInside, W.tableInside),
+            ("stepsInside", min(1, stepsInside / W.stepsInsideFull), W.stepsInside),
+            ("sideStepsUp", stepsUp, W.sideStepsUp),
+            ("offSquare", max(0, offSquareDeg - W.squareSlackDeg), W.offSquare),
+            ("size", min(1, (sidesMM[0] * sidesMM[1]).squareRoot() / W.fullSizeMM), W.size),
+            ("agreement", agreement.isEmpty ? 0 : agreement.reduce(0, +) / Double(agreement.count), W.agreement),
+        ]
+    }
+
+    /// The judge's number for an outline: the sum of its terms, each times its weight.
+    var score: Double { terms.reduce(0) { $0 + $1.value * $1.weight } }
+}
+
+/// Area shared by two convex outlines over the area covered by either.
+func outlineOverlap(_ a: [Vec2], _ b: [Vec2]) -> Double {
+    func area(_ r: [Vec2]) -> Double {
+        var s = 0.0
+        for i in r.indices { let p = r[i], q = r[(i + 1) % r.count]; s += p.x * q.y - q.x * p.y }
+        return s / 2
+    }
+    guard a.count >= 3, b.count >= 3 else { return 0 }
+    let areaA = abs(area(a)), areaB = abs(area(b))
+    // Clip `a` by each side of `b` (Sutherland and Hodgman), with `b` wound so that its inside is on the left.
+    let clip = area(b) >= 0 ? b : b.reversed()
+    var out = a
+    for i in clip.indices {
+        let p = clip[i], q = clip[(i + 1) % clip.count]
+        func side(_ v: Vec2) -> Double { (q.x - p.x) * (v.y - p.y) - (q.y - p.y) * (v.x - p.x) }
+        let input = out
+        out = []
+        for j in input.indices {
+            let cur = input[j], prev = input[(j + input.count - 1) % input.count]
+            let dc = side(cur), dp = side(prev)
+            if (dc >= 0) != (dp >= 0) {
+                let t = dp / (dp - dc)
+                out.append(Vec2(prev.x + (cur.x - prev.x) * t, prev.y + (cur.y - prev.y) * t))
+            }
+            if dc >= 0 { out.append(cur) }
+        }
+        if out.count < 3 { return 0 }
+    }
+    let shared = abs(area(out))
+    let either = areaA + areaB - shared
+    return either > 0 ? shared / either : 0
+}
