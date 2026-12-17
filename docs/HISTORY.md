@@ -2182,6 +2182,41 @@ scorers in `tools/sheets`.
   a small picture cap, ends-and-folds, no squaring, no shading, no line polish, no
   edge straightening): 108 of 108 the same in picture, `flatten.json` and log.
 
+## 2026-12-17: result screen order (version 0.14)
+
+The page screen was hard to read at a glance: three ways to scan again, the
+warning twice, and "Done" lost among small buttons. Reordered; flattening is
+not touched.
+
+- **Done is the main button.** Filled, in the app's colour, top right.
+- **One way to scan again.** The note's "Scan again" button is gone; "Rescan" in
+  the bottom bar is the only one, and it takes the note's colour (amber, red for
+  a clear fault) when the page is flagged.
+- **Redo is now "Process again"**, in a More menu (the dots) at the top left.
+  The look button ("Original" and the others) stays in the bottom bar: it is not
+  a switch for the unprocessed photo (the Photo tab shows that), it picks how the
+  page is shown and saved.
+- **The title is "Page 2 of 5"**, not the capture's folder name. The bottom bar no
+  longer repeats it; it says "Worth a look" or "Needs a new scan" only when the
+  page is flagged.
+- **The warning is said once**, in the note. The big "Check:" line is gone. The
+  numbers, the text-reading line and any other warning are under a closed
+  "Details" line below the picture; the picture has the room. The Shape tab keeps
+  one short line of help.
+- **Seen in the simulator** (iPhone 18 Pro and a 375 pt phone, default and
+  accessibility XL text, with a temporarily flagged sample): it built as written.
+  Fixed there:
+  - A page with no note (opened from Captures, or a page whose mark is fine) had
+    lost its verdict: "Check: …" or "Retake: …" now shows under the picture
+    there, in its colour, and its warning is not told again under Details.
+  - The note moved from above the page's bar to under it: above, at
+    accessibility sizes, the bar was drawn over the picture choice.
+  - At accessibility sizes, with a note, a failure line and Details open, the
+    picture was squeezed to nothing. The picture keeps at least 80 pt there
+    (140 pt otherwise), open Details at most 100 pt, the note shrinks then stops
+    at three lines, a failure line at two (four otherwise).
+  - The Shape tab's help is one line at every size: shorter words where the whole
+    sentence does not fit.
 ## 2026-12-17: cleanup 13 to 15, no change to any picture
 
 - **Done.** Row 13: the loose values of the driver now sit on records (the plane and the

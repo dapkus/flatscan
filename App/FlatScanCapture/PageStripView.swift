@@ -191,13 +191,12 @@ struct PageSheet: View {
         if let pages = documents.document(target.documentID)?.pages, !pages.isEmpty {
             let index = pages.firstIndex { $0.id == pageID } ?? min(lastIndex, pages.count - 1)
             TabView(selection: $pageID) {
-                ForEach(pages) { page in
-                    content(page)
+                ForEach(Array(pages.enumerated()), id: \.element.id) { at, page in
+                    content(page, title: "Page \(at + 1) of \(pages.count)")
                         .tag(page.id)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .safeAreaInset(edge: .top) { markNote(pages[index]) }
             .safeAreaInset(edge: .bottom) { bar(pages, index: index) }
             .onAppear { lastIndex = index }
             .onChange(of: pageID) { _, id in
@@ -216,11 +215,14 @@ struct PageSheet: View {
     }
 
     @ViewBuilder
-    private func content(_ page: DocumentPage) -> some View {
+    private func content(_ page: DocumentPage, title: String) -> some View {
         let folder = DocumentStore.captureFolder(page.capture)
         if FileManager.default.fileExists(atPath: folder.path) {
             FlattenResultView(captureFolder: folder,
-                              look: documents.document(target.documentID)?.pageLook(page) ?? .original)
+                              look: documents.document(target.documentID)?.pageLook(page) ?? .original,
+                              title: title,
+                              note: page.flag.level == .none ? nil
+                                  : (page.flag.reason, page.flag.level == .poor))
                 .id(page.capture)
         } else {
             NavigationStack {
@@ -237,33 +239,6 @@ struct PageSheet: View {
         }
     }
 
-    /// Why the page is marked, in plain words, with the way to scan it again.
-    /// Nothing for a page without a mark.
-    @ViewBuilder
-    private func markNote(_ page: DocumentPage) -> some View {
-        let flag = page.flag
-        if flag.level != .none {
-            HStack(spacing: 10) {
-                Circle()
-                    .fill(flag.level == .poor ? Color.red : Color.orange)
-                    .frame(width: 8, height: 8)
-                    .accessibilityHidden(true)
-                Text(flag.reason)
-                    .font(.footnote)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Scan again") {
-                    rescan(PageTarget(documentID: target.documentID, pageID: page.id))
-                }
-                .font(.footnote)
-                .buttonStyle(.bordered)
-                .accessibilityHint("The next scan replaces this page")
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 6)
-            .background(.bar)
-        }
-    }
-
     /// The next scan replaces this page: close, and back to the camera.
     private func rescan(_ shown: PageTarget) {
         documents.open(target.documentID)
@@ -277,8 +252,15 @@ struct PageSheet: View {
         let number = index + 1
         let shown = PageTarget(documentID: target.documentID, pageID: page.id)
         let look = documents.document(target.documentID)?.pageLook(page) ?? .original
-        let status = Text("Page \(number) of \(pages.count): \(page.stateWords)")
-            .foregroundStyle(.secondary)
+        // The page's number is in the title. Here only a quiet word, and only
+        // for a page that is not good.
+        let flag = page.flag
+        let status: Text? = (flag.level == .none && page.state == .done) ? nil
+            : Text(String(page.stateWords.prefix(1)).uppercased() + String(page.stateWords.dropFirst()))
+                .foregroundStyle(.secondary)
+        // The one way to scan the page again: tinted like the note above when
+        // the page is flagged, so the two read as one.
+        let warningTint: Color? = flag.level == .none ? nil : (flag.level == .poor ? Color.red : Color.orange)
         // This page's look; the document's is set on the document's screen.
         let lookMenu = Menu {
             Picker("Look of this page", selection: Binding(
@@ -295,6 +277,7 @@ struct PageSheet: View {
         .accessibilityLabel("Look of this page: \(look.title)")
         .accessibilityHint("Changes how this page is shown and saved. The scan itself is kept.")
         let rescanButton = Button("Rescan") { rescan(shown) }
+            .tint(warningTint)
             .accessibilityHint("The next scan replaces this page")
         let previous = Button {
             withAnimation { pageID = pages[index - 1].id }
@@ -316,13 +299,15 @@ struct PageSheet: View {
         return VStack(spacing: 6) {
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    status
+                    if let status { status }
                     Spacer()
                     lookMenu
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    status
-                        .fixedSize(horizontal: false, vertical: true)
+                    if let status {
+                        status
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     lookMenu
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

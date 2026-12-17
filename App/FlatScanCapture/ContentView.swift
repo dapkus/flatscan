@@ -1400,7 +1400,7 @@ struct CapturesView: View {
                         doomed.forEach { model.delete($0) }
                     }
                 } footer: {
-                    Text("The wand flattens a capture and shows the result; once that is done the button opens the result, where Redo runs it again. Captures are in the Files app under On My iPhone › FlatScan Capture › Captures, and in Finder when the phone is connected to a Mac.")
+                    Text("The wand flattens a capture and shows the result; once that is done the button opens the result, where More, then Process again, runs it again. Captures are in the Files app under On My iPhone › FlatScan Capture › Captures, and in Finder when the phone is connected to a Mac.")
                 }
             }
             .overlay {
