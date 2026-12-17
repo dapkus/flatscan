@@ -23,6 +23,9 @@ struct SheetSurface {
     /// The two switches the relief step may turn for this capture: parallax relief, and
     /// the net's crease layer. The net and a restart read these, not the options.
     var parallaxOn: Bool; var creaseOn: Bool
+    /// The fine net, when it was settled (`fitNet`), and the page as the net left it
+    /// (the outline judged, with its sides found again by the net). Set after the fit.
+    var net: SheetMeshFit?; var page: FlatPage?
     /// The folds of the fit as the one list of folds (the net adds its own later).
     var folds: [SheetFold] {
         fit.creases.map { SheetFold(arcS: $0.flatS, angleDeg: $0.foldAngleDeg, heightMM: nil, source: "depth", applied: true) }
@@ -163,7 +166,8 @@ func fitFolds(stack: DepthStack, page: PageSetup, still: StillRecord, image: RGB
     var surface = SheetSurface(fit: fit, cells: cells, framesUsed: n, refSlot: refSlot, framePoses: framePoses,
                                timestamps: timestamps, corrections: corrections, localToWorld: l2w,
                                stillWorldToCamera: w2c, relief: nil, parallax: nil,
-                               parallaxOn: options.parallax.enabled, creaseOn: options.mesh.crease.enabled)
+                               parallaxOn: options.parallax.enabled, creaseOn: options.mesh.crease.enabled,
+                               net: nil, page: nil)
     photoRelief(&surface, toward: toward, pivot: pivot, page: page, still: still, image: image, k: k,
                 extraStills: extraStills, borrowStillPose: borrowStillPose, options: options, runLog: &runLog)
     logFoldProfile(fit: surface.fit, cells: surface.cells, runLog: &runLog)

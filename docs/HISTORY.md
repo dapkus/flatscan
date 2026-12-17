@@ -2082,6 +2082,35 @@ scorers in `tools/sheets`.
   its top is at the far edge); and the key light is lower, as a 12 mm bow barely
   shaded before. Double-tap resets the view; the five tabs fit at 375 points.
 
+## 2026-12-17: cleanup 8 to 10, no change to any picture
+
+- **Done.** Three more steps moved out of `flattenOnce`, one commit each, code moved
+  whole and in the same order. Row 8: judging the outline on the unfolded sheet
+  (`judgeOutline` in `Stages/JudgeOutline.swift`, returns `PageJudgement`); the driver
+  still starts again when it does not hold. Row 9: settling the fine net (`fitNet` in
+  `Stages/FitNet.swift`); the net and the page as it left it are now on `SheetSurface`.
+  Row 10: unrolling the photo, up to the second unrolling where paper runs past
+  (`unroll` in `Stages/Unroll.swift`, returns `FlatPicture`).
+- **Where the records differ from `docs/STAGES.md`.** `PageJudgement` has no list of
+  cuts and no one limit field: the cuts keep writing their warnings as before, and
+  the limit is still `options.edges.minConfidence`. It keeps the confidence before
+  rounding, for the restart's log line. `SheetSurface` takes the whole `SheetMeshFit`
+  (`net`) rather than its mesh and summary apart, and `page`. `SheetSurface.folds` is
+  left as it was: worked out from the fit's creases only, since nothing reads it and
+  the net's creases would change nothing that is read. `FlatPicture` is the picture,
+  layout, DPI, turn, the box shown and the page margin; the trim, clean, corners and
+  fold lines wait for rows 11 and 12.
+- **Seam for row 10.** It stops where the picture has been made and made again. The
+  trim, shading and cleaning that follow in the driver belong to row 11
+  (`finishPagePicture`) and are not touched; the driver unpacks the record into the
+  locals they use.
+- **Check.** Dev set, 98 scans, Linux, release: every `flattened.jpg` the same bytes
+  as main (98 of 98); `flatten.json` and `log.txt` the same with timings left out
+  (98 of 98 each); 412 tests, none failing. Nine scans run eight more ways (parallax
+  relief, photo relief, the crease layer, the pairs of these, no page search, a small
+  picture size cap, ends-and-folds) on the commit before and on this one: 72 of 72
+  pictures, `flatten.json` and logs the same; whole verbose edge logs of 62 runs the
+  same.
 ## 2026-12-17: a flashlight button (version 0.12)
 
 - **What.** The scan screen has a flashlight button, top right beside Details,
