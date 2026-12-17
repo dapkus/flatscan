@@ -28,6 +28,9 @@ private let rimStepMM = 5.0
 private let insideGridMM = 4.0
 /// Neighbouring cells of the height map that differ by more than this are a step, m.
 private let heightStepM = 0.006
+/// How far past a corner the side that ends there is followed, to see whether it runs on
+/// as an edge beyond the side that meets it, mm.
+private let runOnMM = 25.0
 
 /// What the judge measured of one candidate outline. Sides go round with the corners:
 /// side `i` runs from corner `i` to corner `i + 1`.
@@ -55,6 +58,19 @@ struct OutlineEvidence: Codable, Equatable {
     /// For each other proposer, the overlap of this outline with that proposer's own best
     /// (area shared over area covered by either); empty when there is no other proposer.
     var agreement: [Double] = []
+    /// For each side: how far the two sides that meet it run on past it as edges of the
+    /// photo, the lesser of the two shares of `runOnMM` beyond the corner that lie on an edge
+    /// along the meeting side's own line. A sheet cut short at a line (a band, a spine, a
+    /// fold, print) has its other sides running on; a true corner has none.
+    var sidesRunOn: [Double] = [0, 0, 0, 0]
+    /// The brightness of the paper inside the rim and of what lies just outside it (middle
+    /// values; 0 when nothing was seen), grey levels.
+    var paperLight: Double = 0
+    var beyondLight: Double = 0
+    /// How much the outline holds a smaller, lighter sheet lying on what this outline's rim
+    /// is: the best such candidate in the pool, by the share of its sides on edges and of
+    /// its outside that is not its paper (0 to 1; 0 when the pool holds none). Set by the pool.
+    var holdsASheet: Double = 0
 }
 
 /// The picture and the depth a search looks at, made once and read by every measurement.
@@ -155,6 +171,39 @@ struct OutlineScene {
             if let o = outerFar[i], isPaper(o) { farPaper[s] += 1 }
         }
         let paperBeyond = (0..<4).map { samples[$0] > 0 ? Double(nearPaper[$0]) / Double(samples[$0]) : 0 }
+        // The sheet going on past a side: the sides that meet it running on as edges.
+        func onEdge(_ px: Double, _ py: Double, normalAngle: Double) -> Bool? {
+            let x = Int(px.rounded()), y = Int(py.rounded())
+            guard x >= 0, y >= 0, x < width, y < height, usable[y * width + x] else { return nil }
+            for o in -wander...wander {
+                let qx = Int((px + cos(normalAngle) * Double(o)).rounded()), qy = Int((py + sin(normalAngle) * Double(o)).rounded())
+                guard qx >= 0, qy >= 0, qx < width, qy < height else { continue }
+                let a = edgeAngle[qy * width + qx]
+                if !a.isNaN && abs(angleBetweenLines(Double(a), normalAngle)) < edgeAlongSideRad { return true }
+            }
+            return false
+        }
+        func runsOn(from corner: Vec2, along s: Side) -> Double {
+            // `s` is a side that ends at `corner`, followed on past it.
+            var seen = 0, hits = 0
+            var t = skip
+            while t <= runOnMM * mm {
+                if let hit = onEdge(corner.x + s.ux * t, corner.y + s.uy * t, normalAngle: atan2(s.ny, s.nx)) {
+                    seen += 1
+                    if hit { hits += 1 }
+                }
+                t += 1
+            }
+            return seen > 0 ? Double(hits) / Double(seen) : 0
+        }
+        var sidesRunOn = [Double](repeating: 0, count: 4)
+        for i in 0..<4 {
+            let before = sides[(i + 3) % 4], after = sides[(i + 1) % 4]
+            var back = after
+            back.ux = -after.ux; back.uy = -after.uy
+            sidesRunOn[i] = min(runsOn(from: ring[i], along: before), runsOn(from: ring[(i + 1) % 4], along: back))
+        }
+        let outsideLights = (outerNear.compactMap { $0 }).map { PaperModel.light($0) }.sorted()
         let paperBeyondFar = (0..<4).map { samples[$0] > 0 ? Double(farPaper[$0]) / Double(samples[$0]) : 0 }
         // What the page lies on: the middle colour of what is outside the rim and is not paper.
         var table: (Float, Float, Float)?
@@ -235,7 +284,10 @@ struct OutlineScene {
             rimOneColour: inner.isEmpty ? 0 : Double(same) / Double(inner.count),
             tableInside: insideCount > 0 ? Double(insideTable) / Double(insideCount) : 0,
             stepsInside: stepLength / max(1, perimeter),
-            offSquareDeg: offSquare, sidesMM: [sideA, sideB])
+            offSquareDeg: offSquare, sidesMM: [sideA, sideB],
+            sidesRunOn: sidesRunOn,
+            paperLight: inner.isEmpty ? 0 : Double(PaperModel.light(paper)),
+            beyondLight: outsideLights.isEmpty ? 0 : Double(outsideLights[outsideLights.count / 2]))
     }
 }
 
@@ -298,6 +350,13 @@ public struct OutlinePool: Codable {
     /// is ahead by the one score, and negative when the judge would take another. Nil when
     /// nothing was chosen or there is no different candidate.
     var margin: Double?
+    /// Where the search's picture lies in the photo, for scoring by script; nil in a test
+    /// that builds a pool by hand.
+    var photoMap: PhotoMap?
+    /// The rules of the search that took another outline than the first choice, in the order
+    /// they did (their names as `PageEdgeOptions.rules` has them; `one-grow-rule` for the
+    /// measurement that stands in for seven of them), for the record.
+    var rulesTaken: [String] = []
 
     /// How many of the line search's outlines enter the pool from one attempt, best first
     /// by its own score, and how many of its small sheets' outlines.
@@ -306,9 +365,67 @@ public struct OutlinePool: Codable {
     /// Two outlines that overlap by this share or more are the same outline, placed twice.
     static let sameOutlineOverlap = 0.9
 
+    /// One paper inside: a candidate lies wholly inside another by this much, mm, and covers
+    /// between these shares of its area.
+    static let nestedByMM = 6.0
+    static let nestedAreaShare = 0.1...0.75
+    /// A sheet lying on something: what lies just outside it is darker than this share of its
+    /// paper's brightness (paper is lighter than what it is laid on).
+    static let lyingOnDarkerShare = 0.85
+    /// What lies outside the inner sheet is the outer outline's own paper when their
+    /// brightnesses differ by less than this share of the outer one's.
+    static let sameThingLightShare = 0.16
+
+    static func couldBeASheetOnAThing(_ e: OutlineEvidence) -> Bool {
+        e.paperLight > 0 && e.beyondLight > 0 && e.beyondLight < lyingOnDarkerShare * e.paperLight
+    }
+    /// How plainly an outline is a sheet with an edge all round and one other thing beyond:
+    /// its least side on an edge times the share of its outside that is not its paper.
+    static func sheetLyingOn(_ e: OutlineEvidence) -> Double {
+        guard couldBeASheetOnAThing(e) else { return 0 }
+        return (e.edgeShare.min() ?? 0) * (1 - (e.paperBeyond.max() ?? 1))
+    }
+    /// Whether `inner` lies inside the convex `outer` by `margin` pixels at every corner, and
+    /// covers a share of its area in `areaShare`.
+    static func nested(_ inner: [Vec2], in outer: [Vec2], by margin: Double, areaShare: ClosedRange<Double>) -> Bool {
+        func area(_ r: [Vec2]) -> Double {
+            var a = 0.0
+            for i in r.indices { let p = r[i], q = r[(i + 1) % r.count]; a += p.x * q.y - q.x * p.y }
+            return a / 2
+        }
+        let ao = area(outer), ai = abs(area(inner))
+        guard abs(ao) > 0, areaShare.contains(ai / abs(ao)) else { return false }
+        for c in inner {
+            for i in outer.indices {
+                let p = outer[i], q = outer[(i + 1) % outer.count]
+                let len = max(1e-9, ((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y)).squareRoot())
+                // Distance inside the side, positive inward whichever way the ring winds.
+                let d = ((q.x - p.x) * (c.y - p.y) - (q.y - p.y) * (c.x - p.x)) / len * (ao > 0 ? 1 : -1)
+                if d < margin { return false }
+            }
+        }
+        return true
+    }
+
     /// Scores every candidate and the rules' choice, and takes the margin.
     mutating func judge(chosen evidence: OutlineEvidence?, ring: [Vec2]?, accepted: Bool) {
         self.accepted = accepted
+        // One paper inside: a smaller, lighter sheet lying on what the rim is.
+        let rings = candidates.map { $0.ring }
+        let sheets = candidates.indices.filter { OutlinePool.couldBeASheetOnAThing(candidates[$0].evidence) }
+        func holds(_ ring: [Vec2], _ e: OutlineEvidence) -> Double {
+            var most = 0.0
+            for j in sheets {
+                let n = candidates[j].evidence
+                let value = OutlinePool.sheetLyingOn(n)
+                guard value > most, abs(n.beyondLight - e.paperLight) < OutlinePool.sameThingLightShare * e.paperLight,
+                      OutlinePool.nested(rings[j], in: ring, by: OutlinePool.nestedByMM * pixelsPerMM, areaShare: OutlinePool.nestedAreaShare)
+                else { continue }
+                most = value
+            }
+            return most
+        }
+        for i in candidates.indices { candidates[i].evidence.holdsASheet = holds(rings[i], candidates[i].evidence) }
         // Agreement: each proposer's own best outline, by everything but agreement, is a
         // witness for the candidates of the others.
         for i in candidates.indices { candidates[i].evidence.agreement = []; candidates[i].score = candidates[i].evidence.score }
@@ -328,6 +445,7 @@ public struct OutlinePool: Codable {
         best = candidates.indices.max { candidates[$0].score < candidates[$1].score }
         if let i = best { candidates[i].writeTerms() }
         guard var e = evidence, let ring = ring else { return }
+        e.holdsASheet = holds(ring, e)
         // The choice is a candidate with its sides placed: it has the proposer of the candidate nearest it.
         let source = candidates.max { outlineOverlap($0.ring, ring) < outlineOverlap($1.ring, ring) }?.proposer ?? "chosen"
         e.agreement = agreement(of: ring, from: source)
@@ -345,22 +463,24 @@ public struct OutlinePool: Codable {
 // MARK: - The one score
 
 /// The judge's weights: what one unit of each term adds to an outline's score. Fitted by
-/// script (tools/outline_judge.py) to the outlines chosen on the dev scans, then rounded
-/// to a twentieth; few on purpose. A term is a share (0 to 1) unless its unit is given.
+/// script (`tools/outline_judge.py truth`) to the outlines marked by eye on the dev scans,
+/// then rounded to a twentieth; few on purpose. A term is a share (0 to 1) unless its unit
+/// is given.
 enum OutlineWeight {
     /// The mean over the four sides of how well each is supported as an edge, and the worst side's.
-    static let meanSideSupport = 0.60
-    static let worstSideSupport = 0.30
+    static let meanSideSupport = 0.90
+    static let worstSideSupport = 0.10
     /// The inside of the rim is one colour.
-    static let rimOneColour = 0.25
+    static let rimOneColour = 0.20
     /// What lies just outside the rim is not the paper's colour.
-    static let outsideDiffers = 0.15
+    static let outsideDiffers = 0.35
     /// The paper's colour goes on well beyond a side with no step down there: per side, as a share of the four.
-    static let paperGoesOn = -0.40
-    /// The colour of what lies outside is found inside too.
-    static let tableInside = -0.30
+    static let paperGoesOn = -0.10
+    /// The colour of what lies outside is found inside too (a term of step 1). Fitted to about
+    /// nothing on the marked outlines (+0.02), so 0: a candidate for removal.
+    static let tableInside = 0.0
     /// Steps in height inside; they count in full once they are `stepsInsideFull` of the perimeter long.
-    static let stepsInside = -0.20
+    static let stepsInside = -0.15
     static let stepsInsideFull = 0.1
     /// Per side across which the surface steps up going outward.
     static let sideStepsUp = -0.05
@@ -368,10 +488,15 @@ enum OutlineWeight {
     static let offSquare = -0.05
     static let squareSlackDeg = 1.5
     /// The outline's size: the square root of its area, as a share of `fullSizeMM`, 1 at most.
-    static let size = 0.35
+    static let size = 0.70
     static let fullSizeMM = 250.0
     /// The mean overlap with the other proposers' own best outlines.
-    static let agreement = 0.40
+    static let agreement = 0.30
+    /// The sheet goes on past a side with no step down there: per side, as a share of the
+    /// four, the sides that meet it running on as edges.
+    static let sheetRunsOn = -0.25
+    /// The outline holds a smaller, lighter sheet lying on what its rim is (`holdsASheet`).
+    static let holdsASheet = -0.15
 
     /// A side counts as an edge by depth alone, at this support, when the surface steps
     /// down across it by `stepDownMM` or more; it steps up at `stepUpMM` the other way.
@@ -387,13 +512,16 @@ extension OutlineEvidence {
     var terms: [(name: String, value: Double, weight: Double)] {
         typealias W = OutlineWeight
         var support: [Double] = []
-        var goesOn = 0.0, stepsUp = 0.0
+        var goesOn = 0.0, stepsUp = 0.0, runsOn = 0.0
         for i in 0..<4 {
             let step = stepDownMM[i] ?? 0
             let photo = edgeShare[i] * (1 - W.paperBeyondDiscount * paperBeyond[i])
             let down = step >= W.stepDownMM
             support.append(down ? max(photo, W.supportByDepthAlone) : photo)
-            if !down { goesOn += paperBeyondFar[i] / 4 }
+            if !down {
+                goesOn += paperBeyondFar[i] / 4
+                runsOn += sidesRunOn[i] / 4
+            }
             if step <= -W.stepUpMM { stepsUp += 1 }
         }
         return [
@@ -408,6 +536,8 @@ extension OutlineEvidence {
             ("offSquare", max(0, offSquareDeg - W.squareSlackDeg), W.offSquare),
             ("size", min(1, (sidesMM[0] * sidesMM[1]).squareRoot() / W.fullSizeMM), W.size),
             ("agreement", agreement.isEmpty ? 0 : agreement.reduce(0, +) / Double(agreement.count), W.agreement),
+            ("sheetRunsOn", runsOn, W.sheetRunsOn),
+            ("holdsASheet", holdsASheet, W.holdsASheet),
         ]
     }
 

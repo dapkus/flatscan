@@ -40,7 +40,7 @@ import eval_loop as ev
 
 PAGE_RULES = ["cliff", "cliff-patch", "patch", "middle", "cut-short", "band", "carry", "print-block", "whole-sheet",
               "runs-past", "leaning", "inner", "prior", "kinked", "directions", "t-step-down", "t-paper-outside", "t-runs-on", "t-unproven", "t-rim", "t-depth",
-              "t-paper-size", "t-area", "t-angle", "check-rectangle", "check-one-sheet", "check-runs-past"]
+              "t-paper-size", "t-area", "t-angle", "check-rectangle", "check-one-sheet", "check-runs-past", "thin-margin"]
 FAST_FLAGS = ["--lean", "--dpi", "100", "--no-shading", "--no-polish", "--no-seams"]
 
 

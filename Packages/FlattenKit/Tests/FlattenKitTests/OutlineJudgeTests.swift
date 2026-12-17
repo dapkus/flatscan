@@ -164,4 +164,121 @@ final class OutlineJudgeTests: XCTestCase {
         XCTAssertNil(bare.summary.outlineMargin)
         XCTAssertTrue(bare.outlinePools.isEmpty)
     }
+
+    // MARK: - The sheet goes on, and one paper inside (step 3 of the outline by one score)
+
+    /// Any scene at one pixel a millimetre, painted by `colour(x, y)`, with a little noise.
+    private func painted(w: Int = 400, h: Int = 340, seed: UInt64, colour: (Int, Int) -> (Float, Float, Float)) -> RectifiedPhoto {
+        var rgb = [Float](repeating: 0, count: w * h * 3)
+        var rng = SeededRNG(seed: seed)
+        for y in 0..<h {
+            for x in 0..<w {
+                let c = colour(x, y)
+                let n = Float(rng.uniform() - 0.5) * 3
+                let i = (y * w + x) * 3
+                rgb[i] = c.0 + n; rgb[i + 1] = c.1 + n; rgb[i + 2] = c.2 + n
+            }
+        }
+        return RectifiedPhoto(width: w, height: h, pixelsPerMeter: 1000, x0: -0.2, y0: -0.17,
+                              origin: Vec3(0, 0, 0), ex: Vec3(1, 0, 0), ey: Vec3(0, 1, 0), normal: Vec3(0, 0, -1),
+                              eye: Vec3(0, 0, -0.4), rgb: rgb, valid: [Bool](repeating: true, count: w * h))
+    }
+
+    /// The scene a search measures with, for a painted picture.
+    private func scene(_ rect: RectifiedPhoto, inside: @escaping (Int, Int) -> Bool) throws -> OutlineScene {
+        try XCTUnwrap(findPageOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false).scene)
+    }
+
+    /// Random sheets with a band of another colour along one end (a coloured margin, the
+    /// other page of a spread in another light). The sheet less its band has a side whose
+    /// two neighbours run on past it as edges; the whole sheet has none; and the sheet with
+    /// a side out on the table has none either.
+    func testTheSidesOfASheetRunOnPastABand() throws {
+        var rng = SeededRNG(seed: 31)
+        for trial in 0..<12 {
+            let x0 = 40 + Int(rng.uniform() * 30), y0 = 40 + Int(rng.uniform() * 30)
+            let x1 = x0 + 220 + Int(rng.uniform() * 80), y1 = y0 + 160 + Int(rng.uniform() * 80)
+            let bandX = x1 - 30 - Int(rng.uniform() * 40)
+            let light = Float(215 + rng.uniform() * 35)
+            let paper: (Float, Float, Float) = (light, light, light - 6)
+            // The band: a colour, or the same paper in a lower light.
+            let band: (Float, Float, Float) = trial % 2 == 0 ? (60, 90, Float(140 + rng.uniform() * 60)) : (light * 0.7, light * 0.7, light * 0.68)
+            let table: (Float, Float, Float) = (110, 75, 45)
+            let inside = { (x: Int, y: Int) in x >= x0 && x < x1 && y >= y0 && y < y1 }
+            let rect = painted(seed: UInt64(300 + trial)) { x, y in inside(x, y) ? (x >= bandX ? band : paper) : table }
+            let sc = try scene(rect, inside: inside)
+            let cut = sc.evidence(ring: ring(Double(x0), Double(y0), Double(bandX), Double(y1)))
+            let whole = sc.evidence(ring: ring(Double(x0), Double(y0), Double(x1), Double(y1)))
+            let grown = sc.evidence(ring: ring(Double(x0), Double(y0), Double(x1) + 30, Double(y1)))
+            // Side 1 runs from (bandX, y0) to (bandX, y1): the line where the band starts.
+            XCTAssertGreaterThan(cut.sidesRunOn[1], 0.8, "trial \(trial): \(cut.sidesRunOn)")
+            XCTAssertLessThan(whole.sidesRunOn.max()!, 0.25, "trial \(trial): \(whole.sidesRunOn)")
+            XCTAssertLessThan(grown.sidesRunOn[1], 0.25, "trial \(trial): \(grown.sidesRunOn)")
+        }
+    }
+
+    /// One paper inside: a light note on a darker envelope on the table. The envelope's
+    /// outline holds a sheet lying on it; the note's does not; and a page with a dark block
+    /// of print on it holds none (the block is darker than what it lies on).
+    func testOnePaperInside() throws {
+        var rng = SeededRNG(seed: 59)
+        for trial in 0..<8 {
+            let e0 = 40 + Int(rng.uniform() * 20), e1 = 340 + Int(rng.uniform() * 20)
+            let f0 = 50 + Int(rng.uniform() * 20), f1 = 280 + Int(rng.uniform() * 20)
+            let n0 = 120 + Int(rng.uniform() * 30), n1 = 230 + Int(rng.uniform() * 30)
+            let m0 = 110 + Int(rng.uniform() * 20), m1 = 200 + Int(rng.uniform() * 20)
+            let dark = Float(130 + rng.uniform() * 40)
+            let envelope: (Float, Float, Float) = (dark, dark * 0.9, dark * 0.75), note: (Float, Float, Float) = (240, 240, 236)
+            let inEnvelope = { (x: Int, y: Int) in x >= e0 && x < e1 && y >= f0 && y < f1 }
+            let inNote = { (x: Int, y: Int) in x >= n0 && x < n1 && y >= m0 && y < m1 }
+            let rect = painted(seed: UInt64(700 + trial)) { x, y in inNote(x, y) ? note : (inEnvelope(x, y) ? envelope : (50, 45, 40)) }
+            let sc = try scene(rect, inside: inEnvelope)
+            var pool = OutlinePool()
+            for (name, r) in [("a", ring(Double(e0), Double(f0), Double(e1), Double(f1))), ("b", ring(Double(n0), Double(m0), Double(n1), Double(m1)))] {
+                pool.candidates.append(OutlineCandidate(proposer: name, ring: r, evidence: sc.evidence(ring: r)))
+            }
+            pool.judge(chosen: nil, ring: nil, accepted: false)
+            XCTAssertGreaterThan(pool.candidates[0].evidence.holdsASheet, 0.6, "trial \(trial): the envelope")
+            XCTAssertEqual(pool.candidates[1].evidence.holdsASheet, 0, "trial \(trial): the note")
+
+            // The page with a dark block printed on it.
+            let block: (Float, Float, Float) = (dark * 0.5, dark * 0.5, dark * 0.6)
+            let page = painted(seed: UInt64(800 + trial)) { x, y in inNote(x, y) ? block : (inEnvelope(x, y) ? note : (50, 45, 40)) }
+            let sp = try scene(page, inside: inEnvelope)
+            var pagePool = OutlinePool()
+            for (name, r) in [("a", ring(Double(e0), Double(f0), Double(e1), Double(f1))), ("b", ring(Double(n0), Double(m0), Double(n1), Double(m1)))] {
+                pagePool.candidates.append(OutlineCandidate(proposer: name, ring: r, evidence: sp.evidence(ring: r)))
+            }
+            pagePool.judge(chosen: nil, ring: nil, accepted: false)
+            XCTAssertEqual(pagePool.candidates[0].evidence.holdsASheet, 0, "trial \(trial): the page with a block of print")
+        }
+    }
+
+    /// The mark "to check" reads the judge's margin: a margin under the limit puts the
+    /// confidence under 0.7 with a cut on record; a margin at or above it, no margin, or no
+    /// outline leave the confidence alone; and `without` switches the cut off.
+    func testAThinMarginMarksThePageToCheck() {
+        let before = [ConfidenceCut(rule: "check-rectangle", factor: 0.8, measured: [])]
+        let thin = confidenceAfterTheJudge(confidence: 1.0, cuts: before, margin: thinMarginLimit - 0.01, without: [])
+        XCTAssertTrue(thin.thin)
+        XCTAssertLessThan(thin.confidence!, 0.7)
+        XCTAssertEqual(thin.cuts?.map { $0.rule }, ["check-rectangle", "thin-margin"])
+        var s = FlattenSummary(stillIndex: 0, stillFile: "a.jpg", dpi: 300, widthPixels: 10, heightPixels: 10,
+                               widthMM: 1, heightMM: 1, panelCount: 1, creases: [], residualRmsMM: 0.5,
+                               poseMode: .tracked, stillPoseTracked: true, framesUsed: 1, frameCount: 1,
+                               timings: FlattenTimings(), warnings: [], notes: [])
+        s.pageFound = true
+        s.pageConfidence = thin.confidence
+        XCTAssertEqual(s.verdict.grade, .check)
+        for (margin, confidence) in [(thinMarginLimit, 1.0), (0.3, 1.0), (nil, 1.0)] as [(Double?, Double?)] {
+            let r = confidenceAfterTheJudge(confidence: confidence, cuts: before, margin: margin, without: [])
+            XCTAssertFalse(r.thin)
+            XCTAssertEqual(r.confidence, confidence)
+            XCTAssertEqual(r.cuts, before)
+        }
+        let none = confidenceAfterTheJudge(confidence: nil, cuts: nil, margin: -1, without: [])
+        XCTAssertNil(none.confidence)
+        XCTAssertNil(none.cuts)
+        XCTAssertFalse(confidenceAfterTheJudge(confidence: 1, cuts: [], margin: -1, without: ["thin-margin"]).thin)
+    }
 }

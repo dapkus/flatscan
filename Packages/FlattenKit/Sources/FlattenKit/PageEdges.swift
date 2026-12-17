@@ -104,12 +104,13 @@ public struct PageEdgeOptions {
     /// the two is the sheet's paper and not the table. Off.
     public var oneGrowRule = false
     /// What `without` may name. Rules of the search, then terms of the score (`t-`), then
-    /// the checks made once the sheet is fitted (`check-`).
+    /// the checks made once the sheet is fitted (`check-`), then the mark of a thin margin
+    /// of the one judge (`thin-margin`, which moves no outline).
     public static let rules = ["cliff", "cliff-patch", "patch", "middle", "cut-short", "band", "carry", "print-block",
                                "whole-sheet", "runs-past", "leaning", "inner", "prior", "kinked", "directions",
                                "t-step-down", "t-paper-outside", "t-runs-on", "t-unproven", "t-rim", "t-depth",
                                "t-paper-size", "t-area", "t-angle",
-                               "check-rectangle", "check-one-sheet", "check-runs-past"]
+                               "check-rectangle", "check-one-sheet", "check-runs-past", "thin-margin"]
     public init() {}
 }
 
@@ -331,6 +332,50 @@ func rectifyPhoto(still: RGB8Image, intrinsics k: Intrinsics, worldToCamera w2c:
         }
     }
     return (out, heights)
+}
+
+/// Where points of a search's picture lie in the photo it was made from: for scoring, by
+/// script, an outline marked on the photo against the outlines of the pool
+/// (tools/outline_judge.py). Nothing in the kit reads it.
+public struct PhotoMap: Codable, Equatable {
+    /// The grid's spacing in pixels of the search's picture, and its size.
+    var step: Int
+    var columns: Int
+    var rows: Int
+    /// The photo's size in pixels.
+    var photoWidth: Int
+    var photoHeight: Int
+    /// For grid point (i, j), at picture pixel (i·step, j·step), the photo pixel it shows,
+    /// row by row; nil where the point is behind the camera.
+    var x: [Float?]
+    var y: [Float?]
+}
+
+/// Grid spacing of `PhotoMap`, in pixels of the search's picture.
+private let photoMapStepPixels = 8
+
+/// The photo pixel each grid point of `rect` shows, worked out as `rectifyPhoto` samples it
+/// (the surface lifted off the plane, the photo at full size).
+func photoMap(of rect: RectifiedPhoto, intrinsics k: Intrinsics, worldToCamera w2c: Mat4,
+              photoWidth: Int, photoHeight: Int) -> PhotoMap {
+    let step = photoMapStepPixels
+    let cols = (rect.width - 1) / step + 1, rows = (rect.height - 1) / step + 1
+    var xs: [Float?] = [], ys: [Float?] = []
+    xs.reserveCapacity(cols * rows); ys.reserveCapacity(cols * rows)
+    for j in 0..<rows {
+        for i in 0..<cols {
+            let px = Double(i * step), py = Double(j * step)
+            let p = rect.plane(px: px, py: py)
+            let world = rect.origin + rect.ex * p.x + rect.ey * p.y + rect.normal * rect.lift(px: px, py: py)
+            let cam = w2c.transformPoint(world)
+            if cam.z > 1e-6 {
+                xs.append(Float(k.fx * cam.x / cam.z + k.cx)); ys.append(Float(k.fy * cam.y / cam.z + k.cy))
+            } else {
+                xs.append(nil); ys.append(nil)
+            }
+        }
+    }
+    return PhotoMap(step: step, columns: cols, rows: rows, photoWidth: photoWidth, photoHeight: photoHeight, x: xs, y: ys)
 }
 
 // MARK: - Depth, laid over the same picture
@@ -1432,6 +1477,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             }
             guard let b = better ?? carriedOn else { break }
             result.log.append(String(format: "  the first choice looks cut short; taking the longer outline (score %.3f, not %.3f)", b.score, pick.score))
+            result.pool.rulesTaken.append(better != nil ? "cut-short" : "band")
             pick = b
         }
         // MARK: the whole sheet, not one panel of it
@@ -1555,6 +1601,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             }
             if let s = page {
                 result.log.append(String(format: "  the first choice is a block of print with a margin of paper round it; taking the page (score %.3f, not %.3f)", s.score, pick.score))
+                result.pool.rulesTaken.append("print-block")
                 partScore = max(partScore, pick.score)
                 pick = s
             }
@@ -1604,6 +1651,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             }
             guard let s = whole else { break }
             result.log.append(String(format: "  the first choice stops at a fold with more of the sheet beyond it; taking the whole sheet (score %.3f, not %.3f)", s.score, pick.score))
+            result.pool.rulesTaken.append("whole-sheet")
             partScore = max(partScore, pick.score)
             pick = s
         }
@@ -1641,6 +1689,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             }
             guard let s = wider else { break }
             result.log.append(String(format: "  the page goes on past a side of the first choice; taking the larger outline (score %.3f, not %.3f)", s.score, pick.score))
+            result.pool.rulesTaken.append("runs-past")
             partScore = max(partScore, pick.score)
             pick = s
         }
@@ -1721,6 +1770,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 result.log += why
                 guard let s = whole else { break }
                 result.log.append(String(format: "  the sheet carries on across a line of the first choice (a band of colour or a spine): its sides run on past it and the surface does not step; taking the larger outline (score %.3f, not %.3f)", s.score, pick.score))
+                result.pool.rulesTaken.append("carry")
                 partScore = max(partScore, pick.score)
                 pick = s
             }
@@ -1744,6 +1794,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             }
             if let s = whole {
                 result.log.append(String(format: "  a larger outline, a little off square (%.1f°), holds the first choice and scores better; taking it (score %.3f, not %.3f)", s.numbers[5], s.score, pick.score))
+                result.pool.rulesTaken.append("leaning")
                 pick = s
             }
         }
@@ -1767,6 +1818,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             }
             guard let s = larger else { break }
             result.log.append(String(format: "  a larger outline holds the first choice with only the sheet's paper between them; taking it (score %.3f, not %.3f)", s.score, pick.score))
+            result.pool.rulesTaken.append("one-grow-rule")
             partScore = max(partScore, pick.score)
             pick = s
         }
@@ -1834,6 +1886,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             result.log += why
             if let s = inner {
                 result.log.append(String(format: "  the first choice holds a lighter sheet with one darker colour all round it: the sheet lies on a larger thing; taking the sheet (score %.3f, not %.3f)", s.score, pick.score))
+                result.pool.rulesTaken.append("inner")
                 partScore = max(partScore, pick.score)
                 pick = s
             }

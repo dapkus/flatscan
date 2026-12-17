@@ -2328,3 +2328,46 @@ section 6); this is the first, and it changes no outline.
   the same but for the two keys and timings. The page search is about a
   quarter of a second slower a scan on the Linux machine. No app change, no
   version change. Not run: held-out, the Mac, the phone.
+
+## 2026-12-17: outline by one score, steps 2 and 3; a thin margin marks "to check" (version 0.16)
+
+Steps 2 and 3 of six (`docs/STAGES.md` section 6). No outline and no picture changes; the mark
+"to check" changes on two dev scans.
+
+- **Marked outlines.** Every dev scan's true outline was marked by eye in the captures
+  repository (67 sheets, 38 spreads). Each pool records where its picture lies in the photo, and
+  `tools/outline_judge.py truth` compares every candidate with the mark in the photo: overlap,
+  and the worst corner in mm. FlattenKit does not read the marks.
+- **Main, against the mark** (right: overlap 0.95 or more; no page is wrong): the rules' outline
+  is right on 72 of 105. Sheets A and C 14 of 21, sheet B 9 of 9, sheet D 4 of 4, real documents
+  45 of 71. Wrong: 8 with no page, 7 far off (the banknote, three spreads cut to one page, three
+  books with their covers taken in), 18 near the line at 0.90 to 0.95 (curled letters, crumpled
+  sheets C, books). A right outline is in the pool on 90.
+- **Weights fitted to the marks**, not to the rules (five folds within dev, then on all, rounded
+  to a twentieth). The judge's best is right on 79 with the step 2 terms, against 77 with the
+  step 1 weights and 72 for the rules.
+- **The mark.** A margin under −0.10 cuts the page's confidence by 0.6 (`thin-margin` in
+  `confidenceCuts`, with a warning), which marks it "to check". On the 97 dev pages found the mark
+  now flags 5 of the 25 wrong outlines (3 before: 083800, 100824, 162312; new: 162334, 191443) and
+  none of the 72 right ones. The nearest right page is at −0.030 (120328); −0.05 would also flag
+  143550 and 114130 but leaves little room on weights fitted to these same scans. The 18 outlines
+  that are wrong by a little have wide margins: the margin does not see them.
+- **New terms** (step 3): `sidesRunOn` (the sides that meet a side run on past it as edges, with
+  no step down there; −0.25) and `holdsASheet` (the outline holds a smaller, lighter sheet lying
+  on what its rim is: the note on the envelope; −0.15). Print on paper beyond a side was tried
+  and taken out: it fitted as a reward (the page edges round books look like it). With them the
+  judge is right on 78 to 80 of 105 counted on the fold left out. `tableInside` (step 1) now
+  weighs 0, a candidate for removal.
+- **Not the chooser yet.** On the 15 scans where a take-the-other rule fired, the judge is right
+  on 9; not on the band of 094826 (cut off), 122121 (no page by the rules either), and four near
+  the line (143550, 155315, 144909, 232750).
+- **The judge as chooser** (one run, a local patch): 14 scans change, all real documents. Better
+  by the mark on 8 (the banknote, 122121, five books: 172012 and 172247 found, reading errors 4.9
+  to 0.5 % and 30.9 to 0.6 %; 162312, 162334 and 191443 the whole spread; 114130). Worse on 6: two
+  curled letters (083800 loses its page), the band of 094826, the envelope for the note on 100942,
+  and the spreads 114157 and 120419 cut to one page (reading errors 30.9 to 62.5 %, 13.0 to
+  38.7 %). Sheets A, B, C and D: none changed. So the rules still choose.
+- **Checked.** 425 tests pass. Every dev `flattened.jpg` is the same bytes as
+  `tools/baselines/dev-main-6cf2720.sha1`; `flatten.json` differs by the score, the margin and, on
+  four scans (100824, 162312, 162334, 191443), the confidence, its cuts and one warning. Not run:
+  held-out, the Mac, the phone.
