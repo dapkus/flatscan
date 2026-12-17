@@ -1,5 +1,20 @@
 import Foundation
 
+// Limits named by cleanup row 16 (docs/STAGES.md). Each value is the literal that stood in the code, in the
+// type the code gave it, and the code was not changed otherwise. The comment after a constant gives its unit or
+// share where that is known; where there is none, unit, bin and source were not recorded. Grouped by the
+// function that uses them; the header names the first.
+// findPage
+private let secondSearchWorstLimit: Double = 0.006  // m; the second search is used when the first leaves more than this off and the second takes less area (FC two-search choice)
+private let secondSearchAreaShare: Double = 0.92  // share of the first search's area
+private let roundTo4Places: Double = 1e4  // rounds a figure to ten-thousandths
+private let metresToMM: Double = 1000  // metres to millimetres
+private let refitMinConfidence: Double = 0.3  // least outline confidence for the plane to be fitted again; source unknown
+private let refitMinPoints: Int = 200  // points
+private let halfTurnDeg: Double = 180  // degrees in a half turn
+private let refitMinShift: Double = 0.003  // m; source unknown
+private let cutMinPoints: Int = 200  // points
+
 /// What finding the page in the photo came to (docs/STAGES.md, stage 1, first pass):
 /// the outline the search chose, the depth region cut down to it, and the page set up
 /// on that region. Everything later reads these; nothing here is written again.
@@ -95,14 +110,14 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                         worst = max(worst, two.cornersWorld.map { ($0 - p).length }.min() ?? 0)
                     }
                     let a1 = area(one.cornersWorld), a2 = area(two.cornersWorld)
-                    if worst > 0.006 && a2 < 0.92 * a1 {
+                    if worst > secondSearchWorstLimit && a2 < secondSearchAreaShare * a1 {
                         runLog.edgeLog.append(String(format: "the second search took a smaller outline (%.0f cm² against %.0f, corners up to %.0f mm apart); the first stands",
-                                              a2 * 1e4, a1 * 1e4, worst * 1000))
+                                              a2 * roundTo4Places, a1 * roundTo4Places, worst * metresToMM))
                         break
                     }
                 }
                 best = (search, rect, heights)
-                guard round == 0, let found = search.best, found.confidence >= 0.3 else { break }
+                guard round == 0, let found = search.best, found.confidence >= refitMinConfidence else { break }
                 // The page's own plane.
                 let inside = depthMask(inside: found.cornersPixel, heights: heights,
                                        shrink: options.edges.shrink * rect.pixelsPerMeter)
@@ -111,11 +126,11 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                 for i in inside.indices where inside[i] && region0.mask[i] {
                     pts.append(pose0.transformPoint(k0.lift(u: Double(i % dw), v: Double(i / dw), depth: Double(kept[ref].depth[i]))))
                 }
-                guard pts.count >= 200, let own = fitPlane(pts) else { break }
-                let tilt = acos(min(1, abs(own.normal.dot(plane.normal)))) * 180 / Double.pi
+                guard pts.count >= refitMinPoints, let own = fitPlane(pts) else { break }
+                let tilt = acos(min(1, abs(own.normal.dot(plane.normal)))) * halfTurnDeg / Double.pi
                 let shift = abs(own.signedDistance(rect.origin))
                 runLog.edgeLog.append(String(format: "the outline's own plane is tilted %.1f° and %.1f mm off", tilt, shift * 1000))
-                guard tilt > 1.0 || shift > 0.003 else { break }
+                guard tilt > 1.0 || shift > refitMinShift else { break }
                 plane = own
                 priorWorld = found.cornersWorld
             }
@@ -134,7 +149,7 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                         cut.mask[i] = inside[i] && (cut.mask[i] || abs(b.heights.above[i]) <= band)
                         if cut.mask[i] { cut.count += 1 }
                     }
-                    if cut.count >= 200 {
+                    if cut.count >= cutMinPoints {
                         coarsePage = found
                         cutRegion = cut
                     } else {

@@ -1,5 +1,154 @@
 import Foundation
 
+// Limits named by cleanup row 16 (docs/STAGES.md). Each value is the literal that stood in the code, in the
+// type the code gave it, and the code was not changed otherwise. The comment after a constant gives its unit or
+// share where that is known; where there is none, unit, bin and source were not recorded. Grouped by the
+// function that uses them; the header names the first.
+// outerQuad
+private let outerQuadLimit1: Int = 4
+private let denLimit2: Double = 1e-9
+// findPageTrim
+private let countLimit3: Int = 4
+private let findPageTrimLimit4: Int = 4
+private let ppmFactor5: Double = 0.001
+private let ppmFactor6: Double = 0.00125
+private let findPageTrimLimit7: Int = 4
+private let lenLimit8: Double = 4
+private let spacingFactor9: Double = 3
+private let countLimit12: Int = 8
+private let findPageTrimLimit11: Int = 3
+private let ppmFactor12: Double = 0.00075
+// followOverhang
+private let countLimit13: Int = 4
+private let countLimit14: Int = 3
+private let ppmFactor15: Double = 0.001
+private let followOverhangLimit16: Int = 4
+private let nLimit17: Int = 8
+// at
+private let spacingFactor18: Double = 3
+private let mLimit20: Double = 3
+private let rFactor20: Double = 3
+private let gFactor21: Double = 3
+private let bFactor22: Double = 3
+// followOverhang
+private let countLimit24: Int = 8
+private let ppmFactor24: Double = 0.002
+private let tlOffset25: Double = 3
+private let tlLimit26: Double = 60
+private let pageLFactor27: Double = 3
+private let pageLFactor28: Double = 3
+private let pageLFactor29: Double = 3
+private let tlLimit30: Double = 3
+private let outOffset31: Double = 0.0005
+private let lookedLimit32: Int = 8
+// bright
+private let countLimit33: Int = 4
+// followOverhang
+private let ppmFactor34: Double = 0.0005
+private let ppmFactor35: Double = 0.0065
+private let outsideLimit36: Double = 3
+// edgeOffset
+private let edgeOffsetValue37: Double = 0.35
+private let oFactor38: Double = 0.002
+private let edgeOffsetValue39: Double = 1e-9
+// cleanRim
+private let countLimit40: Int = 3
+private let countLimit41: Int = 8
+private let reachOffset42: Double = 0.001
+private let ppmFactor43: Double = 0.00025
+private let countLimit44: Int = 8
+private let brightLimit45: Double = 0.9
+private let countLimit46: Int = 4
+private let cleanRimLimit47: Int = 3
+private let brightLimit48: Double = 0.85
+private let tLimit49: Double = 25
+private let ppmFactor50: Double = 0.0004
+private let ppmFactor51: Double = 0.7
+private let byValue52: Double = 0.7
+private let edgeOffset53: Double = 0.0015
+private let cLimit54: Double = 25
+private let edgeOffset55: Double = 0.7
+// $defer
+private let deferValue56: Double = 0.7
+// cleanRim
+private let ppmFactor57: Double = 0.001
+private let ppmFactor58: Double = 0.7
+private let edgeOffset59: Double = 0.7
+private let deepestOffset60: Double = 0.35
+// $defer
+private let deferValue61: Double = 0.7
+// cleanRim
+private let uiOffset62: Double = 0.35
+private let plLimit63: Double = 0.85
+private let cleanRimValue64: Double = 255
+private let cleanRimValue65: Double = 255
+private let cleanRimValue66: Double = 255
+// paintOutside
+private let paintOutsideValue67: Double = 0.05
+// taps
+private let coverLimit68: Double = 1e-9
+// resampled
+private let resampledValue69: Double = 255
+private let resampledValue70: Double = 255
+private let resampledValue71: Double = 255
+// applyHomography
+private let wLimit72: Double = 1e-12
+// homography
+private let countLimit73: Int = 4
+private let countLimit74: Int = 4
+private let countValue75: Int = 9
+private let countValue76: Int = 8
+private let homographyLimit77: Int = 4
+private let homographyLimit78: Int = 8
+private let homographyLimit79: Int = 8
+private let cLimit80: Double = 1e-10
+private let homographyLimit81: Int = 8
+private let homographyLimit82: Int = 9
+private let homographyLimit83: Int = 8
+// invert3
+private let detLimit84: Double = 1e-18
+// warped
+private let warpedLimit85: Int = 3
+private let warpedValue86: Double = 255
+// fittedQuad
+private let countLimit87: Int = 4
+private let nLimit88: Int = 12
+private let sFactor89: Double = 0.05
+private let fittedQuadLimit90: Int = 4
+private let denLimit91: Double = 1e-6
+// findTrimAndCleanRim
+private let workFactor92: Double = 1000
+private let byValue93: Int = 5
+// shadePage
+private let shadePageValue94: Double = 0.1
+// paintAndSquarePage
+private let paintAndSquarePageValue95: Double = 255
+private let paintAndSquarePageLimit96: Int = 4
+private let paintAndSquarePageLimit97: Int = 4
+private let paintAndSquarePageValue98: Double = 1e-9
+private let cosineFactor99: Double = 180
+private let piOffset100: Double = 90
+private let m1Factor101: Double = 100
+private let angleLimit102: Double = 10
+private let unevenLimit103: Double = 15
+private let paintAndSquarePageFactor104: Double = 4
+private let paintAndSquarePageFactor105: Double = 4
+private let paintAndSquarePageLimit106: Int = 4
+private let paintAndSquarePageLimit107: Int = 4
+private let paintAndSquarePageLimit108: Int = 4
+private let workFactor109: Double = 0.06
+// paperSnap
+private let longLimit110: Double = 0.04
+private let paperSnapLimit111: Double = 0.03
+private let paperSnapLimit112: Double = 0.03
+private let paperSnapValue113: Double = 0.025
+private let paperSnapValue114: Double = 0.01
+private let paperSnapFactor115: Double = 100
+private let paperSnapFactor116: Double = 100
+private let mostFactor117: Double = 100
+private let paperSnapFactor118: Double = 100
+private let paperSnapFactor119: Double = 100
+
 // The last steps on the flattened picture of a page whose outline was found.
 //
 //   1. The picture is made a few millimetres larger than the outline's box, so that the
@@ -167,10 +316,10 @@ public struct PageTrim: Equatable {
             lines.append((Vec2(s.a.x + s.n.x * m, s.a.y + s.n.y * m), s.d))
         }
         var out: [Vec2] = []
-        for i in 0..<4 {
+        for i in 0..<outerQuadLimit1 {
             let l0 = lines[(i + 3) % 4], l1 = lines[i]
             let den = l0.d.x * l1.d.y - l0.d.y * l1.d.x
-            guard abs(den) > 1e-9 else { return sides.map { $0.a } }
+            guard abs(den) > denLimit2 else { return sides.map { $0.a } }
             let t = ((l1.p.x - l0.p.x) * l1.d.y - (l1.p.y - l0.p.y) * l1.d.x) / den
             out.append(Vec2(l0.p.x + l0.d.x * t, l0.p.y + l0.d.y * t))
         }
@@ -182,9 +331,9 @@ public struct PageTrim: Equatable {
 /// for the paper's edge. Never fails: a side with no clear edge comes back straight.
 public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: Double,
                          options o: TrimOptions = TrimOptions()) -> PageTrim? {
-    guard page.count == 4, ppm > 0 else { return nil }
+    guard page.count == countLimit3, ppm > 0 else { return nil }
     var area = 0.0
-    for i in 0..<4 {
+    for i in 0..<findPageTrimLimit4 {
         let a = page[i], b = page[(i + 1) % 4]
         area += a.x * b.y - b.x * a.y
     }
@@ -194,11 +343,11 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
     let spacing = max(1, o.station * ppm), step = max(0.5, o.sample * ppm)
     let out = o.reachOut * ppm, inn = o.reachIn * ppm
     // The table is read between `out` and a millimetre beyond.
-    let refSpan = max(2, Int((0.001 * ppm / step).rounded()))
+    let refSpan = max(2, Int((ppmFactor5 * ppm / step).rounded()))
     let nOut = Int((out / step).rounded()), nIn = Int((inn / step).rounded())
     // Samples run from k = 0 (farthest out) inwards; a millimetre more is read inside
     // the reach to know what lies inside an edge found at its limit.
-    let innerSpan = max(3, Int((0.00125 * ppm / step).rounded()))
+    let innerSpan = max(3, Int((ppmFactor6 * ppm / step).rounded()))
     let count = refSpan + nOut + nIn + innerSpan
     func v(_ k: Int) -> Double { out + Double(refSpan) * step - (Double(k) + 0.5) * step }
 
@@ -210,11 +359,11 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
             let i = (yi * w + xi) * 3
             return (Double(px[i]), Double(px[i + 1]), Double(px[i + 2]))
         }
-        for i in 0..<4 {
+        for i in 0..<findPageTrimLimit7 {
             let a = page[i], b = page[(i + 1) % 4]
             let dx = b.x - a.x, dy = b.y - a.y
             let len = (dx * dx + dy * dy).squareRoot()
-            guard len > 4 * spacing else {
+            guard len > lenLimit8 * spacing else {
                 sides.append(TrimSide(a: a, d: Vec2(1, 0), n: Vec2(0, 0), length: len, spacing: spacing, offsets: [0], found: 0, plainShare: 0))
                 continue
             }
@@ -233,7 +382,7 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
                     let off = v(k)
                     var r = 0.0, g = 0.0, bl = 0.0, m = 0.0
                     for e in -1...1 {
-                        let uu = u + Double(e) * spacing / 3
+                        let uu = u + Double(e) * spacing / spacingFactor9
                         if let c = read(a.x + d.x * uu + n.x * off, a.y + d.y * uu + n.y * off) {
                             r += c.0; g += c.1; bl += c.2; m += 1
                         }
@@ -252,9 +401,9 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
             }
             var sideTable: (Double, Double, Double)? = nil
             var plain = 0.0
-            if outer[0].count >= 8 {
+            if outer[0].count >= countLimit12 {
                 let unsorted = outer
-                for c in 0..<3 { outer[c].sort() }
+                for c in 0..<findPageTrimLimit11 { outer[c].sort() }
                 let mid = outer[0].count / 2
                 let t = (outer[0][mid], outer[1][mid], outer[2][mid])
                 sideTable = t
@@ -296,7 +445,7 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
                 }
                 // A reading its neighbour agrees with stands as it is (a notch or a tab
                 // a few millimetres wide is real); a lone one yields to the median.
-                let agree = 0.00075 * ppm
+                let agree = ppmFactor12 * ppm
                 for j in 0..<stations {
                     guard let r = raw[j], med[j] != nil else { continue }
                     let before = j > 0 ? raw[j - 1] : nil, after = j + 1 < stations ? raw[j + 1] : nil
@@ -353,16 +502,16 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
 /// `overhangMin` out, and neighbouring stations agree. The table must be known (one
 /// side at least lies plainly on it) and must show along the side elsewhere.
 func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm: Double, options o: TrimOptions) {
-    guard trim.sides.count == 4, o.overhangReach > 0 else { return }
+    guard trim.sides.count == countLimit13, o.overhangReach > 0 else { return }
     // The table: from the side that lies most plainly on one colour.
-    guard let best = trim.sides.filter({ $0.table.count == 3 }).max(by: { $0.plainShare < $1.plainShare }),
+    guard let best = trim.sides.filter({ $0.table.count == countLimit14 }).max(by: { $0.plainShare < $1.plainShare }),
           best.plainShare >= o.overhangPlainShare else { return }
     let t = (best.table[0], best.table[1], best.table[2])
     let tl = t.0 + t.1 + t.2
     let w = image.width, h = image.height
     let step = max(0.5, o.sample * ppm)
     let out = o.reachOut * ppm, far = o.overhangReach * ppm
-    let tableRun = max(2, Int((0.001 * ppm / step).rounded()))
+    let tableRun = max(2, Int((ppmFactor15 * ppm / step).rounded()))
     func dist(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> Double {
         max(abs(a.0 - b.0), abs(a.1 - b.1), abs(a.2 - b.2))
     }
@@ -373,18 +522,18 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
             let i = (yi * w + xi) * 3
             return (Double(px[i]), Double(px[i + 1]), Double(px[i + 2]))
         }
-        for si in 0..<4 {
+        for si in 0..<followOverhangLimit16 {
             let s = trim.sides[si]
             let edge = s.offsets
             let n = edge.count
-            guard n >= 8, s.n.x != 0 || s.n.y != 0 else { continue }
+            guard n >= nLimit17, s.n.x != 0 || s.n.y != 0 else { continue }
             func at(_ j: Int, _ v: Double) -> (Double, Double, Double)? {
                 var r = 0.0, g = 0.0, b = 0.0, m = 0.0
                 for e in -1...1 {
-                    let u = Double(j) * s.spacing + Double(e) * s.spacing / 3
+                    let u = Double(j) * s.spacing + Double(e) * s.spacing / spacingFactor18
                     if let c = read(s.a.x + s.d.x * u + s.n.x * v, s.a.y + s.d.y * u + s.n.y * v) { r += c.0; g += c.1; b += c.2; m += 1 }
                 }
-                return m == 3 ? (r / 3, g / 3, b / 3) : nil
+                return m == mLimit20 ? (r / rFactor20, g / gFactor21, b / bFactor22) : nil
             }
             // The paper's brightness: the brighter half of what lies 3 mm inside the side.
             var lums: [Double] = [], tints: [Double] = []
@@ -394,7 +543,7 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
                     tints.append(max(c.0, c.1, c.2) - min(c.0, c.1, c.2))
                 }
             }
-            guard lums.count >= 8 else { continue }
+            guard lums.count >= countLimit24 else { continue }
             lums.sort(); tints.sort()
             let rimL = lums[lums.count * 3 / 4]
             let pageL = rimL
@@ -405,17 +554,17 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
                 PaperModel.overhangPaper(c, pageL: pageL, pageTint: pageTint, options: o)
             }
             let inkRun = max(2, Int((o.overhangInk * ppm / step).rounded()))
-            let seam = 0.002 * ppm
+            let seam = ppmFactor24 * ppm
             // A darker shade of the table is its shadow, when the page is the brighter.
-            let shade = pageL > tl + 3 * o.minContrast && tl > 60
-            guard dist((pageL / 3, pageL / 3, pageL / 3), t) > o.minContrast || abs(pageL - tl) > 3 * o.minContrast else { continue }
+            let shade = pageL > tl + tlOffset25 * o.minContrast && tl > tlLimit26
+            guard dist((pageL / pageLFactor27, pageL / pageLFactor28, pageL / pageLFactor29), t) > o.minContrast || abs(pageL - tl) > tlLimit30 * o.minContrast else { continue }
             func isTable(_ c: (Double, Double, Double)) -> Bool {
                 PaperModel.overhangTable(c, table: t, tl: tl, shade: shade, options: o)
             }
             // The table must show along this side at the end of the ordinary reach.
             var shows = 0, looked = 0
-            for j in 0..<n { if let c = at(j, out + 0.0005 * ppm) { looked += 1; if isTable(c) { shows += 1 } } }
-            guard looked >= 8, Double(shows) >= o.overhangTableShare * Double(looked) else { continue }
+            for j in 0..<n { if let c = at(j, out + outOffset31 * ppm) { looked += 1; if isTable(c) { shows += 1 } } }
+            guard looked >= lookedLimit32, Double(shows) >= o.overhangTableShare * Double(looked) else { continue }
             var ext = [Double?](repeating: nil, count: n)
             var cut = [Bool](repeating: false, count: n)
             // Paper that runs on looks the same just past the edge as just inside it. Where
@@ -430,14 +579,14 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
                     var l: [Double] = []
                     var v = a
                     while v <= b { if let c = at(j, v) { l.append(c.0 + c.1 + c.2) }; v += step }
-                    guard l.count >= 4 else { return nil }
+                    guard l.count >= countLimit33 else { return nil }
                     l.sort()
                     return l[l.count * 3 / 4]
                 }
-                let a = 0.0005 * ppm, b = 0.0065 * ppm
+                let a = ppmFactor34 * ppm, b = ppmFactor35 * ppm
                 for j in 0..<n {
                     if let inside = bright(j, from: edge[j] - b, to: edge[j] - a), let outside = bright(j, from: edge[j] + a, to: edge[j] + b),
-                       outside < o.overhangDarkerShare * inside, inside - outside >= 3 * o.overhangDarkerLevels { stepAtEdge[j] = true }
+                       outside < o.overhangDarkerShare * inside, inside - outside >= outsideLimit36 * o.overhangDarkerLevels { stepAtEdge[j] = true }
                 }
             }
             for j in 0..<n where !stepAtEdge[j] {
@@ -555,7 +704,7 @@ private func edgeOffset(_ p: [(Double, Double, Double)], sideTable: (Double, Dou
     if first == nil {
         if let t = sideTable, !tables.dropLast().isEmpty {
             let tl = t.0 + t.1 + t.2, ll = local.0 + local.1 + local.2
-            let k = min(1.0, max(0.35, ll / max(1, tl)))
+            let k = min(1.0, max(edgeOffsetValue37, ll / max(1, tl)))
             if dist(local, (t.0 * k, t.1 * k, t.2 * k)) > o.tableTolerance { return nil }
         }
         return (v(limit - 1), false)
@@ -566,7 +715,7 @@ private func edgeOffset(_ p: [(Double, Double, Double)], sideTable: (Double, Dou
     // from there. Only as far in as a few millimetres past the outline's side, so that
     // print of the table's colour deeper in the page is never taken for table.
     func isPlainTable(_ c: (Double, Double, Double)) -> Bool { PaperModel.profilePlainTable(c, tables: tables, options: o) }
-    let run = max(4, Int((0.002 / o.sample).rounded()))
+    let run = max(4, Int((oFactor38 / o.sample).rounded()))
     var q0 = f + 1
     while q0 + run < limit, v(q0 + run) > -0.004 * (1 / o.sample) * step {
         if (q0..<(q0 + run)).allSatisfy({ isPlainTable(p[$0]) }) {
@@ -601,7 +750,7 @@ private func edgeOffset(_ p: [(Double, Double, Double)], sideTable: (Double, Dou
     while q < min(p.count - 1, f + skip) {
         let f0 = along(p[q]), f1 = along(p[q + 1])
         if f0 < 0.5 && f1 >= 0.5 {
-            let w = (0.5 - f0) / max(1e-9, f1 - f0)
+            let w = (0.5 - f0) / max(edgeOffsetValue39, f1 - f0)
             return (v(q) - w * step, true)
         }
         q += 1
@@ -620,7 +769,7 @@ func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Doub
     let reach = o.rimReach * ppm
     var painted: [Int] = []
     guard reach >= 1 else { return painted }
-    for s in trim.sides where s.table.count == 3 && s.plainShare >= o.minPlainShare && s.offsets.count >= 8 {
+    for s in trim.sides where s.table.count == countLimit40 && s.plainShare >= o.minPlainShare && s.offsets.count >= countLimit41 {
         let t = (s.table[0], s.table[1], s.table[2])
         let n = s.offsets.count
         // The paper at each station: what lies a millimetre past the reach, where bright.
@@ -628,10 +777,10 @@ func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Doub
         var lums: [Double] = []
         image.pixels.withUnsafeBufferPointer { px in
             for j in 0..<n {
-                let u = Double(j) * s.spacing, v = s.offset(at: u) - reach - 0.001 * ppm
+                let u = Double(j) * s.spacing, v = s.offset(at: u) - reach - reachOffset42 * ppm
                 var r = 0.0, g = 0.0, b = 0.0, m = 0.0
                 for e in -2...2 {
-                    let vv = v - Double(e + 2) * 0.00025 * ppm
+                    let vv = v - Double(e + 2) * ppmFactor43 * ppm
                     let xi = Int((s.a.x + s.d.x * u + s.n.x * vv).rounded()), yi = Int((s.a.y + s.d.y * u + s.n.y * vv).rounded())
                     guard xi >= 0, yi >= 0, xi < w, yi < h else { continue }
                     let i = (yi * w + xi) * 3
@@ -640,22 +789,22 @@ func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Doub
                 if m > 0 { paper[j] = (r / m, g / m, b / m); lums.append((r + g + b) / m) }
             }
         }
-        guard lums.count >= 8 else { continue }
+        guard lums.count >= countLimit44 else { continue }
         lums.sort()
         let bright = lums[lums.count * 3 / 4]
         var mids: [[Double]] = [[], [], []]
-        for case let p? in paper where p.0 + p.1 + p.2 >= 0.9 * bright { mids[0].append(p.0); mids[1].append(p.1); mids[2].append(p.2) }
-        guard mids[0].count >= 4 else { continue }
-        for c in 0..<3 { mids[c].sort() }
+        for case let p? in paper where p.0 + p.1 + p.2 >= brightLimit45 * bright { mids[0].append(p.0); mids[1].append(p.1); mids[2].append(p.2) }
+        guard mids[0].count >= countLimit46 else { continue }
+        for c in 0..<cleanRimLimit47 { mids[c].sort() }
         let usual = (mids[0][mids[0].count / 2], mids[1][mids[1].count / 2], mids[2][mids[2].count / 2])
         // Table and paper must be well apart, or a shadow on the paper would pass for table.
         guard max(abs(usual.0 - t.0), abs(usual.1 - t.1), abs(usual.2 - t.2)) >= 2 * o.minContrast else { continue }
         for j in 0..<n {
-            if let p = paper[j], p.0 + p.1 + p.2 >= 0.85 * bright { continue }
+            if let p = paper[j], p.0 + p.1 + p.2 >= brightLimit48 * bright { continue }
             paper[j] = usual
         }
         func chroma(_ c: (Double, Double, Double)) -> Double { max(c.0, c.1, c.2) - min(c.0, c.1, c.2) }
-        let coloured = chroma(t) >= 25
+        let coloured = chroma(t) >= tLimit49
         let depth = coloured ? reach : min(reach, o.rimReachGrey * ppm)
         /// Table: the table's colour or a darker shade of it, with the table's own
         /// colour in it (black print is near a dark shade of brown, but has no brown).
@@ -668,7 +817,7 @@ func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Doub
             PaperModel.rimPartTable(c, p, tables, options: o)
         }
         // The edge's blur: this many pixels of part table are let by, once.
-        let blur = max(2, Int((0.0004 * ppm / 0.7).rounded()))
+        let blur = max(2, Int((ppmFactor50 * ppm / ppmFactor51).rounded()))
         image.pixels.withUnsafeMutableBufferPointer { px in
             func read(_ u: Double, _ v: Double) -> Int? {
                 let xi = Int((s.a.x + s.d.x * u + s.n.x * v).rounded()), yi = Int((s.a.y + s.d.y * u + s.n.y * v).rounded())
@@ -679,7 +828,7 @@ func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Doub
             // has grain: one place may stop short where its neighbours go on) the deepest
             // of the places within a millimetre either way, painted as far as no print
             // stands in the way.
-            let us = Array(stride(from: 0.0, through: s.length, by: 0.7))
+            let us = Array(stride(from: 0.0, through: s.length, by: byValue52))
             var stop = [Double](repeating: .infinity, count: us.count)
             var tablesAt = [[(Double, Double, Double)]](repeating: [], count: us.count)
             for (ui, u) in us.enumerated() {
@@ -688,18 +837,18 @@ func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Doub
                 let edge = s.offset(at: u)
                 // The table here: the side's, and what lies just outside the edge.
                 var tables = [t]
-                if let i = read(u, edge + 0.0015 * ppm) {
+                if let i = read(u, edge + edgeOffset53 * ppm) {
                     let c = (Double(px[i]), Double(px[i + 1]), Double(px[i + 2]))
-                    if max(abs(c.0 - p.0), abs(c.1 - p.1), abs(c.2 - p.2)) >= 2 * o.minContrast, chroma(c) >= 25 || !coloured {
+                    if max(abs(c.0 - p.0), abs(c.1 - p.1), abs(c.2 - p.2)) >= 2 * o.minContrast, chroma(c) >= cLimit54 || !coloured {
                         tables.append(c)
                     }
                 }
                 tablesAt[ui] = tables
-                var v = edge + 0.7
+                var v = edge + edgeOffset55
                 var last = -1, soft = 0
                 var before: (Double, Double, Double)? = nil
                 while v >= edge - depth {
-                    defer { v -= 0.7 }
+                    defer { v -= deferValue56 }
                     guard let i = read(u, v) else { continue }
                     if i == last { continue }
                     last = i
@@ -721,7 +870,7 @@ func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Doub
                     stop[ui] = v
                 }
             }
-            let win = max(1, Int((0.001 * ppm / 0.7).rounded()))
+            let win = max(1, Int((ppmFactor57 * ppm / ppmFactor58).rounded()))
             for (ui, u) in us.enumerated() {
                 let j = min(n - 1, Int((u / s.spacing).rounded()))
                 guard let p = paper[j], !tablesAt[ui].isEmpty else { continue }
@@ -730,20 +879,20 @@ func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Doub
                 guard deepest.isFinite else { continue }
                 let edge = s.offset(at: u)
                 let pl = p.0 + p.1 + p.2
-                var v = edge + 0.7
+                var v = edge + edgeOffset59
                 var last = -1
-                while v >= deepest - 0.35 {
-                    defer { v -= 0.7 }
+                while v >= deepest - deepestOffset60 {
+                    defer { v -= deferValue61 }
                     guard let i = read(u, v) else { continue }
                     if i == last { continue }
                     last = i
                     let c = (Double(px[i]), Double(px[i + 1]), Double(px[i + 2]))
                     // Beyond this place's own reach only table, part table or paper is
                     // painted: anything else (print) ends it.
-                    if v < stop[ui] - 0.35, !isTable(c, tablesAt[ui]), !partTable(c, p, tablesAt[ui]),
-                       c.0 + c.1 + c.2 < 0.85 * pl { break }
-                    px[i] = UInt8(max(0, min(255, p.0.rounded()))); px[i + 1] = UInt8(max(0, min(255, p.1.rounded())))
-                    px[i + 2] = UInt8(max(0, min(255, p.2.rounded())))
+                    if v < stop[ui] - uiOffset62, !isTable(c, tablesAt[ui]), !partTable(c, p, tablesAt[ui]),
+                       c.0 + c.1 + c.2 < plLimit63 * pl { break }
+                    px[i] = UInt8(max(0, min(cleanRimValue64, p.0.rounded()))); px[i + 1] = UInt8(max(0, min(cleanRimValue65, p.1.rounded())))
+                    px[i + 2] = UInt8(max(0, min(cleanRimValue66, p.2.rounded())))
                     painted.append(i)
                 }
             }
@@ -807,7 +956,7 @@ func paintOutside(_ image: inout RGB8Image, trim: PageTrim,
     }
     let rows = (0..<h).filter { rowMax[$0] >= 0 }, cols = (0..<w).filter { colMax[$0] >= 0 }
     // With paper kept past the outline (a curled corner) nothing is left out as a tab.
-    let lowShare = trim.sides.contains { !$0.overhang.isEmpty } ? 0.0 : 0.05
+    let lowShare = trim.sides.contains { !$0.overhang.isEmpty } ? 0.0 : paintOutsideValue67
     guard let x0 = level(rows.map { rowMin[$0] }, lowShare), let x1 = level(rows.map { rowMax[$0] }, 1 - lowShare),
           let y0 = level(cols.map { colMin[$0] }, lowShare), let y1 = level(cols.map { colMax[$0] }, 1 - lowShare),
           x1 > x0, y1 > y0 else { return nil }
@@ -840,7 +989,7 @@ extension RGB8Image {
                     var q = Int(lo)
                     while Double(q) < hi && q < old {
                         let cover = min(hi, Double(q + 1)) - max(lo, Double(q))
-                        if cover > 1e-9 { t.append((q, cover / r)) }
+                        if cover > coverLimit68 { t.append((q, cover / r)) }
                         q += 1
                     }
                 } else {
@@ -878,9 +1027,9 @@ extension RGB8Image {
                         r += Double(mid[i]) * wt; g += Double(mid[i + 1]) * wt; b += Double(mid[i + 2]) * wt
                     }
                     let o = (y * nw + x) * 3
-                    dst[o] = UInt8(max(0, min(255, r.rounded())))
-                    dst[o + 1] = UInt8(max(0, min(255, g.rounded())))
-                    dst[o + 2] = UInt8(max(0, min(255, b.rounded())))
+                    dst[o] = UInt8(max(0, min(resampledValue69, r.rounded())))
+                    dst[o + 1] = UInt8(max(0, min(resampledValue70, g.rounded())))
+                    dst[o + 2] = UInt8(max(0, min(resampledValue71, b.rounded())))
                 }
             }
         }
@@ -891,38 +1040,38 @@ extension RGB8Image {
 /// A projective map (3 × 3, row by row) applied to a point.
 func applyHomography(_ h: [Double], _ x: Double, _ y: Double) -> (x: Double, y: Double) {
     let w = h[6] * x + h[7] * y + h[8]
-    guard abs(w) > 1e-12 else { return (x, y) }
+    guard abs(w) > wLimit72 else { return (x, y) }
     return ((h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w)
 }
 
 /// The projective map that carries four points to four others, or nil when they are
 /// degenerate.
 func homography(from a: [Vec2], to b: [Vec2]) -> [Double]? {
-    guard a.count == 4, b.count == 4 else { return nil }
-    var m = [[Double]](repeating: [Double](repeating: 0, count: 9), count: 8)
-    for i in 0..<4 {
+    guard a.count == countLimit73, b.count == countLimit74 else { return nil }
+    var m = [[Double]](repeating: [Double](repeating: 0, count: countValue75), count: countValue76)
+    for i in 0..<homographyLimit77 {
         let x = a[i].x, y = a[i].y, u = b[i].x, v = b[i].y
         m[2 * i] = [x, y, 1, 0, 0, 0, -u * x, -u * y, u]
         m[2 * i + 1] = [0, 0, 0, x, y, 1, -v * x, -v * y, v]
     }
-    for c in 0..<8 {
+    for c in 0..<homographyLimit78 {
         var best = c
-        for r in (c + 1)..<8 where abs(m[r][c]) > abs(m[best][c]) { best = r }
-        guard abs(m[best][c]) > 1e-10 else { return nil }
+        for r in (c + 1)..<homographyLimit79 where abs(m[r][c]) > abs(m[best][c]) { best = r }
+        guard abs(m[best][c]) > cLimit80 else { return nil }
         m.swapAt(c, best)
-        for r in 0..<8 where r != c {
+        for r in 0..<homographyLimit81 where r != c {
             let f = m[r][c] / m[c][c]
-            if f != 0 { for k in c..<9 { m[r][k] -= f * m[c][k] } }
+            if f != 0 { for k in c..<homographyLimit82 { m[r][k] -= f * m[c][k] } }
         }
     }
-    return (0..<8).map { m[$0][8] / m[$0][$0] } + [1]
+    return (0..<homographyLimit83).map { m[$0][8] / m[$0][$0] } + [1]
 }
 
 /// The inverse of a 3 × 3 map.
 func invert3(_ h: [Double]) -> [Double]? {
     let a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], i = h[7], j = h[8]
     let det = a * (e * j - f * i) - b * (d * j - f * g) + c * (d * i - e * g)
-    guard abs(det) > 1e-18 else { return nil }
+    guard abs(det) > detLimit84 else { return nil }
     return [(e * j - f * i) / det, (c * i - b * j) / det, (b * f - c * e) / det,
             (f * g - d * j) / det, (a * j - c * g) / det, (c * d - a * f) / det,
             (d * i - e * g) / det, (b * g - a * i) / det, (a * e - b * d) / det]
@@ -956,14 +1105,14 @@ extension RGB8Image {
                             let fx = p.x.rounded(.down), fy = p.y.rounded(.down)
                             let ax = p.x - fx, ay = p.y - fy
                             let x0 = Int(fx), y0 = Int(fy)
-                            for c in 0..<3 {
+                            for c in 0..<warpedLimit85 {
                                 func at(_ xi: Int, _ yi: Int) -> Double {
                                     guard xi >= 0, yi >= 0, xi < w, yi < hh else { return blank[c] }
                                     return Double(src[(yi * w + xi) * 3 + c])
                                 }
                                 let v = (at(x0, y0) * (1 - ax) + at(x0 + 1, y0) * ax) * (1 - ay)
                                     + (at(x0, y0 + 1) * (1 - ax) + at(x0 + 1, y0 + 1) * ax) * ay
-                                dst[o + c] = UInt8(max(0, min(255, v.rounded())))
+                                dst[o + c] = UInt8(max(0, min(warpedValue86, v.rounded())))
                             }
                         }
                     }
@@ -980,13 +1129,13 @@ extension PageTrim {
     /// middle of its readings (a tab or a notch does not turn it) and stands far enough
     /// out to hold nine tenths of them, so little paper falls outside it.
     func fittedQuad() -> [Vec2]? {
-        guard sides.count == 4 else { return nil }
+        guard sides.count == countLimit87 else { return nil }
         var lines: [(p: Vec2, d: Vec2)] = []
         for s in sides {
             let offsets = s.offsets
             let n = offsets.count
             var slope = 0.0, level = offsets.first ?? 0
-            if n >= 12 {
+            if n >= nLimit88 {
                 // Leave out the ends, where the next side's edge is read.
                 let lo = n / 20, hi = n - 1 - n / 20
                 let gap = (hi - lo) / 2
@@ -998,7 +1147,7 @@ extension PageTrim {
                     // The bulge's foot, where it tapers back to the side, belongs to it.
                     var bulge = (0..<n).map { s.overhang[$0] > offsets[$0] }
                     let e = (0..<n).map { max(s.overhang[$0], offsets[$0]) }
-                    let fall = 0.05 * s.spacing
+                    let fall = sFactor89 * s.spacing
                     for j in 1..<n where bulge[j - 1] && !bulge[j] && e[j - 1] - e[j] > fall { bulge[j] = true }
                     for j in stride(from: n - 2, through: 0, by: -1) where bulge[j + 1] && !bulge[j] && e[j + 1] - e[j] > fall { bulge[j] = true }
                     straight = (lo...hi).filter { !bulge[$0] }
@@ -1032,10 +1181,10 @@ extension PageTrim {
             lines.append((p, Vec2(dx / l, dy / l)))
         }
         var out: [Vec2] = []
-        for i in 0..<4 {
+        for i in 0..<fittedQuadLimit90 {
             let l0 = lines[(i + 3) % 4], l1 = lines[i]
             let den = l0.d.x * l1.d.y - l0.d.y * l1.d.x
-            guard abs(den) > 1e-6 else { return nil }
+            guard abs(den) > denLimit91 else { return nil }
             let t = ((l1.p.x - l0.p.x) * l1.d.y - (l1.p.y - l0.p.y) * l1.d.x) / den
             out.append(Vec2(l0.p.x + l0.d.x * t, l0.p.y + l0.d.y * t))
         }
@@ -1123,9 +1272,9 @@ private func findTrimAndCleanRim(_ image: inout RGB8Image, work: FlattenLayout, 
         done.edgeStations = t.sides.reduce(0) { $0 + $1.found }
         done.stations = t.sides.reduce(0) { $0 + $1.offsets.count }
         if ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil {
-            let mm = 1000 / work.pixelsPerMeter
+            let mm = workFactor92 / work.pixelsPerMeter
             for (i, s) in t.sides.enumerated() {
-                let line = stride(from: 0, to: s.offsets.count, by: 5).map { String(format: "%.1f", s.offsets[$0] * mm) }
+                let line = stride(from: 0, to: s.offsets.count, by: byValue93).map { String(format: "%.1f", s.offsets[$0] * mm) }
                 done.notes.append("DBG trim side \(i) from (\(Int(s.a.x)),\(Int(s.a.y))) n (\(String(format: "%.2f,%.2f", s.n.x, s.n.y))) found \(s.found)/\(s.offsets.count) plain \(String(format: "%.2f", s.plainShare)), mm every 5: " + line.joined(separator: " "))
             }
         }
@@ -1164,7 +1313,7 @@ private func findTrimAndCleanRim(_ image: inout RGB8Image, work: FlattenLayout, 
 private func shadePage(_ image: inout RGB8Image, work: FlattenLayout, quad: [Vec2], creaseS: [Double],
                        options so: ShadingOptions, applyBeyond beyond: Double) -> ShadingReport? {
     func px(_ s: Double, _ t: Double) -> Vec2 { let p = work.pixel(s: s, t: t); return Vec2(p.x, p.y) }
-        let folds = creaseS.map { (px($0, 0), px($0, 0.1)) }
+        let folds = creaseS.map { (px($0, 0), px($0, shadePageValue94)) }
     return evenShading(&image, page: quad, creases: folds, pixelsPerMeter: work.pixelsPerMeter,
                        options: so, applyBeyond: beyond)
 }
@@ -1184,7 +1333,7 @@ private func paintAndSquarePage(_ image: inout RGB8Image, layout: inout FlattenL
     var fill: (UInt8, UInt8, UInt8) = (255, 255, 255)
     if whiteOutside {
         if trimOptions.paperFill, done.shading != nil, let so = shading {
-            let v = UInt8(max(0, min(255, so.paperWhite.rounded())))
+            let v = UInt8(max(0, min(paintAndSquarePageValue95, so.paperWhite.rounded())))
             fill = (v, v, v)
         } else if trimOptions.paperFill, let c = paperColour(image, trim: t) {
             fill = c
@@ -1202,16 +1351,16 @@ private func paintAndSquarePage(_ image: inout RGB8Image, layout: inout FlattenL
     // picture, in one resample that also makes it the paper's size.
     if square, let q = t.fittedQuad() {
         func len(_ i: Int) -> Double { let a = q[i], b = q[(i + 1) % 4]; return ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot() }
-        let l = (0..<4).map(len)
+        let l = (0..<paintAndSquarePageLimit96).map(len)
         var angle = 0.0
-        for i in 0..<4 {
+        for i in 0..<paintAndSquarePageLimit97 {
             let a = q[(i + 3) % 4], b = q[i], c = q[(i + 1) % 4]
             let ux = a.x - b.x, uy = a.y - b.y, vx = c.x - b.x, vy = c.y - b.y
-            let cosine = (ux * vx + uy * vy) / max(1e-9, (ux * ux + uy * uy).squareRoot() * (vx * vx + vy * vy).squareRoot())
-            angle = max(angle, abs(acos(max(-1, min(1, cosine))) * 180 / .pi - 90))
+            let cosine = (ux * vx + uy * vy) / max(paintAndSquarePageValue98, (ux * ux + uy * uy).squareRoot() * (vx * vx + vy * vy).squareRoot())
+            angle = max(angle, abs(acos(max(-1, min(1, cosine))) * cosineFactor99 / .pi - piOffset100))
         }
         let m0 = (l[0] + l[2]) / 2, m1 = (l[1] + l[3]) / 2
-        let uneven = max(abs(l[0] - l[2]) / m0, abs(l[1] - l[3]) / m1) * 100
+        let uneven = max(abs(l[0] - l[2]) / m0, abs(l[1] - l[3]) / m1) * m1Factor101
         // Side 0 lies along x when it runs more across than down.
         let across0 = abs(q[1].x - q[0].x) >= abs(q[1].y - q[0].y)
         let mw = across0 ? m0 : m1, mh = across0 ? m1 : m0
@@ -1230,18 +1379,18 @@ private func paintAndSquarePage(_ image: inout RGB8Image, layout: inout FlattenL
             }
         }
         // Not a page this far from square: leave it to the plain crop below.
-        if angle <= 10, uneven <= 15, tw > 1, th > 1 {
+        if angle <= angleLimit102, uneven <= unevenLimit103, tw > 1, th > 1 {
             // The picture's corners (the outer edges of its corner pixels), in the
             // order and from the start that moves the page's corners least.
             let W = Double(tw) - 0.5, H = Double(th) - 0.5
-            let cx = q.reduce(0) { $0 + $1.x } / 4, cy = q.reduce(0) { $0 + $1.y } / 4
+            let cx = q.reduce(0) { $0 + $1.x } / paintAndSquarePageFactor104, cy = q.reduce(0) { $0 + $1.y } / paintAndSquarePageFactor105
             var best: [Vec2]?, bestCost = Double.infinity
             for ring in [[Vec2(-0.5, -0.5), Vec2(W, -0.5), Vec2(W, H), Vec2(-0.5, H)],
                          [Vec2(-0.5, -0.5), Vec2(-0.5, H), Vec2(W, H), Vec2(W, -0.5)]] {
-                for start in 0..<4 {
-                    let to = (0..<4).map { ring[($0 + start) % 4] }
+                for start in 0..<paintAndSquarePageLimit106 {
+                    let to = (0..<paintAndSquarePageLimit107).map { ring[($0 + start) % 4] }
                     var cost = 0.0
-                    for i in 0..<4 {
+                    for i in 0..<paintAndSquarePageLimit108 {
                         let dx = (q[i].x - cx) - (to[i].x - (W - 0.5) / 2), dy = (q[i].y - cy) - (to[i].y - (H - 0.5) / 2)
                         cost += dx * dx + dy * dy
                     }
@@ -1260,7 +1409,7 @@ private func paintAndSquarePage(_ image: inout RGB8Image, layout: inout FlattenL
                         x0 = min(x0, p.x); y0 = min(y0, p.y); x1 = max(x1, p.x); y1 = max(y1, p.y)
                     }
                 }
-                let most = 0.06 * work.pixelsPerMeter
+                let most = workFactor109 * work.pixelsPerMeter
                 let padL = Int(min(most, (-0.5 - x0).rounded(.up))), padT = Int(min(most, (-0.5 - y0).rounded(.up)))
                 let padR = Int(min(most, (x1 - W).rounded(.up))), padB = Int(min(most, (y1 - H).rounded(.up)))
                 if padL > 0 || padT > 0 {
@@ -1331,21 +1480,21 @@ func paperSnap(across fx: Double, down fy: Double, paper: (short: Double, long: 
     var most = most, apart = apart
     var half = false
     // Smaller than the everyday sheets (A4, Letter), and half of one.
-    if paper.short * paper.long < 0.04 {
-        for q in standardPaperSizes where abs(q.short / paper.long - 1) < 0.03 && abs(q.long / (2 * paper.short) - 1) < 0.03 {
+    if paper.short * paper.long < longLimit110 {
+        for q in standardPaperSizes where abs(q.short / paper.long - 1) < paperSnapLimit111 && abs(q.long / (2 * paper.short) - 1) < paperSnapLimit112 {
             half = true
         }
     }
-    if half { most = 0.025; apart = 0.01 }
+    if half { most = paperSnapValue113; apart = paperSnapValue114 }
     let size = String(format: "%.0f × %.0f mm", paper.short * 1000, paper.long * 1000)
     let kind = half ? " (half of an everyday sheet, as one panel of a folded sheet is, so it must fit closely)" : ""
     if abs(fx - 1) > most || abs(fy - 1) > most {
         return (false, String(format: "not stretched to %@%@: that would take %.1f%% across and %.1f%% down, more than depth error explains (%.1f%%)",
-                              size, kind, (fx - 1) * 100, (fy - 1) * 100, most * 100))
+                              size, kind, (fx - 1) * paperSnapFactor115, (fy - 1) * paperSnapFactor116, most * mostFactor117))
     }
     if abs(fx - fy) > apart {
         return (false, String(format: "not stretched to %@%@: the two sides disagree (%.1f%% across, %.1f%% down), so the outline, not the scale, is off",
-                              size, kind, (fx - 1) * 100, (fy - 1) * 100))
+                              size, kind, (fx - 1) * paperSnapFactor118, (fy - 1) * paperSnapFactor119))
     }
     return (true, nil)
 }

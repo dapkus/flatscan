@@ -1,5 +1,17 @@
 import Foundation
 
+// Limits named by cleanup row 16 (docs/STAGES.md). Each value is the literal that stood in the code, in the
+// type the code gave it, and the code was not changed otherwise. The comment after a constant gives its unit or
+// share where that is known; where there is none, unit, bin and source were not recorded. Grouped by the
+// function that uses them; the header names the first.
+// unroll
+private let widthFactor1: Double = 20
+private let turnMinRad: Double = 0.002  // rad; below this the picture is not turned
+private let minDPI: Double = 10  // dpi
+private let metresToCM: Double = 100  // metres to centimetres
+private let cornerCount: Double = 4  // as Double: the mean of four corners
+private let overhangCutStationsLimit: Int = 5  // stations
+
 /// The photo unrolled (docs/STAGES.md, stage 4), before the trim: the picture with some
 /// table round the page, and what it was made with. The trim, the clean and the summary
 /// read these.
@@ -44,12 +56,12 @@ func unroll(model: FoldModel, fit: FoldFitResult, cells: (points: [Vec3], weight
         func onSheet(_ u: Double, _ v: Double) -> (s: Double, t: Double)? {
             model.intersect(rayOrigin: c2w.t, direction: c2w.r * k.ray(u: u, v: v)).map { ($0.s, $0.t) }
         }
-        let d = Double(image.width) / 20
+        let d = Double(image.width) / widthFactor1
         if let p0 = k.project(w2c.transformPoint(model.surfacePoint(s: sc, t: tc))),
            let a = onSheet(p0.x - d, p0.y), let b = onSheet(p0.x + d, p0.y) {
             var angle = atan2(b.t - a.t, b.s - a.s)
             angle -= (angle / (Double.pi / 2)).rounded() * (Double.pi / 2)
-            if abs(angle) > 0.002 {
+            if abs(angle) > turnMinRad {
                 // The region's box in the turned coordinates.
                 let ca = cos(angle), sa = sin(angle)
                 var box = FlatBounds(sMin: .infinity, sMax: -.infinity, tMin: .infinity, tMax: -.infinity)
@@ -71,11 +83,11 @@ func unroll(model: FoldModel, fit: FoldFitResult, cells: (points: [Vec3], weight
                                    intrinsics: k, worldToCamera: w2c, rotation: turn)
     if layout.width * layout.height > options.maxOutputPixels {
         dpi = (dpi * (Double(options.maxOutputPixels) / Double(layout.width * layout.height)).squareRoot()).rounded(.down)
-        dpi = max(10, dpi)
+        dpi = max(minDPI, dpi)
         layout = makeFlattenLayout(model: model, bounds: shown, dpi: dpi, margin: workMargin,
                                    intrinsics: k, worldToCamera: w2c, rotation: turn)
         runLog.notes.append(String(format: "The region is large (%.0f × %.0f cm), so the picture was made at %.0f DPI instead of %.0f.",
-                            shown.length * 100, shown.width * 100, dpi, options.dpi))
+                            shown.length * metresToCM, shown.width * metresToCM, dpi, options.dpi))
     }
     var flattened = net.map {
         flattenImageInBands(mesh: $0.mesh, layout: layout, still: image, intrinsics: k, worldToCamera: w2c, background: options.background)
@@ -89,11 +101,11 @@ func unroll(model: FoldModel, fit: FoldFitResult, cells: (points: [Vec3], weight
         if let probe = findPageTrim(flattened, page: q, pixelsPerMeter: layout.pixelsPerMeter, options: trimOptions) {
             let cr = cos(turn), sr = sin(turn)
             let turned = fp.corners.map { Vec2($0.x * cr + $0.y * sr, -$0.x * sr + $0.y * cr) }
-            let mid = Vec2(turned.reduce(0) { $0 + $1.x } / 4, turned.reduce(0) { $0 + $1.y } / 4)
+            let mid = Vec2(turned.reduce(0) { $0 + $1.x } / cornerCount, turned.reduce(0) { $0 + $1.y } / cornerCount)
             var wider = shown
             var sidesCut = 0
             let more = options.trim.overhangReach
-            for (i, side) in probe.sides.enumerated() where side.overhangCut >= 5 {
+            for (i, side) in probe.sides.enumerated() where side.overhangCut >= overhangCutStationsLimit {
                 let a = turned[i], b = turned[(i + 1) % 4]
                 let dx = (a.x + b.x) / 2 - mid.x, dy = (a.y + b.y) / 2 - mid.y
                 if abs(dx) >= abs(dy) {

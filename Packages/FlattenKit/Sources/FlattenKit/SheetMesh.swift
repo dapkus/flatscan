@@ -1,5 +1,300 @@
 import Foundation
 
+// Limits named by cleanup row 16 (docs/STAGES.md). Each value is the literal that stood in the code, in the
+// type the code gave it, and the code was not changed otherwise. The comment after a constant gives its unit or
+// share where that is known; where there is none, unit, bin and source were not recorded. Grouped by the
+// function that uses them; the header names the first.
+// endReach
+private let endReachValue1: Double = 1e-9
+// solve
+private let minBandValue2: Int = 256
+private let minBandValue4: Int = 512
+private let minBandValue5: Int = 256
+// carries
+private let carriesValue5: Double = 1e-9
+private let iLimit6: Double = 0.0015
+private let onLimit7: Int = 3
+// feet
+private let minBandValue8: Int = 256
+private let detLimit9: Double = 1e-9
+private let lenLimit10: Double = 1.5
+private let hFactor11: Double = 1.5
+private let hFactor12: Double = 1.5
+private let lenLimit13: Double = 1e-5
+// place
+private let placeLimit14: Int = 4
+private let detLimit15: Double = 1e-9
+private let lenLimit16: Double = 1.5
+private let hFactor17: Double = 1.5
+private let hFactor18: Double = 1.5
+private let lenLimit19: Double = 1e-6
+// relaxSheetMesh
+private let entriesValue20: Int = 6
+private let relaxSheetMeshValue21: Double = 1e-9
+// bend
+private let bendLimit22: Int = 3
+// relaxSheetMesh
+private let kLimit23: Double = 0.01
+private let relaxSheetMeshLimit24: Int = 4
+private let detLimit25: Double = 1e-3
+private let relaxSheetMeshLimit26: Int = 4
+private let unknownsValue27: Int = 3
+private let worstFactor28: Double = 1000
+private let relaxSheetMeshFactor29: Double = 1000
+private let stFactor30: Double = 100
+private let relaxSheetMeshFactor31: Double = 1000
+private let relaxSheetMeshFactor32: Double = 1000
+private let relaxSheetMeshFactor33: Double = 1000
+private let relaxSheetMeshFactor34: Double = 1000
+// liftPrintRelief
+private let countLimit35: Int = 4
+private let countLimit36: Int = 3
+private let dnLimit37: Double = 0.2
+private let leverLimit38: Double = 0.03
+private let countLimit42: Int = 20
+private let reachAlongFactor40: Double = 2.5
+private let reachAcrossFactor41: Double = 2.5
+// raise
+private let raiseLimit42: Double = 1e-7
+private let raiseValue43: Double = 1e-9
+// raiseNet
+private let bendLimit44: Double = 3
+// sideRelief
+private let countLimit45: Int = 20
+// profile
+private let loLimit46: Double = 0.1
+private let lowsLimit47: Int = 3
+private let highsLimit48: Int = 3
+private let profileLimit49: Int = 30
+private let profileValue50: Double = 0.0002
+private let dnLimit51: Double = 0.2
+private let iOffset52: Double = 2.5
+private let iOffset53: Double = 2.5
+private let pointsLimit54: Int = 20
+// sideRelief
+private let acrossLimit55: Double = 0.05
+private let countLimit56: Int = 10
+// at
+private let fLimit57: Double = 1e-9
+// together
+private let countLimit58: Int = 10
+// sideRelief
+private let eFactor59: Double = 1000
+private let eFactor60: Double = 1000
+private let minHeightFactor61: Double = 1000
+private let sideReliefLimit62: Int = 3
+// init
+private let initValue63: Double = 1e-6
+private let mmPerPixelFactor64: Double = 1000
+// learn
+private let countLimit65: Int = 50
+private let learnValue66: Double = 0.06
+private let learnValue67: Double = 5
+private let m1Factor68: Double = 1.48
+private let learnValue69: Double = 0.06
+private let learnValue70: Double = 5
+private let m2Factor71: Double = 1.48
+private let lumsFactor72: Double = 0.45
+// insideDistance
+private let insideDistanceLimit73: Int = 4
+private let insideDistanceLimit74: Int = 4
+private let insideDistanceValue75: Double = 1e-12
+// paperPointsBeyondOutline
+private let heightLimit76: Double = 0.02
+private let doubleFactor77: Double = 2.5
+private let fxOffset78: Double = 0.004
+private let seedsFactor79: Double = 1000
+private let paperPointsBeyondOutlineFactor80: Double = 1000
+// init
+private let countLimit81: Int = 20
+// below
+private let countLimit82: Int = 5
+// tracePageSides
+private let gwLimit83: Int = 20
+private let ghLimit84: Int = 20
+private let xFactor85: Double = 4
+private let yFactor86: Double = 4
+private let tracePageSidesLimit87: Int = 4
+private let loOffset88: Double = 0.08
+private let hiOffset89: Double = 0.08
+// $defer
+private let deferValue90: Double = 0.002
+// tracePageSides
+private let outwardFactor91: Double = 0.015
+private let triesLimit92: Int = 12
+private let gapLimit93: Int = 3
+// refitPageSides
+private let countLimit94: Int = 4
+private let iLimit95: Double = 1e-6
+private let refitPageSidesValue96: Double = 0.08
+private let madLimit97: Double = 0.003
+private let outFactor98: Double = 1000
+private let outFactor99: Double = 1000
+// meet
+private let denLimit100: Double = 1e-6
+// refitPageSides
+private let refitPageSidesLimit101: Int = 4
+private let refitPageSidesLimit102: Int = 4
+private let refitPageSidesLimit103: Int = 4
+private let refitPageSidesValue104: Double = 1e-12
+private let cosineFactor105: Double = 180
+private let piOffset106: Double = 90
+// printGuides
+private let wLimit107: Int = 100
+private let hgtLimit108: Int = 100
+private let hgtLimit109: Int = 16_000_000
+private let linePixelFactor110: Double = 1000
+private let printGuidesValue111: Double = 4
+private let printGuidesValue112: Double = 0.9
+private let nLimit113: Int = 4
+private let printGuidesValue114: Double = 12
+private let printGuidesValue115: Double = 4
+private let printGuidesValue116: Double = 4
+private let printGuidesValue117: Double = 1.2
+private let lengthFactor118: Double = 1000
+private let myLimit119: Double = 4
+private let acrossSizeOffset120: Double = 4
+private let nLimit121: Int = 6
+private let lineMinLengthFactor122: Double = 1000
+private let iLimit123: Double = 2.5
+private let onLimit124: Int = 4
+private let printGuidesLimit125: Double = 8
+private let lastLimit126: Double = 8
+// place
+private let acrossFactor127: Double = 1000
+private let alongFactor128: Double = 1000
+// add
+private let lengthLimit129: Double = 1e-6
+// printGuides
+private let printGuidesValue130: Double = 1e-9
+private let iLimit131: Double = 1.5
+private let onLimit132: Int = 3
+private let printGuidesValue133: Double = 0.06
+private let printGuidesValue134: Double = 0.026
+private let sharedLimit135: Double = 0.026
+private let countLimit136: Int = 8
+// sideGuides
+private let sideGuidesLimit137: Double = 0.004
+private let midLimit138: Double = 0.012
+private let lengthLimit139: Double = 1e-6
+private let countLimit140: Int = 8
+// fitSheetMesh
+private let countLimit141: Int = 200
+private let xFactor142: Double = 4
+private let yFactor143: Double = 4
+private let fitSheetMeshValue144: Double = 0.05
+private let fxFactor145: Double = 1000
+private let cornersLimit146: Double = 0.012
+private let fitSheetMeshValue147: Double = 0.004
+private let fitSheetMeshValue148: Double = 0.004
+private let fitSheetMeshLimit149: Int = 4
+private let tMinOffset150: Double = 0.012
+private let tMaxOffset151: Double = 0.012
+private let sMinOffset152: Double = 0.012
+private let sMaxOffset153: Double = 0.012
+private let fitSheetMeshLimit154: Int = 4
+private let fitSheetMeshValue155: Double = 1e-12
+private let fitSheetMeshValue156: Double = 0.003
+private let fitSheetMeshValue157: Double = 0.003
+private let outsideLimit158: Int = 40
+private let fitSheetMeshLimit159: Int = 4
+private let fitSheetMeshLimit160: Int = 10
+private let fitSheetMeshLimit161: Int = 4
+private let fitSheetMeshLimit162: Int = 10
+private let outsideLimit163: Int = 40
+private let paperLimit164: Int = 4
+private let fitSheetMeshValue165: Double = 1e-9
+private let endReachFactor166: Double = 1000
+private let fitSheetMeshValue167: Double = 0.024
+private let reachOffset168: Double = 0.012
+// evidence
+private let cLimit169: Double = 6
+private let evidenceValue170: Double = 1e-9
+private let xLimit171: Double = 3
+private let evidenceValue172: Double = 1e-9
+private let evidenceValue173: Double = 1e-9
+// fitSheetMesh
+private let countLimit174: Int = 4
+private let sideMismatchLimit175: Double = 0.03
+private let lengthAlongSFactor176: Double = 1000
+private let lengthAlongTFactor177: Double = 1000
+private let fitSheetMeshLimit178: Double = 0.02
+private let tMinFactor179: Double = 1e4
+private let fitSheetMeshFactor180: Double = 10
+private let heightFactor181: Double = 1000
+private let heightFactor182: Double = 1000
+private let wasFactor183: Double = 1000
+private let t0Factor184: Double = 1000
+private let fitSheetMeshFactor185: Double = 1000
+private let heightFactor186: Double = 1000
+private let tMinFactor187: Double = 1000
+private let fitSheetMeshFactor188: Double = 1000
+private let fitSheetMeshFactor189: Double = 1000
+private let fitSheetMeshFactor190: Double = 1000
+private let fitSheetMeshFactor191: Double = 1000
+private let fitSheetMeshFactor192: Double = 1000
+private let fitSheetMeshFactor193: Double = 1000
+private let fitSheetMeshFactor194: Double = 1000
+private let fitSheetMeshFactor195: Double = 1000
+private let fitSheetMeshFactor196: Double = 1000
+private let fitSheetMeshFactor197: Double = 1000
+private let spacingFactor198: Double = 1000
+private let endRmsFactor199: Double = 1000
+private let startRmsFactor200: Double = 1000
+private let worstStretchFactor201: Double = 100
+private let fitSheetMeshFactor202: Double = 1000
+private let mostFactor203: Double = 1000
+// r2
+private let vFactor204: Double = 100
+private let r2Factor205: Double = 100
+// fitSheetMesh
+private let spacingFactor206: Double = 1000
+private let startRmsFactor207: Double = 1000
+private let endRmsFactor208: Double = 1000
+private let fitSheetMeshFactor209: Double = 1000
+private let fitSheetMeshFactor210: Double = 1000
+private let worstStretchFactor211: Double = 100
+private let fitSheetMeshFactor212: Double = 1000
+private let mostFactor213: Double = 1000
+private let fitSheetMeshFactor214: Double = 1000
+private let shiftMostFactor215: Double = 1000
+private let fitSheetMeshFactor216: Double = 1000
+private let t0Factor217: Double = 1000
+private let fitSheetMeshFactor218: Double = 1000
+private let depthSecondsFactor219: Double = 1000
+private let fitSheetMeshFactor220: Double = 1000
+private let pageStretchWorstFactor221: Double = 100
+private let fitSheetMeshFactor222: Double = 100
+private let fitSheetMeshFactor223: Double = 1000
+private let fitSheetMeshFactor224: Double = 1000
+private let loFactor225: Double = 1e5
+private let fitSheetMeshFactor226: Double = 100
+private let hiFactor227: Double = 1e5
+private let fitSheetMeshFactor228: Double = 100
+private let sMinFactor229: Double = 1000
+private let tMinFactor230: Double = 1000
+private let fitSheetMeshFactor231: Double = 1000
+private let fitSheetMeshFactor232: Double = 1000
+private let fitSheetMeshFactor233: Double = 1000
+private let fitSheetMeshFactor234: Double = 1000
+private let fitSheetMeshFactor235: Double = 1000
+private let fitSheetMeshFactor236: Double = 1000
+private let fitSheetMeshFactor237: Double = 1000
+private let fitSheetMeshFactor238: Double = 1000
+private let traceSecondsFactor239: Double = 1000
+private let fitSheetMeshFactor240: Double = 1000
+private let solveSecondsFactor241: Double = 1000
+private let fitSheetMeshFactor242: Double = 1000
+private let nearestFactor243: Double = 1000
+private let sFactor244: Double = 1000
+private let tFactor245: Double = 1000
+private let photoSecondsFactor246: Double = 1000
+private let fitSheetMeshFactor247: Double = 1000
+private let fitSheetMeshFactor248: Double = 1000
+private let fitSheetMeshFactor249: Double = 1000
+private let t0Factor250: Double = 1000
+private let fitSheetMeshFactor251: Double = 1000
+
 // One flexible model of the sheet, as a fine pass. A prototype, off by default.
 //
 // The quick pass (outline, flat panels or a smooth curve) models a page that bends one
@@ -271,7 +566,7 @@ public struct SheetMeshOptions {
     /// How far inside such an edge a reading is a floor only, for the drop measured there.
     func endReach(drop: Double) -> Double {
         guard drop >= edgeDrop else { return 0 }
-        let f = max(0, min(1, (drop - endDropNear) / max(1e-9, endDropClear - endDropNear)))
+        let f = max(0, min(1, (drop - endDropNear) / max(endReachValue1, endDropClear - endDropNear)))
         return endReach + f * (endReachClear - endReach)
     }
     public init() {}
@@ -505,7 +800,7 @@ struct SparseRows {
                     rhs.withUnsafeBufferPointer { rr in
                         diag.withUnsafeMutableBufferPointer { dd in
                             g.withUnsafeMutableBufferPointer { gg in
-                                concurrentBands(n, minBand: 256) { cols in
+                                concurrentBands(n, minBand: minBandValue2) { cols in
                                     for c in cols {
                                         var d = dd[c], s = gg[c]
                                         for t in Int(ts[c])..<Int(ts[c + 1]) {
@@ -537,7 +832,7 @@ struct SparseRows {
                     val.withUnsafeBufferPointer { vv in
                         p.withUnsafeBufferPointer { pp in
                             jp.withUnsafeMutableBufferPointer { out in
-                                concurrentBands(m, minBand: 512) { rows in
+                                concurrentBands(m, minBand: minBandValue4) { rows in
                                     for i in rows {
                                         var acc = 0.0
                                         for e in Int(rs[i])..<Int(rs[i + 1]) { acc += vv[e] * pp[Int(cc[e])] }
@@ -550,7 +845,7 @@ struct SparseRows {
                                     tVal.withUnsafeBufferPointer { tv in
                                         jp.withUnsafeBufferPointer { jj in
                                             ap.withUnsafeMutableBufferPointer { out in
-                                                concurrentBands(n, minBand: 256) { cols in
+                                                concurrentBands(n, minBand: minBandValue5) { cols in
                                                     for c in cols {
                                                         var acc = damping * pp[c]
                                                         for t in Int(ts[c])..<Int(ts[c + 1]) {
@@ -642,10 +937,10 @@ struct MeshGuide {
             var k = 0
             while k + 2 < order.count, a[order[k + 1]] < oa[i] { k += 1 }
             let p = order[k], q = order[k + 1]
-            let f = (oa[i] - a[p]) / max(1e-9, a[q] - a[p])
-            if abs(c[p] + f * (c[q] - c[p]) - oc[i]) <= 0.0015 { on += 1 }
+            let f = (oa[i] - a[p]) / max(carriesValue5, a[q] - a[p])
+            if abs(c[p] + f * (c[q] - c[p]) - oc[i]) <= iLimit6 { on += 1 }
         }
-        return 5 * on >= 3 * oa.count
+        return 5 * on >= onLimit7 * oa.count
     }
 }
 
@@ -726,7 +1021,7 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
         // bands at once, the same bit for bit as one after another.
         data.withUnsafeMutableBufferPointer { data in
             out.withUnsafeMutableBufferPointer { out in
-                concurrentBands(data.count, minBand: 256) { which in
+                concurrentBands(data.count, minBand: minBandValue8) { which in
                     for q in which {
                         var sp = data[q].sp, tp = data[q].tp
                         var foot = Foot(k: 0, a: 0, b: 0, normal: Vec3(0, 0, 1), e: 0)
@@ -746,12 +1041,12 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
                             // The nearest point on the surface: one Newton step along its tangents.
                             let uu = su.dot(su), uv = su.dot(sv), vv = sv.dot(sv)
                             let det = uu * vv - uv * uv
-                            guard det > 1e-9 else { break }
+                            guard det > detLimit9 else { break }
                             let ru = su.dot(d), rv = sv.dot(d)
                             var ds = (vv * ru - uv * rv) / det, dt = (uu * rv - uv * ru) / det
                             let len = (ds * ds + dt * dt).squareRoot()
-                            if len > 1.5 * h { ds *= 1.5 * h / len; dt *= 1.5 * h / len }
-                            if len < 1e-5 { break }
+                            if len > lenLimit10 * h { ds *= hFactor11 * h / len; dt *= hFactor12 * h / len }
+                            if len < lenLimit13 { break }
                             sp = max(mesh.s0, min(sMax, sp + ds)); tp = max(mesh.t0, min(tMax, tp + dt))
                         }
                         if slide { data[q].sp = sp; data[q].tp = tp }
@@ -800,19 +1095,19 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
             for i in guides[gi].rays.indices {
                 var sp = guides[gi].sp[i], tp = guides[gi].tp[i]
                 let d = guides[gi].rays[i]
-                for _ in 0..<4 {
+                for _ in 0..<placeLimit14 {
                     let c = cellAt(nodes, sp, tp)
                     let r = c.on - eye
                     let pr = r - d * r.dot(d), pu = c.su - d * c.su.dot(d), pv = c.sv - d * c.sv.dot(d)
                     let uu = pu.dot(pu), uv = pu.dot(pv), vv = pv.dot(pv)
                     let det = uu * vv - uv * uv
-                    guard det > 1e-9 else { break }
+                    guard det > detLimit15 else { break }
                     let ru = -pu.dot(pr), rv = -pv.dot(pr)
                     var ds = (vv * ru - uv * rv) / det, dt = (uu * rv - uv * ru) / det
                     let len = (ds * ds + dt * dt).squareRoot()
-                    if len > 1.5 * h { ds *= 1.5 * h / len; dt *= 1.5 * h / len }
+                    if len > lenLimit16 * h { ds *= hFactor17 * h / len; dt *= hFactor18 * h / len }
                     sp = max(mesh.s0, min(sHigh, sp + ds)); tp = max(mesh.t0, min(tHigh, tp + dt))
-                    if len < 1e-6 { break }
+                    if len < lenLimit19 { break }
                 }
                 guides[gi].sp[i] = sp; guides[gi].tp[i] = tp
             }
@@ -896,12 +1191,12 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
         let wStretch = wStretchEnd / slack
         var rows = SparseRows()
         rows.reserve(rows: strings.count + 9 * n + 3 * n + data.count,
-                     entries: 6 * strings.count + 30 * n + 3 * n + 12 * data.count)
+                     entries: entriesValue20 * strings.count + 30 * n + 3 * n + 12 * data.count)
         // Strings keep their length.
         for st in strings {
             let a = Int(st.a), b = Int(st.b)
             let d = nodes[b] - nodes[a]
-            let len = max(1e-9, d.length)
+            let len = max(relaxSheetMeshValue21, d.length)
             let u = d / len
             rows.put(3 * a, -wStretch * u.x); rows.put(3 * a + 1, -wStretch * u.y); rows.put(3 * a + 2, -wStretch * u.z)
             rows.put(3 * b, wStretch * u.x); rows.put(3 * b + 1, wStretch * u.y); rows.put(3 * b + 2, wStretch * u.z)
@@ -915,7 +1210,7 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
             let sigma = scale / wBend
             let size = v.length / sigma
             let w = (size > o.bendHuber ? (o.bendHuber / size).squareRoot() : 1) / sigma
-            for axis in 0..<3 {
+            for axis in 0..<bendLimit22 {
                 for (k, c) in zip(idx, coef) { rows.put(3 * k + axis, w * c) }
                 rows.end(w * (axis == 0 ? v.x : (axis == 1 ? v.y : v.z)))
             }
@@ -940,7 +1235,7 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
         }
         // Where nothing speaks for a node, a firm hold on the quick pass's surface.
         if let h = hold {
-            for k in 0..<n where h.share[k] > 0.01 {
+            for k in 0..<n where h.share[k] > kLimit23 {
                 let w = h.share[k] / o.gateSigma
                 let d = nodes[k] - h.home[k]
                 rows.put(3 * k, w); rows.end(w * d.x)
@@ -957,7 +1252,7 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
             if let up = data[q].up, f.e * f.normal.dot(up) > 0 { w *= o.liftedEnds ? o.endLow : o.edgeLow }
             let ws = [(1 - f.a) * (1 - f.b), f.a * (1 - f.b), (1 - f.a) * f.b, f.a * f.b]
             let ks = [f.k, f.k + 1, f.k + nx, f.k + nx + 1]
-            for c in 0..<4 {
+            for c in 0..<relaxSheetMeshLimit24 {
                 rows.put(3 * ks[c], w * ws[c] * f.normal.x)
                 rows.put(3 * ks[c] + 1, w * ws[c] * f.normal.y)
                 rows.put(3 * ks[c] + 2, w * ws[c] * f.normal.z)
@@ -978,7 +1273,7 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
                 let pu = c.su - d * c.su.dot(d), pv = c.sv - d * c.sv.dot(d)
                 let uu = pu.dot(pu), uv = pu.dot(pv), vv = pv.dot(pv)
                 let det = uu * vv - uv * uv
-                guard det > 1e-3 else { continue }          // a sight line that grazes the paper
+                guard det > detLimit25 else { continue }          // a sight line that grazes the paper
                 let n0 = g.alongS ? -g.slope : 1, n1 = g.alongS ? 1 : -g.slope
                 let grad = pu * ((vv * n0 - uv * n1) / det) + pv * ((uu * n1 - uv * n0) / det)
                 let r = off(g, i)
@@ -986,7 +1281,7 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
                 let w = (size > huber ? (huber / size).squareRoot() : 1) / sigma
                 let ws = [(1 - c.a) * (1 - c.b), c.a * (1 - c.b), (1 - c.a) * c.b, c.a * c.b]
                 let ks = [c.k, c.k + 1, c.k + nx, c.k + nx + 1]
-                for q in 0..<4 {
+                for q in 0..<relaxSheetMeshLimit26 {
                     rows.put(3 * ks[q], -w * ws[q] * grad.x)
                     rows.put(3 * ks[q] + 1, -w * ws[q] * grad.y)
                     rows.put(3 * ks[q] + 2, -w * ws[q] * grad.z)
@@ -994,7 +1289,7 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
                 rows.end(w * r)
             }
         }
-        let step = rows.solve(unknowns: 3 * n, damping: 1 / (o.roundReach * o.roundReach), steps: o.solverSteps)
+        let step = rows.solve(unknowns: unknownsValue27 * n, damping: 1 / (o.roundReach * o.roundReach), steps: o.solverSteps)
         var worst = 0.0, worstAt = 0
         for k in 0..<n {
             let d = (step[3 * k] * step[3 * k] + step[3 * k + 1] * step[3 * k + 1] + step[3 * k + 2] * step[3 * k + 2]).squareRoot()
@@ -1013,9 +1308,9 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
                 if e > st { st = e; stAt = Int(q.a) }
             }
             print(String(format: "  mesh round %d: step %.3f mm at node (%d, %d) (limited ×%.2f), data rms %.3f mm, worst stretch %.2f%% at (%d, %d) of %d × %d, slack %.1f; print %.3f mm, sides %.3f mm, gaps %.1f × %.1f mm",
-                         round + 1, worst * 1000, worstAt % nx, worstAt / nx, scale, (rms(foot, grown: nil) ?? 0) * 1000,
-                         st * 100, stAt % nx, stAt / nx, nx, ny, slack,
-                         (guideRms(.print) ?? 0) * 1000, (guideRms(.side) ?? 0) * 1000, report.gapEnd[0] * 1000, report.gapEnd[1] * 1000))
+                         round + 1, worst * worstFactor28, worstAt % nx, worstAt / nx, scale, (rms(foot, grown: nil) ?? 0) * relaxSheetMeshFactor29,
+                         st * stFactor30, stAt % nx, stAt / nx, nx, ny, slack,
+                         (guideRms(.print) ?? 0) * relaxSheetMeshFactor31, (guideRms(.side) ?? 0) * relaxSheetMeshFactor32, report.gapEnd[0] * relaxSheetMeshFactor33, report.gapEnd[1] * relaxSheetMeshFactor34))
         }
         if worst * scale < o.tolerance && slack <= 1 { break }
     }
@@ -1057,11 +1352,11 @@ struct PrintRelief {
 /// against a thousand depth points, does not get there.
 func liftPrintRelief(mesh: inout SheetMesh, home: inout [Vec3], data: inout [MeshDatum], guides: [MeshGuide], eye: Vec3,
                      minHeight: Double, raisedSum: inout [Double], options o: SheetMeshOptions) -> (relief: PrintRelief, free: [Double])? {
-    let prints = guides.filter { $0.kind == .print && $0.rays.count >= 4 }
+    let prints = guides.filter { $0.kind == .print && $0.rays.count >= countLimit35 }
     let nS = prints.filter { $0.alongS }.reduce(0) { $0 + $1.rays.count }
     let alongS = 2 * nS >= prints.reduce(0) { $0 + $1.rays.count }
     let lines = prints.filter { $0.alongS == alongS }
-    guard lines.count >= 3 else { return nil }
+    guard lines.count >= countLimit36 else { return nil }
     let h = mesh.spacing, nx = mesh.nx, ny = mesh.ny
     // Each line's own straight line: the slope they share, and its middle offset.
     var slopes: [(s: Double, w: Double)] = []
@@ -1089,20 +1384,20 @@ func liftPrintRelief(mesh: inout SheetMesh, home: inout [Vec3], data: inout [Mes
             let sv = (mesh.pointTurned(g.sp[i], g.tp[i] + d) - mesh.pointTurned(g.sp[i], g.tp[i] - d)) / (2 * d)
             let n = su.cross(sv).normalized, cross = alongS ? sv : su
             let dn = g.rays[i].dot(n)
-            guard abs(dn) > 0.2 else { continue }
+            guard abs(dn) > dnLimit37 else { continue }
             let lever = g.rays[i].dot(cross) / (cross.dot(cross) * dn)
             let r = c[i] - off - slope * a[i]
-            guard abs(lever) >= 0.03, abs(r) <= o.reliefMost * abs(lever) else { continue }
+            guard abs(lever) >= leverLimit38, abs(r) <= o.reliefMost * abs(lever) else { continue }
             says.append(Say(sp: g.sp[i], tp: g.tp[i], r: r, lever: lever))
         }
     }
-    guard says.count >= 20 else { return nil }
+    guard says.count >= countLimit42 else { return nil }
     // The height at each node: what the points near it say, each by its lever; with
     // little said, little is done.
     let reachAlong = o.reliefAlong, reachAcross = o.reliefAcross
     var num = [Double](repeating: 0, count: nx * ny), den = [Double](repeating: 0, count: nx * ny)
     for q in says {
-        let ra = 2.5 * reachAlong, rc = 2.5 * reachAcross
+        let ra = reachAlongFactor40 * reachAlong, rc = reachAcrossFactor41 * reachAcross
         let rs = alongS ? ra : rc, rt = alongS ? rc : ra
         let i0 = max(0, Int(((q.sp - rs - mesh.s0) / h).rounded(.up))), i1 = min(nx - 1, Int(((q.sp + rs - mesh.s0) / h).rounded(.down)))
         let j0 = max(0, Int(((q.tp - rt - mesh.t0) / h).rounded(.up))), j1 = min(ny - 1, Int(((q.tp + rt - mesh.t0) / h).rounded(.down)))
@@ -1160,7 +1455,7 @@ func raiseNet(mesh: inout SheetMesh, home: inout [Vec3], data: inout [MeshDatum]
                 was.append(was[m - 1] + (nodes[index(m)] - nodes[index(m - 1)]).length)
                 now.append(now[m - 1] + (out[index(m)] - out[index(m - 1)]).length)
             }
-            guard abs(now[len - 1] - was[len - 1]) > 1e-7 else { continue }
+            guard abs(now[len - 1] - was[len - 1]) > raiseLimit42 else { continue }
             let line = (0..<len).map { out[index($0)] }
             let m0 = len / 2
             var seg = 0
@@ -1168,7 +1463,7 @@ func raiseNet(mesh: inout SheetMesh, home: inout [Vec3], data: inout [MeshDatum]
                 let want = now[m0] + was[m] - was[m0]
                 while seg + 2 < len, now[seg + 1] < want { seg += 1 }
                 while seg > 0, now[seg] > want { seg -= 1 }
-                let span = max(1e-9, now[seg + 1] - now[seg])
+                let span = max(raiseValue43, now[seg + 1] - now[seg])
                 out[index(m)] = line[seg] + (line[seg + 1] - line[seg]) * ((want - now[seg]) / span)
             }
         }
@@ -1189,7 +1484,7 @@ func raiseNet(mesh: inout SheetMesh, home: inout [Vec3], data: inout [MeshDatum]
         var bend = 0.0
         if i > 0, i + 1 < nx { bend = max(bend, (mesh.nodes[k - 1] + mesh.nodes[k + 1] - mesh.nodes[k] * 2).length) }
         if j > 0, j + 1 < ny { bend = max(bend, (mesh.nodes[k - nx] + mesh.nodes[k + nx] - mesh.nodes[k] * 2).length) }
-        if bend > 3 * o.bendSigma, den[k] > 0 { free[k] = o.creaseFreedom }
+        if bend > bendLimit44 * o.bendSigma, den[k] > 0 { free[k] = o.creaseFreedom }
     } }
     return free
 }
@@ -1206,13 +1501,13 @@ func raiseNet(mesh: inout SheetMesh, home: inout [Vec3], data: inout [MeshDatum]
 /// edge does not), and between them the height runs evenly from the one to the other.
 func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: Double,
                 options o: SheetMeshOptions) -> (lift: [Double], relief: PrintRelief)? {
-    let sides = guides.filter { $0.kind == .side && $0.alongS == alongS && $0.rays.count >= 20 }
+    let sides = guides.filter { $0.kind == .side && $0.alongS == alongS && $0.rays.count >= countLimit45 }
     guard let lowSide = sides.first(where: { $0.outward < 0 }), let highSide = sides.first(where: { $0.outward > 0 }) else { return nil }
     let h = mesh.spacing, nx = mesh.nx, ny = mesh.ny
     let n = alongS ? nx : ny, a0 = alongS ? mesh.s0 : mesh.t0
     func profile(_ g: MeshGuide) -> (e: [Double], said: [Double], across: Double, points: Int)? {
         let a = alongS ? g.sp : g.tp, c = alongS ? g.tp : g.sp
-        guard let lo = a.min(), let hi = a.max(), hi - lo >= 0.1 else { return nil }
+        guard let lo = a.min(), let hi = a.max(), hi - lo >= loLimit46 else { return nil }
         // Its straight line, through its two ends.
         let reach = o.sideReliefEnds * (hi - lo)
         var m = 0.0, sa = 0.0, sc = 0.0
@@ -1221,7 +1516,7 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
             m += 1; sa += a[i]; sc += c[i]
             if a[i] <= lo + reach { lows += 1 } else { highs += 1 }
         }
-        guard lows >= 3, highs >= 3 else { return nil }
+        guard lows >= lowsLimit47, highs >= highsLimit48 else { return nil }
         var ma = sa / m, mc = sc / m
         var saa = 0.0, sac = 0.0
         for i in a.indices where a[i] <= lo + reach || a[i] >= hi - reach {
@@ -1233,7 +1528,7 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
             // The line the whole side lies nearest to, by least absolute distance: each
             // station weighs as one over its distance from the line last found.
             var w = [Double](repeating: 1, count: a.count)
-            for _ in 0..<30 {
+            for _ in 0..<profileLimit49 {
                 var sw = 0.0, swa = 0.0, swc = 0.0
                 for i in a.indices { sw += w[i]; swa += w[i] * a[i]; swc += w[i] * c[i] }
                 let na = swa / sw, nc = swc / sw
@@ -1241,7 +1536,7 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
                 for i in a.indices { waa += w[i] * (a[i] - na) * (a[i] - na); wac += w[i] * (a[i] - na) * (c[i] - nc) }
                 guard waa > 0 else { break }
                 ma = na; mc = nc; slope = wac / waa
-                for i in a.indices { w[i] = 1 / max(0.0002, abs(c[i] - mc - slope * (a[i] - ma))) }
+                for i in a.indices { w[i] = 1 / max(profileValue50, abs(c[i] - mc - slope * (a[i] - ma))) }
             }
         }
         var num = [Double](repeating: 0, count: n), den = [Double](repeating: 0, count: n)
@@ -1252,13 +1547,13 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
             let sv = (mesh.pointTurned(g.sp[i], g.tp[i] + d) - mesh.pointTurned(g.sp[i], g.tp[i] - d)) / (2 * d)
             let nrm = su.cross(sv).normalized, cross = alongS ? sv : su
             let dn = g.rays[i].dot(nrm)
-            guard abs(dn) > 0.2 else { continue }
+            guard abs(dn) > dnLimit51 else { continue }
             let lever = g.rays[i].dot(cross) / (cross.dot(cross) * dn)
             let r = c[i] - mc - slope * (a[i] - ma)
             guard abs(lever) >= o.sideReliefLever, abs(r) <= o.reliefMost * abs(lever) else { continue }
             points += 1
-            let k0 = max(0, Int(((a[i] - 2.5 * o.sideReliefAlong - a0) / h).rounded(.up)))
-            let k1 = min(n - 1, Int(((a[i] + 2.5 * o.sideReliefAlong - a0) / h).rounded(.down)))
+            let k0 = max(0, Int(((a[i] - iOffset52 * o.sideReliefAlong - a0) / h).rounded(.up)))
+            let k1 = min(n - 1, Int(((a[i] + iOffset53 * o.sideReliefAlong - a0) / h).rounded(.down)))
             guard k0 <= k1 else { continue }
             for k in k0...k1 {
                 let da = (a0 + Double(k) * h - a[i]) / o.sideReliefAlong
@@ -1266,11 +1561,11 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
                 num[k] -= w * r * lever; den[k] += w * lever * lever
             }
         }
-        guard points >= 20 else { return nil }
+        guard points >= pointsLimit54 else { return nil }
         let across = c.sorted()[c.count / 2]
         return ((0..<n).map { num[$0] / (den[$0] + o.reliefPrior) }, den.map { $0 >= o.reliefPrior ? 1 : 0 }, across, points)
     }
-    guard let p = profile(lowSide), let q = profile(highSide), q.across - p.across >= 0.05 else { return nil }
+    guard let p = profile(lowSide), let q = profile(highSide), q.across - p.across >= acrossLimit55 else { return nil }
     if o.verbose {
         func line(_ e: [Double], _ said: [Double]) -> String { (0..<n).map { said[$0] > 0 ? String(format: "%+.1f", e[$0] * 1000) : "." }.joined(separator: " ") }
         print("sides (\(alongS ? "along s" : "along t")): low  " + line(p.e, p.said))
@@ -1279,7 +1574,7 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
     // Do the two sides tell of the same shape? Where both speak, their heights must rise
     // and fall together, and each by enough to count.
     let both = (0..<n).filter { p.said[$0] > 0 && q.said[$0] > 0 }
-    guard both.count >= 10 else { return nil }
+    guard both.count >= countLimit56 else { return nil }
     func range(_ e: [Double]) -> Double { (both.map { e[$0] }.max() ?? 0) - (both.map { e[$0] }.min() ?? 0) }
     // The lean of the lines the height runs along, in stations at the first and at the
     // last station where both speak: the low side's station u is the high side's u + lag(u).
@@ -1288,14 +1583,14 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
     func lag(_ u: Double, _ a: Double, _ b: Double) -> Double { a + (b - a) * (u - Double(first)) / Double(max(1, last - first)) }
     func at(_ e: [Double], _ said: [Double], _ u: Double) -> Double? {
         let k = Int(u.rounded(.down)), f = u - Double(k)
-        guard k >= 0, k + 1 < n, said[k] > 0, said[k + 1] > 0 else { return k >= 0 && k < n && f < 1e-9 && said[k] > 0 ? e[k] : nil }
+        guard k >= 0, k + 1 < n, said[k] > 0, said[k + 1] > 0 else { return k >= 0 && k < n && f < fLimit57 && said[k] > 0 ? e[k] : nil }
         return e[k] + f * (e[k + 1] - e[k])
     }
     func together(_ a: Double, _ b: Double) -> Double? {
         var m = 0.0, s1 = 0.0, s2 = 0.0
         var pairs: [(Double, Double)] = []
         for k in both { if let v = at(q.e, q.said, Double(k) + lag(Double(k), a, b)) { pairs.append((p.e[k], v)); m += 1; s1 += p.e[k]; s2 += v } }
-        guard pairs.count >= 10, 2 * pairs.count >= both.count else { return nil }
+        guard pairs.count >= countLimit58, 2 * pairs.count >= both.count else { return nil }
         let m1 = s1 / m, m2 = s2 / m
         var s11 = 0.0, s22 = 0.0, s12 = 0.0
         for (x, y) in pairs { s11 += (x - m1) * (x - m1); s22 += (y - m2) * (y - m2); s12 += (x - m1) * (y - m2) }
@@ -1313,7 +1608,7 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
     }
     if o.verbose {
         print(String(format: "sides: the two go together %.2f (lean %+.0f to %+.0f stations); they range over %.1f and %.1f mm (least that counts %.1f)",
-                     agree, leanA, leanB, range(p.e) * 1000, range(q.e) * 1000, minHeight * 1000))
+                     agree, leanA, leanB, range(p.e) * eFactor59, range(q.e) * eFactor60, minHeight * minHeightFactor61))
     }
     guard agree >= o.sideReliefAgree else { return nil }
     guard min(range(p.e), range(q.e)) >= minHeight else { return nil }
@@ -1365,7 +1660,7 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
         if leaning {
             // The line through this node leaves the low side at u: k = u + f lag(u).
             var u = Double(k)
-            for _ in 0..<3 { u = Double(k) - f * lag(u, leanA, leanB) }
+            for _ in 0..<sideReliefLimit62 { u = Double(k) - f * lag(u, leanA, leanB) }
             v = (1 - f) * held(e1, u) + f * held(e2, u + lag(u, leanA, leanB))
         }
         lift[j * nx + i] = max(-o.sideReliefMost, min(o.sideReliefMost, o.sideReliefGain * v))
@@ -1390,7 +1685,7 @@ struct PaperLook {
 
     /// `mmPerPixel`: what one photo pixel covers on the page.
     init(still: RGB8Image, mmPerPixel: Double) {
-        factor = max(1, Int((1 / max(1e-6, mmPerPixel)).rounded(.down)))
+        factor = max(1, Int((1 / max(initValue63, mmPerPixel)).rounded(.down)))
         let shrunk = boxDownsample(still, factor: factor)
         // Brightest of a 5 × 5 neighbourhood (about 5 mm), rows then columns.
         let w = shrunk.width, h = shrunk.height, r = 2
@@ -1415,7 +1710,7 @@ struct PaperLook {
             }
         }
         small = out
-        spread = Double(r * factor) * mmPerPixel / 1000
+        spread = Double(r * factor) * mmPerPixel / mmPerPixelFactor64
     }
 
     /// Colour at a pixel of the full photo; nil outside it.
@@ -1427,15 +1722,15 @@ struct PaperLook {
 
     /// Learns the paper's colour from samples known to be on the page.
     mutating func learn(_ samples: [(Double, Double, Double)]) -> Bool {
-        guard samples.count >= 50 else { return false }
+        guard samples.count >= countLimit65 else { return false }
         let f = samples.map { PaperLook.features($0) }
         func med(_ v: [Double]) -> Double { let s = v.sorted(); return s[s.count / 2] }
         c1 = med(f.map { $0.c1 }); c2 = med(f.map { $0.c2 })
         let m1 = med(f.map { abs($0.c1 - c1) }), m2 = med(f.map { abs($0.c2 - c2) })
-        tol1 = max(0.06, 5 * 1.48 * m1); tol2 = max(0.06, 5 * 1.48 * m2)
+        tol1 = max(learnValue66, learnValue67 * m1Factor68 * m1); tol2 = max(learnValue69, learnValue70 * m2Factor71 * m2)
         let lums = f.map { $0.lum }.sorted()
         // Paper in shadow is still paper: allow well under the darkest tenth.
-        minLum = 0.45 * lums[lums.count / 10]
+        minLum = lumsFactor72 * lums[lums.count / 10]
         return true
     }
 }
@@ -1443,13 +1738,13 @@ struct PaperLook {
 /// Signed distance from `p` to the nearest side of a convex four-sided figure, positive inside.
 func insideDistance(_ p: Vec2, quad: [Vec2]) -> Double {
     var area = 0.0
-    for i in 0..<4 { let a = quad[i], b = quad[(i + 1) % 4]; area += a.x * b.y - b.x * a.y }
+    for i in 0..<insideDistanceLimit73 { let a = quad[i], b = quad[(i + 1) % 4]; area += a.x * b.y - b.x * a.y }
     let sign = area >= 0 ? 1.0 : -1.0
     var best = Double.infinity
-    for i in 0..<4 {
+    for i in 0..<insideDistanceLimit74 {
         let a = quad[i], b = quad[(i + 1) % 4]
         let dx = b.x - a.x, dy = b.y - a.y
-        let len = max(1e-12, (dx * dx + dy * dy).squareRoot())
+        let len = max(insideDistanceValue75, (dx * dx + dy * dy).squareRoot())
         best = min(best, sign * (dx * (p.y - a.y) - dy * (p.x - a.x)) / len)
     }
     return best
@@ -1477,7 +1772,7 @@ func paperPointsBeyondOutline(model: FoldModel, page: FlatPage, reading: DepthRe
             let f = model.unfold(p)
             let sp = f.s * c + f.t * sn, tp = -f.s * sn + f.t * c
             guard sp > b.sMin - g, sp < b.sMax + g, tp > b.tMin - g, tp < b.tMax + g else { continue }
-            if insideDistance(Vec2(f.s, f.t), quad: page.corners) >= shrink, abs(f.height) < 0.02 {
+            if insideDistance(Vec2(f.s, f.t), quad: page.corners) >= shrink, abs(f.height) < heightLimit76 {
                 kind[i] = 2; hSum += f.height; hSq += f.height * f.height
                 continue
             }
@@ -1494,7 +1789,7 @@ func paperPointsBeyondOutline(model: FoldModel, page: FlatPage, reading: DepthRe
     while head < queue.count {
         let i = queue[head]; head += 1
         let u = i % w, v = i / w
-        let reach = 2.5 * Double(reading.depth[i]) / reading.intrinsics.fx + 0.004
+        let reach = doubleFactor77 * Double(reading.depth[i]) / reading.intrinsics.fx + fxOffset78
         for (du, dv) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
             let uu = u + du, vv = v + dv
             guard uu >= 0, vv >= 0, uu < w, vv < h else { continue }
@@ -1521,7 +1816,7 @@ func paperPointsBeyondOutline(model: FoldModel, page: FlatPage, reading: DepthRe
     for i in 0..<(w * h) where kind[i] == 1 && keep[i] { out.append(world[i]) }
     if seeds > 0 {
         log.append(String(format: "mesh: this one reading sits %.2f mm (mean) off the quick pass's surface on the page, %.2f mm RMS",
-                          hSum / Double(seeds) * 1000, (hSq / Double(seeds)).squareRoot() * 1000))
+                          hSum / Double(seeds) * seedsFactor79, (hSq / Double(seeds)).squareRoot() * paperPointsBeyondOutlineFactor80))
     }
     log.append("mesh: \(seeds) depth readings on the page; \(out.count) more beyond the outline are paper in the photo and join on")
     return out
@@ -1558,7 +1853,7 @@ struct LiftedEdges {
                 count += 1
             }
         }
-        guard count >= 20 else { return nil }
+        guard count >= countLimit81 else { return nil }
     }
 
     /// Whether the outline nearest the place (s, t) on the flat sheet is a lifted edge.
@@ -1573,7 +1868,7 @@ struct LiftedEdges {
         let q = key(s, t)
         var near: [Double] = []
         for dy in -4...4 { for dx in -4...4 { if let v = cells[(q.1 + dy) * 100_000 + q.0 + dx] { near += v } } }
-        guard near.count >= 5 else { return nil }
+        guard near.count >= countLimit82 else { return nil }
         near.sort()
         return near[near.count / 2]
     }
@@ -1602,7 +1897,7 @@ func tracePageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
     let px = 0.001
     let sLo = mesh.s0, tLo = mesh.t0
     let gw = Int((Double(mesh.nx - 1) * mesh.spacing / px).rounded(.down)), gh = Int((Double(mesh.ny - 1) * mesh.spacing / px).rounded(.down))
-    guard gw > 20, gh > 20 else { return [] }
+    guard gw > gwLimit83, gh > ghLimit84 else { return [] }
     // 1: paper, 0: not, 2: outside the photo.
     var mask = [UInt8](repeating: 2, count: gw * gh)
     for y in 0..<gh {
@@ -1615,9 +1910,9 @@ func tracePageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
     let b = page.bounds
     let quadTurned = page.corners.map { p -> Vec2 in let q = mesh.turned(p.x, p.y); return Vec2(q.sp, q.tp) }
     var mid = Vec2(0, 0)
-    for p in quadTurned { mid.x += p.x / 4; mid.y += p.y / 4 }
+    for p in quadTurned { mid.x += p.x / xFactor85; mid.y += p.y / yFactor86 }
     var sides: [PageSide] = []
-    for i in 0..<4 {
+    for i in 0..<tracePageSidesLimit87 {
         let a = quadTurned[i], c = quadTurned[(i + 1) % 4]
         let alongT = abs(c.y - a.y) > abs(c.x - a.x)
         if alongT {
@@ -1642,16 +1937,16 @@ func tracePageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
         var tr = SideTrace(side: side)
         tr.lo = side.alongT ? b.tMin : b.sMin; tr.hi = side.alongT ? b.tMax : b.sMax
         let span = tr.hi - tr.lo
-        var u = tr.lo + 0.08 * span
-        while u <= tr.hi - 0.08 * span {
-            defer { u += 0.002 }
+        var u = tr.lo + loOffset88 * span
+        while u <= tr.hi - hiOffset89 * span {
+            defer { u += deferValue90 }
             tr.stations += 1
             let old = side.at + side.slope * (u - side.centre)
             // Start well inside, on paper; walk outward to the last paper before 3 mm of none.
-            var q = old - side.outward * 0.015
+            var q = old - side.outward * outwardFactor91
             var tries = 0
             func at(_ q: Double) -> UInt8 { side.alongT ? paper(q, u) : paper(u, q) }
-            while at(q) != 1 && tries < 12 { q -= side.outward * px; tries += 1 }
+            while at(q) != 1 && tries < triesLimit92 { q -= side.outward * px; tries += 1 }
             guard at(q) == 1 else { continue }
             var last = q, gap = 0
             var ended = false
@@ -1659,7 +1954,7 @@ func tracePageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
                 q += side.outward * px
                 let m = at(q)
                 if m == 2 { break }
-                if m == 1 { last = q; gap = 0 } else { gap += 1; if gap >= 3 { ended = true; break } }
+                if m == 1 { last = q; gap = 0 } else { gap += 1; if gap >= gapLimit93 { ended = true; break } }
             }
             guard ended else { tr.open += 1; continue }
             tr.along.append(u)
@@ -1675,7 +1970,7 @@ func tracePageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
 func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics k: Intrinsics, worldToCamera w2c: Mat4,
                     options o: SheetMeshOptions, log: inout [String]) -> (page: FlatPage, moved: [Double]) {
     let traces = tracePageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: w2c)
-    guard traces.count == 4 else { return (page, [0, 0, 0, 0]) }
+    guard traces.count == countLimit94 else { return (page, [0, 0, 0, 0]) }
     let sides = traces.map { $0.side }
     typealias Side = PageSide
     var moved = [0.0, 0.0, 0.0, 0.0]
@@ -1690,11 +1985,11 @@ func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
         // A line through the stations: median slope of pairs half the side apart, then median offset.
         let half = found.count / 2
         var slopes: [Double] = []
-        for i in 0..<(found.count - half) where along[i + half] - along[i] > 1e-6 {
+        for i in 0..<(found.count - half) where along[i + half] - along[i] > iLimit95 {
             slopes.append((found[i + half] - found[i]) / (along[i + half] - along[i]))
         }
         slopes.sort()
-        let slope = slopes.isEmpty ? side.slope : max(-0.08, min(0.08, slopes[slopes.count / 2]))
+        let slope = slopes.isEmpty ? side.slope : max(-0.08, min(refitPageSidesValue96, slopes[slopes.count / 2]))
         var offs = zip(along, found).map { $1 - slope * ($0 - side.centre) }
         offs.sort()
         let at = offs[offs.count / 2]
@@ -1704,7 +1999,7 @@ func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
         let shiftA = (at + slope * (lo - side.centre)) - (side.at + side.slope * (lo - side.centre))
         let shiftB = (at + slope * (hi - side.centre)) - (side.at + side.slope * (hi - side.centre))
         let out = side.outward * (shiftA + shiftB) / 2
-        guard mad <= 0.003 else {
+        guard mad <= madLimit97 else {
             log.append(String(format: "mesh: side \(name): the edge seen is not straight (scatter %.1f mm); left as it was", mad * 1000))
             continue
         }
@@ -1712,13 +2007,13 @@ func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
         // and a pale band of print near the edge would pass for the edge here.
         guard out >= o.sideHysteresis else {
             log.append(String(format: "mesh: side \(name): the paper's edge is seen %.1f mm %@ the outline; left as it was",
-                              abs(out) * 1000, out >= 0 ? "beyond" : "inside"))
+                              abs(out) * outFactor98, out >= 0 ? "beyond" : "inside"))
             continue
         }
         newSides[si].at = at; newSides[si].slope = slope
         moved[(side.alongT ? 0 : 2) + (side.outward < 0 ? 0 : 1)] = out
         log.append(String(format: "mesh: side \(name): moved %.1f mm %@ to the paper's edge (seen at %d of %d stations, scatter %.1f mm)",
-                          abs(out) * 1000, out >= 0 ? "outward" : "inward", found.count, stations, mad * 1000))
+                          abs(out) * outFactor99, out >= 0 ? "outward" : "inward", found.count, stations, mad * 1000))
     }
     guard moved.contains(where: { $0 != 0 }) else { return (page, moved) }
     // Corners again: corner i is where sides i − 1 and i meet.
@@ -1728,13 +2023,13 @@ func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
         let s = p.alongT ? p : q, t = p.alongT ? q : p
         // s′ = s.at + s.slope·(t′ − s.centre), t′ = t.at + t.slope·(s′ − t.centre)
         let den = 1 - s.slope * t.slope
-        guard abs(den) > 1e-6 else { return nil }
+        guard abs(den) > denLimit100 else { return nil }
         let sp = (s.at + s.slope * (t.at - t.slope * t.centre - s.centre)) / den
         let tp = t.at + t.slope * (sp - t.centre)
         return Vec2(sp, tp)
     }
     var corners: [Vec2] = []
-    for i in 0..<4 {
+    for i in 0..<refitPageSidesLimit101 {
         guard let p = meet(newSides[(i + 3) % 4], newSides[i]) else { return (page, [0, 0, 0, 0]) }
         corners.append(p)
     }
@@ -1748,18 +2043,18 @@ func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
     out.bounds = box
     func len(_ i: Int) -> Double { let a = corners[i], c = corners[(i + 1) % 4]; return ((c.x - a.x) * (c.x - a.x) + (c.y - a.y) * (c.y - a.y)).squareRoot() }
     var alongS: [Double] = [], alongT: [Double] = []
-    for i in 0..<4 { if newSides[i].alongT { alongT.append(len(i)) } else { alongS.append(len(i)) } }
+    for i in 0..<refitPageSidesLimit102 { if newSides[i].alongT { alongT.append(len(i)) } else { alongS.append(len(i)) } }
     if alongS.count == 2, alongT.count == 2 {
         out.lengthAlongS = (alongS[0] + alongS[1]) / 2
         out.lengthAlongT = (alongT[0] + alongT[1]) / 2
         out.sideMismatch = max(abs(alongS[0] - alongS[1]) / out.lengthAlongS, abs(alongT[0] - alongT[1]) / out.lengthAlongT)
     }
     var worst = 0.0
-    for i in 0..<4 {
+    for i in 0..<refitPageSidesLimit103 {
         let a = corners[(i + 3) % 4], p = corners[i], c = corners[(i + 1) % 4]
         let ux = a.x - p.x, uy = a.y - p.y, vx = c.x - p.x, vy = c.y - p.y
-        let cosine = (ux * vx + uy * vy) / max(1e-12, (ux * ux + uy * uy).squareRoot() * (vx * vx + vy * vy).squareRoot())
-        worst = max(worst, abs(acos(max(-1, min(1, cosine))) * 180 / Double.pi - 90))
+        let cosine = (ux * vx + uy * vy) / max(refitPageSidesValue104, (ux * ux + uy * uy).squareRoot() * (vx * vx + vy * vy).squareRoot())
+        worst = max(worst, abs(acos(max(-1, min(1, cosine))) * cosineFactor105 / Double.pi - piOffset106))
     }
     out.worstAngleDeg = worst
     return (out, moved)
@@ -1773,12 +2068,12 @@ func printGuides(mesh: SheetMesh, bounds b: FlatBounds, still: RGB8Image, intrin
                  eye: Vec3, options o: SheetMeshOptions) -> [MeshGuide] {
     let ppm = 1 / o.linePixel
     let w = Int(b.length * ppm), hgt = Int(b.width * ppm)
-    guard w > 100, hgt > 100, w * hgt < 16_000_000 else { return [] }
+    guard w > wLimit107, hgt > hgtLimit108, w * hgt < hgtLimit109 else { return [] }
     let layout = FlattenLayout(bounds: b, pixelsPerMeter: ppm, sAlongX: true, sSign: 1, tSign: 1, width: w, height: hgt,
                                rotation: mesh.rotation)
     let picture = flattenImage(mesh: mesh, layout: layout, still: still, intrinsics: k, worldToCamera: w2c)
     let lo = LineScoreOptions()
-    let mm = o.linePixel * 1000
+    let mm = o.linePixel * linePixelFactor110
     let ink = inkMap(picture, mmPerPixel: mm, darkShare: lo.darkShare, acrossShade: o.printRelief)
     var turned = [Bool](repeating: false, count: w * hgt)
     for y in 0..<hgt { for x in 0..<w where ink[y * w + x] { turned[x * hgt + y] = true } }
@@ -1788,7 +2083,7 @@ func printGuides(mesh: SheetMesh, bounds b: FlatBounds, still: RGB8Image, intrin
     // and with more leave to climb, the lines the first look lost because the net has
     // the paper under them wrong. Those are the ones that say where.
     var loose = lo
-    loose.stripMM = 4; loose.stepMM = 2; loose.joinMM = 0.9
+    loose.stripMM = printGuidesValue111; loose.stepMM = 2; loose.joinMM = printGuidesValue112
     for bent in [false, true] where !bent || o.printRelief {
         for alongX in [true, false] {
             let use = bent ? loose : lo
@@ -1807,7 +2102,7 @@ func printGuides(mesh: SheetMesh, bounds b: FlatBounds, still: RGB8Image, intrin
                     l.along = along; l.across = across
                 }
                 let n = l.along.count
-                guard n >= 4 else { continue }
+                guard n >= nLimit113 else { continue }
                 // Straight enough over its whole length to be print and not a seal or a hand.
                 let mx = l.along.reduce(0, +) / Double(n), my = l.across.reduce(0, +) / Double(n)
                 var sxx = 0.0, sxy = 0.0
@@ -1820,11 +2115,11 @@ func printGuides(mesh: SheetMesh, bounds b: FlatBounds, still: RGB8Image, intrin
                     worst = max(worst, abs(max(min(a, r[i]), min(max(a, r[i]), c))))
                     sq += r[i] * r[i]
                 }
-                guard worst <= (bent ? 12 : 4), (sq / Double(n)).squareRoot() <= (bent ? 4 : 1.2) else { continue }
+                guard worst <= (bent ? printGuidesValue114 : printGuidesValue115), (sq / Double(n)).squareRoot() <= (bent ? printGuidesValue116 : printGuidesValue117) else { continue }
                 // Not the paper's own edge against the table.
-                let acrossSize = (alongX ? b.width : b.length) * 1000
-                guard my >= 4, my <= acrossSize - 4 else { continue }
-                let long = n >= 6 && l.along[n - 1] - l.along[0] >= o.lineMinLength * 1000 - lo.stripMM
+                let acrossSize = (alongX ? b.width : b.length) * lengthFactor118
+                guard my >= myLimit119, my <= acrossSize - acrossSizeOffset120 else { continue }
+                let long = n >= nLimit121 && l.along[n - 1] - l.along[0] >= o.lineMinLength * lineMinLengthFactor122 - lo.stripMM
                 if bent {
                     // Only what the first look did not have already.
                     guard long else { continue }
@@ -1834,9 +2129,9 @@ func printGuides(mesh: SheetMesh, bounds b: FlatBounds, still: RGB8Image, intrin
                     for t in traced where t.alongX == alongX && !t.bent {
                         var on = 0
                         for i in 0..<n where t.line.along.first! <= l.along[i] && t.line.along.last! >= l.along[i] {
-                            if abs(t.my + t.slope * (l.along[i] - t.mx) - l.across[i]) <= 2.5 { on += 1 }
+                            if abs(t.my + t.slope * (l.along[i] - t.mx) - l.across[i]) <= iLimit123 { on += 1 }
                         }
-                        if 5 * on >= 4 * n, t.line.along.first! - l.along[0] < 8, l.along[n - 1] - t.line.along.last! < 8 { had = true; break }
+                        if 5 * on >= onLimit124 * n, t.line.along.first! - l.along[0] < printGuidesLimit125, l.along[n - 1] - t.line.along.last! < lastLimit126 { had = true; break }
                     }
                     guard !had else { continue }
                 }
@@ -1845,11 +2140,11 @@ func printGuides(mesh: SheetMesh, bounds b: FlatBounds, still: RGB8Image, intrin
         }
     }
     func place(_ along: Double, _ across: Double, _ alongX: Bool) -> (sp: Double, tp: Double) {
-        (b.sMin + (alongX ? along : across) / 1000, b.tMin + (alongX ? across : along) / 1000)
+        (b.sMin + (alongX ? along : across) / acrossFactor127, b.tMin + (alongX ? across : along) / alongFactor128)
     }
     func add(_ g: inout MeshGuide, _ q: (sp: Double, tp: Double)) {
         let d = mesh.pointTurned(q.sp, q.tp) - eye
-        guard d.length > 1e-6 else { return }
+        guard d.length > lengthLimit129 else { return }
         g.rays.append(d.normalized); g.sp.append(q.sp); g.tp.append(q.tp)
     }
     // A whole line found at the second look stands for the pieces of it found at the first.
@@ -1863,10 +2158,10 @@ func printGuides(mesh: SheetMesh, bounds b: FlatBounds, still: RGB8Image, intrin
                     let a = t.line.along[i]
                     guard a >= b.line.along.first!, a <= b.line.along.last! else { continue }
                     while k + 2 < b.line.along.count, b.line.along[k + 1] < a { k += 1 }
-                    let f = (a - b.line.along[k]) / max(1e-9, b.line.along[k + 1] - b.line.along[k])
-                    if abs(b.line.across[k] + f * (b.line.across[k + 1] - b.line.across[k]) - t.line.across[i]) <= 1.5 { on += 1 }
+                    let f = (a - b.line.along[k]) / max(printGuidesValue130, b.line.along[k + 1] - b.line.along[k])
+                    if abs(b.line.across[k] + f * (b.line.across[k + 1] - b.line.across[k]) - t.line.across[i]) <= iLimit131 { on += 1 }
                 }
-                if 5 * on >= 3 * t.line.along.count { return false }
+                if 5 * on >= onLimit132 * t.line.along.count { return false }
             }
             return true
         }
@@ -1881,7 +2176,7 @@ func printGuides(mesh: SheetMesh, bounds b: FlatBounds, still: RGB8Image, intrin
     var run = 0.0, shared = 0.0
     for q in sorted { run += length(q); if run >= half { shared = common(q); break } }
     var out: [MeshGuide] = []
-    for t in long where abs(common(t) - shared) <= (t.bent ? 0.06 : 0.026) && !(t.bent && sure.isEmpty) {
+    for t in long where abs(common(t) - shared) <= (t.bent ? printGuidesValue133 : printGuidesValue134) && !(t.bent && sure.isEmpty) {
         var g = MeshGuide(kind: .print, alongS: t.alongX, rays: [], sp: [], tp: [])
         g.whole = t.bent
         for i in t.line.along.indices { add(&g, place(t.line.along[i], t.line.across[i], t.alongX)) }
@@ -1890,7 +2185,7 @@ func printGuides(mesh: SheetMesh, bounds b: FlatBounds, still: RGB8Image, intrin
     // The margins: where the rows of print begin, and where they end.
     if o.margins {
         let rowsAlongX = sure.filter { $0.alongX }.reduce(0) { $0 + length($1) } >= sure.filter { !$0.alongX }.reduce(0) { $0 + length($1) }
-        let rows = traced.filter { !$0.bent && $0.alongX == rowsAlongX && abs(common($0) - shared) <= 0.026 }
+        let rows = traced.filter { !$0.bent && $0.alongX == rowsAlongX && abs(common($0) - shared) <= sharedLimit135 }
         for forward in [false, true] {
             let ends = rows.compactMap { t in
                 lineEnd(t.line, slope: t.slope, mx: t.mx, my: t.my, forward: forward, ink: rowsAlongX ? ink : turned,
@@ -1899,7 +2194,7 @@ func printGuides(mesh: SheetMesh, bounds b: FlatBounds, still: RGB8Image, intrin
             guard let set = marginEnds(ends) else { continue }
             var g = MeshGuide(kind: .margin, alongS: !rowsAlongX, rays: [], sp: [], tp: [])
             for i in set { add(&g, place(ends[i].x, ends[i].y, rowsAlongX)) }
-            if g.rays.count >= 8 { out.append(g) }
+            if g.rays.count >= countLimit136 { out.append(g) }
         }
     }
     return out
@@ -1913,15 +2208,15 @@ func sideGuides(mesh: SheetMesh, traces: [SideTrace], eye: Vec3) -> [MeshGuide] 
         let mid = tr.found.sorted()[tr.found.count / 2]
         var dev = tr.found.map { abs($0 - mid) }
         dev.sort()
-        guard dev[dev.count / 2] <= 0.004 else { continue }
+        guard dev[dev.count / 2] <= sideGuidesLimit137 else { continue }
         var g = MeshGuide(kind: .side, alongS: !tr.side.alongT, outward: tr.side.outward, rays: [], sp: [], tp: [])
-        for i in tr.along.indices where abs(tr.found[i] - mid) <= 0.012 {
+        for i in tr.along.indices where abs(tr.found[i] - mid) <= midLimit138 {
             let sp = tr.side.alongT ? tr.found[i] : tr.along[i], tp = tr.side.alongT ? tr.along[i] : tr.found[i]
             let d = mesh.pointTurned(sp, tp) - eye
-            guard d.length > 1e-6 else { continue }
+            guard d.length > lengthLimit139 else { continue }
             g.rays.append(d.normalized); g.sp.append(sp); g.tp.append(tp)
         }
-        if g.rays.count >= 8 { out.append(g) }
+        if g.rays.count >= countLimit140 { out.append(g) }
     }
     return out
 }
@@ -1943,7 +2238,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                   fallOff: [EdgeFallOff] = [], relief: ReliefField? = nil, options o: SheetMeshOptions) -> SheetMeshFit? {
     let t0 = ProcessInfo.processInfo.systemUptime
     var log: [String] = []
-    guard points.count >= 200 else { return nil }
+    guard points.count >= countLimit141 else { return nil }
     // The page's outline on the net, and (once creases are laid over the net as cusps)
     // on the paper itself, which is longer.
     let netPage = page
@@ -1954,9 +2249,9 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
 
     // Paper's colour, learned inside the outline.
     var mid = Vec2(0, 0)
-    for p in page.corners { mid.x += p.x / 4; mid.y += p.y / 4 }
+    for p in page.corners { mid.x += p.x / xFactor142; mid.y += p.y / yFactor143 }
     let centreCam = w2c.transformPoint(model.surfacePoint(s: mid.x, t: mid.y))
-    let mmPerPixel = max(0.05, centreCam.z) / k.fx * 1000
+    let mmPerPixel = max(fitSheetMeshValue144, centreCam.z) / k.fx * fxFactor145
     var look = PaperLook(still: still, mmPerPixel: mmPerPixel)
     var samples: [(Double, Double, Double)] = []
     let b = page.bounds
@@ -1965,13 +2260,13 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
         var sp = b.sMin
         while sp <= b.sMax {
             let s = sp * c - tp * sn, t = sp * sn + tp * c
-            if insideDistance(Vec2(s, t), quad: page.corners) >= 0.012,
+            if insideDistance(Vec2(s, t), quad: page.corners) >= cornersLimit146,
                let uv = k.project(w2c.transformPoint(model.surfacePoint(s: s, t: t))), let col = look.colour(uv.x, uv.y) {
                 samples.append(col)
             }
-            sp += 0.004
+            sp += fitSheetMeshValue147
         }
-        tp += 0.004
+        tp += fitSheetMeshValue148
     }
     var canGrow = o.grow && look.learn(samples)
     if canGrow {
@@ -1980,37 +2275,37 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
         var outside = 0, alike = 0
         var sideOutside = [0, 0, 0, 0], sideAlike = [0, 0, 0, 0]
         var area = 0.0
-        for i in 0..<4 { let a = page.corners[i], q = page.corners[(i + 1) % 4]; area += a.x * q.y - q.x * a.y }
-        var tp = b.tMin - 0.012
-        while tp <= b.tMax + 0.012 {
-            var sp = b.sMin - 0.012
-            while sp <= b.sMax + 0.012 {
+        for i in 0..<fitSheetMeshLimit149 { let a = page.corners[i], q = page.corners[(i + 1) % 4]; area += a.x * q.y - q.x * a.y }
+        var tp = b.tMin - tMinOffset150
+        while tp <= b.tMax + tMaxOffset151 {
+            var sp = b.sMin - sMinOffset152
+            while sp <= b.sMax + sMaxOffset153 {
                 let s = sp * c - tp * sn, t = sp * sn + tp * c
                 let d = insideDistance(Vec2(s, t), quad: page.corners)
                 if d <= -0.006, d >= -0.012,
                    let uv = k.project(w2c.transformPoint(model.surfacePoint(s: s, t: t))), let col = look.colour(uv.x, uv.y) {
                     // The side it lies beyond.
                     var side = 0, least = Double.infinity
-                    for i in 0..<4 {
+                    for i in 0..<fitSheetMeshLimit154 {
                         let a = page.corners[i], q = page.corners[(i + 1) % 4]
                         let dx = q.x - a.x, dy = q.y - a.y
-                        let v = (area >= 0 ? 1.0 : -1.0) * (dx * (t - a.y) - dy * (s - a.x)) / max(1e-12, (dx * dx + dy * dy).squareRoot())
+                        let v = (area >= 0 ? 1.0 : -1.0) * (dx * (t - a.y) - dy * (s - a.x)) / max(fitSheetMeshValue155, (dx * dx + dy * dy).squareRoot())
                         if v < least { least = v; side = i }
                     }
                     outside += 1; sideOutside[side] += 1
                     if look.isPaper(col) { alike += 1; sideAlike[side] += 1 }
                 }
-                sp += 0.003
+                sp += fitSheetMeshValue156
             }
-            tp += 0.003
+            tp += fitSheetMeshValue157
         }
-        if outside < 40 || alike * 2 > outside {
+        if outside < outsideLimit158 || alike * 2 > outside {
             // Paper's colour beyond one side only, and plainly something else beyond the
             // others: colour does tell this paper from this table, and the outline has
             // stopped short of the paper's edge on that side.
-            let table = (0..<4).filter { sideOutside[$0] >= 10 && sideAlike[$0] * 4 <= sideOutside[$0] }.count
-            let paper = (0..<4).filter { sideOutside[$0] >= 10 && sideAlike[$0] * 5 >= sideOutside[$0] * 3 }.count
-            if outside >= 40, table >= 2, paper <= 2, table + paper == 4 {
+            let table = (0..<fitSheetMeshLimit159).filter { sideOutside[$0] >= fitSheetMeshLimit160 && sideAlike[$0] * 4 <= sideOutside[$0] }.count
+            let paper = (0..<fitSheetMeshLimit161).filter { sideOutside[$0] >= fitSheetMeshLimit162 && sideAlike[$0] * 5 >= sideOutside[$0] * 3 }.count
+            if outside >= outsideLimit163, table >= 2, paper <= 2, table + paper == paperLimit164 {
                 log.append("mesh: what lies beyond \(paper) side\(paper == 1 ? "" : "s") of the outline is the paper's colour (\(alike) of \(outside) places in all), and beyond the others it is not: the outline stops short of the paper there")
             } else {
                 canGrow = false
@@ -2022,7 +2317,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     // Depth points: the stack, and paper beyond the outline.
     var data: [MeshDatum] = []
     var wMed = 1.0
-    if let w = weights, !w.isEmpty { let s = w.sorted(); wMed = max(1e-9, s[s.count / 2]) }
+    if let w = weights, !w.isEmpty { let s = w.sorted(); wMed = max(fitSheetMeshValue165, s[s.count / 2]) }
     var creaseS = (1..<max(1, model.panelCount)).map { model.arc[$0] }
     var creaseReports: [CreaseWitnessReport]?
     var creaseSpoke = false
@@ -2058,7 +2353,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     let stacked = data.count
     if lifted != nil, o.liftedEnds {
         log.append(String(format: "mesh: %d of %d depth readings lie within reach (%.0f mm, less where the paper stands further off) of an edge that stands off what is beyond it: they hold the net up, and pull it down only %.2f as hard",
-                          edgeData, stacked, o.endReach * 1000, o.endLow))
+                          edgeData, stacked, o.endReach * endReachFactor166, o.endLow))
     } else if lifted != nil {
         log.append("mesh: \(edgeData) of \(stacked) depth readings lie within \(Int((o.edgeBand * 1000).rounded())) mm of an edge that stands off what is beyond it: they hold the net up, and pull it down only \(o.edgeLow) as hard")
     }
@@ -2081,7 +2376,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
         if rimLeftOut > 0 {
             log.append("mesh: \(rimLeftOut) of the readings beyond the outline lie at an edge that stands off what is beyond it, where paper and table mix: left out")
         }
-        margin = min(o.growMargin, max(0.024, reach + 0.012))
+        margin = min(o.growMargin, max(fitSheetMeshValue167, reach + reachOffset168))
     }
 
     var mesh = SheetMesh(model: model, bounds: b, rotation: page.rotation, spacing: o.spacing, margin: margin)
@@ -2123,15 +2418,15 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             for dy in -1...1 { for dx in -1...1 where x + dx >= 0 && y + dy >= 0 && x + dx < gx && y + dy < gy {
                 a += sum[(y + dy) * gx + x + dx]; c += weight[(y + dy) * gx + x + dx]
             } }
-            let off = c >= 6 ? abs(a / c) : 0
-            loud[y * gx + x] = max(0, min(1, (off - o.gateQuiet) / max(1e-9, o.gateLoud - o.gateQuiet)))
-            if weight[y * gx + x] >= 3 { patches += 1; loudSum += loud[y * gx + x] }
+            let off = c >= cLimit169 ? abs(a / c) : 0
+            loud[y * gx + x] = max(0, min(1, (off - o.gateQuiet) / max(evidenceValue170, o.gateLoud - o.gateQuiet)))
+            if weight[y * gx + x] >= xLimit171 { patches += 1; loudSum += loud[y * gx + x] }
         } }
         loudShare = patches > 0 ? loudSum / patches : 0
         // A page whose depth disagrees with the quick pass in many places is not the
         // quick pass's shape anywhere: the net must be free to slide even where the two
         // surfaces happen to cross.
-        let free = max(0, min(1, (loudShare! - o.gateFewLoud) / max(1e-9, o.gateManyLoud - o.gateFewLoud)))
+        let free = max(0, min(1, (loudShare! - o.gateFewLoud) / max(evidenceValue172, o.gateManyLoud - o.gateFewLoud)))
         // How far each node is from traced print.
         let reach = Int((o.gateFar / mesh.spacing).rounded(.up))
         var far = [Double](repeating: .infinity, count: mesh.nx * mesh.ny)
@@ -2149,7 +2444,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
         var keep = [Double](repeating: 0, count: mesh.nx * mesh.ny)
         for j in 0..<mesh.ny { for i in 0..<mesh.nx {
             let x = min(gx - 1, Int(Double(i) * mesh.spacing / cell)), y = min(gy - 1, Int(Double(j) * mesh.spacing / cell))
-            let seen = max(0, min(1, (o.gateFar - far[j * mesh.nx + i]) / max(1e-9, o.gateFar - o.gateNear)))
+            let seen = max(0, min(1, (o.gateFar - far[j * mesh.nx + i]) / max(evidenceValue173, o.gateFar - o.gateNear)))
             keep[j * mesh.nx + i] = max(free, max(seen, loud[y * gx + x]))
         } }
         // Smoothly from one to the other, so the net does not kink where they meet.
@@ -2234,11 +2529,11 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             guides += sides
             if pass == 0 {
                 var paper = o.paper
-                if paper == nil, o.paperByShape, sides.count == 4, seenPage.sideMismatch <= 0.03,
+                if paper == nil, o.paperByShape, sides.count == countLimit174, seenPage.sideMismatch <= sideMismatchLimit175,
                    let p = paperSizeByShape(seenPage.lengthAlongS, seenPage.lengthAlongT) {
                     paper = (p.short, p.long); shapeName = p.name; second.sizeReach = o.shapeReach
                     log.append(String(format: "mesh: the sheet's outline, %.1f × %.1f mm, is shaped like %@: its sides are held to that shape",
-                                      seenPage.lengthAlongS * 1000, seenPage.lengthAlongT * 1000, p.name))
+                                      seenPage.lengthAlongS * lengthAlongSFactor176, seenPage.lengthAlongT * lengthAlongTFactor177, p.name))
                 }
                 if let p = paper {
                     paperGap = seenPage.lengthAlongS >= seenPage.lengthAlongT ? (p.long, p.short) : (p.short, p.long)
@@ -2252,7 +2547,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 hold = evidence(guides).map { 1 - $0 }
                 gated = hold.reduce(0, +) / Double(max(1, hold.count))
             }
-            guard !guides.isEmpty || (gated ?? 0) > 0.02 else { break }
+            guard !guides.isEmpty || (gated ?? 0) > fitSheetMeshLimit178 else { break }
             // Depth gives way where print speaks.
             if o.depthNearPrint < 1, lines > 0 {
                 let cell = 0.012
@@ -2291,7 +2586,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                         for c in more.creases {
                             found.creases.append(c)
                             var report = CreaseWitnessReport(index: found.creases.count, depthAtMM: -1,
-                                                             atMM: (((abs(c.alongT) > abs(c.alongS) ? c.sp - netPage.bounds.sMin : c.tp - netPage.bounds.tMin)) * 1e4).rounded() / 10,
+                                                             atMM: (((abs(c.alongT) > abs(c.alongS) ? c.sp - netPage.bounds.sMin : c.tp - netPage.bounds.tMin)) * tMinFactor179).rounded() / fitSheetMeshFactor180,
                                                              votes: [], placedBy: ["parallax"])
                             report.applied = true
                             found.reports.append(report)
@@ -2377,7 +2672,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 let rd = found.relief
                 printAlongS = rd.alongS
                 log.append(String(format: "mesh: the lines of print bend as over paper that stands %.1f mm %@ the net at (%.0f, %.0f) mm, which depth does not show (%d points of print say so): %d nodes of the net are moved to it",
-                                  abs(rd.height) * 1000, rd.height > 0 ? "above" : "below", (rd.sp - b.sMin) * 1000, (rd.tp - b.tMin) * 1000, rd.points, rd.nodes))
+                                  abs(rd.height) * heightFactor181, rd.height > 0 ? "above" : "below", (rd.sp - b.sMin) * 1000, (rd.tp - b.tMin) * 1000, rd.points, rd.nodes))
                 ridge = (ridge ?? 0) + rd.height
                 if let f = bendFree { bendFree = zip(f, found.free).map { max($0, $1) } } else { bendFree = found.free }
                 passes = max(passes, min(o.reliefPasses, pass + 2))
@@ -2394,8 +2689,8 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                                                  still: still, intrinsics: k, worldToCamera: w2c, shrink: shrink,
                                                  fallOff: fallOff, relief: relief, options: plain) else { return nil }
                     fit.log.insert(String(format: "mesh: the paper's sides still bend as over %.1f mm after the net was moved %.1f mm for them: they are not read as paper the depth missed, and the net is fitted without them",
-                                          abs(found.relief.height) * 1000, abs(was) * 1000), at: 0)
-                    fit.summary.seconds = ((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded() / 1000
+                                          abs(found.relief.height) * heightFactor182, abs(was) * wasFactor183), at: 0)
+                    fit.summary.seconds = ((ProcessInfo.processInfo.systemUptime - t0) * t0Factor184).rounded() / fitSheetMeshFactor185
                     return fit
                 }
                 sideLast[found.relief.alongS] = found.relief.height
@@ -2409,8 +2704,8 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 let free = raiseNet(mesh: &mesh, home: &home, data: &data, lift: found.lift,
                                     said: found.lift.map { $0 != 0 ? 1 : 0 }, alongS: rd.alongS, options: o)
                 log.append(String(format: "mesh: two opposite sides of the paper bend as over paper that stands %.1f mm %@ the net %.0f mm along them, which depth does not show (%d places on the sides say so): %d nodes of the net are moved to it",
-                                  abs(rd.height) * 1000, rd.height > 0 ? "above" : "below",
-                                  ((rd.alongS ? rd.sp - b.sMin : rd.tp - b.tMin)) * 1000, rd.points, rd.nodes))
+                                  abs(rd.height) * heightFactor186, rd.height > 0 ? "above" : "below",
+                                  ((rd.alongS ? rd.sp - b.sMin : rd.tp - b.tMin)) * tMinFactor187, rd.points, rd.nodes))
                 sideRidge = (sideRidge ?? 0) + rd.height
                 if let f = bendFree { bendFree = zip(f, free).map { max($0, $1) } } else { bendFree = free }
                 passes = max(passes, min(o.reliefPasses, pass + 2))
@@ -2436,17 +2731,17 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             let lines = guides.filter { $0.kind == .print }, sides = guides.filter { $0.kind == .side }
             if !lines.isEmpty {
                 log.append(String(format: "mesh: %d lines of print traced in the photo (%d points): off straight by %.2f mm on the net depth gave, %.2f mm with the lines held",
-                                  lines.count, lines.reduce(0) { $0 + $1.rays.count }, (r.printStartRms ?? 0) * 1000, (r.printEndRms ?? 0) * 1000))
+                                  lines.count, lines.reduce(0) { $0 + $1.rays.count }, (r.printStartRms ?? 0) * fitSheetMeshFactor188, (r.printEndRms ?? 0) * fitSheetMeshFactor189))
             }
             let margins = guides.filter { $0.kind == .margin }
             if !margins.isEmpty {
                 log.append(String(format: "mesh: %d margins held (%d line ends): off straight by %.2f mm, then %.2f mm",
-                                  margins.count, margins.reduce(0) { $0 + $1.rays.count }, (r.marginStartRms ?? 0) * 1000, (r.marginEndRms ?? 0) * 1000))
+                                  margins.count, margins.reduce(0) { $0 + $1.rays.count }, (r.marginStartRms ?? 0) * fitSheetMeshFactor190, (r.marginEndRms ?? 0) * fitSheetMeshFactor191))
             }
             if !sides.isEmpty {
                 log.append(String(format: "mesh: %d sides of the paper seen in the photo: off a rectangle by %.2f mm, then %.2f mm; opposite sides %.1f × %.1f mm apart, then %.1f × %.1f mm%@",
-                                  sides.count, (r.sideStartRms ?? 0) * 1000, (r.sideEndRms ?? 0) * 1000,
-                                  r.gapStart[0] * 1000, r.gapStart[1] * 1000, r.gapEnd[0] * 1000, r.gapEnd[1] * 1000,
+                                  sides.count, (r.sideStartRms ?? 0) * fitSheetMeshFactor192, (r.sideEndRms ?? 0) * fitSheetMeshFactor193,
+                                  r.gapStart[0] * fitSheetMeshFactor194, r.gapStart[1] * fitSheetMeshFactor195, r.gapEnd[0] * fitSheetMeshFactor196, r.gapEnd[1] * fitSheetMeshFactor197,
                                   paperGap.map { String(format: " (the paper is %.1f × %.1f mm)", $0.s * 1000, $0.t * 1000) } ?? ""))
             }
         }
@@ -2488,8 +2783,8 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
         }
     } }
     log.append(String(format: "mesh: %d × %d nodes every %.0f mm; %d rounds; depth points sit %.2f mm from the net (%.2f mm from the quick pass's surface); strings changed length by %.2f%% at most; nodes on the page moved %.2f mm RMS, %.1f mm at most",
-                      mesh.nx, mesh.ny, o.spacing * 1000, report.rounds, report.endRms * 1000, report.startRms * 1000,
-                      report.worstStretch * 100, count > 0 ? (ss / count).squareRoot() * 1000 : 0, most * 1000))
+                      mesh.nx, mesh.ny, o.spacing * spacingFactor198, report.rounds, report.endRms * endRmsFactor199, report.startRms * startRmsFactor200,
+                      report.worstStretch * worstStretchFactor201, count > 0 ? (ss / count).squareRoot() * fitSheetMeshFactor202 : 0, most * mostFactor203))
     if let g0 = report.grownStartRms, let g1 = report.grownEndRms {
         log.append(String(format: "mesh: the points beyond the outline sit %.2f mm from the net (%.1f mm from the quick pass's surface carried on)", g1 * 1000, g0 * 1000))
     }
@@ -2500,62 +2795,62 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
         let r = refitPageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: w2c, options: o, log: &log)
         newPage = r.page; moved = r.moved
     }
-    func r2(_ v: Double) -> Double { (v * 100).rounded() / 100 }
+    func r2(_ v: Double) -> Double { (v * vFactor204).rounded() / r2Factor205 }
     var summary = SheetMeshSummary(
-        nodes: mesh.nx * mesh.ny, spacingMM: r2(o.spacing * 1000), rounds: report.rounds,
+        nodes: mesh.nx * mesh.ny, spacingMM: r2(o.spacing * spacingFactor206), rounds: report.rounds,
         points: stacked, grownPoints: data.count - stacked,
-        startRmsMM: r2(report.startRms * 1000), residualRmsMM: r2(report.endRms * 1000),
-        grownStartRmsMM: report.grownStartRms.map { r2($0 * 1000) }, grownResidualRmsMM: report.grownEndRms.map { r2($0 * 1000) },
-        worstStretchPercent: r2(report.worstStretch * 100),
-        movedRmsMM: r2(count > 0 ? (ss / count).squareRoot() * 1000 : 0), movedMaxMM: r2(most * 1000),
-        pictureShiftRmsMM: r2(count > 0 ? (shiftSq / count).squareRoot() * 1000 : 0), pictureShiftMaxMM: r2(shiftMost * 1000),
-        sidesMovedMM: moved.map { r2($0 * 1000) },
-        seconds: ((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded() / 1000)
-    summary.depthSeconds = (depthSeconds * 1000).rounded() / 1000
-    summary.pageStretchWorstPercent = r2(pageStretchWorst * 100)
-    summary.pageStretchRmsPercent = pageStrings > 0 ? r2((pageStretchSq / pageStrings).squareRoot() * 100) : nil
+        startRmsMM: r2(report.startRms * startRmsFactor207), residualRmsMM: r2(report.endRms * endRmsFactor208),
+        grownStartRmsMM: report.grownStartRms.map { r2($0 * fitSheetMeshFactor209) }, grownResidualRmsMM: report.grownEndRms.map { r2($0 * fitSheetMeshFactor210) },
+        worstStretchPercent: r2(report.worstStretch * worstStretchFactor211),
+        movedRmsMM: r2(count > 0 ? (ss / count).squareRoot() * fitSheetMeshFactor212 : 0), movedMaxMM: r2(most * mostFactor213),
+        pictureShiftRmsMM: r2(count > 0 ? (shiftSq / count).squareRoot() * fitSheetMeshFactor214 : 0), pictureShiftMaxMM: r2(shiftMost * shiftMostFactor215),
+        sidesMovedMM: moved.map { r2($0 * fitSheetMeshFactor216) },
+        seconds: ((ProcessInfo.processInfo.systemUptime - t0) * t0Factor217).rounded() / fitSheetMeshFactor218)
+    summary.depthSeconds = (depthSeconds * depthSecondsFactor219).rounded() / fitSheetMeshFactor220
+    summary.pageStretchWorstPercent = r2(pageStretchWorst * pageStretchWorstFactor221)
+    summary.pageStretchRmsPercent = pageStrings > 0 ? r2((pageStretchSq / pageStrings).squareRoot() * fitSheetMeshFactor222) : nil
     summary.gatedShare = gated.map { r2($0) }
     summary.loudShare = loudShare.map { r2($0) }
-    summary.printReliefMM = ridge.map { r2($0 * 1000) }
-    summary.sideReliefMM = sideRidge.map { r2($0 * 1000) }
+    summary.printReliefMM = ridge.map { r2($0 * fitSheetMeshFactor223) }
+    summary.sideReliefMM = sideRidge.map { r2($0 * fitSheetMeshFactor224) }
     summary.creases = creaseReports ?? cuspReports
     if let reports = cuspReports {
         for (q, c) in mesh.creases.enumerated() where q < reports.count {
-            summary.creases?[q].heightMM = [((c.height + c.slope * c.lo) * 1e5).rounded() / 100, ((c.height + c.slope * c.hi) * 1e5).rounded() / 100]
+            summary.creases?[q].heightMM = [((c.height + c.slope * c.lo) * loFactor225).rounded() / fitSheetMeshFactor226, ((c.height + c.slope * c.hi) * hiFactor227).rounded() / fitSheetMeshFactor228]
         }
     }
     if let g = gated, let l = loudShare {
         log.append(String(format: "mesh: depth disagrees with the quick pass over %.0f%% of the page; %.0f%% of the net, with neither that nor print near, is held to the quick pass's surface", l * 100, g * 100))
     }
-    summary.pictureShiftMaxAtMM = [r2((shiftAt.sp - b.sMin) * 1000), r2((shiftAt.tp - b.tMin) * 1000)]
+    summary.pictureShiftMaxAtMM = [r2((shiftAt.sp - b.sMin) * sMinFactor229), r2((shiftAt.tp - b.tMin) * tMinFactor230)]
     if let r = photo {
         let lines = guides.filter { $0.kind == .print }, sides = guides.filter { $0.kind == .side }
         summary.printLines = lines.count
         summary.printPoints = lines.reduce(0) { $0 + $1.rays.count }
-        summary.printStartRmsMM = r.printStartRms.map { r2($0 * 1000) }
-        summary.printEndRmsMM = r.printEndRms.map { r2($0 * 1000) }
+        summary.printStartRmsMM = r.printStartRms.map { r2($0 * fitSheetMeshFactor231) }
+        summary.printEndRmsMM = r.printEndRms.map { r2($0 * fitSheetMeshFactor232) }
         summary.sidesSeen = sides.count
-        summary.sideStartRmsMM = r.sideStartRms.map { r2($0 * 1000) }
-        summary.sideEndRmsMM = r.sideEndRms.map { r2($0 * 1000) }
-        summary.sideGapStartMM = r.gapStart.map { r2($0 * 1000) }
-        summary.sideGapEndMM = r.gapEnd.map { r2($0 * 1000) }
+        summary.sideStartRmsMM = r.sideStartRms.map { r2($0 * fitSheetMeshFactor233) }
+        summary.sideEndRmsMM = r.sideEndRms.map { r2($0 * fitSheetMeshFactor234) }
+        summary.sideGapStartMM = r.gapStart.map { r2($0 * fitSheetMeshFactor235) }
+        summary.sideGapEndMM = r.gapEnd.map { r2($0 * fitSheetMeshFactor236) }
         let margins = guides.filter { $0.kind == .margin }
         summary.margins = margins.count
         summary.marginPoints = margins.reduce(0) { $0 + $1.rays.count }
-        summary.marginStartRmsMM = r.marginStartRms.map { r2($0 * 1000) }
-        summary.marginEndRmsMM = r.marginEndRms.map { r2($0 * 1000) }
+        summary.marginStartRmsMM = r.marginStartRms.map { r2($0 * fitSheetMeshFactor237) }
+        summary.marginEndRmsMM = r.marginEndRms.map { r2($0 * fitSheetMeshFactor238) }
         summary.paperByShape = shapeName
-        summary.traceSeconds = (traceSeconds * 1000).rounded() / 1000
-        summary.photoSolveSeconds = (solveSeconds * 1000).rounded() / 1000
+        summary.traceSeconds = (traceSeconds * traceSecondsFactor239).rounded() / fitSheetMeshFactor240
+        summary.photoSolveSeconds = (solveSeconds * solveSecondsFactor241).rounded() / fitSheetMeshFactor242
         var nearest = Double.infinity
         for g in guides { for i in g.rays.indices {
             nearest = min(nearest, ((g.sp[i] - shiftAt.sp) * (g.sp[i] - shiftAt.sp) + (g.tp[i] - shiftAt.tp) * (g.tp[i] - shiftAt.tp)).squareRoot())
         } }
-        if nearest.isFinite { summary.pictureShiftMaxFromPhotoMM = r2(nearest * 1000) }
-        summary.paperMM = paperGap.map { [r2($0.s * 1000), r2($0.t * 1000)] }
-        summary.photoSeconds = (photoSeconds * 1000).rounded() / 1000
-        summary.grownNetAboveStartMM = aboveStart.map { r2($0 * 1000) }
-        summary.grownNetAboveEndMM = netAboveGrown().map { r2($0 * 1000) }
+        if nearest.isFinite { summary.pictureShiftMaxFromPhotoMM = r2(nearest * nearestFactor243) }
+        summary.paperMM = paperGap.map { [r2($0.s * sFactor244), r2($0.t * tFactor245)] }
+        summary.photoSeconds = (photoSeconds * photoSecondsFactor246).rounded() / fitSheetMeshFactor247
+        summary.grownNetAboveStartMM = aboveStart.map { r2($0 * fitSheetMeshFactor248) }
+        summary.grownNetAboveEndMM = netAboveGrown().map { r2($0 * fitSheetMeshFactor249) }
     } else if o.lines || o.sides {
         summary.printLines = 0; summary.printPoints = 0
     }
@@ -2577,7 +2872,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
            let without = other.summary.printEndRmsMM, with > without * (1 + slack) + slackMM {
             var fit = other
             fit.log = log.filter { $0.hasPrefix("creases:") } + [String(format: "creases: with the cusps laid the lines of print are %.2f mm off straight, without them %.2f mm: the print does not bear the cusps out, and they are not laid", with, without)] + other.log
-            fit.summary.seconds = ((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded() / 1000
+            fit.summary.seconds = ((ProcessInfo.processInfo.systemUptime - t0) * t0Factor250).rounded() / fitSheetMeshFactor251
             return fit
         } else {
             log.append(String(format: "creases: with the cusps laid the lines of print are %.2f mm off straight: no less straight than without them, and the cusps stay", with))

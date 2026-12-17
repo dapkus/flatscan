@@ -1,5 +1,17 @@
 import Foundation
 
+// Limits named by cleanup row 16 (docs/STAGES.md). Each value is the literal that stood in the code, in the
+// type the code gave it, and the code was not changed otherwise. The comment after a constant gives its unit or
+// share where that is known; where there is none, unit, bin and source were not recorded. Grouped by the
+// function that uses them; the header names the first.
+// judgeOutline
+private let metresToMM: Double = 1000  // metres to millimetres
+private let toPercent: Double = 100  // share to percent
+private let cornersOffSquareLimitDeg: Double = 3.5  // degrees; check-rectangle
+private let sideMismatchLimit: Double = 0.04  // share; check-rectangle
+private let fitErrorLimit: Double = 0.004  // m (4 mm); check-one-sheet
+private let roundTo2Places: Double = 100  // rounds a figure to hundredths
+
 /// The outline judged on the unfolded surface (docs/STAGES.md, stage 1b): the page with
 /// each side found again where it is straight, and how far the outline is trusted.
 struct PageJudgement {
@@ -61,12 +73,12 @@ func judgeOutline(coarse coarsePage: CoarsePage?, surface: SheetSurface, model: 
                               worldToCamera: w2c, wideSearch: options.edges.wideSideSearch, log: &runLog.edgeLog)
     edgeTime += now() - t
     runLog.edgeLog.append(String(format: "outline unfolded: %.0f × %.0f mm, corners off square by %.2f°, opposite sides differ by %.2f%%",
-                          fp.lengthAlongS * 1000, fp.lengthAlongT * 1000, fp.worstAngleDeg, fp.sideMismatch * 100))
+                          fp.lengthAlongS * metresToMM, fp.lengthAlongT * metresToMM, fp.worstAngleDeg, fp.sideMismatch * toPercent))
     // An outline that is not a rectangle once unfolded is doubtful: either a side is
     // wrong or the surface is.
     var conf = cp.confidence
     let off = options.edges.without
-    if (fp.worstAngleDeg > 3.5 || fp.sideMismatch > 0.04), !off.contains("check-rectangle") {
+    if (fp.worstAngleDeg > cornersOffSquareLimitDeg || fp.sideMismatch > sideMismatchLimit), !off.contains("check-rectangle") {
         conf *= rectangleCutFactor
         cuts.append(ConfidenceCut(rule: "check-rectangle", factor: rectangleCutFactor, measured: [
             CutMeasure(name: "cornersOffSquare", value: fp.worstAngleDeg, unit: "deg"),
@@ -76,12 +88,12 @@ func judgeOutline(coarse coarsePage: CoarsePage?, surface: SheetSurface, model: 
     }
     // Depth inside the outline that the folded sheet does not explain: the outline
     // probably takes in something beside the page, at another height.
-    if fit.residuals.rms > 0.004, !off.contains("check-one-sheet") {
+    if fit.residuals.rms > fitErrorLimit, !off.contains("check-one-sheet") {
         conf *= oneSheetCutFactor
         cuts.append(ConfidenceCut(rule: "check-one-sheet", factor: oneSheetCutFactor, measured: [
             CutMeasure(name: "fitError", value: fit.residuals.rms * 1000, unit: "mm")]))
         runLog.warnings.append(String(format: "The surface inside the outline is not one folded sheet (fit error %.0f mm). The outline may take in more than the page.",
-                               fit.residuals.rms * 1000))
+                               fit.residuals.rms * metresToMM))
     }
     // The page going on beyond a side: that side is a line on the page, not its edge.
     let refRec = kept[ref].rec
@@ -99,6 +111,6 @@ func judgeOutline(coarse coarsePage: CoarsePage?, surface: SheetSurface, model: 
         runLog.warnings.append("The page seems to go on beyond the outline found. The outline may have stopped at a line printed on the page.")
     }
     edgeTime += now() - t2
-    return PageJudgement(flat: fp, confidence: (conf * 100).rounded() / 100, rawConfidence: conf,
+    return PageJudgement(flat: fp, confidence: (conf * roundTo2Places).rounded() / roundTo2Places, rawConfidence: conf,
                          holds: !(conf < options.edges.minConfidence), cuts: cuts, edgeSeconds: edgeTime)
 }

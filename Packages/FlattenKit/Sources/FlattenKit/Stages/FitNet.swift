@@ -1,5 +1,12 @@
 import Foundation
 
+// Limits named by cleanup row 16 (docs/STAGES.md). Each value is the literal that stood in the code, in the
+// type the code gave it, and the code was not changed otherwise. The comment after a constant gives its unit or
+// share where that is known; where there is none, unit, bin and source were not recorded. Grouped by the
+// function that uses them; the header names the first.
+// fitNet
+private let roundTo3Places: Double = 1000  // rounds a figure to thousandths
+
 /// Settles the fine net (the sheet mesh) on the depth readings, inside the page's
 /// outline (docs/STAGES.md, stage 3c). When it fits, `surface.net` holds it and
 /// `surface.page` is the page as the net left it (it finds the sides again where it
@@ -37,5 +44,5 @@ func fitNet(_ surface: inout SheetSurface, page fp: FlatPage, model: FoldModel, 
         surface.page = m.page
         runLog.edgeLog.append(contentsOf: m.log)
     }
-    runLog.timings.mesh = ((runLog.lap()) * 1000).rounded() / 1000
+    runLog.timings.mesh = ((runLog.lap()) * roundTo3Places).rounded() / roundTo3Places
 }
