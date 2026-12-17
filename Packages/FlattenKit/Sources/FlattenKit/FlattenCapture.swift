@@ -578,8 +578,7 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     // Paper bows out past its straight outline only where the sheet is curled or folded.
     // On a sheet found lying flat (one panel, bulging under 5 mm), something darker past the outline is not the page in
     // shadow (see `overhangEndsAtADarkerStep`); on a bent one it may be.
-    let darkerStepEnds = options.trim.overhangEndsAtADarkerStep
-        && !(model.panelCount > 1 || (model.isCurved && abs(model.bulge) >= 0.005))
+    let darkerStepEnds = options.trim.overhangEndsAtADarkerStep && model.isFlat
     var trimOptions = options.trim
     trimOptions.overhangEndsAtADarkerStep = darkerStepEnds
     let flatPicture = unroll(model: model, fit: fit, cells: cells, page: flatPage, net: sheet, worldToCamera: w2c,
@@ -693,6 +692,10 @@ func sameViewBounds(of bounds: FlatBounds, rotation: Double = 0, on model: FoldM
     return (FlatBounds(sMin: sMin, sMax: sMax, tMin: tMin, tMax: tMax), turn)
 }
 
+/// The single plane's RMS, meters, under which a sheet is called flat for the snap allowance.
+/// Not the driver's `FoldModel.isFlat` (one panel, bulge under 5 mm): another measure.
+let snapFlatReliefRms = 0.003
+
 /// How far each side of the measured page may be from a paper's and the picture still be
 /// stretched to that paper (the `most` of `paperSnap`).
 ///
@@ -707,7 +710,7 @@ func sameViewBounds(of bounds: FlatBounds, rotation: Double = 0, on model: FoldM
 /// that does not 5%. Creases laid over the net as cusps hold paper the net did not, which
 /// also reads as a larger page: 5% as well, and no more for both. `paperSnap` still asks
 /// that the two sides agree, and holds half sheets closer whatever is given here.
-func paperSnapAllowance(reliefRms: Double, cusps: Bool, flat: Double = 0.003) -> Double {
+func paperSnapAllowance(reliefRms: Double, cusps: Bool, flat: Double = snapFlatReliefRms) -> Double {
     cusps || reliefRms >= flat ? 0.05 : 0.04
 }
 

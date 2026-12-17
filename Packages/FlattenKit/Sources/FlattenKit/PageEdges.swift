@@ -47,7 +47,7 @@ public struct PageEdgeOptions {
     /// The page is accepted when its confidence (0…1) reaches this.
     public var minConfidence = 0.5
     /// Depth points nearer than this to the outline found are left out of the fit, meters.
-    public var shrink = 0.004
+    public var shrink = SensorFacts.outlineShrink
     /// What lies beyond the page's edges shown in the pictures, meters.
     public var cropMargin = 0.0
     /// Paint what lies outside the page's outline in the flattened picture white, so no
@@ -60,7 +60,7 @@ public struct PageEdgeOptions {
     /// Depth readings within this of the page's plane lift the photo before the search
     /// (so a folded page's outline comes out straight) and count as page inside the
     /// outline, meters.
-    public var reliefBand = 0.10
+    public var reliefBand = SensorFacts.reliefBand
     /// A page size is named when both sides are within this of it, meters.
     public var paperSizeTolerance = 0.004
     /// The search is run twice, the second time on the plane of the outline first found.
