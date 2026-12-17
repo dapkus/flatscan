@@ -125,6 +125,11 @@ public struct StillRecord: Codable, Equatable {
     /// measured and how the phone was moving. Read only; never written back.
     public var sharpness: StillSharpness? = nil
     public var motion: StillMotion? = nil
+    /// The phone's flashlight when the photo was taken: whether it was on (nil when
+    /// the phone has none or the capture is older) and at what level, 0 to 1.
+    /// Recorded only; nothing in flattening reads it.
+    public var torchOn: Bool? = nil
+    public var torchLevel: Double? = nil
 
     /// The width of the photo's edges in its own pixels (1 is crisp).
     public struct StillSharpness: Codable, Equatable {
@@ -152,7 +157,7 @@ public struct StillRecord: Codable, Equatable {
         case index, timestamp, imageFile, imageWidth, imageHeight, intrinsics
         case intrinsicsReferenceWidth, intrinsicsReferenceHeight, cameraToWorld
         case lensDistortionLookup, lensDistortionCenter
-        case sharpness, motion
+        case sharpness, motion, torchOn, torchLevel
     }
 
     public init(from decoder: Decoder) throws {
@@ -170,6 +175,8 @@ public struct StillRecord: Codable, Equatable {
         lensDistortionCenter = (try? c.decodeIfPresent([Double].self, forKey: .lensDistortionCenter)) ?? nil
         sharpness = (try? c.decodeIfPresent(StillSharpness.self, forKey: .sharpness)) ?? nil
         motion = (try? c.decodeIfPresent(StillMotion.self, forKey: .motion)) ?? nil
+        torchOn = (try? c.decodeIfPresent(Bool.self, forKey: .torchOn)) ?? nil
+        torchLevel = (try? c.decodeIfPresent(Double.self, forKey: .torchLevel)) ?? nil
         guard intrinsics.count == 9 else {
             throw CaptureError.badManifest("still \(index): intrinsics needs 9 numbers, has \(intrinsics.count)")
         }

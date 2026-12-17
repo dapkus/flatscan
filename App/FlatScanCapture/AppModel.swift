@@ -128,6 +128,11 @@ final class AppModel: ObservableObject {
     private var rescanSweep: (target: PageTarget, wanted: Bool)?
     private var rescanWatch: AnyCancellable?
 
+    /// The flashlight: whether the phone has one to switch (in the simulator's
+    /// Debug builds, a state with nothing behind it), and whether it is on.
+    @Published private(set) var torchAvailable = false
+    @Published private(set) var torchOn = false
+
     /// The live checks, from the ARKit recorder.
     @Published private(set) var scan = ScanSnapshot()
     /// After a scan that ended without all its checks: what was missing.
@@ -255,6 +260,10 @@ final class AppModel: ObservableObject {
             self?.scanEnded(endedBy, endsItself: endsItself, missing: missing)
         }
         arkit.onAutoStart = { [weak self] in self?.autoStartWanted() }
+        arkit.onTorch = { [weak self] available, on in
+            self?.torchAvailable = available
+            self?.torchOn = on
+        }
         rescanWatch = documents.$rescanTarget.sink { [weak self] target in
             self?.rescanChanged(target)
         }
@@ -302,6 +311,19 @@ final class AppModel: ObservableObject {
         // A scan waiting for Retake or Keep is kept, so that it is delivered.
         if awaitingChoice != nil { chooseAfterTimeLimit(keep: true) }
         arkit.stop()
+        torchOn = false
+    }
+
+    /// The torch button. The state shown follows what the recorder reports;
+    /// an off by hand stops the offers for this session.
+    func toggleTorch() {
+        arkit.setTorch(!torchOn, byHand: true)
+    }
+
+    /// The scan screen went away: the torch is off, and stays off.
+    func torchOff() {
+        guard torchOn else { return }
+        arkit.setTorch(false, byHand: false)
     }
 
     func setSmoothedDepth(_ value: Bool) {

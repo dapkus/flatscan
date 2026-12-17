@@ -76,6 +76,13 @@ enum ScanTuning {
     static let maxSeconds: Double = 4.0
     /// After this long, poor light no longer holds the scan open; it becomes a warning.
     static let lightPatienceSeconds: Double = 2.0
+    /// The flashlight is offered once the light has been too dark, steadily,
+    /// this long.
+    static let torchOfferPatienceSeconds: Double = 1.5
+    /// How bright the flashlight shines, 0 to 1. Moderate, to limit the hot
+    /// spot on glossy paper. An untuned guess: nobody has compared levels on
+    /// a phone yet.
+    static let torchLevel: Float = 0.5
     /// After this long, a bent page no longer holds the scan open for a second
     /// view, unless "Sharpen creases" is on (which uses it).
     static let secondViewPatienceSeconds: Double = 2.0
@@ -239,6 +246,7 @@ enum ScanTuning {
         var t = ScanRuleTuning()
         t.minSeconds = minSeconds
         t.lightPatienceSeconds = lightPatienceSeconds
+        t.torchOfferPatienceSeconds = torchOfferPatienceSeconds
         t.secondViewPatienceSeconds = secondViewPatienceSeconds
         t.pageValidShare = pageValidShare
         t.nearMeters = nearMeters
@@ -369,6 +377,10 @@ struct ScanSnapshot: Equatable {
     var progress: Double = 0
     /// The phone is still and the page is in view, this instant.
     var holding = false
+    /// The light is too dark this instant, and the flashlight on offer
+    /// (ScanScreen). `torchOffer` is set by the recorder, which knows the torch.
+    var lowLight = false
+    var torchOffer = false
     /// The page's outline in the camera view, if Vision sees one. Set by the
     /// recorder, not the judge.
     var outline: PageOutline?
@@ -388,6 +400,8 @@ extension ScanSnapshot {
         fraction = screen.fraction
         progress = screen.progress
         holding = screen.holding
+        lowLight = screen.lowLight
+        torchOffer = screen.torchOffer
     }
 }
 

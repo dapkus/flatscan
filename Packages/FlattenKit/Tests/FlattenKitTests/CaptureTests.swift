@@ -110,6 +110,23 @@ final class CaptureFormatTests: XCTestCase {
         XCTAssertEqual(s.intrinsics(forWidth: 2016, height: 1512).fx, 1522.5, accuracy: 1e-12)
     }
 
+    func testTorchFieldsAreOptional() throws {
+        // The fixture is an old capture: no torch keys.
+        let old = try CaptureManifest.decode(from: Data(Self.fixture.utf8))
+        XCTAssertNil(old.stills[0].torchOn)
+        XCTAssertNil(old.stills[0].torchLevel)
+        let lit = Self.fixture.replacingOccurrences(
+            of: "\"lensDistortionCenter\": null\n", with: "\"lensDistortionCenter\": null, \"torchOn\": true, \"torchLevel\": 0.5\n")
+        XCTAssertNotEqual(lit, Self.fixture)
+        let m = try CaptureManifest.decode(from: Data(lit.utf8))
+        XCTAssertEqual(m.stills[0].torchOn, true)
+        XCTAssertEqual(try XCTUnwrap(m.stills[0].torchLevel), 0.5, accuracy: 1e-12)
+        // A wrong type is ignored, as for the other optional notes.
+        let odd = Self.fixture.replacingOccurrences(
+            of: "\"lensDistortionCenter\": null\n", with: "\"lensDistortionCenter\": null, \"torchOn\": \"yes\"\n")
+        XCTAssertNil(try CaptureManifest.decode(from: Data(odd.utf8)).stills[0].torchOn)
+    }
+
     func testManifestRoundTripKeepsEverythingAndWritesNulls() throws {
         let m = try CaptureManifest.decode(from: Data(Self.fixture.utf8))
         let data = try m.encoded()

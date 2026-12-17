@@ -39,6 +39,8 @@ struct ContentView: View {
         .onAppear {
             if scenePhase == .active { model.activate() }
         }
+        // The flashlight never stays lit once this screen is gone.
+        .onDisappear { model.torchOff() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 model.activate()
@@ -376,8 +378,19 @@ struct ContentView: View {
                 // open it moves to the bottom.
                 .overlay(alignment: .top) {
                     VStack(spacing: 0) {
-                        statusOverlay
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        // The flashlight button at the picture's top right, level
+                        // with Details; the instruction lies under both.
+                        HStack(alignment: .top, spacing: 8) {
+                            statusOverlay
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if model.torchAvailable {
+                                TorchButton(isOn: model.torchOn, offered: model.scan.torchOffer) {
+                                    model.toggleTorch()
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.top, 4)
+                            }
+                        }
                         if !model.showDetails { cueBanner }
                     }
                 }
@@ -1158,6 +1171,46 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
+    }
+}
+
+/// The flashlight button among the scan controls. While the flashlight is on
+/// offer (poor light for a while), it is lit up: a soft pulse, or a still
+/// highlight when Reduce Motion is on. It never turns the light on itself.
+private struct TorchButton: View {
+    let isOn: Bool
+    let offered: Bool
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulse = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: isOn ? "flashlight.on.fill" : "flashlight.off.fill")
+                .font(.title3)
+                .frame(width: 44, height: 44)
+                .foregroundStyle(.white)
+                .background(Circle().fill(Color.black.opacity(0.55)))
+                .background(Circle().fill(Color.yellow.opacity(highlightOpacity)))
+                .overlay(Circle().stroke(Color.yellow, lineWidth: offered ? 2 : 0))
+        }
+        .accessibilityLabel("Flashlight")
+        .accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityIdentifier("torchButton")
+        .onChange(of: offered, initial: true) { _, now in
+            guard now, !reduceMotion else {
+                // Ends the pulse: a zero-length animation replaces the repeating one.
+                withAnimation(.linear(duration: 0)) { pulse = false }
+                return
+            }
+            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { pulse = true }
+        }
+    }
+
+    /// Still when Reduce Motion is on; otherwise it breathes between two levels.
+    private var highlightOpacity: Double {
+        guard offered else { return 0 }
+        return reduceMotion ? 0.45 : (pulse ? 0.55 : 0.2)
     }
 }
 
