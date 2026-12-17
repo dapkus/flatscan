@@ -1141,6 +1141,39 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
     let work = layout
     func px(_ s: Double, _ t: Double) -> Vec2 { let p = work.pixel(s: s, t: t); return Vec2(p.x, p.y) }
     let quad = corners.map { px($0.x, $0.y) }
+    // Three steps in this order: the paper's edge found and the table's rim cleaned, the
+    // light evened, then the outside painted and the picture cropped, squared and sized.
+    let found = findTrimAndCleanRim(&image, work: work, quad: quad, follow: follow, trimOptions: trimOptions,
+                                    whiteOutside: whiteOutside, straighten: straighten, background: background,
+                                    done: &done)
+    if let so = shading {
+        done.shading = shadePage(&image, work: work, quad: quad, creaseS: creaseS, options: so, applyBeyond: found.beyond)
+    }
+    guard let t = found.trim else { return done }
+    paintAndSquarePage(&image, layout: &layout, work: work, trim: t, found: found, trimOptions: trimOptions,
+                       whiteOutside: whiteOutside, shading: shading, paper: paper, square: square,
+                       straighten: straighten, snapMost: snapMost, done: &done)
+    return done
+}
+
+/// What the first step of `finishPagePicture` found, for the steps after it.
+private struct TrimFound {
+    var trim: PageTrim?
+    /// The outline runs off the photo (asked before the light is evened).
+    var offPhoto: Bool
+    /// How far past the outline the light is evened, pixels.
+    var beyond: Double
+    /// Offsets of the rim's pixels the cleaning gave the paper's colour.
+    var rim: [Int]
+    /// What other than paper lies just inside the edge, per side.
+    var tableInside: [[Bool]]
+}
+
+/// Step one of `finishPagePicture`: finds the paper's edge, notes the overhang, and cleans
+/// the last of the table along the edge. Moved whole out of it, in the same order.
+private func findTrimAndCleanRim(_ image: inout RGB8Image, work: FlattenLayout, quad: [Vec2], follow: Bool,
+                                 trimOptions: TrimOptions, whiteOutside: Bool, straighten: EdgeStraightenOptions?,
+                                 background: (UInt8, UInt8, UInt8)?, done: inout PageFinish) -> TrimFound {
     var trim = follow ? findPageTrim(image, page: quad, pixelsPerMeter: work.pixelsPerMeter, options: trimOptions) : nil
     if trim == nil, let straight = findPageTrim(image, page: quad, pixelsPerMeter: work.pixelsPerMeter, options: {
         var o = trimOptions; o.minValidShare = 2; return o }()) {
@@ -1183,12 +1216,28 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
         tableInside = notPaperInsideEdge(image, trim: t, look: so.tableLook * work.pixelsPerMeter, rim: so.rim * work.pixelsPerMeter,
                                          pixelsPerMeter: work.pixelsPerMeter)
     }
-    if let so = shading {
+    return TrimFound(trim: trim, offPhoto: offPhoto, beyond: beyond, rim: rim, tableInside: tableInside)
+}
+
+/// Step two: evens the light over the page; the caller notes the report in `PageFinish.shading`.
+/// Moved whole out of `finishPagePicture`.
+private func shadePage(_ image: inout RGB8Image, work: FlattenLayout, quad: [Vec2], creaseS: [Double],
+                       options so: ShadingOptions, applyBeyond beyond: Double) -> ShadingReport? {
+    func px(_ s: Double, _ t: Double) -> Vec2 { let p = work.pixel(s: s, t: t); return Vec2(p.x, p.y) }
         let folds = creaseS.map { (px($0, 0), px($0, 0.1)) }
-        done.shading = evenShading(&image, page: quad, creases: folds, pixelsPerMeter: work.pixelsPerMeter,
-                                   options: so, applyBeyond: beyond)
-    }
-    guard let t = trim else { return done }
+    return evenShading(&image, page: quad, creases: folds, pixelsPerMeter: work.pixelsPerMeter,
+                       options: so, applyBeyond: beyond)
+}
+
+/// Step three: paints what lies outside the paper, crops, makes the page a true rectangle
+/// and the paper's size, and straightens its sides in the same resample. `image` and
+/// `layout` come back as the finished picture and its layout. Moved whole out of
+/// `finishPagePicture`.
+private func paintAndSquarePage(_ image: inout RGB8Image, layout: inout FlattenLayout, work: FlattenLayout,
+                                trim t: PageTrim, found: TrimFound, trimOptions: TrimOptions, whiteOutside: Bool,
+                                shading: ShadingOptions?, paper: (short: Double, long: Double)?, square: Bool,
+                                straighten: EdgeStraightenOptions?, snapMost: Double, done: inout PageFinish) {
+    let rim = found.rim, offPhoto = found.offPhoto, tableInside = found.tableInside
     var box: (x: Int, y: Int, width: Int, height: Int)?
     // What lies outside the paper is given the paper's own white, so that the picture
     // is one clean sheet to its corners: the evened white, or the paper's as it is.
@@ -1303,7 +1352,7 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
                 layout.width = tw; layout.height = th
                 done.scale = scale
                 done.squared = (angle, uneven)
-                return done
+                return
             }
         }
     }
@@ -1326,7 +1375,6 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
             done.scale = (fx, fy)
         }
     }
-    return done
 }
 
 /// Whether a measured page may be stretched to a paper size, given the factors that would
