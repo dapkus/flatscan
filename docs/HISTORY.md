@@ -2037,6 +2037,30 @@ scorers in `tools/sheets`.
   Each technique still has to earn its place by measurement.
 - First written up in PR 97, which had gone stale; this entry replaces it.
 
+## 2026-12-17: cleanup 7, no change to any picture
+
+- **Done.** Fitting the surface moved out of `flattenOnce` into `fitFolds`
+  (returns `SheetSurface`, in `Stages/FitFolds.swift`): the burst check with its
+  fall back to the readings nearest the photo or to one reading, the fold fit,
+  placing the photo, and the optional photo relief (`photoRelief`). Code moved
+  whole, in the same order. The two switches the relief turns (parallax relief,
+  the crease layer) come back in the record and reach the restart and the net as
+  before. The profile dump for `FLATSCAN_EDGE_VERBOSE` is a helper.
+- **Where the record differs from `docs/STAGES.md`.** It holds the whole
+  `FoldFitResult` in the page's frame, not a model, bounds and residuals apart:
+  the model in the world's frame is made later, and rows 8 to 12 still read the
+  fit. It carries the points, poses, times and alignment as the fit left them,
+  and where the photo was taken from, because the fall back cuts them down
+  after stacking. `folds` is worked out from the fit's creases and nothing reads
+  it yet. The net, the page as the net left it, the plain model and `isFlat`
+  come with rows 9 to 12.
+- **Check.** Dev set, 98 scans, Linux, release: every `flattened.jpg` the same
+  bytes as main (98 of 98); `flatten.json` the same with timings left out
+  (98 of 98); 407 tests, none failing. Nine scans (folded, crumpled, thirds,
+  sweeps, curled and zigzag mail, a book) run five more ways, with parallax
+  relief, photo relief and the crease layer on, alone and together, on the
+  commit before and on this one: 45 of 45 pictures and `flatten.json` the same.
+
 ## 2026-12-16: the Shape view (version 0.11)
 
 - **What.** Each page made from now on keeps a small `shape.bin` (about 80 KB):
