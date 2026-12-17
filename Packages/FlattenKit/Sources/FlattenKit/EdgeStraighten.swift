@@ -34,28 +34,23 @@ import Foundation
 // pass that squares it, reading each pixel from a little further in or out.
 
 public struct EdgeStraightenOptions {
-    /// No place on the edge is moved further than this, meters.
-    public var maxMove = 0.0025
-    /// The shift fades to nothing this far into the page, meters.
-    public var falloff = 0.012
-    /// The edge's wander is smoothed over this before use, meters: a nick or a torn
-    /// notch is not chased.
-    public var smooth = 0.002
-    /// The smoothing grows by this much per meter of depth into the page.
-    public var spread = 0.5
-    /// A side on which fewer stations than this share saw the paper's edge is left.
-    public var minFoundShare = 0.75
-    /// A side that wanders less than this, RMS, is left: there is nothing to gain, meters.
-    public var minWander = 0.00025
+    // MARK: Switches: an on/off for a rule (1)
     /// Print running along a side where the shift reaches (from 3 mm in) must not come
     /// out less straight: the side is left as it is when it would. `printSlack`,
     /// meters, is what counts as no worse; `printCover` the share of the side the print
     /// must be read along for the check to speak.
     public var printCheck = true
+    // MARK: Weights: limits and terms of a score or an energy (12)
+    /// No place on the edge is moved further than this, meters.
+    public var maxMove = 0.0025
+    /// The shift fades to nothing this far into the page, meters.
+    public var falloff = 0.012
+    /// A side on which fewer stations than this share saw the paper's edge is left.
+    public var minFoundShare = 0.75
+    /// A side that wanders less than this, RMS, is left: there is nothing to gain, meters.
+    public var minWander = 0.00025
     public var printSlack = 0.00003
     public var printCover = 0.3
-    /// The shifts are kept on a grid this fine, meters.
-    public var cell = 0.001
     /// The page is left alone when, along any side, more than this share of what lies
     /// just outside the trimmed edge is beyond the photo.
     public var offPhotoShare = 0.2
@@ -73,6 +68,14 @@ public struct EdgeStraightenOptions {
     /// are set aside: too little of its edge is left to say where it lies.
     public var holdShare = 0.3
     public var keepShare = 0.4
+    // MARK: Method: a step size, a count or a grid of the arithmetic (3)
+    /// The edge's wander is smoothed over this before use, meters: a nick or a torn
+    /// notch is not chased.
+    public var smooth = 0.002
+    /// The smoothing grows by this much per meter of depth into the page.
+    public var spread = 0.5
+    /// The shifts are kept on a grid this fine, meters.
+    public var cell = 0.001
     public init() {}
 }
 

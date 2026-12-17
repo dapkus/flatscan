@@ -39,6 +39,7 @@ public enum FlattenPoseMode: String, Codable {
 }
 
 public struct FlattenOptions {
+    // MARK: Choices: what the person asked for (10)
     /// Output resolution, pixels per inch of paper.
     public var dpi = 150.0
     /// Paper shown beyond the fitted region on every side, meters. The fit leaves out
@@ -47,25 +48,11 @@ public struct FlattenOptions {
     /// The DPI is lowered when the output would have more pixels than this (a region
     /// that takes in the whole desk can be very large).
     public var maxOutputPixels = 6_000_000
-    /// Colour of output pixels the photo does not cover. Grey, so that it is not taken
-    /// for paper.
-    public var background: (UInt8, UInt8, UInt8) = (112, 112, 112)
     /// Also make the single-plane picture.
     public var makePlain = true
-    /// Look for the page's edges in the photo, fit the folds to the page only and crop
-    /// the pictures to it. When no outline is found with confidence the whole depth
-    /// region is used, as without this, and a warning says so. A rectangle given in
-    /// `analysis.roi` turns edge finding off: the rectangle is taken as the page.
-    public var findEdges = true
-    public var edges = PageEdgeOptions()
     /// Even out the light on the flattened picture, panel by panel, so that bare paper
     /// is one white all over (see Shading.swift). Only when the page's edges were found.
     public var evenShading = true
-    /// Follow the paper's own edge along each side of the outline when trimming the
-    /// flattened picture, so that no table is left where a side is not quite straight
-    /// (see Trim.swift). Off: the outline's straight sides are the trim.
-    public var followPaperEdge = true
-    public var trim = TrimOptions()
     /// When the page is shaped like a common paper size, make the flattened picture
     /// exactly that paper's size at the picture's DPI.
     public var scaleToPaper = true
@@ -78,26 +65,28 @@ public struct FlattenOptions {
     /// every page it ran on (see docs/PLAN.md, edges, 2026-12-15), and no group's
     /// placement or reading changed beyond noise.
     public var straightenEdges = true
-    public var edgeStraighten = EdgeStraightenOptions()
-    public var shading = ShadingOptions()
     /// Straighten what wobble is left in the flattened picture by the print's own long
     /// lines (see LinePolish.swift). Only when the page's edges were found; the picture
     /// is left alone unless its lines come out measurably straighter.
     public var polishLines = true
-    public var linePolish = LinePolishOptions()
-    /// After the folds are fitted, settle a fine net on the depth points and flatten
-    /// through that instead (see SheetMesh.swift). Only when the page's edges were found.
-    /// Off in the package; the app turns it on.
-    public var sheetMesh = false
-    public var mesh = SheetMeshOptions()
     /// Say in the summary whether fine wrinkles look to be left (Wrinkles.swift). It
     /// reads the flattened picture only and changes nothing. Never likely when the
     /// page's edges were not found: the table is then in the picture.
     public var reportWrinkles = true
-    public var wrinkles = WrinkleOptions()
-    /// Fine relief from parallax between the capture's photos (ParallaxRelief.swift). It
-    /// needs the other photos handed to `flattenCapture` as `extraStills`. Off by default.
-    public var parallax = ParallaxOptions()
+    // MARK: Switches: an on/off for a rule (4)
+    /// Look for the page's edges in the photo, fit the folds to the page only and crop
+    /// the pictures to it. When no outline is found with confidence the whole depth
+    /// region is used, as without this, and a warning says so. A rectangle given in
+    /// `analysis.roi` turns edge finding off: the rectangle is taken as the page.
+    public var findEdges = true
+    /// Follow the paper's own edge along each side of the outline when trimming the
+    /// flattened picture, so that no table is left where a side is not quite straight
+    /// (see Trim.swift). Off: the outline's straight sides are the trim.
+    public var followPaperEdge = true
+    /// After the folds are fitted, settle a fine net on the depth points and flatten
+    /// through that instead (see SheetMesh.swift). Only when the page's edges were found.
+    /// Off in the package; the app turns it on.
+    public var sheetMesh = false
     /// Measure from the capture's other photos when, and only when, they can measure
     /// (`photosCanMeasure`: `parallax.minOthers` or more other photos with a tracked
     /// place, the farthest at least `parallax.witnessBaseline` from the one flattened, as
@@ -111,15 +100,31 @@ public struct FlattenOptions {
     /// letter the relief drew one line of text about a third taller at a fold, and it
     /// read worse (docs/HISTORY.md, 2026-12-15, "measured cusps only").
     public var reliefWhenPhotosMeasure = false
-    /// Also return the picture the edges were looked for in, with the line candidates
-    /// and the outline drawn on it (`FlattenResult.edgeDebug`).
-    public var wantEdgeDebug = false
+    // MARK: Derived: set by the driver from another stage (1)
     /// Set on the second pass, after an outline was found and then did not hold up: the
     /// whole depth region is used and the warning says the edges were not found.
     var edgeSearchFailed = false
+    // MARK: Nested settings of the stages (not choices) (9)
+    public var edges = PageEdgeOptions()
+    public var trim = TrimOptions()
+    public var edgeStraighten = EdgeStraightenOptions()
+    public var shading = ShadingOptions()
+    public var linePolish = LinePolishOptions()
+    public var mesh = SheetMeshOptions()
+    public var wrinkles = WrinkleOptions()
+    /// Fine relief from parallax between the capture's photos (ParallaxRelief.swift). It
+    /// needs the other photos handed to `flattenCapture` as `extraStills`. Off by default.
+    public var parallax = ParallaxOptions()
     /// Settings of the shared steps. `computeCurve` is ignored: the lean path never
     /// computes the stacking curve.
     public var analysis = AnalysisOptions()
+    // MARK: To remove or justify (2)
+    /// Colour of output pixels the photo does not cover. Grey, so that it is not taken
+    /// for paper.
+    public var background: (UInt8, UInt8, UInt8) = (112, 112, 112)
+    /// Also return the picture the edges were looked for in, with the line candidates
+    /// and the outline drawn on it (`FlattenResult.edgeDebug`).
+    public var wantEdgeDebug = false
     public init() {}
 
     /// What the app flattens with: through the fine net (`sheetMesh`), at 300 dpi for

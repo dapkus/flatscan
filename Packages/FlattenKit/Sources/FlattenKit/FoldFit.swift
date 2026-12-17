@@ -24,30 +24,31 @@ import Foundation
 // Continuity at the creases is built in: the profile is one polyline.
 
 public struct FoldFitOptions {
-    /// Most panels considered (1…4 for letter folds).
-    public var maxPanels = 4
-    /// If set, skip model selection and fit exactly this many panels.
-    public var forcePanels: Int? = nil
-    /// Narrowest panel allowed, meters.
-    public var minPanelWidth = 0.02
-    /// Folds shallower than this are treated as not there, degrees from flat.
-    public var minFoldAngleDeg = 1.5
-    /// Grid for the first placement of creases, meters.
-    public var binSize = 0.002
-    /// Step and bin width of the fold-direction scan.
-    public var scanStepDeg = 2.0
-    public var scanBinSize = 0.004
-    /// Multiplier on the BIC penalty. Above 1 is conservative (fewer creases).
-    public var penalty = 2.0
-    /// Square size used to measure spatial correlation of residuals, meters.
-    public var blockSize = 0.02
-    /// Points further than this many robust sigmas from the first fit are dropped.
-    public var trimSigma = 3.5
+    // MARK: Switches: an on/off for a rule (2)
     /// Depth falls off at a lifted free edge: the sensor smooths the cliff between the
     /// raised paper and the table into a slope, which reads as a last narrow panel folded
     /// steeply down. Such an end is not fitted: its points are left out and the panel
     /// before it carries on straight to the sheet's end.
     public var edgeFallOff = true
+    /// Also try a smooth curve for the profile (a curl, a roll, a sag, the roll of the
+    /// paper beside a crease), and use it when it fits clearly better than flat
+    /// panels for the freedom it takes. See SmoothProfile.swift. Not tried when the
+    /// panel count or the creases are given.
+    public var smoothProfile = true
+    // MARK: Sensor facts: measured once (2)
+    /// Points further than this many robust sigmas from the first fit are dropped.
+    public var trimSigma = 3.5
+    /// Points this far before the crease are left out too: the smoothing reaches them. Meters.
+    public var fallOffReach = 0.008
+    // MARK: Weights: limits and terms of a score or an energy (9)
+    /// Most panels considered (1…4 for letter folds).
+    public var maxPanels = 4
+    /// Narrowest panel allowed, meters.
+    public var minPanelWidth = 0.02
+    /// Folds shallower than this are treated as not there, degrees from flat.
+    public var minFoldAngleDeg = 1.5
+    /// Multiplier on the BIC penalty. Above 1 is conservative (fewer creases).
+    public var penalty = 2.0
     /// An end panel no wider than this (along the profile, meters) may be fall-off.
     public var fallOffWidth = 0.06
     /// It turns down from the panel before it by at least this much, degrees.
@@ -56,20 +57,23 @@ public struct FoldFitOptions {
     /// between them stands at least this far above the sheet's lowest part, meters.
     public var fallOffClimb = 0.05
     public var fallOffLift = 0.008
-    /// Points this far before the crease are left out too: the smoothing reaches them. Meters.
-    public var fallOffReach = 0.008
-    public var maxIterations = 20
-    /// Polishing stops when a step improves the squared error by less than this fraction.
-    public var convergence = 1e-7
-    /// Also try a smooth curve for the profile (a curl, a roll, a sag, the roll of the
-    /// paper beside a crease), and use it when it fits clearly better than flat
-    /// panels for the freedom it takes. See SmoothProfile.swift. Not tried when the
-    /// panel count or the creases are given.
-    public var smoothProfile = true
     /// The curve is used when it scores better than the panels (fit error weighed
     /// against the freedom taken) and its error is under this fraction of theirs.
     /// 1: the score decides. Lower asks for a plainer win.
     public var smoothGain = 1.0
+    // MARK: Method: a step size, a count or a grid of the arithmetic (7)
+    /// If set, skip model selection and fit exactly this many panels.
+    public var forcePanels: Int? = nil
+    /// Grid for the first placement of creases, meters.
+    public var binSize = 0.002
+    /// Step and bin width of the fold-direction scan.
+    public var scanStepDeg = 2.0
+    public var scanBinSize = 0.004
+    /// Square size used to measure spatial correlation of residuals, meters.
+    public var blockSize = 0.02
+    public var maxIterations = 20
+    /// Polishing stops when a step improves the squared error by less than this fraction.
+    public var convergence = 1e-7
     public init() {}
 }
 

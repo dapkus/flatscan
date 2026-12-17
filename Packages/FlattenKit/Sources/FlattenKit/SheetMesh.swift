@@ -35,34 +35,9 @@ import Foundation
 // the colour of the paper it keeps the quick pass's outline and has no sides to hold.
 
 public struct SheetMeshOptions {
-    /// Distance between nodes, meters.
-    public var spacing = 0.006
-    /// How far beyond the quick pass's outline the sheet may be found, meters.
-    public var growMargin = 0.06
-    /// Depth readings this many depth pixels or fewer from the rim of the paper found
-    /// beyond the outline are left out: at a lifted edge the sensor mixes paper and table.
-    public var rim = 3
+    // MARK: Switches: an on/off for a rule (11)
     /// Look for paper beyond the outline at all.
     public var grow = true
-    /// A depth reading nearer the outline than this (meters), inside it or beyond, mixes
-    /// paper with whatever lies past the paper's edge: at a lifted edge that is the table,
-    /// further away, and the reading falls short of the paper. Such a reading still pulls
-    /// the net toward the camera in full, but away from it only `edgeLow` as hard: it is
-    /// a floor under the paper, not a measurement of it. 0: every reading counts both ways.
-    public var edgeBand = 0.0
-    public var edgeLow = 0.0
-    /// Only where what lies just past the outline there is at least this much further
-    /// from the camera than the sheet carried on (meters): an edge that rests on the
-    /// table has nothing below it to mix with.
-    public var edgeDrop = SensorFacts.edgeDrop
-    /// Lifted ends and folds together (`--ends-and-folds`): `liftedEnds`,
-    /// and `sideReliefWhole`, which are judged as one. Each alone shows the
-    /// other's error: low ends made the paper's sides overstate the folds, which gave
-    /// back the length the folds lose.
-    public var endsAndFolds: Bool {
-        get { liftedEnds && sideReliefWhole }
-        set { liftedEnds = newValue; sideReliefWhole = newValue }
-    }
     /// Lifted ends (`--ends-and-folds`), off. At an edge of the paper that stands off
     /// what lies past it, the depth sensor mixes paper with that over a band whose width
     /// goes with how far the paper stands off: about 20 mm where the table is 8 to 15 mm
@@ -74,17 +49,49 @@ public struct SheetMeshOptions {
     /// up to a drop of `endDropNear`, falling evenly to `endReachClear` at `endDropClear`.
     /// (As `edgeBand`, but the reach follows the drop measured at each place.)
     public var liftedEnds = false
-    public var endLow = 0.0
-    public var endReach = 0.02
-    public var endReachClear = 0.003
-    public var endDropNear = 0.015
-    public var endDropClear = 0.04
-    /// How far inside such an edge a reading is a floor only, for the drop measured there.
-    func endReach(drop: Double) -> Double {
-        guard drop >= edgeDrop else { return 0 }
-        let f = max(0, min(1, (drop - endDropNear) / max(1e-9, endDropClear - endDropNear)))
-        return endReach + f * (endReachClear - endReach)
-    }
+    // The photo's say.
+    /// Hold traced lines of print straight in the flat sheet.
+    public var lines = true
+    /// Hold the paper's sides, as the photo shows them, to a rectangle.
+    public var sides = true
+    /// Hold the margins straight and square to the lines: where the lines of print begin
+    /// or end, when eight or more of them do so on one line.
+    public var margins = true
+    /// With no size given, take the paper the sheet's own outline is shaped like, when
+    /// all four sides are seen and exactly one common paper fits.
+    public var paperByShape = true
+    /// Where the photo shows no print within reach and the depth points agree with the
+    /// quick pass's surface to within noise, the net goes back to that surface: there is
+    /// nothing there to say the net knows better.
+    public var flatGate = true
+    /// After the net, still let the print's own lines straighten what wobble is left in
+    /// the picture (the polish changes nothing unless the lines come out straighter).
+    public var polishAfter = true
+    /// A fold the depth missed, as the print shows it: where lines of print bend as paper
+    /// standing off the net would bend them, the net is raised by that height before the
+    /// lines are held straight.
+    public var printRelief = true
+    /// The same from the paper's own sides: where two opposite sides both bend, in the
+    /// flat sheet, as paper standing off the net would bend them, the net between them
+    /// is raised by that height. Lines of print that cross a fold say this better and
+    /// are asked first; the sides speak where no print runs that way.
+    public var sideRelief = true
+    /// The side's straight line is laid through the bulk of the side (the line the
+    /// stations lie nearest to, by least absolute distance), not through its two ends:
+    /// the ends are the sheet's corners, where a lifted corner's depth is the least sure,
+    /// and a line through them reads their error into every fold between. What the side
+    /// then says at its last station is carried on to the net's end. (`--ends-and-folds`)
+    public var sideReliefWhole = false
+    // MARK: Physics: fixed (2)
+    /// How much a string of the net may change length, meters.
+    public var stretchSigma = 0.00004
+    /// How large a second difference between neighbouring nodes is ordinary, meters.
+    public var bendSigma = 0.0005
+    // MARK: Sensor facts: measured once (8)
+    /// Only where what lies just past the outline there is at least this much further
+    /// from the camera than the sheet carried on (meters): an edge that rests on the
+    /// table has nothing below it to mix with.
+    public var edgeDrop = SensorFacts.edgeDrop
     /// One depth point's error along the normal, meters. Larger than the scatter of the
     /// stacked points, because their errors are not independent: the sensor's error is
     /// smooth over a centimetre or so, and a net that trusted each point would follow it.
@@ -93,10 +100,20 @@ public struct SheetMeshOptions {
     public var dataSigma = SensorFacts.depthPointSigma
     /// A depth point further off than this pulls with a constant force, not a growing one.
     public var dataHuber = SensorFacts.depthPointHuber
-    /// How much a string of the net may change length, meters.
-    public var stretchSigma = 0.00004
-    /// How large a second difference between neighbouring nodes is ordinary, meters.
-    public var bendSigma = 0.0005
+    /// Pixel of the picture the print is traced in, meters.
+    public var linePixel = 0.0002
+    /// Depth points within reach of traced print count this much (1: as elsewhere).
+    public var depthNearPrint = SensorFacts.depthNearPrint
+    /// With one depth reading only, a depth point's error is taken this many times larger.
+    public var singleReadingSigma = SensorFacts.singleReadingSigma
+    /// Depth points where the net is raised by `reliefDeaf` or more count this much.
+    public var reliefDeaf = SensorFacts.reliefDeaf
+    public var reliefDepthShare = SensorFacts.reliefDepthShare
+    // MARK: Weights: limits and terms of a score or an energy (46)
+    /// How far beyond the quick pass's outline the sheet may be found, meters.
+    public var growMargin = 0.06
+    public var endReach = 0.02
+    public var endReachClear = 0.003
     /// Second differences beyond this many sigmas cost in proportion, not by the square:
     /// a crease is cheap, a wobble is not.
     public var bendHuber = 1.5
@@ -105,34 +122,9 @@ public struct SheetMeshOptions {
     /// How far a node may sit from where it began, meters: only to hold still what
     /// nothing else holds.
     public var anchorSigma = 0.03
-    /// Rounds of "match the depth points to the net, then move the net".
-    public var iterations = 40
-    /// Steps of the linear solver in each round.
-    public var solverSteps = 60
-    /// No node moves further than this in one round, meters.
-    public var maxStep = 0.004
-    /// Each round holds every node to about this far from where it stood, meters, as
-    /// strongly as one firm measurement would: nodes that the depth says nothing about
-    /// then follow their neighbours instead of running ahead.
-    public var roundReach = 0.002
-    /// Stop when no node moved more than this, meters.
-    public var tolerance = 0.00003
-    /// The strings start this many times slacker and tighten round by round: a net
-    /// that may stretch a little at first finds its place sooner.
-    public var slackAtStart = 1.0
-    /// Rounds over which the strings tighten.
-    public var tightenRounds = 10
-    /// Print each round's progress.
-    public var verbose = false
     /// A side of the page moves to where the paper's edge is seen in the flat picture
     /// only when that is at least this far from the quick pass's side, meters.
     public var sideHysteresis = 0.003
-
-    // The photo's say.
-    /// Hold traced lines of print straight in the flat sheet.
-    public var lines = true
-    /// Hold the paper's sides, as the photo shows them, to a rectangle.
-    public var sides = true
     /// How far a traced point of print may sit off its line, meters.
     public var lineSigma = 0.00015
     public var lineHuber = 0.0006
@@ -141,36 +133,19 @@ public struct SheetMeshOptions {
     /// outline has little else to hold it.
     public var sideSigma = 0.001
     public var sideHuber = 0.001
-    /// The paper's size, when the caller knows it (the user said, not the outline's
-    /// shape: on the curled pages this is for, the shape names the wrong paper as often
-    /// as the right one). Opposite sides are then held that shape apart, firmly.
-    public var paper: (short: Double, long: Double)? = nil
     public var namedSideSigma = 0.0005
     public var namedSideHuber = 0.002
     /// The share of the difference the sides' places give up each round is pull / (1 + pull).
     public var sizePull = 3.0
     /// A shape further than this share from the paper's is not pulled at all.
     public var sizeReach = 0.06
-    /// Hold the margins straight and square to the lines: where the lines of print begin
-    /// or end, when eight or more of them do so on one line.
-    public var margins = true
     /// How far a line's end may sit off the margin, meters: looser than a point of a
     /// line, for letters begin at different places in their boxes.
     public var marginSigma = 0.00015
     public var marginHuber = 0.0003
-    /// With no size given, take the paper the sheet's own outline is shaped like, when
-    /// all four sides are seen and exactly one common paper fits.
-    public var paperByShape = true
     /// A paper named by the outline's shape pulls only when the sides the photo shows
     /// are already this near its shape (each pair's share of the difference): further off, either the name or a side is wrong.
     public var shapeReach = 0.015
-    /// Where the photo shows no print within reach and the depth points agree with the
-    /// quick pass's surface to within noise, the net goes back to that surface: there is
-    /// nothing there to say the net knows better.
-    public var flatGate = true
-    /// After the net, still let the print's own lines straighten what wobble is left in
-    /// the picture (the polish changes nothing unless the lines come out straighter).
-    public var polishAfter = true
     /// Print within this far of a node speaks for it fully; beyond `gateFar`, not at all. Meters.
     public var gateNear = 0.012
     public var gateFar = 0.03
@@ -184,27 +159,8 @@ public struct SheetMeshOptions {
     public var gateManyLoud = 0.12
     public var gateQuiet = 0.0005
     public var gateLoud = 0.001
-    /// Pixel of the picture the print is traced in, meters.
-    public var linePixel = 0.0002
     /// Shortest line of print that counts, meters.
     public var lineMinLength = 0.06
-    /// Rounds of settling on depth alone before the photo is asked, of settling with the
-    /// photo's lines, and how many times the lines are traced.
-    /// Steps of the linear solver in the rounds on depth alone: a sharp shape the quick
-    /// pass missed (a pucker) needs more of them there than the photo's rounds do.
-    public var depthSolverSteps = 120
-    public var depthRounds = 8
-    public var photoRounds = 10
-    public var traces = 1
-    /// Depth points within reach of traced print count this much (1: as elsewhere).
-    public var depthNearPrint = SensorFacts.depthNearPrint
-    /// With one depth reading only, a depth point's error is taken this many times larger.
-    public var singleReadingSigma = SensorFacts.singleReadingSigma
-    public var singleReading = false
-    /// A fold the depth missed, as the print shows it: where lines of print bend as paper
-    /// standing off the net would bend them, the net is raised by that height before the
-    /// lines are held straight.
-    public var printRelief = true
     /// The least height that counts, meters: at the first look, and at the later ones.
     public var reliefMinHeight = 0.002
     public var reliefMoreHeight = 0.001
@@ -217,16 +173,6 @@ public struct SheetMeshOptions {
     public var reliefPrior = 0.02
     /// A height under this is the noise of a traced line: nothing is raised. Meters.
     public var reliefQuiet = 0.0007
-    /// The lines are traced again, and what is left is raised, up to this many times in all.
-    public var reliefPasses = 3
-    /// Depth points where the net is raised by `reliefDeaf` or more count this much.
-    public var reliefDeaf = SensorFacts.reliefDeaf
-    public var reliefDepthShare = SensorFacts.reliefDepthShare
-    /// The same from the paper's own sides: where two opposite sides both bend, in the
-    /// flat sheet, as paper standing off the net would bend them, the net between them
-    /// is raised by that height. Lines of print that cross a fold say this better and
-    /// are asked first; the sides speak where no print runs that way.
-    public var sideRelief = true
     /// The least height that counts, meters: at the first look, and at the later ones.
     public var sideReliefMinHeight = 0.003
     public var sideReliefMoreHeight = 0.0015
@@ -245,12 +191,6 @@ public struct SheetMeshOptions {
     /// The sides' height is taken this share of what they say, and no more than `sideReliefMost`, meters.
     public var sideReliefGain = 1.0
     public var sideReliefMost = 0.025
-    /// The side's straight line is laid through the bulk of the side (the line the
-    /// stations lie nearest to, by least absolute distance), not through its two ends:
-    /// the ends are the sheet's corners, where a lifted corner's depth is the least sure,
-    /// and a line through them reads their error into every fold between. What the side
-    /// then says at its last station is carried on to the net's end. (`--ends-and-folds`)
-    public var sideReliefWhole = false
     /// A fold need not cross the sheet square: the two sides then see it at different
     /// places along themselves, and by more the further along where the folds fan. With
     /// `sideReliefWhole` the two sides are compared, and the height is run from the one
@@ -263,9 +203,77 @@ public struct SheetMeshOptions {
     /// All that print and sides together may raise the net at one place, meters: depth
     /// does not miss more than this, and a larger figure is the print itself being odd.
     public var reliefSum = 0.012
+    // MARK: Method: a step size, a count or a grid of the arithmetic (16)
+    /// Distance between nodes, meters.
+    public var spacing = 0.006
+    /// Depth readings this many depth pixels or fewer from the rim of the paper found
+    /// beyond the outline are left out: at a lifted edge the sensor mixes paper and table.
+    public var rim = 3
+    public var endDropNear = 0.015
+    public var endDropClear = 0.04
+    /// Rounds of "match the depth points to the net, then move the net".
+    public var iterations = 40
+    /// Steps of the linear solver in each round.
+    public var solverSteps = 60
+    /// No node moves further than this in one round, meters.
+    public var maxStep = 0.004
+    /// Each round holds every node to about this far from where it stood, meters, as
+    /// strongly as one firm measurement would: nodes that the depth says nothing about
+    /// then follow their neighbours instead of running ahead.
+    public var roundReach = 0.002
+    /// Stop when no node moved more than this, meters.
+    public var tolerance = 0.00003
+    /// The strings start this many times slacker and tighten round by round: a net
+    /// that may stretch a little at first finds its place sooner.
+    public var slackAtStart = 1.0
+    /// Rounds over which the strings tighten.
+    public var tightenRounds = 10
+    /// Rounds of settling on depth alone before the photo is asked, of settling with the
+    /// photo's lines, and how many times the lines are traced.
+    /// Steps of the linear solver in the rounds on depth alone: a sharp shape the quick
+    /// pass missed (a pucker) needs more of them there than the photo's rounds do.
+    public var depthSolverSteps = 120
+    public var depthRounds = 8
+    public var photoRounds = 10
+    public var traces = 1
+    /// The lines are traced again, and what is left is raised, up to this many times in all.
+    public var reliefPasses = 3
+    // MARK: Derived: set by the driver from another stage (2)
+    /// The paper's size, when the caller knows it (the user said, not the outline's
+    /// shape: on the curled pages this is for, the shape names the wrong paper as often
+    /// as the right one). Opposite sides are then held that shape apart, firmly.
+    public var paper: (short: Double, long: Double)? = nil
+    public var singleReading = false
+    // MARK: Nested settings of the stages (not choices) (1)
     /// Place each crease by witnesses and fit it as a crease with bent flanks
     /// (CreaseWitness.swift), in place of the shapeless reading of the paper's sides.
     public var crease = CreaseWitnessOptions()
+    // MARK: To remove or justify (4)
+    /// A depth reading nearer the outline than this (meters), inside it or beyond, mixes
+    /// paper with whatever lies past the paper's edge: at a lifted edge that is the table,
+    /// further away, and the reading falls short of the paper. Such a reading still pulls
+    /// the net toward the camera in full, but away from it only `edgeLow` as hard: it is
+    /// a floor under the paper, not a measurement of it. 0: every reading counts both ways.
+    public var edgeBand = 0.0
+    public var edgeLow = 0.0
+    public var endLow = 0.0
+    /// Print each round's progress.
+    public var verbose = false
+    // MARK: Members that compute from the fields above
+    /// Lifted ends and folds together (`--ends-and-folds`): `liftedEnds`,
+    /// and `sideReliefWhole`, which are judged as one. Each alone shows the
+    /// other's error: low ends made the paper's sides overstate the folds, which gave
+    /// back the length the folds lose.
+    public var endsAndFolds: Bool {
+        get { liftedEnds && sideReliefWhole }
+        set { liftedEnds = newValue; sideReliefWhole = newValue }
+    }
+    /// How far inside such an edge a reading is a floor only, for the drop measured there.
+    func endReach(drop: Double) -> Double {
+        guard drop >= edgeDrop else { return 0 }
+        let f = max(0, min(1, (drop - endDropNear) / max(1e-9, endDropClear - endDropNear)))
+        return endReach + f * (endReachClear - endReach)
+    }
     public init() {}
 }
 

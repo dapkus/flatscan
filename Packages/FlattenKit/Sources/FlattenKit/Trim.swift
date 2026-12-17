@@ -19,37 +19,37 @@ import Foundation
 // when what lies between is the table's own colour.
 
 public struct TrimOptions {
-    /// Table shown round the outline's box in the working picture, meters.
-    public var workMargin = 0.010
-    /// How far outside the outline's side the paper's edge may be found, meters.
-    public var reachOut = 0.008
-    /// How far inside.
-    public var reachIn = 0.012
-    /// Distance between stations along a side, and between samples across it, meters.
-    public var station = 0.001
-    public var sample = 0.00025
+    // MARK: Switches: an on/off for a rule (2)
+    /// A curled-up corner or a lifted edge bows out past the outline's straight side,
+    /// further than `reachOut`. Where what lies past the trimmed edge is not the table,
+    /// the paper is followed outward this much further at most, meters, and kept.
+    public var followOverhang = true
+    /// What lies outside the paper is painted the paper's own white (the evened white,
+    /// or the paper's colour when the light is not evened), so that the picture is one
+    /// clean sheet to its corners; off, it is painted white.
+    public var paperFill = true
+    // MARK: Sensor facts: measured once (4)
     /// A sample is the table's when it is within this of the table's colour (levels,
     /// largest channel difference), or a darker shade of it (the page's own shadow).
     public var tableTolerance = 20.0
     /// What lies inside the edge must differ from the table by this at least.
     public var minContrast = 30.0
-    /// Stations over which the edge's place is smoothed (a median, so a kink stays).
-    public var smoothStations = 7
-    /// A run of stations with no clear edge this long or shorter takes the edge's place
-    /// from the stations either side, even inside the straight side.
-    public var bridgeStations = 15
-    /// The edge is taken this far inside the half-way point of the step, so that pixels
-    /// that are part table do not stay, meters.
-    public var inset = 0.0003
+    /// Paper past the edge may be this much more coloured than the page (largest less
+    /// smallest channel, 0…255), and print on it this long across, meters.
+    public var overhangTint = 30.0
+    /// …and darker by at least this much a channel (of 255): on a dim page the share alone
+    /// is within the picture's noise.
+    public var overhangDarkerLevels = 33.0
+    // MARK: Weights: limits and terms of a score or an energy (15)
+    /// How far outside the outline's side the paper's edge may be found, meters.
+    public var reachOut = 0.008
+    /// How far inside.
+    public var reachIn = 0.012
     /// A side with fewer stations than this share showing a clear step is left straight.
     public var minValidShare = 0.75
     /// A side is followed only when at least this share of what lies outside it is one
     /// plain colour (the table), give or take its shade.
     public var minPlainShare = 0.6
-    /// A curled-up corner or a lifted edge bows out past the outline's straight side,
-    /// further than `reachOut`. Where what lies past the trimmed edge is not the table,
-    /// the paper is followed outward this much further at most, meters, and kept.
-    public var followOverhang = true
     public var overhangReach = 0.035
     /// Paper must run this far past the trimmed edge to count as overhang, meters.
     public var overhangMin = 0.0015
@@ -61,24 +61,10 @@ public struct TrimOptions {
     /// sheet has no table to stop at).
     public var overhangPlainShare = 0.8
     public var overhangTableShare = 0.3
-    /// Paper past the edge may be this much more coloured than the page (largest less
-    /// smallest channel, 0…255), and print on it this long across, meters.
-    public var overhangTint = 30.0
     public var overhangInk = 0.006
     /// Overhang that does not reach a corner may stand out this far at most, meters.
     public var overhangLoose = 0.008
-    /// Paper that runs on past the edge looks the same just past it as just inside it.
-    /// A station where the picture is under `overhangDarkerShare` as bright just past the
-    /// trimmed edge as just inside it is the page's end, and no overhang is followed
-    /// from it (a dark table in another light than where its colour was read would
-    /// otherwise pass for paper next to a page's light rim).
-    /// The flattener leaves this off for a sheet that is curled or folded, whose paper
-    /// past the outline can lie in shadow.
-    public var overhangEndsAtADarkerStep = true
     public var overhangDarkerShare = 0.8
-    /// …and darker by at least this much a channel (of 255): on a dim page the share alone
-    /// is within the picture's noise.
-    public var overhangDarkerLevels = 33.0
     /// The trimmed edge is a line through stations; the paper's own edge wanders a
     /// little about it, and its last pixels are part table. From the trimmed edge
     /// inwards, what is still table (or part table) is given the paper's colour, as far
@@ -90,10 +76,29 @@ public struct TrimOptions {
     /// A pixel is part table when it lies this share of the way, at least, from the
     /// paper's colour to the table's (or to a darker shade of the table's).
     public var rimShare = 0.25
-    /// What lies outside the paper is painted the paper's own white (the evened white,
-    /// or the paper's colour when the light is not evened), so that the picture is one
-    /// clean sheet to its corners; off, it is painted white.
-    public var paperFill = true
+    // MARK: Method: a step size, a count or a grid of the arithmetic (6)
+    /// Table shown round the outline's box in the working picture, meters.
+    public var workMargin = 0.010
+    /// Distance between stations along a side, and between samples across it, meters.
+    public var station = 0.001
+    public var sample = 0.00025
+    /// Stations over which the edge's place is smoothed (a median, so a kink stays).
+    public var smoothStations = 7
+    /// A run of stations with no clear edge this long or shorter takes the edge's place
+    /// from the stations either side, even inside the straight side.
+    public var bridgeStations = 15
+    /// The edge is taken this far inside the half-way point of the step, so that pixels
+    /// that are part table do not stay, meters.
+    public var inset = 0.0003
+    // MARK: Derived: set by the driver from another stage (1)
+    /// Paper that runs on past the edge looks the same just past it as just inside it.
+    /// A station where the picture is under `overhangDarkerShare` as bright just past the
+    /// trimmed edge as just inside it is the page's end, and no overhang is followed
+    /// from it (a dark table in another light than where its colour was read would
+    /// otherwise pass for paper next to a page's light rim).
+    /// The flattener leaves this off for a sheet that is curled or folded, whose paper
+    /// past the outline can lie in shadow.
+    public var overhangEndsAtADarkerStep = true
     public init() {}
 }
 

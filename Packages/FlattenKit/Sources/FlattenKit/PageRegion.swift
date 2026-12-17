@@ -25,20 +25,23 @@ public struct PixelRect: Equatable, Codable {
 }
 
 public struct PageRegionOptions {
+    // MARK: Sensor facts: measured once (6)
     /// Half-width of the slab around the dominant plane that counts as page, meters.
     public var band = SensorFacts.pageSlabHalfWidth
     /// Inlier distance for the RANSAC plane, meters.
     public var ransacThreshold = SensorFacts.planeInlierDistance
-    public var ransacIterations = 200
-    /// Fraction of the image (each axis) used as the central window.
-    public var centerFraction = 0.4
     /// Neighbouring pixels further apart in depth than this are not connected, meters.
     public var maxDepthStep = SensorFacts.connectedDepthStep
-    public var erodePixels = 1
     /// Pixels with confidence below this are ignored (ARKit: 0 low, 1 medium, 2 high).
     public var minConfidence: UInt8 = 0
     public var minDepth = 0.05
     public var maxDepth = 3.0
+    // MARK: Weights: limits and terms of a score or an energy (1)
+    /// Fraction of the image (each axis) used as the central window.
+    public var centerFraction = 0.4
+    // MARK: Method: a step size, a count or a grid of the arithmetic (2)
+    public var ransacIterations = 200
+    public var erodePixels = 1
     public init() {}
 }
 
