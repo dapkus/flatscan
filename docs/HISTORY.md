@@ -2409,7 +2409,7 @@ Steps 2 and 3 of six (`docs/STAGES.md` section 6). No outline and no picture cha
   (marked before and after); every `eval_loop` score is the same. The page search took 0.41 s a
   scan before and after. Not run: held-out, the Mac, the phone.
 
-## 2026-12-17: outline by one score, the side of a sheet that does not lie flat (no change to any picture)
+## 2026-12-17: outline by one score, the side of a sheet that does not lie flat (version 0.17; no change to any picture)
 
 - **Why.** The judge took none of the ten right outlines the `paper-region` proposer had made
   available: the four corners of a curled, folded or crumpled sheet have no edge under the
@@ -2444,6 +2444,8 @@ Steps 2 and 3 of six (`docs/STAGES.md` section 6). No outline and no picture cha
   side pulled in without being lifted (233435).
 - **The mark "to check"** changes on one scan: 143550 is now flagged (margin −0.06 to −0.19).
   The search's outline there is wrong (0.91), the page's final outline right (0.98).
+  The mark is something the person sees, so the version is 0.17: it changes only the mark, no
+  picture, and there is no new picture baseline.
 - **Checked.** 433 tests pass (two new). Every dev `flattened.jpg` is the same bytes as
   `tools/baselines/dev-main-6cf2720.sha1`; every `eval_loop` score is the same. The page
   search takes about 0.2 s a scan longer (0.36 s to 0.55 s, serial, on the Linux machine). Not

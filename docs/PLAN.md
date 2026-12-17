@@ -422,8 +422,8 @@ as the first stage with a clean boundary.
    it; a gutter is not a step between two things; and the path after the first
    search must carry the judge's outline (step 6). Each of these is one to
    three dev scans, so each needs made-up scenes first and more marked scans.
-   *The side of a sheet that does not lie flat is built (17 December, no
-   picture changes):* the heights along a side say how far it may bow; within
+   *The side of a sheet that does not lie flat is built (17 December, version
+   0.17, which changes only the mark "to check" (on 143550), no picture):* the heights along a side say how far it may bow; within
    that the side is the path of edge pixels between its corners, every
    measure across it is taken along the path, and a corner is held square
    only beyond the bow of its sides. The judge's best is right on 81 of 105
