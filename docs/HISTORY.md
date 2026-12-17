@@ -2162,7 +2162,7 @@ scorers in `tools/sheets`.
   picture and the summary are lifted out of `flattenOnce` into `cleanPage`
   (`Stages/CleanPage.swift`, returns `CleanPicture`), `makePlain` (`Stages/MakePlain.swift`,
   returns `PlainPicture`) and `summarise` (`Stages/Summarise.swift`). `flattenOnce` is now
-  about 150 lines, a list of stages. Code moved whole, in the same order.
+  151 lines (was 350), a list of stages. Code moved whole, in the same order.
 - **Where the records differ from `docs/STAGES.md`.** `CleanPicture` also holds the
   scale to paper, the squaring and the edge-straightening report, because the summary
   reads them; the wrinkle report is made in `summarise`, not in the clean, because it
