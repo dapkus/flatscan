@@ -30,6 +30,8 @@ where overlap and the worst corner (mm, by the picture's own scale over the mark
 pool holds a right outline; (3) how often the judge's best is right, with the kit's weights and refitted to the marks
 (five folds within dev, and on all), the scans where a take-the-other rule fired; (4) the mark "to check" by the margin
 against today's (confidence under 0.7), counting wrong and right outlines flagged at each limit.
+The refit puts each pool's best right candidate above its hardest clearly wrong one (overlap lower by FIT_OVERLAP_GAP
+or more), by a smooth count of the pools where it does (a sigmoid of the score difference), held near the kit's weights.
 
 The captures are private. This prints case numbers, sizes and scores only.
 """
@@ -42,6 +44,9 @@ WEIGHTS = {"meanSideSupport": 0.90, "worstSideSupport": 0.10, "rimOneColour": 0.
            "sheetRunsOn": -0.25, "holdsASheet": -0.15}
 STEPS_INSIDE_FULL, SQUARE_SLACK_DEG, FULL_SIZE_MM = 0.1, 1.5, 250.0
 SUPPORT_BY_DEPTH_ALONE, STEP_DOWN_MM, STEP_UP_MM, PAPER_BEYOND_DISCOUNT = 0.75, 3.0, 5.0, 0.6
+# In the fit, a wrong candidate is set against a right one only when its overlap with the mark is this much lower:
+# the marks carry a few mm of doubt, and two outlines either side of the line by less are not told apart by them.
+FIT_OVERLAP_GAP = 0.02
 SAME_OUTLINE_OVERLAP = 0.9
 
 
@@ -415,6 +420,11 @@ def truth(a):
         return float(c @ w - (x[other] @ w).max())
 
     def train(idx):
+        """Weights that put each pool's best right candidate above its hardest clearly wrong one. The loss is the
+        count itself made smooth (a sigmoid of the score difference), not a logistic loss: a pool whose right outline
+        the terms cannot reach (the four corners of a bowed sheet against the straight lines along its sides) then
+        pulls no harder than one that is nearly right, and does not drag the rest. It starts at the kit's weights
+        and is held near them."""
         w = now.copy() * mask
         rows = []
         for i in idx:
@@ -422,19 +432,16 @@ def truth(a):
                 continue
             x, ov, _ = data[i]
             good = ov >= RIGHT_OVERLAP
-            if not good.any() or good.all():
+            bad = ov < min(RIGHT_OVERLAP, ov.max() - FIT_OVERLAP_GAP)
+            if not good.any() or not bad.any():
                 continue
-            rows.append((x[good], x[~good]))
-        for _ in range(4):                                   # hard negatives by the present weights, then refit
-            diffs = []
-            for xg, xb in rows:
-                top = xg[np.argmax(xg @ w)]
-                neg = xb[np.argsort(-(xb @ w))[:40]]
-                diffs.append(top[None] - neg)
-            d = np.concatenate(diffs)
-            for _ in range(3000):
-                g = -(d * (1 / (1 + np.exp(np.clip(20 * (d @ w), -50, 50))))[:, None]).mean(0) * 20 + 0.02 * w
-                w -= 0.02 * g * mask
+            rows.append((x[good], x[bad]))
+        for _ in range(6):                                   # the hardest wrong one by the present weights, then refit
+            d = np.array([xg[np.argmax(xg @ w)] - xb[np.argmax(xb @ w)] for xg, xb in rows])
+            for _ in range(2000):
+                s = 1 / (1 + np.exp(np.clip(20 * (d @ w), -50, 50)))
+                g = -(d * (s * (1 - s))[:, None]).mean(0) * 20 + 0.002 * (w - now * mask)
+                w -= 0.05 * g * mask
         return w
 
     idx = list(range(len(scans)))
