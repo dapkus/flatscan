@@ -140,10 +140,13 @@ moment by moment, is printed in the job's log (`sim-log`).
 
 A second session, `testOnePageScansSideways`, starts with the simulator
 turned sideways: the camera view must be 4:3 wide, the outline as drawn must
-be the page finder's corners turned as the screen stands (the drawn corners
-are noted in a hidden `simOutline` element, the finder's in the camera's
-value), page 1 must scan by itself, and the simulator is turned upright while
-that scan runs: the scan must still land, and the view stand 3:4 again. In
+be the page finder's corners turned as the screen stands (the app keeps each
+outline as drawn, with the finder's corners beside it, in a hidden
+`simOutlineLog` element), and once the page is near the simulator is turned
+upright and back every few seconds until page 1 has scanned by itself. A scan
+the phone turned during (the record notes which way up the screen stood) must
+still land its page, and upright at the end the view stands 3:4 again. Like
+the two-page session it judges from the app's record, read at the end. In
 the simulator the turn from the sensor's picture to the view is written out
 (`ViewOrientation.pictureToView`); on a phone it is ARKit's
 `displayTransform` for the interface orientation, which this cannot check.

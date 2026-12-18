@@ -365,6 +365,17 @@ struct ContentView: View {
                 portraitControls
             }
         }
+        // The simulated session's record (SimCaptureFeed), noted on the
+        // screen itself rather than on buttons that are rebuilt as it turns.
+        .simNote(.scanning, model.canEndScan ? "yes" : "")
+        .simNote(.pages, pagesNote)
+        .simNote(.view, model.viewOrientation.rawValue)
+    }
+
+    /// The pages beside Done, for the simulated session's record; "" with no Done.
+    private var pagesNote: String {
+        guard scanFeedback, let current = documents.current, !current.pages.isEmpty else { return "" }
+        return String(current.pages.count)
     }
 
     /// The camera picture and everything laid over it.
@@ -1182,7 +1193,10 @@ struct ContentView: View {
     /// Sideways: the same controls stacked, the shutter in the middle.
     private var shutterColumn: some View {
         VStack(spacing: 6) {
+            // At its full width: in the column it was shrunk to "Documents"
+            // at three quarters of its size, with room to spare.
             libraryBlock
+                .fixedSize(horizontal: true, vertical: false)
             shutterButton
             HStack(spacing: 12) {
                 doneButton
@@ -1272,7 +1286,6 @@ struct ContentView: View {
         // fixed burst, which shows its own progress, takes no tap.
         .disabled(model.isCapturing && !model.canEndScan)
         .accessibilityLabel(model.canEndScan ? "End scan" : "Shutter")
-        .simNote(.scanning, model.canEndScan ? "yes" : "")
         .accessibilityValue(model.scanEndsItself
                             ? "\(Int((ringProgress * 100).rounded())) percent held still" : "")
     }
@@ -1299,7 +1312,6 @@ struct ContentView: View {
                 .buttonStyle(.borderedProminent)
                 .layoutPriority(1)
                 .accessibilityLabel("Done, \(DocumentView.pageCount(current.pages.count))")
-                .simNote(.pages, String(current.pages.count))
                 .accessibilityHint("Shows the document, to name and save it")
         }
     }

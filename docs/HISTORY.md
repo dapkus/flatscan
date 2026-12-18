@@ -2566,8 +2566,10 @@ phone: portrait and both landscapes, never upside down, iPhone only.
 - **Checked in the simulator only.** The screen tour runs sideways at both text sizes (scan
   screen, Manual, Documents, a document, its page) with the portrait checks and more; a
   simulated session sideways checks the camera view is 4:3, the drawn outline is the finder's
-  corners turned as the screen stands, page 1 scans by itself, and a turn upright mid-scan
-  loses nothing. In the simulator the turn is written out by hand
+  corners turned as the screen stands (sideways and upright), and page 1 scans by itself
+  while the phone is turned back and forth every few seconds: a scan the phone turned during
+  must still land its page. These are judged from the app's own record, which now also notes
+  which way up the screen stood. In the simulator the turn is written out by hand
   (`ViewOrientation.pictureToView`); on a phone it is ARKit's own, which nothing here can
   check. Not tried on a phone: the camera view sideways, the outline on a real page, and an
   open book scanned sideways coming out upright.

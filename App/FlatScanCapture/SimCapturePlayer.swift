@@ -358,11 +358,19 @@ final class SimCaptureFeed: ObservableObject {
     /// The outline as drawn: which way up the screen stood, then its corners
     /// in the camera view (0…1). The UI test checks it against `finder`.
     @Published var outline = ""
+    /// The outlines as drawn, at most four a second, each with the moment
+    /// and what the page finder last said: "moment\toutline\tfinder" a line,
+    /// the last 300. The UI test reads it once, at the end, as it does the
+    /// record: its own readings of the screen stall on a slow machine.
+    @Published var outlineLog = ""
+    private static var outlineLines: [String] = []
+    private static var lastOutlineNote: TimeInterval = 0
     private static var lastFinderNote: TimeInterval = 0
 
     /// The screen's own record of the session: a line each time the moment,
-    /// the instruction, the pages in the strip or whether a scan is running
-    /// changes, with the time, in the order the screen changed. The UI test
+    /// the instruction, the pages in the strip, whether a scan is running or
+    /// which way up the screen stands changes, with the time, in the order
+    /// the screen changed. The UI test
     /// checks this, not its own readings of the screen: on a slow machine
     /// (CI's) those stalled for half a minute while scans and flattening ran,
     /// and missed whole moments.
@@ -379,6 +387,18 @@ final class SimCaptureFeed: ObservableObject {
         recordStart = start
         let line = String(format: "%.2f", now - start) + "\t" + SimField.allCases.map { fields[$0, default: ""] }.joined(separator: "\t")
         shared.record += (shared.record.isEmpty ? "" : "\n") + line
+    }
+
+    /// The outline as drawn ("" when none). Main queue.
+    static func noteOutline(_ text: String) {
+        guard shared.outline != text else { return }
+        shared.outline = text
+        let now = ProcessInfo.processInfo.systemUptime
+        guard !text.isEmpty, now - lastOutlineNote >= 0.25 else { return }
+        lastOutlineNote = now
+        outlineLines.append(shared.moment + "\t" + text + "\t" + shared.finder)
+        if outlineLines.count > 300 { outlineLines.removeFirst(outlineLines.count - 300) }
+        shared.outlineLog = outlineLines.joined(separator: "\n")
     }
 
     /// From the page finder's queue; shown at most twice a second.
@@ -425,6 +445,12 @@ struct SimCameraView: View {
                     .accessibilityLabel("Simulated session outline")
                     .accessibilityValue(feed.outline)
                     .accessibilityIdentifier("simOutline")
+                Text("outlines")
+                    .font(.system(size: 2))
+                    .opacity(0.02)
+                    .accessibilityLabel("Simulated session outlines")
+                    .accessibilityValue(feed.outlineLog)
+                    .accessibilityIdentifier("simOutlineLog")
             }
         } else {
             Text("Camera (simulator)")
@@ -438,7 +464,7 @@ struct SimCameraView: View {
 #if DEBUG && targetEnvironment(simulator)
 /// What the simulated session's record keeps (SimCaptureFeed.note).
 enum SimField: CaseIterable {
-    case moment, cue, pages, scanning
+    case moment, cue, pages, scanning, view
 }
 
 extension View {
@@ -453,9 +479,9 @@ extension View {
     /// Notes the outline as drawn, for the UI test; "" when it goes.
     func simOutline(_ corners: [CGPoint], _ turn: ViewOrientation) -> some View {
         let text = SimCaptureFeed.outlineText(corners, turn)
-        return onAppear { SimCaptureFeed.shared.outline = text }
-            .onChange(of: text) { _, new in SimCaptureFeed.shared.outline = new }
-            .onDisappear { SimCaptureFeed.shared.outline = "" }
+        return onAppear { SimCaptureFeed.noteOutline(text) }
+            .onChange(of: text) { _, new in SimCaptureFeed.noteOutline(new) }
+            .onDisappear { SimCaptureFeed.noteOutline("") }
     }
 }
 
@@ -470,7 +496,7 @@ extension SimCaptureFeed {
 import SwiftUI
 
 enum SimField {
-    case moment, cue, pages, scanning
+    case moment, cue, pages, scanning, view
 }
 
 extension View {

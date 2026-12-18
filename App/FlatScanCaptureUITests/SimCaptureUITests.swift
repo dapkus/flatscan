@@ -38,8 +38,13 @@ final class SimCaptureUITests: XCTestCase {
 
     /// The phone held sideways: the camera view is the picture turned that
     /// way, 4:3 wide; the outline drawn on it is the page finder's, turned
-    /// the same way; page 1 scans by itself; and turning the phone upright
-    /// while the scan runs neither loses the scan nor stops the camera.
+    /// the same way, sideways and upright; and turning the phone back and
+    /// forth while page 1 is found and scanned neither loses the scan nor
+    /// stops the camera: page 1 still lands by itself.
+    ///
+    /// Judged from the app's own record and outline log, read at the end:
+    /// the test's own readings of the screen stall for half a minute at a
+    /// time on CI's machine.
     func testOnePageScansSideways() {
         app = XCUIApplication()
         app.launchArguments = ["-simCapture", "two-pages"]
@@ -62,66 +67,105 @@ final class SimCaptureUITests: XCTestCase {
         XCTAssertEqual(shape, 4.0 / 3.0, accuracy: 0.03, "The camera view sideways is \(camera.frame), not 4:3")
         shot("side-camera")
 
-        let cue = app.descendants(matching: .any).matching(identifier: "scanCue").firstMatch
         let done = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Done, '")).firstMatch
-        let shutter = app.buttons.matching(NSPredicate(format: "label == 'Shutter' OR label == 'End scan'")).firstMatch
-        let outline = app.descendants(matching: .any).matching(identifier: "simOutline").firstMatch
+        let recordElement = app.descendants(matching: .any).matching(identifier: "simRecord").firstMatch
+        func recorded() -> [Recorded] {
+            Self.parseRecord(recordElement.exists ? (recordElement.value as? String ?? "") : "")
+        }
 
-        var matched = 0
-        var mismatched: [String] = []
-        var sidewaysOutlines = 0
-        var turnedDuringScan = false
-        var pages = 0
-        var lastLine = ""
+        // Turn the phone every few seconds once the page is near, until
+        // page 1 has landed: some turns fall while it is held still, some
+        // while it scans.
+        var sideways = true
+        var turns = 0
         let end = Date().addingTimeInterval(150)
         while Date() < end {
-            let moment = camera.exists ? camera.label.replacingOccurrences(of: "Simulated camera: ", with: "") : "?"
-            let said = cue.exists ? cue.label : ""
-            pages = done.exists ? Self.pageCount(done.label) : pages
-            let drawn = outline.exists ? (outline.value as? String ?? "") : ""
-            let finder = cameraValue(camera)
-            let line = "\(moment) | \(said) | pages \(pages) | outline \(drawn) | finder \(finder)"
-            if line != lastLine {
-                lastLine = line
-                note(String(format: "%6.1f s  ", seconds()) + line)
+            let record = recorded()
+            if done.exists || record.contains(where: { $0.pages >= 1 }) { break }
+            let near = record.contains { $0.moment != "" && $0.moment != "no page" }
+            if near {
+                sideways.toggle()
+                turns += 1
+                note(String(format: "%6.1f s  turning %@", seconds(), sideways ? "sideways" : "upright"))
+                XCUIDevice.shared.orientation = sideways ? .landscapeLeft : .portrait
+                pause(2.5)
+            } else {
+                pause(0.5)
             }
-            // While the camera is held over page 1, the drawn outline is the
-            // finder's corners turned as the screen stands.
-            if moment == "page 1", let check = Self.outlineMatches(drawn: drawn, finder: finder) {
-                if check.turn != "portrait" { sidewaysOutlines += 1 }
-                if check.matches {
-                    matched += 1
-                } else {
-                    mismatched.append(String(format: "%.1f s: drawn %@, finder %@", seconds(), drawn, finder))
-                }
-            }
-            // Turn the phone upright while the scan runs.
-            if !turnedDuringScan, shutter.exists, shutter.label == "End scan" {
-                turnedDuringScan = true
-                note(String(format: "%6.1f s  turning upright mid-scan", seconds()))
-                shot("side-scanning")
-                XCUIDevice.shared.orientation = .portrait
-            }
-            if pages >= 1 { break }
-            pause(0.3)
         }
+        // Wait a little for a scan under way to land.
+        let settle = Date().addingTimeInterval(30)
+        while Date() < settle, !recorded().contains(where: { $0.pages >= 1 }) { pause(1) }
         shot("side-page-1")
-        note("Outline checks: \(matched) matched, \(mismatched.count) did not, \(sidewaysOutlines) sideways")
-        for line in mismatched.prefix(10) { note("Mismatch: \(line)") }
 
-        XCTAssertEqual(pages, 1, "Page 1 did not scan by itself with the phone sideways")
-        XCTAssertGreaterThan(sidewaysOutlines, 0, "No outline was drawn with the phone sideways")
-        XCTAssertGreaterThan(matched, 0, "The drawn outline never matched the page finder's")
-        XCTAssertLessThanOrEqual(mismatched.count, max(2, matched / 4),
+        let record = recorded()
+        note("The app's record (seconds, moment, instruction, pages, scan running, screen):")
+        for r in record {
+            note(String(format: "%6.2f s  %@  |  %@  |  pages %d  |  %@  |  %@",
+                        r.seconds, r.moment, r.cue, r.pages, r.scanning ? "scanning" : "", r.view))
+        }
+        XCTAssertFalse(record.isEmpty, "The app kept no record of the session")
+        XCTAssertTrue(record.contains { $0.pages >= 1 }, "Page 1 did not scan by itself while the phone turned")
+        XCTAssertGreaterThan(turns, 0, "The phone was never turned while the page was near")
+        let views = Set(record.map(\.view).filter { !$0.isEmpty })
+        XCTAssertTrue(views.contains("landscapeRight"), "The screen never stood sideways: \(views)")
+
+        // Each scan the phone turned during went on to land a page; a turn
+        // that lost the scan would leave the pages as they were.
+        var turnedScans = 0
+        var index = 0
+        while index < record.count {
+            guard record[index].scanning else { index += 1; continue }
+            let pagesBefore = index > 0 ? record[index - 1].pages : 0
+            var last = index
+            var turned = false
+            while last + 1 < record.count, record[last + 1].scanning {
+                if record[last + 1].view != record[last].view { turned = true }
+                last += 1
+            }
+            if turned {
+                turnedScans += 1
+                let landed = record[index...].prefix(last - index + 5).contains { $0.pages > pagesBefore }
+                let startedAt = record[index].seconds
+                XCTAssertTrue(landed, String(format: "The scan at %.1f s was turned and landed no page", startedAt))
+            }
+            index = last + 1
+        }
+        note("Scans the phone turned during: \(turnedScans)")
+
+        // The outline as drawn, against the finder's corners turned as the
+        // screen stood, while the camera is held over page 1.
+        let logElement = app.descendants(matching: .any).matching(identifier: "simOutlineLog").firstMatch
+        let lines = (logElement.exists ? (logElement.value as? String ?? "") : "").split(separator: "\n")
+        var matched: [String: Int] = [:]
+        var mismatched: [String] = []
+        for line in lines {
+            let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard f.count == 3, f[0] == "page 1", let check = Self.outlineMatches(drawn: f[1], finder: f[2]) else { continue }
+            if check.matches {
+                matched[check.turn, default: 0] += 1
+            } else {
+                mismatched.append("drawn \(f[1]), finder \(f[2])")
+            }
+        }
+        note("Outline checks: matched \(matched), \(mismatched.count) did not, of \(lines.count) drawn")
+        for line in mismatched.prefix(10) { note("Mismatch: \(line)") }
+        let sidewaysMatched = matched.filter { $0.key != "portrait" }.values.reduce(0, +)
+        XCTAssertGreaterThan(sidewaysMatched, 0, "The outline drawn sideways never matched the page finder's")
+        let allMatched = matched.values.reduce(0, +)
+        XCTAssertLessThanOrEqual(mismatched.count, max(2, allMatched / 4),
                                  "The drawn outline was not the page finder's, turned as the screen stands")
-        note("Turned upright during the scan: \(turnedDuringScan)")
-        if turnedDuringScan {
-            // Upright again: the camera view stands 3:4 and still shows pictures.
-            pause(2)
+
+        // Upright at the end: the camera view stands 3:4 and still shows pictures.
+        XCUIDevice.shared.orientation = .portrait
+        pause(2)
+        if camera.exists {
             let upright = camera.frame.width / max(1, camera.frame.height)
             XCTAssertEqual(upright, 3.0 / 4.0, accuracy: 0.03, "The camera view upright is \(camera.frame), not 3:4")
-            shot("side-then-upright")
+        } else {
+            XCTFail("The camera view went when the phone turned upright")
         }
+        shot("side-then-upright")
         finish()
     }
 
@@ -459,14 +503,18 @@ final class SimCaptureUITests: XCTestCase {
         var cue: String
         var pages: Int
         var scanning: Bool
+        /// Which way up the screen stood ("portrait", "landscapeRight", …).
+        var view: String
     }
 
-    /// The app's record: a line per change, "seconds\tmoment\tcue\tpages\tscanning".
+    /// The app's record: a line per change,
+    /// "seconds\tmoment\tcue\tpages\tscanning\tview".
     private static func parseRecord(_ text: String) -> [Recorded] {
         text.split(separator: "\n").compactMap { line in
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-            guard f.count == 5, let seconds = Double(f[0]) else { return nil }
-            return Recorded(seconds: seconds, moment: f[1], cue: f[2], pages: Int(f[3]) ?? 0, scanning: f[4] == "yes")
+            guard f.count >= 5, let seconds = Double(f[0]) else { return nil }
+            return Recorded(seconds: seconds, moment: f[1], cue: f[2], pages: Int(f[3]) ?? 0,
+                            scanning: f[4] == "yes", view: f.count > 5 ? f[5] : "")
         }
     }
 

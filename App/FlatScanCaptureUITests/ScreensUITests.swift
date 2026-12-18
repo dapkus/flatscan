@@ -100,6 +100,11 @@ final class ScreensUITests: XCTestCase {
         shot("library")
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH 'Sample letter'")).firstMatch
+        if !row.waitForExistence(timeout: 5), documentsButton.exists, documentsButton.isHittable {
+            // The tap was lost once on CI's slow machine, the sheet never
+            // opening: once more.
+            documentsButton.tap()
+        }
         guard row.waitForExistence(timeout: 5) else {
             XCTFail("The sample document is not in the library (\(sizeName) text)")
             app.terminate()
@@ -266,6 +271,11 @@ final class ScreensUITests: XCTestCase {
         shot("library")
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH 'Sample letter'")).firstMatch
+        if !row.waitForExistence(timeout: 5), documentsButton.exists, documentsButton.isHittable {
+            // The tap was lost once on CI's slow machine, the sheet never
+            // opening: once more.
+            documentsButton.tap()
+        }
         guard row.waitForExistence(timeout: 5) else {
             XCTFail("The sample document is not in the library")
             return
