@@ -603,7 +603,10 @@ struct ContentView: View {
         } else {
             // Sideways the column has room for it at full size: there it
             // was shrunk to three quarters with room to spare.
-            Text("\(title) (\(count))").lineLimit(1).minimumScaleFactor(landscape ? 1 : 0.7)
+            Text("\(title) (\(count))")
+                .lineLimit(1)
+                .minimumScaleFactor(landscape ? 1 : 0.7)
+                .fixedSize(horizontal: landscape, vertical: false)
         }
     }
 
