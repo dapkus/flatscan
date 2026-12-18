@@ -355,14 +355,7 @@ final class SimCaptureFeed: ObservableObject {
     @Published var finder = ""
     /// What the flattener last said of a page, for the same log.
     @Published var flatten = ""
-    /// The outline as drawn: which way up the screen stood, then its corners
-    /// in the camera view (0…1). The UI test checks it against `finder`.
-    @Published var outline = ""
-    /// The outlines as drawn, at most four a second, each with the moment
-    /// and what the page finder last said: "moment\toutline\tfinder" a line,
-    /// the last 300. The UI test reads it once, at the end, as it does the
-    /// record: its own readings of the screen stall on a slow machine.
-    @Published var outlineLog = ""
+    private static var lastOutline = ""
     private static var outlineLines: [String] = []
     private static var lastOutlineNote: TimeInterval = 0
     private static var lastFinderNote: TimeInterval = 0
@@ -389,16 +382,20 @@ final class SimCaptureFeed: ObservableObject {
         shared.record += (shared.record.isEmpty ? "" : "\n") + line
     }
 
-    /// The outline as drawn ("" when none). Main queue.
+    /// The outline as drawn ("" when none), kept twice a second at most
+    /// while the camera is over page 1, for the UI test: which way up the
+    /// screen stood, its corners in the view, and the page finder's corners
+    /// in the sensor's picture. Main queue.
     static func noteOutline(_ text: String) {
-        guard shared.outline != text else { return }
-        shared.outline = text
+        guard lastOutline != text else { return }
+        lastOutline = text
         let now = ProcessInfo.processInfo.systemUptime
-        guard !text.isEmpty, now - lastOutlineNote >= 0.25 else { return }
+        guard !text.isEmpty, shared.moment == "page 1", now - lastOutlineNote >= 0.5 else { return }
         lastOutlineNote = now
         outlineLines.append(shared.moment + "\t" + text + "\t" + shared.finder)
-        if outlineLines.count > 300 { outlineLines.removeFirst(outlineLines.count - 300) }
-        shared.outlineLog = outlineLines.joined(separator: "\n")
+        if outlineLines.count > 120 { outlineLines.removeFirst(outlineLines.count - 120) }
+        // Its own small object, so that only its hidden text is redrawn.
+        SimOutlineLog.shared.text = outlineLines.joined(separator: "\n")
     }
 
     /// From the page finder's queue; shown at most twice a second.
@@ -415,6 +412,26 @@ final class SimCaptureFeed: ObservableObject {
     static func noteFlatten(_ said: String) {
         shared.flatten = said
         NSLog("SimCapture: flatten: %@", said)
+    }
+}
+
+/// The outlines as drawn over page 1 ("moment\toutline\tfinder" a line, the
+/// last 120), which the sideways UI test reads once at the end.
+final class SimOutlineLog: ObservableObject {
+    static let shared = SimOutlineLog()
+    @Published var text = ""
+}
+
+private struct SimOutlineLogText: View {
+    @ObservedObject private var log = SimOutlineLog.shared
+
+    var body: some View {
+        Text("outlines")
+            .font(.system(size: 2))
+            .opacity(0.02)
+            .accessibilityLabel("Simulated session outlines")
+            .accessibilityValue(log.text)
+            .accessibilityIdentifier("simOutlineLog")
     }
 }
 
@@ -439,18 +456,7 @@ struct SimCameraView: View {
                     .accessibilityLabel("Simulated session record")
                     .accessibilityValue(feed.record)
                     .accessibilityIdentifier("simRecord")
-                Text("outline")
-                    .font(.system(size: 2))
-                    .opacity(0.02)
-                    .accessibilityLabel("Simulated session outline")
-                    .accessibilityValue(feed.outline)
-                    .accessibilityIdentifier("simOutline")
-                Text("outlines")
-                    .font(.system(size: 2))
-                    .opacity(0.02)
-                    .accessibilityLabel("Simulated session outlines")
-                    .accessibilityValue(feed.outlineLog)
-                    .accessibilityIdentifier("simOutlineLog")
+                SimOutlineLogText()
             }
         } else {
             Text("Camera (simulator)")

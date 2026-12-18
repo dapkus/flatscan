@@ -88,7 +88,7 @@ final class SimCaptureUITests: XCTestCase {
                 turns += 1
                 note(String(format: "%6.1f s  turning %@", seconds(), sideways ? "sideways" : "upright"))
                 XCUIDevice.shared.orientation = sideways ? .landscapeLeft : .portrait
-                pause(2.5)
+                pause(1)
             } else {
                 pause(0.5)
             }
