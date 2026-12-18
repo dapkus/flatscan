@@ -323,9 +323,11 @@ are built (the pool, the judge and the record; outlines marked by eye and the
 weights fitted to them; the margin marks "to check"; the terms "the sheet goes
 on" and "one paper inside"), one proposer of step 5 (the paper's four
 corners), the side model (a side bows where the heights say the sheet is
-not flat), and the gutter of a spread. The choice is still the rules'. Step
-3's test is not passed, and six scans are worse with the judge choosing, each
-taken to its cause, so step 4 waits (`docs/STAGES.md` section 6).**
+not flat), the gutter of a spread, and of step 4 one class: the judge chooses
+the outline where its first is a spread (an open book; version 0.21).
+Elsewhere the choice is still the rules'. Step 3's test is not passed, and six
+scans are worse with the judge choosing everything, each taken to its cause,
+so the rest of step 4 waits (`docs/STAGES.md` section 6).**
 
 *Wrap-up* (done): PR 108 merged (three export and storage faults, version 0.9);
 PR 91 merged (stock-take, a switch for each rule of the page search,
@@ -457,6 +459,19 @@ as the first stage with a clean boundary.
    across a bend (100824). Two of step 3's failures are under 0.01 from right
    by the mark (155315, 232750): a mark with a band of doubt, or more marked
    scans, before another term.
+   *Open books: the judge chooses the outline of a spread (18 December,
+   version 0.21, pictures change on 15 dev scans, all books):* 32 scans were
+   added, most of them thick books (dev 121, held-out 84). The spread was in
+   the pool; the rules lost it to a deep gutter (no page) or to the block of
+   page edges at the fore-edge (one page). A gutter is now read as a valley in
+   the heights, an outline with one along its middle is a spread, and where
+   the judge's first outline is a spread and not the rules' it is taken. 12
+   scans better, none worse, 3 the same; the outline chosen is right on 90 of
+   121 (81 before; books 33 of 48 against 24). The judge's own count did not
+   move (91 with the kit's weights, 89 on the fold left out). Left: two books
+   with no page and a valley too short for the class (171243, 171347); a
+   sheet beside a laptop's lid (123917); held-out, the Mac and the phone not
+   run.
 5. **Book mode on a stand** (the owner's idea). The phone lies still above
    the table: learn the bare table once, shoot when the scene is still and
    differs from the last scan, ignore hands, a sound for each page and
@@ -467,7 +482,7 @@ as the first stage with a clean boundary.
    stand or slider is a later thought.
 7. **Fold length** (PR 92): score it; carry the 155315 panel flaw.
 8. **Bisect the two regressions** above (crumpled, handwriting).
-9. **Landscape** (the owner's request). *Built in version 0.20, not yet
+9. **Landscape** (the owner's request). *Built in version 0.22, not yet
    tried on a phone:* the app turns with the phone (not upside down); the
    scan screen puts the picture on the long side and the controls in a
    column beside it; the page, its text and shape, Documents, Settings and
@@ -734,8 +749,8 @@ measured.
   sheets A and C, reading on sheets B and D and real mail, by group, with noise
   bands. `tools/sheets` scores shape; `tools/read_score.py` reading (five
   readings, since one Tesseract reading of a receipt is worth plus or minus 5
-  points); `tools/judge` compares variants blind. Dev holds 71 cases and
-  held-out 39. The Mac baselines are `mac-main-c0057a9` (dev, 71 cases) and
+  points); `tools/judge` compares variants blind. Dev holds 121 cases and
+  held-out 84. The Mac baselines are `mac-main-c0057a9` (dev, 71 cases) and
   `mac-main-7bf0a13-heldout` (33 cases, from before the six held-out scans of
   15 December).
 - **Test sheets:** four printed sheets carried in the app, with their answers in

@@ -562,7 +562,8 @@ The first new work after the cleanup (`STOCKTAKE.md` section 4, stage 1; `PLAN.m
 page's outline is to be chosen by one judge over a pool of proposals, and the rules of the old
 search switched off as the judge takes over each one's scans. Six steps. Steps 1 to 3 are built,
 one proposer of step 5, the side model of the evidence (a side that bows where the sheet is
-not flat), and the gutter of a spread; the rest are in order, each with the test it must pass. The standing rules hold throughout: nothing new in
+not flat), the gutter of a spread, and of step 4 the first class of outline the judge chooses
+(a spread, version 0.21); the rest are in order, each with the test it must pass. The standing rules hold throughout: nothing new in
 the old rule form, no option that is off and unproven, held-out scans run once at the end of a step.
 
 ### Step 1, as built: the frame and the record (no picture changes)
@@ -1162,16 +1163,138 @@ What changes in the records is the margin behind the mark, on six scans: 114430 
 from has changed, so on a scan outside the dev set the mark may change, though it does on none
 here. Cost: the page search is about 0.12 s a scan quicker than before, 0.52 s to 0.40 s (the analyser's `region` time over the 105 dev scans one at a time, twice each on the same machine: 55.7 and 53.8 s in all before; 41.4 and 42.1 s now), from measuring each side once and from the grid over the inside that went with `tableInside`. Of the 0.2 s the side model added (0.36 s before it) about two thirds are back; the pools are the same bytes with and without the side cache, so no result moved for it. Not run: held-out, the Mac, the phone.
 
+### Open books: the judge chooses the outline of a spread (version 0.21; pictures change)
+
+Thirty-two scans were added to the set on 17 December, most of them open books: 16 to dev (2
+flat mail, 14 books) and 16 held out, which were not opened. Dev is 121 scans, 48 of them books.
+
+**The 16 new dev scans as main left them** (the final outline against the mark):
+
+| Case | Main's outline | Cause |
+|---|---|---|
+| 134519 book | no page | every outline of the rules is refused for a step in the heights inside it (a deep gutter). The pool holds the spread; the judge's best is 0.93 |
+| 182806 book | no page | the rules' best is one page: the fore-edge side is discounted because the block of page edges beyond it is paper-coloured, and the gutter is the strongest line. It scores under the least a search accepts. The judge's best is the spread (0.95) |
+| 134555, 160524 books | one page (0.54, 0.48) | the rules take one page; the judge's best is the spread, ahead by 0.24 and 0.19 of score |
+| 182835 book | 0.92, marked "to check" | the rules take one page in the first search (0.48) and a loose outline of the spread in the second; the judge's best in the first is the spread (0.97) |
+| 134510, 182509 books | 0.93, 0.94 | the spread, short of the mark by the block of page edges at the fore-edge, which the mark includes; within the mark's doubt |
+| 123917 flat mail | 0.53 | a laptop's lid beside the sheet is taken in. The judge agrees with the rules: the larger outline wins on size and rim, and `holdsASheet` counts nothing because the sheet reaches the lid's own ends. Evidence that is missing; not put right here |
+| the other 8 (7 books, 1 flat mail) | 0.95 to 0.97 | right |
+
+(On the Mac 182443 was reported as no page and 182835 as one page; on Linux main finds both by
+its second search. The Mac was not run here.)
+
+So of the three things a thick book adds, the deep gutter breaks the rules' check for a step
+inside (no page), the block of page edges at the fore-edge breaks their weighing of the sides
+(one page, or one page too weak to accept), and the arching pages break nothing by themselves
+(the side model takes the bow). **No proposer was missing**: a right outline of the spread is in
+the pool on 45 of the 48 books, and on every new book but 182806, where the best is 0.949. The
+fault is in who chooses.
+
+**What was built.**
+
+- **A gutter is a valley** (`gutterValley`, evidence, no weight). `stepsAtAGutter` (version
+  0.18) finds a gutter only where the heights step from one cell to the next, which a minority
+  of books show. A bound book's gutter is a valley whatever its slope: along a line across the
+  outline near its middle, the height is at least 3 mm (`gutterValleyDeepMM`) under the median
+  height of both shoulders, 20 to 40 mm to either side (`gutterShoulderMM`). The evidence is the
+  share of that line so placed, for the best line within a tenth of the width of the middle,
+  across either pair of sides. It reads near 1 on the thick and bound books and 0 on booklets
+  and spiral books that lie flat. Two dev sheets that are no books read 0.89 to 0.94 (084110, 142234)
+  and so are of the class; on both the judge's first outline is the rules' own, and nothing
+  changes.
+- **A spread is the judge's to choose** (`isASpread`: the valley along 0.75 or more of the
+  middle, `spreadGutterShare`; the switch `judge-spread`). After the judge has scored a search's
+  pool, where its first outline is a spread and is another outline than the rules' (overlap
+  under 0.9, or the rules have none), it is the search's outline (`OutlinePool.spreadToTake`,
+  `judgeChose` in the record). Its confidence comes from its lead over the best different
+  outline: the least a search accepts with no lead, 1 from a lead of 0.10 on
+  (`OutlinePool.sureMargin`). The checks after the fit and the mark "to check" then act on it as
+  on any outline. This is step 4 for one class, and the class is a thing the judge measures in
+  the heights, not a list of scans. The limit 0.75 was not tuned to the count: 0.5 to 0.9 give
+  the same 15 scans.
+
+**Tried and not built.**
+
+- *A spread proposer*: not needed, the pool holds the spread.
+- *A step down that rises again is a valley's wall and no end of the sheet* (for 182835, where the
+  gutter side of one page reads as a step down of 13 mm): the judge's count stays at 89 with the
+  kit's weights and 89, 89 and 90 on the fold left out at three depths, and two to four pools
+  fewer hold a right first choice. No gain; not merged.
+- *The drop beyond a side measured to 40 mm*: the two pages lie at different heights; unreliable.
+
+**The judge's top pick** (`tools/outline_judge.py truth`, 121 dev scans, the pool of the search
+that gave the outline; right is an overlap of 0.95 or more with the mark):
+
+| | All | Sheets A and C | Sheet B | Sheet D | Real documents | of which books |
+|---|---|---|---|---|---|---|
+| The outline chosen, main (the rules) | 81 | 14 of 21 | 9 of 9 | 4 of 4 | 54 of 87 | 24 of 48 |
+| The outline chosen, now | 90 | 14 | 9 | 4 | 63 | 33 |
+| The judge, the kit's weights (main, now) | 89, 91 | 16 | 9 | 4 | 60, 62 | 31, 33 |
+| The judge, refitted, counted on the fifth left out (main, now) | 89, 89 | 16 | 9 | 4 | 60, 60 | 31, 31 |
+| A right outline is in the pool | 114 (115 in any search) | 20 | 9 | 4 | 81 | 45 |
+
+The judge itself did not change: no term and no weight moved, so its count on the fold left out
+is 89 before and after (the mean of six ways of dealing the folds 86.8 and 88.8; the pools differ
+on the scans where the second search now starts from the judge's outline). What changed is who
+chooses on a spread. The outline is the judge's own on 12 scans, right by the mark on 9; the
+other three are 0.94 (134510, 134519, 160524), short by the block of page edges.
+
+**The chooser by case** (one full dev run of this build against one of main; the final outline
+against the mark, reading errors where the scan has a text): 15 of 121 scans change, all books.
+
+| Case | Outline against the mark | Reading errors (%) | |
+|---|---|---|---|
+| 171155 | no page to 0.96 | 48.4 to 3.2 | better |
+| 172012 | no page to 0.96 | 4.9 to 0.5 | better |
+| 172247 | no page to 0.98 | 30.9 to 0.6 | better |
+| 134519 | no page to 0.94 | not scored | better |
+| 182806 | no page to 0.95 | not scored | better |
+| 162312, 162334, 191443 | one page (0.45, 0.46, 0.51) to 0.96, 0.97, 0.96 | not scored | better |
+| 134555, 160524 | one page (0.54, 0.48) to 0.98, 0.94 | not scored | better |
+| 182835 | 0.92 to 0.98 | not scored | better |
+| 114130 | 0.88 to 0.92 | 4.4 to 3.0 | better |
+| 120328 | 0.96 to 0.95 | 15.8 to 13.7 | the same |
+| 134510 | 0.93 to 0.94 | not scored | the same; its confidence falls from 0.8 to 0.6, so it is now marked "to check" |
+| 182431 | 0.96 to 0.96 | not scored | the same |
+
+Better 12, worse none, the same 3, by the outline (a change of more than 0.02) and by reading
+errors. Right by the final outline: 77 of 121 on main, 86 now (sheets A and C 16 and 16, B 9 and
+9, D 4 and 4, real documents 48 and 57). `eval_loop` counts 7 scans better and 1 worse: the one
+is 162312, whose text lines bend 0.14 mm where they bent 0.10, measured over the whole spread
+where it was over one page (words read well go from 382 to 494). On 120328 the reading errors
+in reading order go from 21.5 to 25.8 %, within the noise of that scan (6.7), while the plain
+errors fall. No scan outside the books changes by a byte. The six scans the judge as chooser of
+everything made worse (083612, 083624, 083800, 094826, 100824, 100942) are not spreads (a valley
+along 0.34 of the middle at most) and are as before.
+
+**Still wrong among the books**: 171243 and 171347 (no page; a valley along 0.48 and 0.38 of the
+middle, so not of the class; 171243 has no right outline in its pool), 122121 (a spiral book
+that lies flat, no right outline in the pool), 182509 and the three at 0.94 above (the block of
+page edges: the mark takes it in, and a mark with a band of doubt would settle them).
+
+**Checked.** 440 tests pass (two new, over random made-up books: the gutter is a valley along
+the middle of the spread and not of one page, of the book with table beside it, of a flat or
+sloping sheet or of a sheet half on a pad; the spread is the judge's first outline and is taken
+in place of one page or of nothing, the rules' outline stands where it is the spread, and a flat
+sheet is never the judge's to choose). The 105 dev pictures of `tools/baselines/dev-main-6cf2720.sha1`:
+97 are the same bytes and 8 differ, all in the table above (114130, 120328, 171155, 172012,
+172247, 162312, 162334, 191443). The new list of 121 is `tools/baselines/dev-kit-82e3aeff30d0.sha1`.
+Cost: the page search is 0.02 to 0.04 s a scan slower (the analyser's `region` time over the 121
+dev scans one at a time: 54.7 and 54.9 s on main and 59.3 s now in one sitting; 49.5 s on main
+and 51.9 and 53.3 s now in another). Not run: held-out (the 16 new held-out scans were not opened),
+the Mac, the phone.
+
 ### Steps 2 to 6
 
 Steps 2 and 3 are built (above), of step 5 the proposer for sheets with no four clean lines,
-the side model, and the gutter of a spread. Step 3's test is not passed: on 5 of the 15 scans a
-take-the-other rule decides, the judge's best is not right by the mark. Step 4 waits for it, and
-for the six scans the judge as chooser makes worse (eight before the gutter), each now taken to
-its cause (above): on two of the six the judge is right and the surface fit that follows does
-worse, on one nothing else is tried after a wrong pick (step 6), and three want evidence the
-judge does not have. A right outline is in the pool on 100 of 105, and the judge's best is right
-on 81.
+the side model, the gutter of a spread, and of step 4 one class: the judge chooses where its
+first outline is a spread. Step 3's test is not passed: on 5 of the 15 scans a take-the-other
+rule decides, the judge's best is not right by the mark. The rest of step 4 waits for it, and
+for the six scans the judge as chooser of everything makes worse, each taken to its cause
+(above): on two of the six the judge is right and the surface fit that follows does worse, on
+one nothing else is tried after a wrong pick (step 6), and three want evidence the judge does
+not have. On the 121 dev scans a right outline is in the pool on 114, the judge's best is right
+on 91, and the outline chosen on 90.
 
 | # | Step | What it builds | Its test |
 |---|---|---|---|

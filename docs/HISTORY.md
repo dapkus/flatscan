@@ -2529,7 +2529,49 @@ never the trouble.
   (105 files, 0 cases differ). There is no unit-test target in the app, so the capture guard
   has none. Not run: held-out, the Mac, the phone; the app is built by CI only.
 
-## 2026-12-18: landscape (version 0.20)
+## 2026-12-18: open books, and the judge chooses the outline of a spread (version 0.21)
+
+Thirty-two scans joined the set, most of them thick open books: 16 to dev (121 scans now, 48 of
+them books) and 16 held out, not opened. On main three of the 14 new dev books came out as one
+page or a loose outline marked "to check" and two as no page. Detail and tables:
+`docs/STAGES.md` section 6.
+
+- **Diagnosis.** The spread is in the pool on every new book (0.949 at worst) and on 45 of the
+  48 books: no proposer was missing. The rules lose it in two ways. A deep gutter is a step in
+  the heights inside the outline, which they hold for two things lying together, and refuse
+  (no page). The block of page edges at the fore-edge is paper-coloured, so that side is
+  discounted and the gutter is the strongest line (one page, or one page too weak to accept).
+  The arching of the pages breaks nothing by itself.
+- **Built: a gutter is a valley** (`gutterValley`). Along a line across the outline near its
+  middle the heights lie 3 mm or more under both shoulders 20 to 40 mm away. An outline with
+  such a valley along 0.75 of its middle is a spread (`isASpread`). It is evidence with no
+  weight in the score: it names the class.
+- **Built: a spread is the judge's to choose** (the switch `judge-spread`). Where the judge's
+  first outline in a search is a spread and is not the rules' outline, it is the search's
+  outline, with a confidence from its lead. This is step 4 of the path for one class of
+  outline, told by a thing measured in the heights.
+- **Result.** 15 of the 121 dev scans change, all books: 12 better, none worse, 3 the same by
+  the outline. Five books go from no page to the spread (171155, 172012, 172247, 134519,
+  182806; reading errors on the three with a text 48.4, 4.9 and 30.9 % to 3.2, 0.5 and 0.6 %)
+  and five from one page to the spread (162312, 162334, 191443, 134555, 160524). The outline
+  chosen is right on 90 of 121 by the mark (81 on main; books 33 of 48 against 24). The
+  judge's own count did not move (no term or weight changed): 91 with the kit's weights, 89 on
+  the fold left out. `eval_loop` counts one scan worse, 162312: its text lines bend 0.14 mm
+  against 0.10, over the whole spread where it was one page. 134510 is now marked "to check"
+  (0.94 by the mark before and after).
+- **Tried and not built**: a spread proposer (not needed); a step down that rises again read
+  as a valley's wall and no end of the sheet (no gain on the fold left out, fewer pools right).
+- **Not put right**: 123917, a sheet beside a laptop's lid, taken in with the lid (the judge
+  agrees with the rules; evidence that is missing). 171243 and 171347, books with no page and
+  a valley too short for the class. Outlines at 0.93 to 0.94 that stop short of the block of
+  page edges the mark takes in.
+- **Checked.** 440 tests pass (two new). Of the 105 pictures of
+  `tools/baselines/dev-main-6cf2720.sha1`, 97 are the same bytes and 8 differ, all books the
+  judge now chooses (114130, 120328, 171155, 172012, 172247, 162312, 162334, 191443). New list
+  of 121: `tools/baselines/dev-kit-82e3aeff30d0.sha1`. The page search is 0.02 to 0.04 s a scan
+  slower. Not run: held-out, the Mac, the phone.
+
+## 2026-12-18: landscape (version 0.22)
 
 The owner scans open books and wants to hold the phone sideways. The app now turns with the
 phone: portrait and both landscapes, never upside down, iPhone only.

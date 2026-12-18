@@ -333,7 +333,7 @@ The app also writes these. Readers may use them but must not need them.
   thermal state when the capture began: "nominal", "fair", "serious" or "critical". Recorded only: the
   depth sensor reads the page 2 to 3% too far (HISTORY.md, 2026-12-15, "where the page's scale error
   comes from"), and this is to tell whether that moves with a warm phone. Old captures lack it.
-- Top level (app 0.20 and later): `interfaceOrientation`, how the screen stood when the scan
+- Top level (app 0.22 and later): `interfaceOrientation`, how the screen stood when the scan
   began: "portrait", "landscapeLeft" or "landscapeRight" (the app's interface orientation; the
   app turns with the phone but never stands upside down). Recorded only: depth, photos, poses
   and previews stay in the sensor's own frame however the phone is held, and the flattener does
