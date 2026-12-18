@@ -154,7 +154,7 @@ def main():
         rules = a.rules.split(",") if a.rules else PAGE_RULES
         variants = [(r, ["--without", r]) for r in rules]
     with cf.ThreadPoolExecutor(a.jobs) as ex:
-        folders = dict(zip(cases, ex.map(lambda c: ev.prepare(captures, c, os.path.join(out, "cache"), False), cases)))
+        folders = dict(zip(cases, ex.map(lambda c: ev.prepare(captures, c, os.path.join(out, "cache-jpeg" if ev.MAC else "cache-jpeg-best"), False), cases)))
 
     def run(name, variant, seed=None):
         """One pass over the set. A case the analyser could not be run on (no room, a crash) stops the

@@ -168,16 +168,14 @@ def pick(cases, which, only):
 # ---------------------------------------------------------------- captures, prepared once
 
 def prepare(captures, case, cache, every_photo=False):
-    """Unpack a capture for the analyser. On Linux: the best still as PPM, depth as it is;
-    with `every_photo`, every still (in a cache of its own), for a variant that compares
-    photos: without them `--parallax` is the plain run under another name.
-    On a Mac: every still as the phone wrote it (JPEG), so the analyser decodes it with
-    ImageIO as the phone does, and `--parallax` has the other photos to compare."""
+    """Unpack a capture for the analyser: the photos as the phone wrote them (JPEG), which
+    the analyser decodes with FlattenKit's own decoder, as the phone does, so Mac, Linux
+    and phone start from the same pixels. Depth as it is. On Linux only the best still,
+    unless `every_photo` (in a cache of its own), for a variant that compares photos:
+    without them `--parallax` is the plain run under another name. On a Mac every still."""
     dst = os.path.join(cache, case)
     if os.path.exists(os.path.join(dst, ".ready")):
         return dst
-    from PIL import Image
-    Image.MAX_IMAGE_PIXELS = None
     tmp = dst + f".tmp{os.getpid()}"
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)
@@ -192,17 +190,7 @@ def prepare(captures, case, cache, every_photo=False):
             if base.startswith(("depth_", "conf_")) or base in keep:
                 with z.open(name) as src, open(os.path.join(tmp, base), "wb") as out:
                     shutil.copyfileobj(src, out)
-    if not MAC:
-        for s in (stills if every_photo else [still]):
-            jpg = os.path.join(tmp, s["imageFile"])
-            if not os.path.exists(jpg):
-                continue
-            ppm = os.path.splitext(s["imageFile"])[0] + ".ppm"
-            Image.open(jpg).convert("RGB").save(os.path.join(tmp, ppm))
-            os.remove(jpg)
-            s["imageFile"] = ppm
-    else:
-        man["stills"] = [s for s in stills if s["imageFile"] in keep]
+    man["stills"] = [s for s in stills if s["imageFile"] in keep]
     man["evalStillIndex"] = still["index"]
     json.dump(man, open(os.path.join(tmp, "capture.json"), "w"))
     open(os.path.join(tmp, ".ready"), "w").close()
@@ -835,7 +823,7 @@ def main():
     variant = shlex.split(a.variant)
     slug = re.sub(r"[^A-Za-z0-9]+", "_", a.variant).strip("_")
     run = key + ("-mac" if MAC else "") + ("-" + slug[:60] + "-" + hashlib.sha1(a.variant.encode()).hexdigest()[:6] if variant else "")
-    stamp = f"{SCORER}:{key}:{a.variant}:{reader_key}:{'mac-jpeg' if MAC else 'linux'}:" + sha(os.path.join(captures, "tools", "eval_v2.py"),
+    stamp = f"{SCORER}:{key}:{a.variant}:{reader_key}:{'mac' if MAC else 'linux'}-stb-jpeg:" + sha(os.path.join(captures, "tools", "eval_v2.py"),
                                                  os.path.join(HERE, "sheets", "score_d.py"),
                                                  os.path.join(HERE, "read_score.py"))[:10]
 
@@ -845,7 +833,7 @@ def main():
         # build whose default may use them (it answers --uses-other-photos with "yes"); every
         # other run keeps the one-photo cache, so its results stay what they were.
         every = not MAC and (any(v in PHOTO_FLAGS for v in variant) or uses_other_photos(binary))
-        folders = dict(zip(cases, ex.map(lambda c: prepare(captures, c, os.path.join(out, "cache-jpeg" if MAC else "cache-photos" if every else "cache"), every), cases)))
+        folders = dict(zip(cases, ex.map(lambda c: prepare(captures, c, os.path.join(out, "cache-jpeg" if MAC or every else "cache-jpeg-best"), every), cases)))
     prep_s = time.time() - t1
     jobs = [dict(case=c, info=cases[c], folder=folders[c], binary=binary,
                  rundir=os.path.join(out, "runs", run, c), variant=variant, captures=captures,
