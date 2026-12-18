@@ -15,6 +15,7 @@
 // pages, scan running, each change with its time), read once at the end: the
 // test's own readings of the screen can stall on a slow machine.
 
+import UIKit
 import XCTest
 
 final class SimCaptureUITests: XCTestCase {
@@ -26,6 +27,133 @@ final class SimCaptureUITests: XCTestCase {
     override func setUp() {
         super.setUp()
         continueAfterFailure = true
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    override func tearDown() {
+        // The next test starts upright.
+        XCUIDevice.shared.orientation = .portrait
+        super.tearDown()
+    }
+
+    /// The phone held sideways: the camera view is the picture turned that
+    /// way, 4:3 wide; the outline drawn on it is the page finder's, turned
+    /// the same way; page 1 scans by itself; and turning the phone upright
+    /// while the scan runs neither loses the scan nor stops the camera.
+    func testOnePageScansSideways() {
+        app = XCUIApplication()
+        app.launchArguments = ["-simCapture", "two-pages"]
+        app.launch()
+        started = Date()
+        XCUIDevice.shared.orientation = .landscapeLeft
+
+        let camera = app.descendants(matching: .any).matching(identifier: "simCamera").firstMatch
+        guard camera.waitForExistence(timeout: 40) else {
+            XCTFail("The simulated camera never showed a picture")
+            shot("side-no-camera")
+            finish()
+            return
+        }
+        pause(1)
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(window.width, window.height, "The app did not turn sideways (\(window))")
+        // The picture's own shape, turned: 4:3 wide.
+        let shape = camera.frame.width / max(1, camera.frame.height)
+        XCTAssertEqual(shape, 4.0 / 3.0, accuracy: 0.03, "The camera view sideways is \(camera.frame), not 4:3")
+        shot("side-camera")
+
+        let cue = app.descendants(matching: .any).matching(identifier: "scanCue").firstMatch
+        let done = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Done, '")).firstMatch
+        let shutter = app.buttons.matching(NSPredicate(format: "label == 'Shutter' OR label == 'End scan'")).firstMatch
+        let outline = app.descendants(matching: .any).matching(identifier: "simOutline").firstMatch
+
+        var matched = 0
+        var mismatched: [String] = []
+        var sidewaysOutlines = 0
+        var turnedDuringScan = false
+        var pages = 0
+        var lastLine = ""
+        let end = Date().addingTimeInterval(150)
+        while Date() < end {
+            let moment = camera.exists ? camera.label.replacingOccurrences(of: "Simulated camera: ", with: "") : "?"
+            let said = cue.exists ? cue.label : ""
+            pages = done.exists ? Self.pageCount(done.label) : pages
+            let drawn = outline.exists ? (outline.value as? String ?? "") : ""
+            let finder = cameraValue(camera)
+            let line = "\(moment) | \(said) | pages \(pages) | outline \(drawn) | finder \(finder)"
+            if line != lastLine {
+                lastLine = line
+                note(String(format: "%6.1f s  ", seconds()) + line)
+            }
+            // While the camera is held over page 1, the drawn outline is the
+            // finder's corners turned as the screen stands.
+            if moment == "page 1", let check = Self.outlineMatches(drawn: drawn, finder: finder) {
+                if check.turn != "portrait" { sidewaysOutlines += 1 }
+                if check.matches {
+                    matched += 1
+                } else {
+                    mismatched.append(String(format: "%.1f s: drawn %@, finder %@", seconds(), drawn, finder))
+                }
+            }
+            // Turn the phone upright while the scan runs.
+            if !turnedDuringScan, shutter.exists, shutter.label == "End scan" {
+                turnedDuringScan = true
+                note(String(format: "%6.1f s  turning upright mid-scan", seconds()))
+                shot("side-scanning")
+                XCUIDevice.shared.orientation = .portrait
+            }
+            if pages >= 1 { break }
+            pause(0.3)
+        }
+        shot("side-page-1")
+        note("Outline checks: \(matched) matched, \(mismatched.count) did not, \(sidewaysOutlines) sideways")
+        for line in mismatched.prefix(10) { note("Mismatch: \(line)") }
+
+        XCTAssertEqual(pages, 1, "Page 1 did not scan by itself with the phone sideways")
+        XCTAssertGreaterThan(sidewaysOutlines, 0, "No outline was drawn with the phone sideways")
+        XCTAssertGreaterThan(matched, 0, "The drawn outline never matched the page finder's")
+        XCTAssertLessThanOrEqual(mismatched.count, max(2, matched / 4),
+                                 "The drawn outline was not the page finder's, turned as the screen stands")
+        note("Turned upright during the scan: \(turnedDuringScan)")
+        if turnedDuringScan {
+            // Upright again: the camera view stands 3:4 and still shows pictures.
+            pause(2)
+            let upright = camera.frame.width / max(1, camera.frame.height)
+            XCTAssertEqual(upright, 3.0 / 4.0, accuracy: 0.03, "The camera view upright is \(camera.frame), not 3:4")
+            shot("side-then-upright")
+        }
+        finish()
+    }
+
+    /// Whether the outline as drawn ("landscapeRight x,y x,y x,y x,y", the
+    /// view's 0…1) is the finder's corners ("rectangles x,y …", the sensor's
+    /// picture 0…1) turned as named: each corner within 0.06 of one of the
+    /// other's. Nil when either has no four corners.
+    private static func outlineMatches(drawn: String, finder: String) -> (turn: String, matches: Bool)? {
+        let drawnParts = drawn.split(separator: " ").map(String.init)
+        guard drawnParts.count == 5 else { return nil }
+        let turn = drawnParts[0]
+        let finderParts = finder.split(separator: "|").first.map { $0.split(separator: " ").map(String.init) } ?? []
+        guard finderParts.count == 5 else { return nil }
+        func point(_ text: String) -> CGPoint? {
+            let xy = text.split(separator: ",").compactMap { Double($0) }
+            return xy.count == 2 ? CGPoint(x: xy[0], y: xy[1]) : nil
+        }
+        let inView = drawnParts.dropFirst().compactMap(point)
+        let inPicture = finderParts.dropFirst().compactMap(point)
+        guard inView.count == 4, inPicture.count == 4 else { return nil }
+        // ARKit's displayTransform for a view of the picture's own shape.
+        let expected: [CGPoint] = inPicture.map { p in
+            switch turn {
+            case "landscapeRight": return p
+            case "landscapeLeft": return CGPoint(x: 1 - p.x, y: 1 - p.y)
+            default: return CGPoint(x: 1 - p.y, y: p.x)
+            }
+        }
+        let matches = expected.allSatisfy { e in
+            inView.contains { abs($0.x - e.x) <= 0.06 && abs($0.y - e.y) <= 0.06 }
+        }
+        return (turn, matches)
     }
 
     /// One reading of the screen.

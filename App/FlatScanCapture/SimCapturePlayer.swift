@@ -163,7 +163,7 @@ final class SimCapturePlayer: StillSource {
                                 exposureDuration: SimCapture.exposureSeconds,
                                 ambientIntensity: 1000,
                                 ambientColorTemperature: 5000,
-                                toView: { Self.toView })
+                                toView: { turn in turn.pictureToView })
         deliver(frame) { [weak self] in self?.finishedFrame() }
         publishPreview(moment, image: image, at: now)
     }
@@ -243,12 +243,21 @@ final class SimCapturePlayer: StillSource {
     /// A few times a second, and only when the picture changed: the picture
     /// for the camera view, and the name of the script's moment.
     private func publishPreview(_ moment: SimMoment, image: CVPixelBuffer, at time: TimeInterval) {
-        let key = drawnKey + moment.name
+        // Drawn again when the screen turns, though the camera has not moved.
+        let turn = ViewOrientation.current
+        let key = drawnKey + moment.name + turn.rawValue
         guard key != previewKey, time - lastPreview >= 0.2 || time < lastPreview else { return }
         lastPreview = time
         previewKey = key
-        // The picture turned upright, as the camera view shows it.
-        let upright = CIImage(cvPixelBuffer: image).oriented(.right)
+        // The picture turned the way the screen stands, as the camera view
+        // shows it (ViewOrientation.pictureToView).
+        let turned: CGImagePropertyOrientation
+        switch turn {
+        case .portrait: turned = .right
+        case .landscapeRight: turned = .up
+        case .landscapeLeft: turned = .down
+        }
+        let upright = CIImage(cvPixelBuffer: image).oriented(turned)
         guard let cgImage = Self.ciContext.createCGImage(upright, from: upright.extent) else { return }
         let picture = UIImage(cgImage: cgImage)
         let name = moment.name
@@ -260,9 +269,6 @@ final class SimCapturePlayer: StillSource {
     }
 
     // MARK: Buffers
-
-    /// ARKit's displayTransform for the portrait 3:4 view: (x, y) → (1 − y, x).
-    static let toView = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 1, ty: 0)
 
     static func matrix(_ k: Intrinsics) -> simd_float3x3 {
         simd_float3x3(columns: (SIMD3<Float>(Float(k.fx), 0, 0),
@@ -349,6 +355,9 @@ final class SimCaptureFeed: ObservableObject {
     @Published var finder = ""
     /// What the flattener last said of a page, for the same log.
     @Published var flatten = ""
+    /// The outline as drawn: which way up the screen stood, then its corners
+    /// in the camera view (0…1). The UI test checks it against `finder`.
+    @Published var outline = ""
     private static var lastFinderNote: TimeInterval = 0
 
     /// The screen's own record of the session: a line each time the moment,
@@ -410,6 +419,12 @@ struct SimCameraView: View {
                     .accessibilityLabel("Simulated session record")
                     .accessibilityValue(feed.record)
                     .accessibilityIdentifier("simRecord")
+                Text("outline")
+                    .font(.system(size: 2))
+                    .opacity(0.02)
+                    .accessibilityLabel("Simulated session outline")
+                    .accessibilityValue(feed.outline)
+                    .accessibilityIdentifier("simOutline")
             }
         } else {
             Text("Camera (simulator)")
@@ -434,6 +449,22 @@ extension View {
             .onChange(of: value) { _, new in SimCaptureFeed.note(field, new) }
             .onDisappear { SimCaptureFeed.note(field, "") }
     }
+
+    /// Notes the outline as drawn, for the UI test; "" when it goes.
+    func simOutline(_ corners: [CGPoint], _ turn: ViewOrientation) -> some View {
+        let text = SimCaptureFeed.outlineText(corners, turn)
+        return onAppear { SimCaptureFeed.shared.outline = text }
+            .onChange(of: text) { _, new in SimCaptureFeed.shared.outline = new }
+            .onDisappear { SimCaptureFeed.shared.outline = "" }
+    }
+}
+
+extension SimCaptureFeed {
+    /// "landscapeRight 0.31,0.22 0.70,0.21 …", rounded to hundredths.
+    static func outlineText(_ corners: [CGPoint], _ turn: ViewOrientation) -> String {
+        let points = corners.map { String(format: "%.2f,%.2f", Double($0.x), Double($0.y)) }
+        return ([turn.rawValue] + points).joined(separator: " ")
+    }
 }
 #else
 import SwiftUI
@@ -445,5 +476,8 @@ enum SimField {
 extension View {
     /// Simulated sessions only (Debug simulator builds).
     func simNote(_ field: SimField, _ value: String) -> some View { self }
+
+    /// Simulated sessions only (Debug simulator builds).
+    func simOutline(_ corners: [CGPoint], _ turn: ViewOrientation) -> some View { self }
 }
 #endif

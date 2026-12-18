@@ -78,6 +78,14 @@ and are one line high; that the bottom row's controls, Settings' rows and
 the page's buttons are whole (not shrunk or cut to "…"), on screen and clear
 of each other; and that the instruction does not cover the Details button.
 
+The tour runs again with the simulator turned sideways, at both text sizes
+(`land-NN-…` and `land-axl-NN-…`): the scan screen with the same checks, plus
+that the controls stand in the column on the trailing side with the shutter
+in its middle and the flashlight, Details and the instruction on the picture
+clear of them; Manual mode; Documents; the sample document; and its first
+page, whose Rescan and Delete are whole and apart and whose picture choice
+sits beside the picture.
+
 At the accessibility text sizes the app lays some rows out another way
 (`dynamicTypeSize.isAccessibilitySize`, or `ViewThatFits` to stack a row
 that does not fit): Documents, Captures and Done beside the shutter become
@@ -129,6 +137,16 @@ itself and the second only after the page is turned, that both pages are
 flattened, and that the document opens from Documents and Save PDF… opens
 the picker. Its screenshots are named `sim-NN-…`; what the screen said,
 moment by moment, is printed in the job's log (`sim-log`).
+
+A second session, `testOnePageScansSideways`, starts with the simulator
+turned sideways: the camera view must be 4:3 wide, the outline as drawn must
+be the page finder's corners turned as the screen stands (the drawn corners
+are noted in a hidden `simOutline` element, the finder's in the camera's
+value), page 1 must scan by itself, and the simulator is turned upright while
+that scan runs: the scan must still land, and the view stand 3:4 again. In
+the simulator the turn from the sensor's picture to the view is written out
+(`ViewOrientation.pictureToView`); on a phone it is ARKit's
+`displayTransform` for the interface orientation, which this cannot check.
 
 To add a script: add a `SimScript` in `SimCapture.swift` (a list of
 `SimSegment`s: a name, a duration, where the camera goes, which page lies on

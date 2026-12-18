@@ -65,6 +65,7 @@ struct FlattenResultView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var heightClass
     @State private var picture: FlattenPicture = .flattened
     @State private var display = FlattenDisplay()
     @State private var loading = true
@@ -109,106 +110,39 @@ struct FlattenResultView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 8) {
-                // Under the bar, not above it: above, at the accessibility
-                // text sizes, the bar was drawn over the picture choice.
-                if let note {
-                    HStack(spacing: 10) {
-                        Circle()
-                            .fill(note.poor ? Color.red : Color.orange)
-                            .frame(width: 8, height: 8)
-                            .accessibilityHidden(true)
-                        // At the accessibility text sizes the screen is
-                        // taller than the phone with every line of it: there
-                        // it shrinks a little, then stops at three lines.
-                        Text(note.reason)
-                            .font(.footnote)
-                            .lineLimit(typeSize.isAccessibilitySize ? 3 : nil)
-                            .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.6 : 1)
-                            .fixedSize(horizontal: false, vertical: !typeSize.isAccessibilitySize)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(.horizontal)
-                    .accessibilityIdentifier("pageMarkNote")
-                }
-                Picker("Picture", selection: $picture) {
-                    ForEach(choices) { choice in
-                        Text(choice.title).tag(choice)
-                    }
-                }
-                .choicePickerStyle()
-                .accessibilityIdentifier("pictureChoice")
-                .padding(.horizontal)
-
-                if picture == .text {
-                    textPane
-                        .frame(maxWidth: .infinity, minHeight: pictureMinHeight, maxHeight: .infinity)
-                } else if picture == .shape, let shape = display.shape {
-                    ShapePane(shape: shape, picture: display.flattened)
-                        .frame(maxWidth: .infinity, minHeight: pictureMinHeight, maxHeight: .infinity)
-                    // One line: shorter words where the whole sentence does
-                    // not fit (the accessibility text sizes).
-                    ViewThatFits(in: .horizontal) {
-                        Text("Drag to turn, pinch to zoom, double-tap to reset.")
-                            .lineLimit(1)
-                        Text("Drag to turn, pinch to zoom.")
-                            .lineLimit(1)
-                        Text("Drag, pinch, double-tap.")
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.5)
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Drag to turn, pinch to zoom, double-tap to reset.")
-                } else {
-                ZStack {
-                    Color.black
-                    if let image = shownImage {
-                        ZoomableImageView(image: image)
-                        if makingLook {
-                            // The flattened page shows until its look is ready.
-                            ProgressView()
-                                .tint(.white)
-                                .padding(8)
-                                .background(Color.black.opacity(0.4), in: Circle())
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                                .padding(8)
-                                .accessibilityLabel("Making the \(look.title) look")
+            Group {
+                if landscape {
+                    // Sideways: the picture gets the width and the full
+                    // height; the choice, the status and the notes go in a
+                    // column beside it, which scrolls when they do not fit.
+                    HStack(spacing: 0) {
+                        pictureArea
+                        ScrollView {
+                            VStack(spacing: 8) {
+                                markNote
+                                picturePicker
+                                shapeHint
+                                status
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal)
+                                detailsGroup
+                            }
+                            .padding(.vertical, 8)
                         }
-                    } else if loading || redoing {
-                        ProgressView().tint(.white)
-                    } else {
-                        Text(missingText)
-                            .foregroundStyle(.white)
-                            .multilineTextAlignment(.center)
-                            .padding()
+                        .frame(width: typeSize.isAccessibilitySize ? 320 : 280)
                     }
-                }
-                .frame(maxWidth: .infinity, minHeight: pictureMinHeight, maxHeight: .infinity)
-                }
-
-                status
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
-
-                DisclosureGroup("Details", isExpanded: $showingDetails) {
-                    ScrollView {
-                        words
+                } else {
+                    VStack(spacing: 8) {
+                        markNote
+                        picturePicker
+                        pictureArea
+                        shapeHint
+                        status
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal)
+                        detailsGroup
                     }
-                    // Open, the notes must not take the picture: at the
-                    // accessibility text sizes, with a note above the page
-                    // and a status line, the picture was squeezed to nothing.
-                    .frame(maxHeight: typeSize.isAccessibilitySize ? 100 : 220)
-                    // Scrolled lines stop at the top of the notes: unclipped,
-                    // they were drawn half under the "Details" line.
-                    .clipped()
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 4)
-                .accessibilityIdentifier("detailsDisclosure")
             }
             .navigationTitle(screenTitle)
             .navigationBarTitleDisplayMode(.inline)
@@ -290,6 +224,123 @@ struct FlattenResultView: View {
                 if (note.object as? String) == name { reload() }
             }
         }
+    }
+
+    /// The phone is held sideways (on an iPhone, a compact height).
+    private var landscape: Bool { heightClass == .compact }
+
+    /// The page's mark, under the bar, not above it: above, at the
+    /// accessibility text sizes, the bar was drawn over the picture choice.
+    @ViewBuilder
+    private var markNote: some View {
+        if let note {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(note.poor ? Color.red : Color.orange)
+                    .frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
+                // At the accessibility text sizes the screen is
+                // taller than the phone with every line of it: there
+                // it shrinks a little, then stops at three lines.
+                Text(note.reason)
+                    .font(.footnote)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : nil)
+                    .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.6 : 1)
+                    .fixedSize(horizontal: false, vertical: !typeSize.isAccessibilitySize)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal)
+            .accessibilityIdentifier("pageMarkNote")
+        }
+    }
+
+    private var picturePicker: some View {
+        Picker("Picture", selection: $picture) {
+            ForEach(choices) { choice in
+                Text(choice.title).tag(choice)
+            }
+        }
+        .choicePickerStyle()
+        .accessibilityIdentifier("pictureChoice")
+        .padding(.horizontal)
+    }
+
+    /// The picture, the text or the shape: whichever is chosen.
+    @ViewBuilder
+    private var pictureArea: some View {
+        if picture == .text {
+            textPane
+                .frame(maxWidth: .infinity, minHeight: pictureMinHeight, maxHeight: .infinity)
+        } else if picture == .shape, let shape = display.shape {
+            ShapePane(shape: shape, picture: display.flattened)
+                .frame(maxWidth: .infinity, minHeight: pictureMinHeight, maxHeight: .infinity)
+        } else {
+            ZStack {
+                Color.black
+                if let image = shownImage {
+                    ZoomableImageView(image: image)
+                    if makingLook {
+                        // The flattened page shows until its look is ready.
+                        ProgressView()
+                            .tint(.white)
+                            .padding(8)
+                            .background(Color.black.opacity(0.4), in: Circle())
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                            .padding(8)
+                            .accessibilityLabel("Making the \(look.title) look")
+                    }
+                } else if loading || redoing {
+                    ProgressView().tint(.white)
+                } else {
+                    Text(missingText)
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .padding()
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: pictureMinHeight, maxHeight: .infinity)
+        }
+    }
+
+    /// Under the shape: how to move it. One line: shorter words where the
+    /// whole sentence does not fit (the accessibility text sizes).
+    @ViewBuilder
+    private var shapeHint: some View {
+        if picture == .shape, display.shape != nil {
+            ViewThatFits(in: .horizontal) {
+                Text("Drag to turn, pinch to zoom, double-tap to reset.")
+                    .lineLimit(1)
+                Text("Drag to turn, pinch to zoom.")
+                    .lineLimit(1)
+                Text("Drag, pinch, double-tap.")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Drag to turn, pinch to zoom, double-tap to reset.")
+        }
+    }
+
+    private var detailsGroup: some View {
+        DisclosureGroup("Details", isExpanded: $showingDetails) {
+            ScrollView {
+                words
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            // Open, the notes must not take the picture: at the
+            // accessibility text sizes, with a note above the page
+            // and a status line, the picture was squeezed to nothing.
+            .frame(maxHeight: typeSize.isAccessibilitySize ? 100 : 220)
+            // Scrolled lines stop at the top of the notes: unclipped,
+            // they were drawn half under the "Details" line.
+            .clipped()
+        }
+        .padding(.horizontal)
+        .padding(.bottom, 4)
+        .accessibilityIdentifier("detailsDisclosure")
     }
 
     /// The text read from the flattened picture, to select, copy or share, and

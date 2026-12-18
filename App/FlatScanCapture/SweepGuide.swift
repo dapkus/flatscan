@@ -80,8 +80,10 @@ final class SweepRun {
     /// "outline" when the page's own sides set the page axes; "camera" when the
     /// outline was not seen and the picture's axes stand for them.
     let pageAxes: String
-    /// The arrow, in the camera view (x right, y down), radians: pointing right, or up.
-    let arrowViewRadians: Double
+    /// The slide's line in the camera picture as the sensor delivers it (x right,
+    /// y down, in its 4:3 pixels), radians. The arrow is turned into the view as
+    /// the screen stands, frame by frame (`arrowViewRadians`).
+    let arrowImageRadians: Double
     private(set) var picker: SweepStillPicker
     private(set) var stillIndices: [Int]
     var rejected = 0
@@ -139,12 +141,28 @@ final class SweepRun {
                                origin: Vec3(Double(a.x), Double(a.y), Double(a.z)))
         picker = SweepStillPicker(anchor: Vec2(0, 0), tuning: tuning)
 
-        // The upright camera view is the picture turned a quarter turn, so a line in
-        // the picture is the same line in the view turned a quarter turn (either way
-        // round gives the same line). Drawn pointing right, or up when upright.
-        var view = SweepPlan.halfTurn(chosen.imageRadians + .pi / 2)
+        arrowImageRadians = chosen.imageRadians
+    }
+
+    /// The arrow in the camera view (x right, y down), radians: pointing right,
+    /// or up when upright. `toView` takes the picture (0…1) to the view (0…1),
+    /// whose shape is `viewport`. The line is the same whichever way along it
+    /// the arrow points; upright it is the picture's line turned a quarter turn.
+    func arrowViewRadians(toView: CGAffineTransform, viewport: CGSize) -> Double {
+        SweepRun.viewRadians(imageRadians: arrowImageRadians, toView: toView, viewport: viewport)
+    }
+
+    static func viewRadians(imageRadians: Double, toView t: CGAffineTransform, viewport: CGSize) -> Double {
+        // A step along the line in the picture's 4:3 pixels, as shares of its
+        // width and height.
+        let px = cos(imageRadians) / 4
+        let py = sin(imageRadians) / 3
+        // Through the transform's turn, then into the view's own units.
+        let vx = (Double(t.a) * px + Double(t.c) * py) * Double(viewport.width)
+        let vy = (Double(t.b) * px + Double(t.d) * py) * Double(viewport.height)
+        var view = SweepPlan.halfTurn(atan2(vy, vx))
         if view >= .pi / 2 { view -= .pi }
-        arrowViewRadians = view
+        return view
     }
 
     /// Where a camera with this (ARKit) pose is over the page's plane, mm from the page photo.

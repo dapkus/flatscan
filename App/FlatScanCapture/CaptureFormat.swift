@@ -591,6 +591,12 @@ struct CaptureManifest: Codable {
     /// read it.
     var thermalState: String? = CaptureFormat.thermalStateName(ProcessInfo.processInfo.thermalState)
 
+    /// How the screen stood when the scan began: "portrait", "landscapeLeft" or
+    /// "landscapeRight" (the app's interface orientation). Recorded only:
+    /// depth, photos and poses are in the sensor's own frame however the phone
+    /// is held, and the flattener does not read it.
+    var interfaceOrientation: String? = ViewOrientation.current.rawValue
+
     /// ARKit captures. `bestStillIndex` repeats `scan.bestStillIndex` at the
     /// top level, where the flattener looks for it, when the scan ended itself.
     var scan: ScanRecord? = nil

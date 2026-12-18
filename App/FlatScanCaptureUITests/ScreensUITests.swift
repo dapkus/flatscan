@@ -23,6 +23,13 @@ final class ScreensUITests: XCTestCase {
         super.setUp()
         // A failed check still lets the tour go on and take its screenshots.
         continueAfterFailure = true
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    override func tearDown() {
+        // The next test starts upright.
+        XCUIDevice.shared.orientation = .portrait
+        super.tearDown()
     }
 
     func testScreensDefaultText() {
@@ -32,6 +39,174 @@ final class ScreensUITests: XCTestCase {
     func testScreensLargeText() {
         tour(sizeName: "axl", category: "UICTContentSizeCategoryAccessibilityXL",
              textStyleCategory: .accessibilityExtraLarge)
+    }
+
+    func testScreensLandscapeDefaultText() {
+        landscapeTour(sizeName: "land", category: nil, textStyleCategory: .large)
+    }
+
+    func testScreensLandscapeLargeText() {
+        landscapeTour(sizeName: "land-axl", category: "UICTContentSizeCategoryAccessibilityXL",
+                      textStyleCategory: .accessibilityExtraLarge)
+    }
+
+    // MARK: The tour sideways
+
+    /// The phone held sideways: the scan screen (the picture beside a column
+    /// of controls), Manual mode, Documents, the sample document and its
+    /// first page, with the scan screen's checks and the page's.
+    private func landscapeTour(sizeName: String, category: String?, textStyleCategory: UIContentSizeCategory) {
+        self.sizeName = sizeName
+        textCategory = textStyleCategory
+        shotNumber = 0
+        app = XCUIApplication()
+        app.launchArguments = ["-uiScreens", "YES"]
+        if let category {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", category]
+        }
+        app.launch()
+        // Turned to its left, the phone stands as the interface's landscape right.
+        XCUIDevice.shared.orientation = .landscapeLeft
+
+        let documentsButton = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Documents'")).firstMatch
+        XCTAssertTrue(documentsButton.waitForExistence(timeout: 20), "The Documents button is missing")
+        waitUntilHittable(documentsButton, timeout: 10)
+        pause(2)
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(window.width, window.height, "The app did not turn sideways (\(window))")
+        let bodyLine = UIFont.preferredFont(forTextStyle: .body,
+                                            compatibleWith: UITraitCollection(preferredContentSizeCategory: textStyleCategory)).lineHeight
+        checkScanScreen(bodyLine: bodyLine, documentsButton: documentsButton)
+        checkSidewaysColumn(window: window, documentsButton: documentsButton)
+        shot("scan")
+
+        // Manual mode, then back.
+        let manual = app.buttons["Manual"].firstMatch
+        if manual.exists, manual.isHittable {
+            manual.tap()
+            pause(1)
+            shot("manual")
+            let captures = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Captures'")).firstMatch
+            checkLibraryButton(captures, word: "Captures")
+            app.buttons["Scan"].firstMatch.tap()
+            pause(1)
+        } else {
+            XCTFail("No Manual segment that can be pressed (\(sizeName) text)")
+        }
+
+        // Documents, and the sample document in it.
+        documentsButton.tap()
+        pause(1.5)
+        shot("library")
+        let row = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'Sample letter'")).firstMatch
+        guard row.waitForExistence(timeout: 5) else {
+            XCTFail("The sample document is not in the library (\(sizeName) text)")
+            app.terminate()
+            return
+        }
+        assertOnScreen(row, "The sample document's row")
+        row.tap()
+        let documentBar = app.navigationBars["Document"]
+        let opened = documentBar.waitForExistence(timeout: 5)
+        pause(1)
+        shot("document")
+        guard opened else {
+            XCTFail("The document did not open from Documents (\(sizeName) text)")
+            app.terminate()
+            return
+        }
+
+        // A result: the document's first page.
+        let pages = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page 1'"))
+        guard pages.firstMatch.waitForExistence(timeout: 5) else {
+            XCTFail("No Page 1 in the document (\(sizeName) text)")
+            app.terminate()
+            return
+        }
+        tapFirstHittable(pages, what: "the document's Page 1")
+        pause(2)
+        shot("page")
+        var footer: [(XCUIElement, String)] = []
+        for word in ["Rescan", "Delete"] {
+            if let button = app.buttons.matching(labelled(word)).allElementsBoundByIndex.first(where: { $0.isHittable }) {
+                assertOneLine(button, word, bodyLine: bodyLine, padding: 16)
+                assertFullWidth(button, words: word, style: .body, word)
+                assertOnScreen(button, word)
+                footer.append((button, word))
+            } else {
+                XCTFail("The page's \(word) cannot be pressed (\(sizeName) text)")
+            }
+        }
+        if footer.count == 2 {
+            assertApart(footer[0].0, footer[1].0, footer[0].1, footer[1].1)
+        }
+        let rotate = app.buttons["rotateButton"].firstMatch
+        let pageDone = app.buttons["resultDoneButton"].firstMatch
+        XCTAssertTrue(rotate.exists && pageDone.exists, "No Rotate or Done on the page screen (\(sizeName) text)")
+        if rotate.exists, pageDone.exists {
+            assertApart(rotate, pageDone, "Rotate", "Done")
+            assertOnScreen(rotate, "Rotate")
+            assertOnScreen(pageDone, "Done")
+        }
+        // The picture gets the width: the picture choice sits in a column
+        // beside it, on the trailing side, not above it.
+        let choice = app.descendants(matching: .any).matching(identifier: "pictureChoice").firstMatch
+        if choice.exists {
+            let width = app.windows.firstMatch.frame.width
+            XCTAssertGreaterThan(choice.frame.minX, width * 0.45,
+                                 "The picture choice is not beside the picture (\(choice.frame)) at \(sizeName) text")
+            assertOnScreen(choice, "The picture choice")
+        } else {
+            XCTFail("No picture choice on the page (\(sizeName) text)")
+        }
+        tapFirstHittable(app.navigationBars.buttons.matching(labelled("Done")), what: "the page's Done")
+        pause(1.5)
+        XCTAssertTrue(documentBar.waitForExistence(timeout: 5),
+                      "The page's Done did not go back to the Document screen (\(sizeName) text)")
+        shot("document-again")
+        app.terminate()
+    }
+
+    /// Sideways, the controls stand in a column on the trailing side, the
+    /// picture's buttons in its corners on the leading side, none over another.
+    private func checkSidewaysColumn(window: CGRect, documentsButton: XCUIElement) {
+        let shutter = app.buttons.matching(NSPredicate(format: "label == 'Shutter' OR label == 'End scan'")).firstMatch
+        let done = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Done'")).firstMatch
+        let gear = app.buttons["Settings"].firstMatch
+        let scan = app.buttons["Scan"].firstMatch
+        let manual = app.buttons["Manual"].firstMatch
+        let torch = app.buttons["Flashlight"].firstMatch
+        let details = app.buttons["Details"].firstMatch
+        let cue = app.descendants(matching: .any).matching(identifier: "scanCue").firstMatch
+        let column: [(XCUIElement, String)] = [(shutter, "the shutter"), (documentsButton, "Documents"), (done, "Done"),
+                                               (gear, "Settings"), (scan, "Scan"), (manual, "Manual")]
+        let picture: [(XCUIElement, String)] = [(torch, "the Flashlight"), (details, "Details"), (cue, "the instruction")]
+        for (element, name) in column {
+            XCTAssertTrue(element.exists, "\(name) is missing sideways (\(sizeName) text)")
+            guard element.exists else { continue }
+            assertOnScreen(element, name)
+            XCTAssertGreaterThan(element.frame.midX, window.width * 0.55,
+                                 "\(name) is not in the column on the trailing side (\(element.frame)) at \(sizeName) text")
+        }
+        for (element, name) in picture where element.exists {
+            assertOnScreen(element, name)
+            XCTAssertLessThan(element.frame.midX, window.width * 0.6,
+                              "\(name) is not on the picture (\(element.frame)) at \(sizeName) text")
+            for (other, otherName) in column {
+                assertApart(element, other, name, otherName)
+            }
+        }
+        assertApart(torch, details, "The Flashlight", "Details")
+        assertApart(torch, cue, "The Flashlight", "the instruction")
+        assertApart(gear, shutter, "Settings", "the shutter")
+        assertApart(scan, documentsButton, "Scan", "Documents")
+        assertApart(manual, documentsButton, "Manual", "Documents")
+        // The shutter in the middle of the column, across and up and down.
+        if shutter.exists, scan.exists {
+            XCTAssertLessThan(abs(shutter.frame.midY - window.midY), window.height * 0.2,
+                              "The shutter is not in the middle of the column (\(shutter.frame)) at \(sizeName) text")
+        }
     }
 
     // MARK: The tour

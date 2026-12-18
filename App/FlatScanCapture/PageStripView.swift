@@ -174,6 +174,7 @@ struct PageSheet: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var documents: DocumentSession
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var heightClass
     @State private var confirmingDelete = false
     /// The page on screen.
     @State private var pageID: String
@@ -296,7 +297,7 @@ struct PageSheet: View {
         let delete = Button("Delete", role: .destructive) { confirmingDelete = true }
         // Each row on one line when it fits; at large text sizes it is
         // stacked rather than cut to "…".
-        return VStack(spacing: 6) {
+        let rows = VStack(spacing: 6) {
             ViewThatFits(in: .horizontal) {
                 HStack {
                     if let status { status }
@@ -335,6 +336,32 @@ struct PageSheet: View {
                 }
             }
             .buttonStyle(.bordered)
+        }
+        return Group {
+            if heightClass == .compact {
+                // Sideways the height is short: the two rows as one when
+                // they fit, so the bar takes as little of it as it can.
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        if let status {
+                            status
+                                .font(.footnote)
+                        }
+                        lookMenu
+                            .font(.footnote)
+                        Spacer()
+                        rescanButton
+                        previous
+                        next
+                        Spacer()
+                        delete
+                    }
+                    .buttonStyle(.bordered)
+                    rows
+                }
+            } else {
+                rows
+            }
         }
         .padding(.horizontal)
         .padding(.vertical, 8)

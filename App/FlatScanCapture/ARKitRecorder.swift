@@ -709,12 +709,14 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         snapshot.cue = step.text
         snapshot.cueSymbol = nil
         snapshot.holding = false
-        snapshot.outline = page.outline
+        let turn = ViewOrientation.current
+        let toView = frame.toView(turn)
+        setOutline(page.outline, on: &snapshot, toView: toView, turn: turn)
         var center: CGPoint?
-        if let corners = page.outline?.corners, corners.count == 4 {
+        if let corners = snapshot.outline?.corners, corners.count == 4 {
             center = CGPoint(x: corners.map(\.x).reduce(0, +) / 4, y: corners.map(\.y).reduce(0, +) / 4)
         }
-        snapshot.sweep = SweepCue(viewRadians: sweep.arrowViewRadians,
+        snapshot.sweep = SweepCue(viewRadians: sweep.arrowViewRadians(toView: toView, viewport: turn.viewport),
                                   progress: (step.progress * 50).rounded() / 50, text: step.text,
                                   center: center)
         publishScan(snapshot, at: frame.timestamp)
@@ -769,7 +771,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         // The page's outline, a few times a second. Only the pixel buffer is
         // handed on, and only when the finder is free.
         if pageFinder.wantsFrame(at: frame.timestamp) {
-            pageFinder.submit(frame.capturedImage, timestamp: frame.timestamp, toView: frame.toView())
+            pageFinder.submit(frame.capturedImage, timestamp: frame.timestamp)
         }
 
         // The live picture's sharpness, about five times a second, on its own
@@ -799,7 +801,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                 // do not flip at once, and no start while the phone approaches).
                 let outcome = idle.update(reading, pageSeen: page.reading?.found == true)
                 var snapshot = ScanSnapshot(outcome.screen)
-                snapshot.outline = page.outline
+                setOutline(page.outline, on: &snapshot, frame: frame)
                 publishScan(snapshot, at: frame.timestamp)
                 if outcome.start {
                     let onAutoStart = self.onAutoStart
@@ -843,7 +845,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                                       trackingNormal: tracking.state == "normal", outline: page.reading)
             let outcome = judge.update(reading, cameraTransform: frame.transform)
             var snapshot = outcome.snapshot
-            snapshot.outline = page.outline
+            setOutline(page.outline, on: &snapshot, frame: frame)
             publishScan(snapshot, at: frame.timestamp)
             if judge.options.endWhenGood {
                 var end: String?
@@ -1042,6 +1044,24 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         // Soft beside the best seen on this page, or the lens is moving.
         reading.softFocus = focus.soft || (cameraDevice?.isAdjustingFocus ?? false)
         return reading
+    }
+
+    /// The page finder's outline (in the picture as the sensor delivers it)
+    /// put into the camera view as the screen stands now, and which way that is.
+    private func setOutline(_ outline: PageOutline?, on snapshot: inout ScanSnapshot, frame: SourceFrame) {
+        let turn = ViewOrientation.current
+        setOutline(outline, on: &snapshot, toView: frame.toView(turn), turn: turn)
+    }
+
+    private func setOutline(_ outline: PageOutline?, on snapshot: inout ScanSnapshot,
+                            toView: CGAffineTransform, turn: ViewOrientation) {
+        snapshot.view = turn
+        guard var shown = outline else {
+            snapshot.outline = nil
+            return
+        }
+        shown.corners = shown.corners.map { $0.applying(toView) }
+        snapshot.outline = shown
     }
 
     /// Delegate queue. Sends a snapshot to the screen if it changed, at most
