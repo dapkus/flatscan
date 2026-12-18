@@ -26,7 +26,7 @@ files and says so if they differ.
 truth compares every outline with the one marked by eye on the main still (cases/<case>/outline_truth.json in the
 captures repository; FlattenKit never reads it). Each pool's photoMap carries a candidate's corners into the photo,
 where overlap and the worst corner (mm, by the picture's own scale over the marked page) are measured. It prints:
-(1) how many of the rules' outlines are right (overlap 0.95 or more), by group, and the wrong ones; (2) how often the
+(1) how many of the outlines chosen (the rules', or the judge's own where its first outline is a spread) are right (overlap 0.95 or more), by group, and the wrong ones; (2) how often the
 pool holds a right outline; (3) how often the judge's best is right, with the kit's weights and refitted to the marks
 (five folds within dev, and on all), the scans where a take-the-other rule fired; (4) the mark "to check" by the margin
 against today's (confidence under 0.7), counting wrong and right outlines flagged at each limit.
@@ -307,9 +307,11 @@ def load_truth(a):
             continue
         s["truth"] = json.load(open(f))
         s["kind"] = kind_of(man.get(s["case"], {}).get("sheet"))
+        s["book"] = man.get(s["case"], {}).get("group") == "book"
         p = s["pool"]
         s["t"] = frame_of(p, s["truth"])
-        # The outline the scan came out with: the rules' choice in the search that gave it, if the page was found.
+        # The outline the scan came out with: the choice of the search that gave it (the rules', or the judge's own
+        # where it chose: a spread, `judgeChose` in the pool), if the page was found.
         s["rules"] = s["t"].against(p["chosen"]["corners"]) \
             if s["found"] and p.get("chosen") and p.get("gaveTheOutline") and s["t"] else None
         for q in s["pools"]:
@@ -338,6 +340,9 @@ def by_kind(scans, right, label):
     for k in KINDS:
         g = [s for s in scans if s["kind"] == k]
         line.append(f"{k} {sum(right(s) for s in g)}/{len(g)}")
+    books = [s for s in scans if s.get("book")]                 # open books, a part of the real documents
+    if books:
+        line.append(f"of which books {sum(right(s) for s in books)}/{len(books)}")
     print(f"  {label}: {sum(right(s) for s in scans)}/{len(scans)}  (" + ", ".join(line) + ")")
 
 
@@ -363,6 +368,9 @@ def truth(a):
     # Item 2: the outline each scan came out with.
     print(f"\n(1) The outline chosen today against the mark (right: overlap >= {RIGHT_OVERLAP}; no page counts as wrong)")
     by_kind(scans, lambda s: is_right(s["rules"]), "right")
+    judged = [s for s in scans if s["rules"] and s["pool"].get("judgeChose")]
+    print(f"    of the outlines chosen, the judge's own (a spread, not the rules' outline): {len(judged)}"
+          + (f", right {sum(is_right(s['rules']) for s in judged)}: " + " ".join(s["case"][-6:] for s in judged) if judged else ""))
     for lim in (0.90, 0.95, 0.97):
         print(f"    overlap >= {lim}: {sum(1 for s in scans if s['rules'] and s['rules']['overlap'] >= lim)}")
     ov = sorted(s["rules"]["overlap"] for s in scans if s["rules"])
@@ -461,7 +469,7 @@ def truth(a):
         wall = np.array([given.get(k, 0.0) for k in keys])
     ok = lambda v: v is not None and v >= RIGHT_OVERLAP
     print(f"\n(3) The judge's top pick against the mark" + (f" (terms left out: {', '.join(sorted(off))})" if off else ""))
-    by_kind(scans, lambda s: is_right(s["rules"]), "the rules' outline (as in (1))")
+    by_kind(scans, lambda s: is_right(s["rules"]), "the outline chosen (as in (1))")
     by_kind(scans, lambda s: ok(pick(now, scans.index(s))), "the judge with the kit's weights")
     by_kind(scans, lambda s: ok(held[scans.index(s)]), "refitted, counted on the fifth left out (five folds)")
     by_kind(scans, lambda s: ok(pick(wall, scans.index(s))), "refitted on all" + (" (given)" if a.weights else " (not a fair count)"))

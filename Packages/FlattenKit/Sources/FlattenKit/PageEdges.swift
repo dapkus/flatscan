@@ -105,12 +105,13 @@ public struct PageEdgeOptions {
     public var oneGrowRule = false
     /// What `without` may name. Rules of the search, then terms of the score (`t-`), then
     /// the checks made once the sheet is fitted (`check-`), then the mark of a thin margin
-    /// of the one judge (`thin-margin`, which moves no outline).
+    /// of the one judge (`thin-margin`, which moves no outline), then the judge's own choice
+    /// where its first outline is a spread (`judge-spread`).
     public static let rules = ["cliff", "cliff-patch", "patch", "middle", "cut-short", "band", "carry", "print-block",
                                "whole-sheet", "runs-past", "leaning", "inner", "prior", "kinked", "directions",
                                "t-step-down", "t-paper-outside", "t-runs-on", "t-unproven", "t-rim", "t-depth",
                                "t-paper-size", "t-area", "t-angle",
-                               "check-rectangle", "check-one-sheet", "check-runs-past", "thin-margin"]
+                               "check-rectangle", "check-one-sheet", "check-runs-past", "thin-margin", "judge-spread"]
     public init() {}
 }
 
@@ -1028,7 +1029,6 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         }
         for q in quadsOfPair { quads.append(contentsOf: q) }
         guard !quads.isEmpty else { result.log.append("no four lines make a page-sized outline"); return nil }
-        let combos = quads.count
         // The 3000 best, best first, as a stable sort of them all would leave them: the
         // 3000th best value is found first, and only the quads above it (and as many of
         // those equal to it as are needed, the earliest first) are sorted.
@@ -1360,7 +1360,11 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     for (i, p) in steps.enumerated() {
                         if abs(across[i] - mid) <= band { along.append(-a.1 * p.x + a.0 * p.y) } else { outside += 1 }
                     }
-                    if verbose, tell { result.log.append(String(format: "     DBG   %d off the line; along it %.2f of the side", outside, ((along.max() ?? 0) - (along.min() ?? 0)) / max(1, width))) }
+                    if verbose, tell {
+                        let alongHigh: Double = along.max() ?? 0, alongLow: Double = along.min() ?? 0
+                        let alongShare: Double = (alongHigh - alongLow) / max(1, width)
+                        result.log.append(String(format: "     DBG   %d off the line; along it %.2f of the side", outside, alongShare))
+                    }
                     guard outside < 10, let lo = along.min(), let hi = along.max() else { continue }
                     let c0 = corners[k], c1 = corners[(k + 1) % 4]
                     let length = ((c1.x - c0.x) * (c1.x - c0.x) + (c1.y - c0.y) * (c1.y - c0.y)).squareRoot()
@@ -2071,6 +2075,23 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         result.pool.proposeRegions(scene: scene)
         result.pool.judge(chosen: result.best.map { scene.evidence(ring: $0.cornersPixel) }, ring: result.best?.cornersPixel,
                           accepted: result.page != nil)
+        // A spread is the judge's to choose (OutlineJudge.swift, "Who chooses"): where the outline the judge puts
+        // first is a spread, and is another outline than the rules', it is the search's outline.
+        if on("judge-spread"), let i = result.pool.spreadToTake(inPlaceOf: result.best?.cornersPixel) {
+            let c = result.pool.candidates[i]
+            result.pool.judge(chosen: c.evidence, ring: c.ring, accepted: true)
+            result.pool.judgeChose = true
+            let confidence = OutlinePool.confidence(margin: result.pool.margin, least: options.minConfidence)
+            let planeCorners = c.ring.map { rect.plane(px: $0.x, py: $0.y) }
+            let e = c.evidence
+            let page = CoarsePage(cornersPixel: c.ring, cornersPlane: planeCorners, cornersWorld: planeCorners.map { rect.world($0) },
+                                  confidence: (confidence * 100).rounded() / 100, coverage: [e.edgeShare[3], e.edgeShare[1], e.edgeShare[0], e.edgeShare[2]],
+                                  depthConfirmed: e.stepDownMM.filter { ($0 ?? 0) >= OutlineWeight.stepDownMM }.count, score: c.score)
+            result.log.append(String(format: "  the judge's first outline is a spread (a gutter along %.0f%% of its middle) and not the outline above; taking it (%.0f × %.0f mm, the one score %.3f, ahead by %.3f)",
+                                     e.gutterValley * 100, e.sidesMM[0], e.sidesMM[1], c.score, result.pool.margin ?? 0))
+            result.best = page
+            result.page = page
+        }
     }
     return result
 }
