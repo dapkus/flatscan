@@ -484,15 +484,17 @@ enum Flattener {
     /// Decodes a capture's photo to 8-bit RGB with FlattenKit's own JPEG decoder, the
     /// same code the Mac and Linux tools use, so every platform flattens the same pixels.
     /// As stored: sensor orientation (no EXIF rotation; the photos carry no orientation
-    /// tag) and no colour conversion. The photo's own RGB colour space (sRGB if it has
-    /// none) is only read here, to tag the flattened JPEG with.
+    /// tag) and no colour conversion. The photo's own RGB colour space is only read here,
+    /// to tag the flattened JPEG with. sRGB stands in where the photo has none, or has
+    /// one no bitmap can be drawn in, as when the photo itself was drawn into a bitmap.
     private static func decodeRGB(_ url: URL) -> (image: FlattenKit.RGB8Image, colorSpace: CGColorSpace)? {
         guard let data = try? Data(contentsOf: url),
               let image = FlattenKit.RGB8Image(jpeg: data) else { return nil }
         var colorSpace: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         // Creating the CGImage does not decode it; it is asked for its colour space only.
         if let source = CGImageSourceCreateWithData(data as CFData, nil),
-           let own = CGImageSourceCreateImageAtIndex(source, 0, nil)?.colorSpace, own.model == .rgb {
+           let own = CGImageSourceCreateImageAtIndex(source, 0, nil)?.colorSpace,
+           own.model == .rgb, own.supportsOutput {
             colorSpace = own
         }
         return (image, colorSpace)
