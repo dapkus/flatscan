@@ -498,6 +498,21 @@ as the first stage with a clean boundary.
     with its caption. In the app, a formatted view of it in the Text tab, and
     copy or share as a `.md` file, for a page or the whole document. It
     follows item 3.
+11. **The live outline, judged in the world** (the owner's report: on the
+    scan screen the outline jumped between a triangle across a book's left
+    page, one page and the spread, and hints and the automatic start acted on
+    the wrong one). *Built in version 0.24, not yet tried on a phone:* Vision
+    offers several shapes a frame; each is lifted with the lens and a plane
+    fitted to the depth inside it, and the one nearest a page-sized rectangle
+    on one surface is shown (`LiveOutline` in FlattenKit). The spread is
+    preferred to one of its pages, and the shown outline to a near-equal
+    other. The leaning toward a rectangle is a prior, not a gate: a moderately
+    off-square page keeps its outline; absurd corners, triangles and slivers
+    lose. Degenerate shapes are refused. With no shape passing, the last
+    good outline stands 0.45 s, then none, and no hint or start fires on a
+    poor shape. Only the live screen changes; the scan's own outline is
+    found by the pipeline as before. Open: the phone's own numbers (how often
+    it jumps, Vision's extra cost per frame).
 
 Scans filed since the pause (book group, labels from the image, not yet
 scored or transcribed): 28 spreads from three more books, 14 dev and 14 held

@@ -2615,3 +2615,41 @@ phone: portrait and both landscapes, never upside down, iPhone only.
   (`ViewOrientation.pictureToView`); on a phone it is ARKit's own, which nothing here can
   check. Not tried on a phone: the camera view sideways, the outline on a real page, and an
   open book scanned sideways coming out upright.
+
+## 2026-12-18: the live outline judged in the world (version 0.24)
+
+- **The report.** On a 0.22 recording (an open textbook, phone sideways) the live outline never
+  held still for two seconds: a triangle across the left page about 60% of frames, a box round
+  the right page, now and then the spread. Hints and the automatic start acted on whichever was
+  shown. The finder used the picture alone: one shape from Vision, kept if its sides did not
+  cross; a corner turning as little as 6° passed, so a four-cornered shape could read as a
+  triangle.
+- **The change.** Vision's document finder and its rectangle finder (up to five shapes) both
+  answer each read. Each shape is lifted: a plane is fitted to the LiDAR depth inside it, pulled
+  in from its edge, and the corner rays meet that plane. The world shape is scored with a
+  leaning toward a rectangle, a prior and not a gate (the owner: a page need not be square, but
+  extremely acute corners while the phone is held parallel are absurd). Each corner counts by
+  1 / (1 + (off / 35°)^4), flat near 90° and steep far from it, and the four multiply: corners
+  of 75° and 105° (a bowed book page) keep 0.87, a 30° corner about 0.1 by itself. Opposite
+  sides and the fill of the enclosing rectangle count the same smooth way; side lengths of paper
+  or a book (5 to 70 cm) and how much of the inside lies near the plane (good from 75%) count
+  too. Under 0.3 a shape is not shown. Shapes degenerate in the picture (a corner under about
+  20°, corners run together, crossing or bent sides, a corner well past the picture, filling
+  under 60% of the enclosing rectangle) and shapes whose plane the corner rays graze are
+  refused. Among the rest the larger is preferred (one page loses to its spread) and the shown
+  one keeps a small edge (up to 20%) against moving. Too little depth: the shape faces the
+  camera at the depth's median distance; no depth: at 30 cm, and its size is not judged.
+- **Measured.** Unit tests with synthetic cameras: a Letter page seen 35° tilted beats the box
+  that is square in the picture; a letter with edges curled 1.5 cm passes; a book spread with
+  2.5 cm of curl passes, beats its own page, and stays chosen frame after frame; trapezoids
+  with 75° and 105° corners pass and are shown; a 40° parallelogram seen from straight above, a
+  diagonal sliver, a triangle, a table and a shape across a 15 cm step fail. On 16 dev captures (12
+  books, 4 sheets; the marked outline carried from the photo into each depth frame by pose, 625
+  frames) the marked outline passed in every frame, the triangle and a shape with one corner
+  pulled 15% of the picture scored below it in every frame, and the spread beat one page in
+  every frame. Vision is not on Linux, so the live finder itself could not be replayed: how
+  often it now jumps on a phone is not measured. Judging six shapes on 256 × 192 depth takes
+  about 0.2 ms on the Linux builder.
+- **What did not change.** The capture and the flattener: FlattenKit only gained new functions,
+  and the pipeline reads none of them.
+

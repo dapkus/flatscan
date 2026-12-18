@@ -1284,6 +1284,13 @@ dev scans one at a time: 54.7 and 54.9 s on main and 59.3 s now in one sitting; 
 and 51.9 and 53.3 s now in another). Not run: held-out (the 16 new held-out scans were not opened),
 the Mac, the phone.
 
+### The live outline is not a stage (version 0.24)
+
+The outline on the scan screen, before the photo, is chosen by `LiveOutline` (FlattenKit,
+`LiveOutline.swift`): Vision's shapes judged in the world by the lens and the depth inside
+them. It only steers the screen, the hints and the automatic start. The pipeline does not read
+it and finds the page again from the capture, as above.
+
 ### Steps 2 to 6
 
 Steps 2 and 3 are built (above), of step 5 the proposer for sheets with no four clean lines,

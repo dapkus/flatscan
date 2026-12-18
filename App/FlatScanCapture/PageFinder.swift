@@ -1,9 +1,17 @@
 // Finds the page's outline in the live camera picture, for the screen only.
 //
-// Vision's document segmentation looks for any sheet of paper; nothing here
-// knows what is printed on it. The outline is drawn over the camera view and
-// tells the scan whether the whole page is in view. It is never written into a
-// capture's geometry and the flattener does not see it.
+// Vision's document segmentation looks for any sheet of paper, and its
+// rectangle finder for a few four-cornered shapes; nothing here knows what is
+// printed on them. Each shape is judged by what it is in the world: its
+// corners are lifted with the camera's lens and the LiDAR depth inside it, and
+// the shape nearest a page-sized rectangle on one surface is shown
+// (LiveOutline in FlattenKit). A shape that only looks square because the
+// phone is tilted, or a degenerate one (a triangle, crossed sides), is not.
+// Where none passes, the last good outline stands briefly and then none: no
+// outline, no coaching and no automatic start on a poor shape. The outline is
+// drawn over the camera view and tells the scan whether the whole page is in
+// view. It is never written into a capture's geometry and the flattener does
+// not see it.
 //
 // The outline is kept, smoothed and measured in the picture as the sensor
 // delivers it, whichever way the phone is held. The camera view shows the
@@ -15,24 +23,29 @@
 //
 // Called from the ARKit recorder's queue. The Vision work runs on its own
 // queue, one picture at a time; a frame that arrives while one is being read
-// is skipped. Only the frame's pixel buffer is kept for that long, never the
-// ARFrame.
+// is skipped. Only the frame's pixel buffer and a copy of its depth are kept
+// for that long, never the ARFrame.
 
 import CoreGraphics
 import CoreVideo
 import FlattenKit
 import Foundation
 import Vision
+import simd
 
 final class PageFinder {
     /// Pictures are read at most this often (about six a second).
     private static let interval: TimeInterval = 0.16
-    /// An outline is still shown this long after Vision last saw the page.
+    /// An outline is still shown this long after a shape last passed.
     private static let lingerSeconds: TimeInterval = 0.45
     /// An answer older than this no longer counts as "Vision is looking".
     private static let freshSeconds: TimeInterval = 0.8
     /// Vision's own confidence in the sheet it found.
     private static let minConfidence: VNConfidence = 0.5
+    /// The rectangle finder offers at most this many shapes a picture, beside
+    /// the document finder's one: a page and the spread it belongs to, the
+    /// table, a card on the page.
+    private static let rectangleCandidates = 5
     /// A corner that jumps farther than this (share of the view) starts a new
     /// outline; smaller moves are smoothed.
     private static let jumpShare: CGFloat = 0.12
@@ -45,8 +58,12 @@ final class PageFinder {
     private var enabled = true
     private var busy = false
     private var lastSubmit: TimeInterval = -1
-    private var lastAnswer: TimeInterval = -1
-    private var lastSeen: TimeInterval = -1
+    /// Which shape is shown, judged in the world, and for how long.
+    private var tracker = LiveOutlineTracker(lingerSeconds: PageFinder.lingerSeconds,
+                                             freshSeconds: PageFinder.freshSeconds)
+    /// Counts the times the finder was turned off, so a reading begun before
+    /// is not kept after.
+    private var generation = 0
     private var outline: PageOutline?
     /// The same sheet's corners in the camera picture as the sensor delivers
     /// it (0…1 from its top-left), as Vision last gave them, not smoothed.
@@ -72,8 +89,8 @@ final class PageFinder {
             outline = nil
             imageCorners = []
             thumb = []
-            lastAnswer = -1
-            lastSeen = -1
+            tracker.reset()
+            generation += 1
         }
         lock.unlock()
     }
@@ -86,8 +103,11 @@ final class PageFinder {
         return timestamp - lastSubmit >= Self.interval || timestamp < lastSubmit
     }
 
-    /// Reads one camera picture.
-    func submit(_ pixelBuffer: CVPixelBuffer, timestamp: TimeInterval) {
+    /// Reads one camera picture, with the frame's depth and lens to judge
+    /// the shapes found in it. The depth is copied here, on the caller's
+    /// queue, so no ARKit buffer but the picture is held.
+    func submit(_ pixelBuffer: CVPixelBuffer, depthMap: CVPixelBuffer?, confidenceMap: CVPixelBuffer?,
+                intrinsics: simd_float3x3, imageResolution: CGSize, timestamp: TimeInterval) {
         lock.lock()
         guard enabled, !busy else {
             lock.unlock()
@@ -96,39 +116,76 @@ final class PageFinder {
         busy = true
         lastSubmit = timestamp
         let rectangles = useRectangles
+        let started = generation
         lock.unlock()
 
+        let depth = depthMap.flatMap { PixelBufferTools.copyDepthFloat32($0) }
+        let confidence = confidenceMap.flatMap { PixelBufferTools.copyUInt8($0) }
         work.async {
             let found = Self.detect(pixelBuffer, rectangles: rectangles)
+            let camera = Self.camera(intrinsics: intrinsics, imageResolution: imageResolution,
+                                     depth: depth, confidence: confidence)
+            self.lock.lock()
+            var tracker = self.tracker
+            self.lock.unlock()
+            var chosen: [CGPoint]?
+            if case .quads(let candidates) = found {
+                let choice = tracker.offer(candidates.map { $0.map { Vec2(Double($0.x), Double($0.y)) } },
+                                           camera: camera, at: timestamp)
+                chosen = choice.corners?.map { CGPoint(x: $0.x, y: $0.y) }
+            }
             var thumb: [UInt8] = []
-            if case .quad(let corners) = found, PageQuad.isUsable(corners) {
-                thumb = Self.thumb(pixelBuffer, corners: corners)
+            if let chosen {
+                thumb = Self.thumb(pixelBuffer, corners: chosen)
             }
             #if DEBUG && targetEnvironment(simulator)
-            SimCaptureFeed.noteFinder(rectangles: rectangles, found: Self.describe(found))
+            SimCaptureFeed.noteFinder(rectangles: rectangles, found: Self.describe(found, chosen: chosen))
             #endif
             self.lock.lock()
             defer { self.lock.unlock() }
             self.busy = false
-            guard self.enabled else { return }
+            guard self.enabled, self.generation == started else { return }
             switch found {
             case .failed:
                 // Try the plainer detector from now on.
                 self.useRectangles = true
-            case .none:
-                self.lastAnswer = timestamp
-            case .quad(let corners) where !PageQuad.isUsable(corners):
-                // Crossed sides or corners run together: no page. Vision has
-                // answered, but the last outline stands until it lapses.
-                self.lastAnswer = timestamp
-            case .quad(let corners):
-                self.lastAnswer = timestamp
-                self.lastSeen = timestamp
-                self.outline = Self.makeOutline(corners, after: self.outline)
-                self.imageCorners = corners
-                self.thumb = thumb
+            case .quads:
+                // Vision answered. Only a shape that passed in the world is
+                // shown; otherwise the last outline stands until it lapses.
+                self.tracker = tracker
+                if let chosen {
+                    self.outline = Self.makeOutline(chosen, after: self.outline)
+                    self.imageCorners = chosen
+                    self.thumb = thumb
+                }
             }
         }
+    }
+
+    /// The lens on the depth raster, with the depth, or on the picture's own
+    /// raster when the frame has no depth.
+    private static func camera(intrinsics: simd_float3x3, imageResolution: CGSize,
+                               depth: RasterCopy?,
+                               confidence: RasterCopy?) -> LiveOutline.Camera {
+        let lens = Intrinsics(fx: Double(intrinsics.columns.0.x), fy: Double(intrinsics.columns.1.y),
+                              cx: Double(intrinsics.columns.2.x), cy: Double(intrinsics.columns.2.y))
+        let pictureWidth = Double(imageResolution.width)
+        let pictureHeight = Double(imageResolution.height)
+        guard let depth, depth.width > 1, depth.height > 1,
+              depth.data.count == depth.width * depth.height * MemoryLayout<Float32>.size else {
+            return LiveOutline.Camera(intrinsics: lens, width: Int(pictureWidth.rounded()),
+                                      height: Int(pictureHeight.rounded()))
+        }
+        let onDepth = lens.scaled(fromWidth: pictureWidth, height: pictureHeight,
+                                  toWidth: Double(depth.width), height: Double(depth.height))
+        let values: [Float] = depth.data.withUnsafeBytes { Array($0.bindMemory(to: Float32.self)) }
+        var levels: [UInt8]?
+        if let confidence, confidence.width == depth.width, confidence.height == depth.height,
+           confidence.data.count == depth.width * depth.height {
+            levels = [UInt8](confidence.data)
+        }
+        return LiveOutline.Camera(intrinsics: onDepth, width: depth.width, height: depth.height,
+                                  depth: values, confidence: levels)
     }
 
     /// The outline to draw, in the picture as the sensor delivers it (the
@@ -138,10 +195,10 @@ final class PageFinder {
     func current(at timestamp: TimeInterval) -> (outline: PageOutline?, reading: OutlineReading?) {
         lock.lock()
         defer { lock.unlock() }
-        guard enabled, lastAnswer >= 0, abs(timestamp - lastAnswer) <= Self.freshSeconds else {
+        guard enabled, tracker.answered(at: timestamp) else {
             return (nil, nil)
         }
-        if let outline, lastSeen >= 0, abs(timestamp - lastSeen) <= Self.lingerSeconds {
+        if let outline, tracker.showing(at: timestamp) {
             // The larger of the outline's width and height: the same share
             // of the view as of the picture, whichever way up the view stands.
             let xs = outline.corners.map(\.x)
@@ -159,19 +216,20 @@ final class PageFinder {
 
     private enum Found {
         case failed
-        case none
-        /// Corners in the picture, 0…1 from its top-left, in order round the sheet.
-        case quad([CGPoint])
+        /// Each shape's corners in the picture, 0…1 from its top-left, in
+        /// order round it; none when Vision saw nothing.
+        case quads([[CGPoint]])
     }
 
     #if DEBUG && targetEnvironment(simulator)
-    /// For the simulated session's log: what Vision answered.
-    private static func describe(_ found: Found) -> String {
+    /// For the simulated session's log: the shape shown, or why none.
+    private static func describe(_ found: Found, chosen: [CGPoint]?) -> String {
         switch found {
         case .failed: return "failed"
-        case .none: return "none"
-        case .quad(let corners):
-            return corners.map { String(format: "%.2f,%.2f", $0.x, $0.y) }.joined(separator: " ")
+        case .quads(let all) where all.isEmpty: return "none"
+        case .quads:
+            guard let chosen else { return "none passed" }
+            return chosen.map { String(format: "%.2f,%.2f", $0.x, $0.y) }.joined(separator: " ")
         }
     }
     #endif
@@ -180,34 +238,36 @@ final class PageFinder {
         // The picture as the sensor delivers it; the caller's transform turns
         // its coordinates into the view's.
         let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up, options: [:])
-        var observation: VNRectangleObservation?
+        let shapes = VNDetectRectanglesRequest()
+        shapes.maximumObservations = rectangleCandidates
+        shapes.minimumSize = 0.25
+        shapes.minimumConfidence = 0.6
+        shapes.minimumAspectRatio = 0.2
+        shapes.quadratureTolerance = 30
+        let document = VNDetectDocumentSegmentationRequest()
+        var observations: [VNRectangleObservation] = []
         do {
             if rectangles {
-                let request = VNDetectRectanglesRequest()
-                request.maximumObservations = 1
-                request.minimumSize = 0.25
-                request.minimumConfidence = 0.6
-                request.minimumAspectRatio = 0.2
-                request.quadratureTolerance = 30
-                try handler.perform([request])
-                observation = request.results?.first
+                try handler.perform([shapes])
             } else {
-                let request = VNDetectDocumentSegmentationRequest()
-                try handler.perform([request])
-                observation = request.results?.first
+                try handler.perform([document, shapes])
+                observations += document.results ?? []
             }
+            observations += shapes.results ?? []
         } catch {
-            return rectangles ? .none : .failed
+            return rectangles ? .quads([]) : .failed
         }
-        guard let observation, observation.confidence >= minConfidence else { return .none }
-        // Vision measures from the bottom-left; the picture's own coordinates
-        // run from the top-left.
-        let corners = [observation.topLeft, observation.topRight,
-                       observation.bottomRight, observation.bottomLeft].map {
-            CGPoint(x: $0.x, y: 1 - $0.y)
+        var quads: [[CGPoint]] = []
+        for observation in observations where observation.confidence >= minConfidence {
+            // Vision measures from the bottom-left; the picture's own
+            // coordinates run from the top-left.
+            let corners = [observation.topLeft, observation.topRight,
+                           observation.bottomRight, observation.bottomLeft].map {
+                CGPoint(x: $0.x, y: 1 - $0.y)
+            }
+            if corners.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) { quads.append(corners) }
         }
-        guard corners.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { return .none }
-        return .quad(corners)
+        return .quads(quads)
     }
 
     /// The grey picture inside `corners` (0…1 from the picture's top-left),
