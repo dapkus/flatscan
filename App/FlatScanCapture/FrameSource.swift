@@ -11,6 +11,7 @@
 import ARKit
 import CoreVideo
 import Foundation
+import UIKit
 import simd
 
 /// One camera frame: the picture, depth, the camera, and the light.
@@ -30,9 +31,102 @@ struct SourceFrame {
     /// ARKit's light estimate, if there is one.
     var ambientIntensity: Double?
     var ambientColorTemperature: Double?
-    /// The picture's point (0…1) to the upright 3:4 camera view's (0…1).
-    /// Worked out only when asked.
-    var toView: () -> CGAffineTransform
+    /// The picture's point (0…1 each way from its top-left, as the sensor
+    /// delivers it) to the camera view's (0…1 each way from its top-left),
+    /// with the screen standing as given: the view is the picture turned that
+    /// way up, at the picture's own shape (3:4 upright, 4:3 sideways), so
+    /// nothing is cropped. Worked out only when asked.
+    var toView: (ViewOrientation) -> CGAffineTransform
+}
+
+/// Which way up the screen stands, and so the camera view on it: the app's
+/// interface orientation. iPhone only, never upside down.
+///
+/// The recorder reads it on its own queue for every frame, to put the page's
+/// outline and the sweep's arrow into the view as the screen now stands. The
+/// scan screen sets it on the main thread whenever its size changes
+/// (AppModel.noteViewOrientation). Nothing recorded in a capture's geometry
+/// depends on it: depth, photos and poses stay in the sensor's own frame.
+enum ViewOrientation: String, Equatable {
+    case portrait
+    case landscapeLeft
+    case landscapeRight
+
+    init(_ orientation: UIInterfaceOrientation) {
+        switch orientation {
+        case .landscapeLeft: self = .landscapeLeft
+        case .landscapeRight: self = .landscapeRight
+        default: self = .portrait
+        }
+    }
+
+    var interfaceOrientation: UIInterfaceOrientation {
+        switch self {
+        case .portrait: return .portrait
+        case .landscapeLeft: return .landscapeLeft
+        case .landscapeRight: return .landscapeRight
+        }
+    }
+
+    var isLandscape: Bool { self != .portrait }
+
+    /// The camera view's shape: the picture's own, turned this way up.
+    var viewport: CGSize {
+        isLandscape ? CGSize(width: 4, height: 3) : CGSize(width: 3, height: 4)
+    }
+
+    /// The camera view's width over its height.
+    var aspect: CGFloat { isLandscape ? 4.0 / 3.0 : 3.0 / 4.0 }
+
+    /// ARKit's displayTransform for a view of exactly the picture's shape,
+    /// written out, for the simulated session. The sensor's picture is the
+    /// right way up for landscape right (home side on the right); portrait is
+    /// it turned a quarter turn clockwise, landscape left a half turn.
+    var pictureToView: CGAffineTransform {
+        switch self {
+        case .portrait:
+            // (x, y) → (1 − y, x)
+            return CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 1, ty: 0)
+        case .landscapeRight:
+            return .identity
+        case .landscapeLeft:
+            // (x, y) → (1 − x, 1 − y)
+            return CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 1, ty: 1)
+        }
+    }
+
+    // MARK: The screen as it stands now
+
+    private static let lock = NSLock()
+    private static var stored = ViewOrientation.portrait
+
+    /// As the scan screen last set it. Any thread.
+    static var current: ViewOrientation {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return stored
+        }
+        set {
+            lock.lock()
+            stored = newValue
+            lock.unlock()
+        }
+    }
+
+    /// The app's window scene's orientation, read on the main thread. While
+    /// the screen turns the scene can still say the old way; `landscape` (the
+    /// screen's shape now) wins, with the phone's own orientation to tell
+    /// left from right.
+    static func onScreen(landscape: Bool) -> ViewOrientation {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        let said = ViewOrientation(scene?.effectiveGeometry.interfaceOrientation ?? .portrait)
+        if said.isLandscape == landscape { return said }
+        guard landscape else { return .portrait }
+        // The phone turned to its left stands as the interface's landscape right.
+        return UIDevice.current.orientation == .landscapeRight ? .landscapeLeft : .landscapeRight
+    }
 }
 
 /// One high-resolution photo.
@@ -81,10 +175,10 @@ extension SourceFrame {
                   exposureDuration: camera.exposureDuration,
                   ambientIntensity: frame.lightEstimate.map { Double($0.ambientIntensity) },
                   ambientColorTemperature: frame.lightEstimate.map { Double($0.ambientColorTemperature) },
-                  toView: {
-                      // The camera view is upright and 3:4, the shape of the
-                      // picture turned upright, so nothing is cropped.
-                      frame.displayTransform(for: .portrait, viewportSize: CGSize(width: 3, height: 4))
+                  toView: { turn in
+                      // The camera view is the picture turned the way the
+                      // screen stands, at its own shape, so nothing is cropped.
+                      frame.displayTransform(for: turn.interfaceOrientation, viewportSize: turn.viewport)
                   })
     }
 }

@@ -127,6 +127,22 @@ final class CaptureFormatTests: XCTestCase {
         XCTAssertNil(try CaptureManifest.decode(from: Data(odd.utf8)).stills[0].torchOn)
     }
 
+    func testInterfaceOrientationIsReadPastAndChangesNothing() throws {
+        // App 0.20 records how the screen stood ("portrait", "landscapeLeft",
+        // "landscapeRight") at the top level. The flattener does not read it:
+        // a capture with it decodes to exactly what the same capture without
+        // it does, whatever its value or type.
+        let old = try CaptureManifest.decode(from: Data(Self.fixture.utf8))
+        for value in ["\"portrait\"", "\"landscapeLeft\"", "\"landscapeRight\"", "\"sideways\"", "3", "null"] {
+            let held = Self.fixture.replacingOccurrences(
+                of: "\"systemVersion\": \"18.2\",\n",
+                with: "\"systemVersion\": \"18.2\",\n  \"interfaceOrientation\": \(value),\n")
+            XCTAssertNotEqual(held, Self.fixture)
+            let m = try CaptureManifest.decode(from: Data(held.utf8))
+            XCTAssertEqual(m, old, "interfaceOrientation \(value) changed the decoded capture")
+        }
+    }
+
     func testManifestRoundTripKeepsEverythingAndWritesNulls() throws {
         let m = try CaptureManifest.decode(from: Data(Self.fixture.utf8))
         let data = try m.encoded()

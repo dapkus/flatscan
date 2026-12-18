@@ -97,6 +97,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var scanEnding: ScanEnding?
     @Published private(set) var frozenFrame: UIImage?
     @Published private(set) var frozenOutline: PageOutline?
+    /// Which way up the screen stood when it was frozen: the frozen picture and
+    /// outline are shown only while it still stands so.
+    @Published private(set) var frozenView: ViewOrientation = .portrait
+    /// Which way up the screen stands (ViewOrientation.current, for the views).
+    @Published private(set) var viewOrientation: ViewOrientation = .portrait
     private var endingGeneration = 0
     /// A scan that ran out of time, waiting for Retake or Keep.
     private var awaitingChoice: CaptureResult?
@@ -681,8 +686,27 @@ final class AppModel: ObservableObject {
     private func freeze(_ ending: ScanEnding) {
         endingGeneration += 1
         frozenFrame = previewHolder.snapshot()
-        frozenOutline = scan.outline
+        frozenView = viewOrientation
+        // An outline put into the view before the screen turned is not kept.
+        frozenOutline = scan.view == viewOrientation ? scan.outline : nil
         scanEnding = ending
+    }
+
+    /// The scan screen's size changed: the screen may have turned. Main thread.
+    /// Read again a moment later, as the window scene can tell the new way
+    /// up only once the turn is under way. A scan in progress and the camera
+    /// session go on as they were; only what is drawn over the view follows.
+    func noteViewOrientation(landscape: Bool) {
+        setViewOrientation(ViewOrientation.onScreen(landscape: landscape))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self, self.viewOrientation.isLandscape == landscape else { return }
+            self.setViewOrientation(ViewOrientation.onScreen(landscape: landscape))
+        }
+    }
+
+    private func setViewOrientation(_ turn: ViewOrientation) {
+        ViewOrientation.current = turn
+        if viewOrientation != turn { viewOrientation = turn }
     }
 
     // MARK: Guided sweep

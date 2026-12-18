@@ -36,6 +36,17 @@ struct ContentView: View {
                 noLiDARScreen
             }
         }
+        // The screen's shape tells when it has turned; the camera view and
+        // what is drawn over it follow (AppModel.noteViewOrientation).
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { model.noteViewOrientation(landscape: geo.size.width > geo.size.height) }
+                    .onChange(of: geo.size) { _, size in
+                        model.noteViewOrientation(landscape: size.width > size.height)
+                    }
+            }
+        }
         .onAppear {
             if scenePhase == .active { model.activate() }
         }
@@ -337,142 +348,242 @@ struct ContentView: View {
         .padding()
     }
 
-    private var captureScreen: some View {
-        VStack(spacing: 8) {
-            preview
-                // These two lie on the picture itself, so they are laid over
-                // it before it is fitted: the picture is 3:4 and narrower than
-                // the black band it sits in. (Build 31 laid them over the whole
-                // band, which stretched the outline and the held frame sideways.)
-                .overlay {
-                    // The last frame of a scan, held while its ending shows.
-                    if let frozen = model.frozenFrame {
-                        Image(uiImage: frozen)
-                            .resizable()
-                            .accessibilityHidden(true)
-                    }
-                }
-                .overlay {
-                    if scanFeedback, model.showOutline { pageOutline }
-                }
-                .overlay {
-                    // The guided sweep's arrow, over the page.
-                    if model.isCapturing, let sweep = model.scan.sweep { SweepArrow(cue: sweep) }
-                }
-                .aspectRatio(3.0 / 4.0, contentMode: .fit)
-                .frame(maxWidth: .infinity)
-                .background(Color.black)
-                // The picture takes the room first; it gives way only to the
-                // rows below (a message, the pages strip).
-                .layoutPriority(1)
-                .overlay(alignment: .center) {
-                    // The cross marks where the Details' depth is read; a scan
-                    // that ends itself has no use for it.
-                    if !model.scanEndsItself || model.showDetails { crosshair }
-                }
-                .overlay(alignment: .center) {
-                    if scanFeedback, let ending = model.scanEnding { endingCard(ending) }
-                }
-                // The instruction sits at the top, under the folded Details
-                // button and never over it, at any text size; with Details
-                // open it moves to the bottom.
-                .overlay(alignment: .top) {
-                    VStack(spacing: 0) {
-                        // The flashlight button at the picture's top right, level
-                        // with Details; the instruction lies under both.
-                        HStack(alignment: .top, spacing: 8) {
-                            statusOverlay
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            if model.torchAvailable {
-                                TorchButton(isOn: model.torchOn, offered: model.scan.torchOffer) {
-                                    model.toggleTorch()
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.top, 4)
-                            }
-                        }
-                        if !model.showDetails { cueBanner }
-                    }
-                }
-                .overlay(alignment: .bottom) {
-                    if model.showDetails { cueBanner.padding(.bottom, 8) }
-                }
-                .overlay(alignment: .bottom) {
-                    if scanFeedback || (model.isCapturing && model.scan.sweep != nil) {
-                        EmptyView()
-                    } else if model.scanEndsItself {
-                        scanGuide
-                    } else {
-                        distanceGuide
-                    }
-                }
+    /// The screen stands sideways: the picture beside a column of controls.
+    private var landscape: Bool { model.viewOrientation.isLandscape }
 
+    /// Upright: the picture above the controls. Sideways: the picture beside
+    /// them. One layout that changes its axis, so the camera view is the same
+    /// view either way: turning the phone, even mid-scan, neither stops the
+    /// scan nor starts the camera again.
+    private var captureScreen: some View {
+        let layout = landscape ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 8))
+        return layout {
+            cameraArea
+            if landscape {
+                landscapeControls
+            } else {
+                portraitControls
+            }
+        }
+        // The simulated session's record (SimCaptureFeed), noted on the
+        // screen itself rather than on buttons that are rebuilt as it turns.
+        .simNote(.scanning, model.canEndScan ? "yes" : "")
+        .simNote(.pages, pagesNote)
+        .simNote(.view, model.viewOrientation.rawValue)
+    }
+
+    /// The pages beside Done, for the simulated session's record; "" with no Done.
+    private var pagesNote: String {
+        guard scanFeedback, let current = documents.current, !current.pages.isEmpty else { return "" }
+        return String(current.pages.count)
+    }
+
+    /// The camera picture and everything laid over it.
+    private var cameraArea: some View {
+        preview
+            // These two lie on the picture itself, so they are laid over
+            // it before it is fitted: the picture is 3:4 and narrower than
+            // the black band it sits in. (Build 31 laid them over the whole
+            // band, which stretched the outline and the held frame sideways.)
+            .overlay {
+                // The last frame of a scan, held while its ending shows; not
+                // once the screen has turned since.
+                if let frozen = model.frozenFrame, model.frozenView == model.viewOrientation {
+                    Image(uiImage: frozen)
+                        .resizable()
+                        .accessibilityHidden(true)
+                }
+            }
+            .overlay {
+                if scanFeedback, model.showOutline { pageOutline }
+            }
+            .overlay {
+                // The guided sweep's arrow, over the page.
+                if model.isCapturing, let sweep = model.scan.sweep, model.scan.view == model.viewOrientation {
+                    SweepArrow(cue: sweep)
+                }
+            }
+            // The picture's own shape, turned the way the screen stands: 3:4
+            // upright, 4:3 sideways. Nothing of it is cropped.
+            .aspectRatio(model.viewOrientation.aspect, contentMode: .fit)
+            // Upright, the band is the screen's width. Sideways, the buttons
+            // and the instruction below lie on the picture itself, in its
+            // corners; the band is added after them.
+            .frame(maxWidth: landscape ? nil : .infinity)
+            .background(Color.black)
+            .overlay(alignment: .center) {
+                // The cross marks where the Details' depth is read; a scan
+                // that ends itself has no use for it.
+                if !model.scanEndsItself || model.showDetails { crosshair }
+            }
+            .overlay(alignment: .center) {
+                if scanFeedback, let ending = model.scanEnding { endingCard(ending) }
+            }
+            // The instruction sits at the top, under the folded Details
+            // button and never over it, at any text size; with Details
+            // open it moves to the bottom.
+            .overlay(alignment: .top) {
+                VStack(spacing: 0) {
+                    // The flashlight button at the picture's top right, level
+                    // with Details; the instruction lies under both.
+                    HStack(alignment: .top, spacing: 8) {
+                        statusOverlay
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if model.torchAvailable {
+                            TorchButton(isOn: model.torchOn, offered: model.scan.torchOffer) {
+                                model.toggleTorch()
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.top, 4)
+                        }
+                    }
+                    if !model.showDetails { cueBanner }
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if model.showDetails { cueBanner.padding(.bottom, 8) }
+            }
+            .overlay(alignment: .bottom) {
+                if scanFeedback || (model.isCapturing && model.scan.sweep != nil) {
+                    EmptyView()
+                } else if model.scanEndsItself {
+                    scanGuide
+                } else {
+                    distanceGuide
+                }
+            }
+            .frame(maxWidth: landscape ? .infinity : nil, maxHeight: landscape ? .infinity : nil)
+            .background(Color.black)
+            // The picture takes the room first; it gives way only to the
+            // rows below (a message, the pages strip), or upright to the
+            // column beside it.
+            .layoutPriority(1)
+    }
+
+    /// Upright: under the picture, the message, the pages, then the controls
+    /// at the bottom, near the thumb.
+    private var portraitControls: some View {
+        VStack(spacing: 8) {
             troubleBanner
 
-            // The flattener is behind the camera. Pages still save meanwhile.
-            if let backlog = model.backlogText {
-                Text(backlog)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            backlogLine
 
             // Scan mode: the pages of the document being scanned.
-            if scanFeedback, let current = documents.current, !current.pages.isEmpty {
-                PageStripView(document: current) { target in openedPage = target }
-                    .padding(.horizontal)
-            }
+            pageStrip
 
             // Room the 3:4 picture cannot use goes here, so the controls sit
             // at the bottom, near the thumb.
             Spacer(minLength: 0)
 
-            // "Scan": the scan as a user gets it. "Manual": every setting by
-            // hand. Every scan is kept and uploaded in both. Always in view.
-            Picker("Scan mode", selection: $model.scanMode) {
-                ForEach(ScanMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-            .disabled(model.isCapturing)
-            .padding(.horizontal)
-
-            // Flipped often, so here and not in the settings. It starts a
-            // scan in Scan mode only; Manual mode shows it greyed.
-            Toggle("Start by itself", isOn: $model.autoStart)
-                .font(.callout)
-                .disabled(model.isCapturing || model.scanMode != .auto)
-                .padding(.horizontal)
-                .accessibilityLabel("Start by itself when the page is still")
-                .accessibilityHint(model.scanMode == .auto ? "" : "Works in Scan mode only")
-
-            // Manual mode: how this test scan is taken, one tap from
-            // changing it.
-            if model.scanMode == .manual {
-                Button {
-                    showingSettings = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(manualSummary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                    }
-                    .font(.callout)
-                }
-                .buttonStyle(.plain)
-                .disabled(model.isCapturing)
-                .padding(.horizontal)
-                .accessibilityLabel("Scan details: \(manualSummary)")
-                .accessibilityHint("Opens the settings for this scan")
-            }
+            modePicker
+            autoStartToggle
+            manualSummaryButton
 
             // Just above the home indicator, which stays clear of the button.
             shutterRow
                 .padding(.horizontal)
+        }
+    }
+
+    /// Sideways: a column at the picture's trailing side, the shutter in its
+    /// middle with Documents above it and Done and Settings below; the mode,
+    /// "Start by itself" above those, the pages and any message under them.
+    /// What does not fit above or below the shutter scrolls there, so nothing
+    /// is drawn over anything at large text sizes.
+    private var landscapeControls: some View {
+        VStack(spacing: 8) {
+            ScrollView {
+                VStack(spacing: 8) {
+                    modePicker
+                    autoStartToggle
+                    manualSummaryButton
+                }
+                .padding(.top, 8)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: .infinity)
+
+            shutterColumn
+
+            ScrollView {
+                VStack(spacing: 8) {
+                    pageStrip
+                    troubleBanner
+                    backlogLine
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: .infinity)
+        }
+        .frame(width: typeSize.isAccessibilitySize ? 300 : 270)
+    }
+
+    /// The flattener is behind the camera. Pages still save meanwhile.
+    @ViewBuilder
+    private var backlogLine: some View {
+        if let backlog = model.backlogText {
+            Text(backlog)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Scan mode: the pages of the document being scanned.
+    @ViewBuilder
+    private var pageStrip: some View {
+        if scanFeedback, let current = documents.current, !current.pages.isEmpty {
+            PageStripView(document: current) { target in openedPage = target }
+                .padding(.horizontal)
+        }
+    }
+
+    /// "Scan": the scan as a user gets it. "Manual": every setting by hand.
+    /// Every scan is kept and uploaded in both. Always in view.
+    private var modePicker: some View {
+        Picker("Scan mode", selection: $model.scanMode) {
+            ForEach(ScanMode.allCases) { mode in
+                Text(mode.title).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .disabled(model.isCapturing)
+        .padding(.horizontal)
+    }
+
+    /// Flipped often, so here and not in the settings. It starts a scan in
+    /// Scan mode only; Manual mode shows it greyed.
+    private var autoStartToggle: some View {
+        Toggle("Start by itself", isOn: $model.autoStart)
+            .font(.callout)
+            .disabled(model.isCapturing || model.scanMode != .auto)
+            .padding(.horizontal)
+            .accessibilityLabel("Start by itself when the page is still")
+            .accessibilityHint(model.scanMode == .auto ? "" : "Works in Scan mode only")
+    }
+
+    /// Manual mode: how this test scan is taken, one tap from changing it.
+    @ViewBuilder
+    private var manualSummaryButton: some View {
+        if model.scanMode == .manual {
+            Button {
+                showingSettings = true
+            } label: {
+                HStack(spacing: 4) {
+                    Text(manualSummary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Image(systemName: "chevron.right")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                .font(.callout)
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isCapturing)
+            .padding(.horizontal)
+            .accessibilityLabel("Scan details: \(manualSummary)")
+            .accessibilityHint("Opens the settings for this scan")
         }
     }
 
@@ -490,7 +601,12 @@ struct ContentView: View {
             .fixedSize()
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         } else {
-            Text("\(title) (\(count))").lineLimit(1).minimumScaleFactor(0.7)
+            // Sideways the column has room for it at full size: there it
+            // was shrunk to three quarters with room to spare.
+            Text("\(title) (\(count))")
+                .lineLimit(1)
+                .minimumScaleFactor(landscape ? 1 : 0.7)
+                .fixedSize(horizontal: landscape, vertical: false)
         }
     }
 
@@ -534,12 +650,16 @@ struct ContentView: View {
     private var pageOutline: some View {
         let ending = model.scanEnding
         let outline = ending == nil ? model.scan.outline : model.frozenOutline
-        if let outline, outline.corners.count == 4 {
+        // Put into the view as the screen stood then: drawn only while it
+        // still stands so (a moment after it turns, the next one comes).
+        let drawnFor = ending == nil ? model.scan.view : model.frozenView
+        if let outline, outline.corners.count == 4, drawnFor == model.viewOrientation {
             QuadShape(corners: outline.corners)
                 .stroke(outlineColor(ending), style: StrokeStyle(lineWidth: ending == nil ? 3 : 5, lineJoin: .round))
                 .shadow(color: .black.opacity(0.6), radius: 2)
                 .animation(.linear(duration: 0.12), value: outline.corners)
                 .accessibilityHidden(true)
+                .simOutline(outline.corners, drawnFor)
         } else if ending == nil {
             RoundedRectangle(cornerRadius: 14)
                 .stroke(Color.white.opacity(0.45), style: StrokeStyle(lineWidth: 2, dash: [10, 8]))
@@ -568,6 +688,11 @@ struct ContentView: View {
         }
     }
 
+    /// The largest text size the instruction grows to.
+    private var cueLargest: DynamicTypeSize {
+        landscape ? .xLarge : .xxxLarge
+    }
+
     /// The one instruction: large, plain, and there before the tap.
     private var instruction: some View {
         let text = model.shownCue ?? (model.isCapturing ? "Hold still" : "Point at the page")
@@ -592,8 +717,9 @@ struct ContentView: View {
         .background(Color.black.opacity(0.7))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .padding(.horizontal, 12)
-        // Large already; past this size it covered much of the page.
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        // Large already; past this size it covered much of the page. The
+        // picture is lower sideways: there it stops sooner.
+        .dynamicTypeSize(...cueLargest)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.updatesFrequently)
         .accessibilityIdentifier("scanCue")
@@ -619,7 +745,7 @@ struct ContentView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .padding(.horizontal, 12)
         // Large already; past this size it covered much of the page.
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .dynamicTypeSize(...cueLargest)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.updatesFrequently)
         .accessibilityIdentifier("scanCue")
@@ -1051,126 +1177,157 @@ struct ContentView: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
+    /// Upright: Documents (or Captures), the shutter, then Done and Settings,
+    /// in one row.
     private var shutterRow: some View {
         HStack {
-            // Scan mode makes documents; Manual mode is the test harness and
-            // lists the captures themselves.
-            Group {
-                if scanFeedback {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Button { showingLibrary = true } label: {
-                            libraryLabel("Documents", count: documents.documents.count, symbol: "folder")
-                        }
-                        .accessibilityLabel("Documents (\(documents.documents.count))")
-                        scanProgressMark
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Button { showingCaptures = true } label: {
-                            libraryLabel("Captures", count: model.captures.count, symbol: "tray.full")
-                        }
-                        .accessibilityLabel("Captures (\(model.captures.count))")
-                        manualProgressMark
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            libraryBlock
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-            Button {
-                model.shutter()
-            } label: {
-                ZStack {
-                    Circle()
-                        .fill(model.canCapture || model.canEndScan ? Color.red : Color.gray)
-                        .frame(width: 72, height: 72)
-                    if model.scanEndsItself {
-                        // A ring that fills while the phone is held still on
-                        // the page, and backs off when it moves.
-                        Circle()
-                            .stroke(Color.primary.opacity(0.25), lineWidth: 6)
-                            .frame(width: 86, height: 86)
-                        Circle()
-                            .trim(from: 0, to: CGFloat(ringProgress))
-                            .stroke(ringColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                            .frame(width: 86, height: 86)
-                            .animation(.linear(duration: 0.12), value: ringProgress)
-                    } else {
-                        // Too close: a heavy red ring and a warning sign. The
-                        // button still works; the capture records a warning.
-                        Circle()
-                            .stroke(tooClose ? Color.red : Color.primary, lineWidth: tooClose ? 8 : 3)
-                            .frame(width: tooClose ? 90 : 82, height: tooClose ? 90 : 82)
-                    }
-                    if case .some(.problem) = model.scanEnding {
-                        Image(systemName: "exclamationmark")
-                            .font(.system(size: 30, weight: .bold))
-                            .foregroundStyle(.white)
-                    } else if model.scanTick || model.scanEnding != nil {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 30, weight: .bold))
-                            .foregroundStyle(.white)
-                    } else if model.canEndScan {
-                        // A second tap ends the scan early.
-                        Image(systemName: "stop.fill")
-                            .font(.system(size: 24))
-                            .foregroundStyle(.white)
-                    } else if model.isCapturing {
-                        ProgressView()
-                            .tint(.white)
-                    } else if tooClose, !model.scanEndsItself {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 30))
-                            .foregroundStyle(.white)
-                    }
-                }
-                // Fixed size, so the layout does not shift with the ring.
-                .frame(width: 98, height: 98)
-            }
-            // Never dead: a tap that cannot start a scan says why. Only a
-            // fixed burst, which shows its own progress, takes no tap.
-            .disabled(model.isCapturing && !model.canEndScan)
-            .accessibilityLabel(model.canEndScan ? "End scan" : "Shutter")
-            .simNote(.scanning, model.canEndScan ? "yes" : "")
-            .accessibilityValue(model.scanEndsItself
-                                ? "\(Int((ringProgress * 100).rounded())) percent held still" : "")
+            shutterButton
 
             HStack(spacing: 12) {
                 Spacer(minLength: 0)
-                if scanFeedback, let current = documents.current, !current.pages.isEmpty {
-                    Button { finishDocument() } label: {
-                        if typeSize.isAccessibilitySize {
-                            // The word does not fit beside the shutter at
-                            // these sizes: it was cut to "…". A tick says it.
-                            Image(systemName: "checkmark")
-                                .font(.body.weight(.bold))
-                                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                        } else {
-                            // One line always: it shrinks a little at large
-                            // text sizes rather than wrapping ("Don" / "e").
-                            Text("Done")
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                        }
-                    }
-                        .buttonStyle(.borderedProminent)
-                        .layoutPriority(1)
-                        .accessibilityLabel("Done, \(DocumentView.pageCount(current.pages.count))")
-                        .simNote(.pages, String(current.pages.count))
-                        .accessibilityHint("Shows the document, to name and save it")
-                }
-                Button {
-                    showingSettings = true
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.title2)
-                        .frame(width: 44, height: 44)
-                }
-                .disabled(model.isCapturing)
-                .accessibilityLabel("Settings")
+                doneButton
+                settingsButton
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
+    }
+
+    /// Sideways: the same controls stacked, the shutter in the middle.
+    private var shutterColumn: some View {
+        VStack(spacing: 6) {
+            libraryBlock
+            shutterButton
+            HStack(spacing: 12) {
+                doneButton
+                settingsButton
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal)
+    }
+
+    /// Scan mode makes documents; Manual mode is the test harness and lists
+    /// the captures themselves.
+    @ViewBuilder
+    private var libraryBlock: some View {
+        if scanFeedback {
+            VStack(alignment: .leading, spacing: 2) {
+                Button { showingLibrary = true } label: {
+                    libraryLabel("Documents", count: documents.documents.count, symbol: "folder")
+                }
+                .accessibilityLabel("Documents (\(documents.documents.count))")
+                scanProgressMark
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                Button { showingCaptures = true } label: {
+                    libraryLabel("Captures", count: model.captures.count, symbol: "tray.full")
+                }
+                .accessibilityLabel("Captures (\(model.captures.count))")
+                manualProgressMark
+            }
+        }
+    }
+
+    private var shutterButton: some View {
+        Button {
+            model.shutter()
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(model.canCapture || model.canEndScan ? Color.red : Color.gray)
+                    .frame(width: 72, height: 72)
+                if model.scanEndsItself {
+                    // A ring that fills while the phone is held still on
+                    // the page, and backs off when it moves.
+                    Circle()
+                        .stroke(Color.primary.opacity(0.25), lineWidth: 6)
+                        .frame(width: 86, height: 86)
+                    Circle()
+                        .trim(from: 0, to: CGFloat(ringProgress))
+                        .stroke(ringColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .frame(width: 86, height: 86)
+                        .animation(.linear(duration: 0.12), value: ringProgress)
+                } else {
+                    // Too close: a heavy red ring and a warning sign. The
+                    // button still works; the capture records a warning.
+                    Circle()
+                        .stroke(tooClose ? Color.red : Color.primary, lineWidth: tooClose ? 8 : 3)
+                        .frame(width: tooClose ? 90 : 82, height: tooClose ? 90 : 82)
+                }
+                if case .some(.problem) = model.scanEnding {
+                    Image(systemName: "exclamationmark")
+                        .font(.system(size: 30, weight: .bold))
+                        .foregroundStyle(.white)
+                } else if model.scanTick || model.scanEnding != nil {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 30, weight: .bold))
+                        .foregroundStyle(.white)
+                } else if model.canEndScan {
+                    // A second tap ends the scan early.
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 24))
+                        .foregroundStyle(.white)
+                } else if model.isCapturing {
+                    ProgressView()
+                        .tint(.white)
+                } else if tooClose, !model.scanEndsItself {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 30))
+                        .foregroundStyle(.white)
+                }
+            }
+            // Fixed size, so the layout does not shift with the ring.
+            .frame(width: 98, height: 98)
+        }
+        // Never dead: a tap that cannot start a scan says why. Only a
+        // fixed burst, which shows its own progress, takes no tap.
+        .disabled(model.isCapturing && !model.canEndScan)
+        .accessibilityLabel(model.canEndScan ? "End scan" : "Shutter")
+        .accessibilityValue(model.scanEndsItself
+                            ? "\(Int((ringProgress * 100).rounded())) percent held still" : "")
+    }
+
+    /// Done: the open document is finished and its screen shown.
+    @ViewBuilder
+    private var doneButton: some View {
+        if scanFeedback, let current = documents.current, !current.pages.isEmpty {
+            Button { finishDocument() } label: {
+                if typeSize.isAccessibilitySize {
+                    // The word does not fit beside the shutter at
+                    // these sizes: it was cut to "…". A tick says it.
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.bold))
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                } else {
+                    // One line always: it shrinks a little at large
+                    // text sizes rather than wrapping ("Don" / "e").
+                    Text("Done")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+            }
+                .buttonStyle(.borderedProminent)
+                .layoutPriority(1)
+                .accessibilityLabel("Done, \(DocumentView.pageCount(current.pages.count))")
+                .accessibilityHint("Shows the document, to name and save it")
+        }
+    }
+
+    private var settingsButton: some View {
+        Button {
+            showingSettings = true
+        } label: {
+            Image(systemName: "gearshape")
+                .font(.title2)
+                .frame(width: 44, height: 44)
+        }
+        .disabled(model.isCapturing)
+        .accessibilityLabel("Settings")
     }
 }
 

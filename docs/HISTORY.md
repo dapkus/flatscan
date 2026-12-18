@@ -2570,3 +2570,48 @@ page or a loose outline marked "to check" and two as no page. Detail and tables:
   judge now chooses (114130, 120328, 171155, 172012, 172247, 162312, 162334, 191443). New list
   of 121: `tools/baselines/dev-kit-82e3aeff30d0.sha1`. The page search is 0.02 to 0.04 s a scan
   slower. Not run: held-out, the Mac, the phone.
+
+## 2026-12-18: landscape (version 0.22)
+
+The owner scans open books and wants to hold the phone sideways. The app now turns with the
+phone: portrait and both landscapes, never upside down, iPhone only.
+
+- **The scan screen sideways.** The picture fills the long side at the sensor's own 4:3; the
+  controls stand in a column at its trailing edge: the Scan/Manual picker, "Start by itself"
+  and Manual's summary at the top, Documents above the shutter in the column's middle, Done
+  and the gear below it, then the page strip and any message. What does not fit above or below
+  the shutter scrolls there, so nothing is drawn over anything at the accessibility sizes. The
+  instruction stays at the top of the picture (it stops growing at a smaller size sideways,
+  where the picture is low); the flashlight and Details stay in the picture's corners. Upright
+  the screen is as it was. One layout changes its axis, so the camera view is the same view
+  either way: turning the phone mid-scan neither ends the scan nor runs the AR session again.
+- **The outline and the cues.** The page finder kept its outline in the view, put there with
+  ARKit's `displayTransform` for portrait whatever the screen did. It now keeps the outline in
+  the sensor's picture and measures it there: a quarter or half turn of the unit square keeps
+  the area, the margin at the edge and the extent, so "whole page in view" and the other scan
+  rules read the same numbers however the phone is held (and as before upright). The recorder
+  puts the outline into the view for each frame with `displayTransform` for the interface
+  orientation and the view's shape (`ViewOrientation`), and notes which way the screen stood;
+  the screen draws it only while it still stands so, for the moment a turn takes. The guided
+  sweep's arrow is turned the same way, from the slide's line in the picture. "Now move a
+  little to the side" needs any side, so its left-right symbol on the screen is right either
+  way. Photos, depth, poses and previews stay in the sensor's frame, and the flattened page is
+  stood upright by the reader's own turn as before; nothing in the flattening changed.
+- **capture.json** has `interfaceOrientation` at the top level ("portrait", "landscapeLeft",
+  "landscapeRight") when the scan began. Recorded only; FlattenKit reads past it (a test checks
+  it decodes to the same capture whatever its value).
+- **Other screens.** A page (Flattened, Plain, Photo, Text, Shape) puts the picture on the
+  left at the full height and the choice, status and Details in a column beside it; its bottom
+  bar folds its two rows into one when they fit. Documents, a document and Settings are lists
+  and forms that already fit. The launch screen's name and line move to the corners beside the
+  scene.
+- **Checked in the simulator only.** The screen tour runs sideways at both text sizes (scan
+  screen, Manual, Documents, a document, its page) with the portrait checks and more; a
+  simulated session sideways checks the camera view is 4:3, the drawn outline is the finder's
+  corners turned as the screen stands (sideways and upright), and page 1 scans by itself
+  while the phone is turned back and forth every few seconds: a scan the phone turned during
+  must still land its page. These are judged from the app's own record, which now also notes
+  which way up the screen stood. In the simulator the turn is written out by hand
+  (`ViewOrientation.pictureToView`); on a phone it is ARKit's own, which nothing here can
+  check. Not tried on a phone: the camera view sideways, the outline on a real page, and an
+  open book scanned sideways coming out upright.

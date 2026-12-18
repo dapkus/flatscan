@@ -5,6 +5,14 @@
 // tells the scan whether the whole page is in view. It is never written into a
 // capture's geometry and the flattener does not see it.
 //
+// The outline is kept, smoothed and measured in the picture as the sensor
+// delivers it, whichever way the phone is held. The camera view shows the
+// whole picture turned upright, at its own shape, so its share of the view,
+// whether it touches the edge and its extent are the same numbers in the view
+// as in the picture: the scan rules never depend on how the phone is held.
+// The recorder turns the corners into the view as the screen stands when it
+// hands them to the screen.
+//
 // Called from the ARKit recorder's queue. The Vision work runs on its own
 // queue, one picture at a time; a frame that arrives while one is being read
 // is skipped. Only the frame's pixel buffer is kept for that long, never the
@@ -78,11 +86,8 @@ final class PageFinder {
         return timestamp - lastSubmit >= Self.interval || timestamp < lastSubmit
     }
 
-    /// Reads one camera picture. `toView` turns a point of the picture (0…1
-    /// each way from its top-left, as the sensor delivers it) into a point of
-    /// the camera view (0…1 each way from its top-left): ARFrame's
-    /// displayTransform for the view's orientation and shape.
-    func submit(_ pixelBuffer: CVPixelBuffer, timestamp: TimeInterval, toView: CGAffineTransform) {
+    /// Reads one camera picture.
+    func submit(_ pixelBuffer: CVPixelBuffer, timestamp: TimeInterval) {
         lock.lock()
         guard enabled, !busy else {
             lock.unlock()
@@ -119,16 +124,17 @@ final class PageFinder {
             case .quad(let corners):
                 self.lastAnswer = timestamp
                 self.lastSeen = timestamp
-                let inView = corners.map { $0.applying(toView) }
-                self.outline = Self.makeOutline(inView, after: self.outline)
+                self.outline = Self.makeOutline(corners, after: self.outline)
                 self.imageCorners = corners
                 self.thumb = thumb
             }
         }
     }
 
-    /// The outline to draw and the reading for the judge, as of `timestamp`.
-    /// `reading` is nil when the finder is off or has given no recent answer.
+    /// The outline to draw, in the picture as the sensor delivers it (the
+    /// recorder turns it into the view), and the reading for the judge, as of
+    /// `timestamp`. `reading` is nil when the finder is off or has given no
+    /// recent answer.
     func current(at timestamp: TimeInterval) -> (outline: PageOutline?, reading: OutlineReading?) {
         lock.lock()
         defer { lock.unlock() }
@@ -136,7 +142,8 @@ final class PageFinder {
             return (nil, nil)
         }
         if let outline, lastSeen >= 0, abs(timestamp - lastSeen) <= Self.lingerSeconds {
-            // The larger of the outline's width and height in the view.
+            // The larger of the outline's width and height: the same share
+            // of the view as of the picture, whichever way up the view stands.
             let xs = outline.corners.map(\.x)
             let ys = outline.corners.map(\.y)
             let extent = max((xs.max() ?? 0) - (xs.min() ?? 0), (ys.max() ?? 0) - (ys.min() ?? 0))
@@ -223,7 +230,10 @@ final class PageFinder {
         }
     }
 
-    /// Smooths the corners against the last outline and measures the result.
+    /// Smooths the corners against the last outline and measures the result,
+    /// all in the picture (0…1 each way). A quarter or half turn of the unit
+    /// square keeps distances, the area and the margin at the edge, so these
+    /// are the view's numbers too.
     private static func makeOutline(_ corners: [CGPoint], after previous: PageOutline?) -> PageOutline {
         var points = corners
         if let previous, previous.corners.count == points.count {
@@ -247,7 +257,7 @@ final class PageFinder {
         let touches = points.contains {
             $0.x < margin || $0.y < margin || $0.x > 1 - margin || $0.y > 1 - margin
         }
-        // The view is the unit square, so the area is its share.
+        // The picture is the unit square, so the area is its share.
         return PageOutline(corners: points, areaShare: Double(abs(PageQuad.area(points))), touchesEdge: touches)
     }
 }

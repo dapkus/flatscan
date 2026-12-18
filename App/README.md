@@ -50,6 +50,18 @@ which several can be shared or deleted at once. The gear opens Settings:
 paper, a note, test sheets and storage, with the version and build at
 the foot. "Start by itself" is off unless switched on.
 
+**Sideways.** The app turns with the phone (portrait and both landscapes, not
+upside down). Held sideways, the picture fills the long side and the controls
+stand in a column at its trailing edge: the Scan/Manual picker and "Start by
+itself" at the top, Documents above the shutter in the middle, Done and the
+gear below it, then the page strip. The instruction stays at the top of the
+picture, the flashlight and Details in its corners. A page, its text and its
+shape show the picture beside the choices and notes. The scan is the same
+however the phone is held: the photos and depth are kept in the sensor's own
+frame and the page is turned upright as always; `capture.json` notes how the
+screen stood (`interfaceOrientation`). Turning the phone mid-scan does not
+stop the scan.
+
 The app does not ask what the page looks like (flat, folded, crumpled) or
 what the light is: a session on the Mac labels each uploaded scan from its
 photos, into the captures INDEX. The note is only for what a photo cannot
