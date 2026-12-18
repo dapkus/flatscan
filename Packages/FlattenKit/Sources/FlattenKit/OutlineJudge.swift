@@ -456,7 +456,6 @@ struct OutlineScene {
         let skip = cornerSkipMM * mm
 
         // Each side by itself: how far it may bow, its path, the colours to either side, the step across it.
-        let depthReach = max(6.0, 9 * mm)
         let measures = sides.map { measured($0) }
         let bow = measures.map { $0.bowMM }
         let edgeShare = measures.map { $0.edgeShare }
@@ -735,6 +734,13 @@ public struct OutlinePool: Codable {
     /// A choice of the judge's is as sure as it gets when it is this far ahead of the best different
     /// outline: as far ahead as a choice marked "to check" is behind (`thinMarginLimit`).
     static let sureMargin = 0.10
+    /// The judge's first outline, where it is the judge's to choose in place of `outline` (the
+    /// rules' choice; nil when they have none): it is a spread, and another outline than that one.
+    func spreadToTake(inPlaceOf outline: [Vec2]?) -> Int? {
+        guard let i = best, candidates[i].evidence.isASpread else { return nil }
+        let same: Double = outline.map { outlineOverlap($0, candidates[i].ring) } ?? 0
+        return same < OutlinePool.sameOutlineOverlap ? i : nil
+    }
     /// The confidence of an outline the judge chose, from how far it is ahead of the best different
     /// outline: `least` (the least a search accepts) with no lead, 1 from `sureMargin` on.
     static func confidence(margin: Double?, least: Double) -> Double {

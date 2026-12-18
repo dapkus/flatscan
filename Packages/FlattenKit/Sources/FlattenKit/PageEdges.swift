@@ -1029,7 +1029,6 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         }
         for q in quadsOfPair { quads.append(contentsOf: q) }
         guard !quads.isEmpty else { result.log.append("no four lines make a page-sized outline"); return nil }
-        let combos = quads.count
         // The 3000 best, best first, as a stable sort of them all would leave them: the
         // 3000th best value is found first, and only the quads above it (and as many of
         // those equal to it as are needed, the earliest first) are sorted.
@@ -1361,7 +1360,11 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                     for (i, p) in steps.enumerated() {
                         if abs(across[i] - mid) <= band { along.append(-a.1 * p.x + a.0 * p.y) } else { outside += 1 }
                     }
-                    if verbose, tell { result.log.append(String(format: "     DBG   %d off the line; along it %.2f of the side", outside, ((along.max() ?? 0) - (along.min() ?? 0)) / max(1, width))) }
+                    if verbose, tell {
+                        let alongHigh: Double = along.max() ?? 0, alongLow: Double = along.min() ?? 0
+                        let alongShare: Double = (alongHigh - alongLow) / max(1, width)
+                        result.log.append(String(format: "     DBG   %d off the line; along it %.2f of the side", outside, alongShare))
+                    }
                     guard outside < 10, let lo = along.min(), let hi = along.max() else { continue }
                     let c0 = corners[k], c1 = corners[(k + 1) % 4]
                     let length = ((c1.x - c0.x) * (c1.x - c0.x) + (c1.y - c0.y) * (c1.y - c0.y)).squareRoot()
@@ -2074,8 +2077,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                           accepted: result.page != nil)
         // A spread is the judge's to choose (OutlineJudge.swift, "Who chooses"): where the outline the judge puts
         // first is a spread, and is another outline than the rules', it is the search's outline.
-        if on("judge-spread"), let i = result.pool.best, result.pool.candidates[i].evidence.isASpread,
-           (result.best.map { outlineOverlap($0.cornersPixel, result.pool.candidates[i].ring) } ?? 0) < OutlinePool.sameOutlineOverlap {
+        if on("judge-spread"), let i = result.pool.spreadToTake(inPlaceOf: result.best?.cornersPixel) {
             let c = result.pool.candidates[i]
             result.pool.judge(chosen: c.evidence, ring: c.ring, accepted: true)
             result.pool.judgeChose = true
