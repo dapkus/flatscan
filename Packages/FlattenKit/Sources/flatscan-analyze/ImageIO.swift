@@ -7,10 +7,11 @@ import ImageIO
 import CoreGraphics
 #endif
 
-/// Image file support differs by platform: PPM everywhere; JPEG/PNG/HEIC reading and
-/// PNG/JPEG writing only where Apple's ImageIO exists.
+/// Image files: PPM, and JPEG through FlattenKit's own decoder (`RGB8Image(jpeg:)`), the
+/// same on every platform and the same the app uses for the photo it flattens. PNG/HEIC
+/// reading and PNG/JPEG writing only where Apple's ImageIO exists.
 enum ImageFiles {
-    static var canDecodeJPEG: Bool {
+    static var hasImageIO: Bool {
         #if canImport(ImageIO) && canImport(CoreGraphics)
         return true
         #else
@@ -19,22 +20,19 @@ enum ImageFiles {
     }
 
     /// Extension of the flattened output on this platform.
-    static var outputExtension: String { canDecodeJPEG ? "png" : "ppm" }
+    static var outputExtension: String { hasImageIO ? "png" : "ppm" }
 
     static func load(_ url: URL) -> RGB8Image? {
-        if url.pathExtension.lowercased() == "ppm" {
-            return (try? Data(contentsOf: url)).flatMap { RGB8Image(ppm: $0) }
-        }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        if url.pathExtension.lowercased() == "ppm" { return RGB8Image(ppm: data) }
+        if RGB8Image.isJPEG(data) { return RGB8Image(jpeg: data) }
         #if canImport(ImageIO) && canImport(CoreGraphics)
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
               let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
-        // Raw pixels, no EXIF rotation: the capture format stores sensor orientation.
+        // Raw pixels, no EXIF rotation, in the picture's own RGB colour space so the
+        // bytes are the file's own and nothing is converted.
         let w = cg.width, h = cg.height
         var rgba = [UInt8](repeating: 0, count: w * h * 4)
-        // Draw into the photo's own RGB colour space, as the app does, so the bytes are
-        // the file's own and nothing is converted. Drawing into device RGB shifted a
-        // Rec. 709 photo's tones by about 7 levels, enough to change an outline, and
-        // made this tool disagree with the phone and with Linux.
         let own = cg.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
         let ok: Bool = rgba.withUnsafeMutableBytes { buf in
             let info = CGImageAlphaInfo.noneSkipLast.rawValue

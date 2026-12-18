@@ -2653,3 +2653,51 @@ phone: portrait and both landscapes, never upside down, iPhone only.
 - **What did not change.** The capture and the flattener: FlattenKit only gained new functions,
   and the pipeline reads none of them.
 
+## 2026-12-18: one JPEG decoder for the photo on every platform (version 0.23)
+
+The phone and the Mac read a scan's photo with ImageIO; the Linux evaluation decoded it with
+Pillow into a PPM. The two differ a little (0.25 levels on average, up to 21 at sharp colour
+edges), and that was enough to change the outline on borderline books: on 182806 and 182443 the
+Mac found no page where Linux found the spread, and the same Mac build given Pillow's pixels
+gave Linux's answer. The Linux numbers were of a slightly different photo from the phone's.
+
+- **Built.** One decoder inside FlattenKit, `RGB8Image(jpeg:)`: stb_image v2.34 (public
+  domain or MIT; upstream commit and hash in `Sources/StbJPEG/README.md`), a C target built with
+  JPEG only and no SIMD, so the same integer code runs on iOS, macOS and Linux. The app's
+  `Flattener` (the photo it flattens and, with the fine pass, the others) and `flatscan-analyze`
+  (every JPEG it reads) decode with it. Thumbnails, the Photo tab, the looks, the text reader and
+  page turns read the saved pictures with ImageIO as before. `tools/eval_loop.py` no longer
+  decodes with Pillow: the analyser gets the JPEG (cache `cache-jpeg-best`, or `cache-jpeg` with
+  every photo; the old PPM cache is not reused).
+- **Orientation and colour, checked.** The photos are written in sensor orientation with no
+  EXIF orientation tag (`PixelBufferTools.jpegData`; six dev photos read: 4032 by 3024, no tag,
+  4:2:0, baseline). They carry a Rec. 709 ("HDTV") profile. ImageIO's path drew the photo into a
+  bitmap of its own colour space, so nothing was converted; Pillow's `convert("RGB")` ignores
+  profiles. The new decoder does neither rotation nor colour management, which keeps that. The
+  app still reads the photo's colour space (without decoding) to tag the flattened JPEG.
+- **SIMD.** stb's SSE2 and scalar paths gave the same bytes on six dev photos. It is built with
+  `STBI_NO_SIMD` all the same (NEON is on by default on arm64 and could not be checked here);
+  that costs about 30 ms of 185 on a 12 MP photo.
+- **Time.** About 0.18 s per 12 MP photo on Linux in the analyser (median of 21, three runs at
+  once; 0.185 s alone in C); Pillow's PPM was read in 0.05 s. The phone and the Mac were not
+  timed. In the simulator's Debug build the C is unoptimised: about 80 ms against 45 for a
+  1920 by 1440 photo, measured in C on Linux.
+- **Test.** `JPEGDecodeTests` decodes a made-up 301 by 203 JPEG (colour bars, dots, thin
+  slanted lines, 4:2:0, an orientation tag of 6) and checks an FNV-1a hash of its pixels; the
+  progressive copy must decode to the same. It passes on `flattenkit-linux` and
+  `flattenkit-macos` with the same hash.
+- **Result on dev, Linux.** Every one of the 121 pictures changes (new photo pixels; stb and
+  Pillow differ by 0.04 levels on average, at most 3). Against the marks, the outline chosen is
+  right on 87 of 121 (90 on main): 7 change class. 182806 (wrong, 0.949) and 182443 (right,
+  0.971) now find no page, as on the Mac: the bench now says what the phone does. 083800 goes from
+  wrong (0.904) to no page; 144857 (0.961 to 0.948), 114157 (0.961 to 0.929) and 123938 (0.99 to
+  0.944) from right to wrong; 172214 from wrong (0.949) to right (0.976). No other outline
+  moved by more than 0.02. The judge with the kit's weights is right on 93 (91 on main), on the
+  fold left out 89 (89); the pool holds a right outline on 113 (114). Elsewhere the numbers move
+  as noise of a level or two in the photo moves them: placement on the printed sheets by -0.06
+  to +0.40 mm (across 1.16 to 1.42, crumpled 1.43 to 1.70, folded 1.57 to 1.97, thirds 1.15 to
+  1.09), reading errors on mail 3.9 to 4.2 % (flat) and 19.3 to 24.9 % (curled), books 9.3 to
+  10.1 %, sheet B sweeps 1.1 to 4.2 %. Nothing was tuned to win any of it back: the numbers are
+  now of the pixels the phone flattens.
+- **Checked.** 443 tests pass. New list of 121: `tools/baselines/dev-kit-32db58d4bb03.sha1`.
+  Not run: held-out, the Mac, the phone.

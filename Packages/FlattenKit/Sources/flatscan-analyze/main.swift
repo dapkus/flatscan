@@ -23,7 +23,7 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --lean            run what the phone app runs instead (flattenCapture): writes the
                         flattened and single-plane pictures and flatten.json, prints the
                         time per stage. --still-index n picks the photo (default: the first).
-                        Where the photo cannot be decoded (JPEG on Linux) a blank gradient
+                        Where the photo cannot be decoded (HEIC on Linux) a blank gradient
                         of its size stands in, which is enough for timing.
       --no-edges        with --lean: do not look for the page's edges in the photo; use
                         everything near the page's depth, as before edge finding
@@ -89,7 +89,7 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         prints what the search saw. PPM on Linux, PNG on macOS.
 
   flatscan-analyze --score-image file --dpi n [--score-target] [--print-scale f] [--score-lines] [--out dir]
-      score one picture (PPM, or PNG/JPEG on macOS) that shows the page and no more
+      score one picture (PPM or JPEG, or PNG on macOS) that shows the page and no more
 
   flatscan-analyze --synthetic --out dir [options]
       --target          print the dot target on the sheet (on a desk unless --scene says otherwise)
@@ -235,7 +235,7 @@ if flags["--synthetic"] != nil {
     let cap = makeSyntheticCapture(cfg)
     let folder = URL(fileURLWithPath: out)
     do {
-        if ImageFiles.canDecodeJPEG {
+        if ImageFiles.hasImageIO {
             try cap.write(to: folder, stillFileName: "image_0000.jpg", encodeStill: { ImageFiles.jpegData($0) })
         } else {
             try cap.write(to: folder)
@@ -621,8 +621,6 @@ do {
             }
         } else if !FileManager.default.fileExists(atPath: url.path) {
             result.report.still.note = "Not flattened: \(still.imageFile) is missing."
-        } else if !ImageFiles.canDecodeJPEG {
-            result.report.still.note = "Not flattened: this platform cannot decode \(still.imageFile) (only PPM here; run on macOS for JPEG)."
         } else {
             result.report.still.note = "Not flattened: could not decode \(still.imageFile)."
         }
