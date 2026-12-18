@@ -77,7 +77,7 @@ struct SmoothProfileFit {
         let scale = (1 + c * c).squareRoot()
         let s0 = (values[j] - values[j - 1]) / (knots[j] - knots[j - 1])
         let s1 = (values[j + 1] - values[j]) / (knots[j + 1] - knots[j])
-        return (atan(s1 / scale) - atan(s0 / scale)) * 180 / Double.pi
+        return (Maths.atan(s1 / scale) - Maths.atan(s0 / scale)) * 180 / Double.pi
     }
 }
 
@@ -92,7 +92,7 @@ private struct ProfileBins {
     var hh = 0.0, yy = 0.0, hy = 0.0, wTotal = 0.0
 
     init(xs: [Double], ys: [Double], hs: [Double], ws: [Double], phi: Double) {
-        let cph = cos(phi), sph = sin(phi)
+        let cph = Maths.cos(phi), sph = Maths.sin(phi)
         let n = xs.count
         var lo = Double.infinity, hi = -Double.infinity
         for i in 0..<n where ws[i] > 0 {
@@ -309,8 +309,8 @@ func fitSmoothProfile(xs: [Double], ys: [Double], hs: [Double], ws: [Double], ph
         return out
     }
     func score(_ sol: ProfileBins.Solution, _ b: ProfileBins, kinkCount: Int) -> Double {
-        nEff * log(max(sol.sse, 1e-300) / b.wTotal)
-            + options.penalty * (sol.dof + 1 + Double(kinkCount)) * log(nEff)
+        nEff * Maths.log(max(sol.sse, 1e-300) / b.wTotal)
+            + options.penalty * (sol.dof + 1 + Double(kinkCount)) * Maths.log(nEff)
     }
 
     // 1. Where a kink might be: the creases the flat panels found, and the places where
@@ -471,7 +471,7 @@ func fitSmoothProfile(xs: [Double], ys: [Double], hs: [Double], ws: [Double], ph
 
     // 5. Trim against this fit, and fit once more.
     if options.trimSigma > 0 {
-        let cph = cos(phi), sph = sin(phi)
+        let cph = Maths.cos(phi), sph = Maths.sin(phi)
         let n = xs.count
         var e = [Double](repeating: 0, count: n)
         var live: [Double] = []

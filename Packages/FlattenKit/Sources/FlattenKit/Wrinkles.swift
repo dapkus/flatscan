@@ -223,7 +223,7 @@ public func shadingRoughness(_ image: RGB8Image, mmPerPixel: Double,
     }
     // Light in the small window against light in the large one, over paper only.
     let paperMask = mask(paper)
-    let logLight = zip(top, paper).map { $1 ? log(max($0, 1)) : 0 }
+    let logLight = zip(top, paper).map { $1 ? Maths.log(max($0, 1)) : 0 }
     let nS = boxSum(paperMask, w, h, rs), sS = boxSum(logLight, w, h, rs)
     let nL = boxSum(paperMask, w, h, rl), sL = boxSum(logLight, w, h, rl)
     let fullS = Double((2 * rs + 1) * (2 * rs + 1)), fullL = Double((2 * rl + 1) * (2 * rl + 1))

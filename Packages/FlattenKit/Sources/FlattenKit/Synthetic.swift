@@ -115,11 +115,11 @@ public struct FoldedSheet {
         for k in 0..<(s.count - 1) {
             let ds = s[k + 1] - s[k]
             let heading = headingAt(0.5 * (s[k] + s[k + 1]))
-            x.append(x[k] + ds * cos(heading)); z.append(z[k] + ds * sin(heading))
+            x.append(x[k] + ds * Maths.cos(heading)); z.append(z[k] + ds * Maths.sin(heading))
         }
         // Level the sheet (both ends at the same height) and centre it.
-        let tilt = atan2(z[z.count - 1], x[x.count - 1])
-        let c = cos(-tilt), sn = sin(-tilt)
+        let tilt = Maths.atan2(z[z.count - 1], x[x.count - 1])
+        let c = Maths.cos(-tilt), sn = Maths.sin(-tilt)
         var rx = [Double](), rz = [Double]()
         for k in 0..<x.count { rx.append(x[k] * c - z[k] * sn); rz.append(x[k] * sn + z[k] * c) }
         let mid = 0.5 * (rx[0] + rx[rx.count - 1])
@@ -501,7 +501,7 @@ private func otherSheets(for scene: SyntheticScene, seed: UInt64) -> [OtherSheet
         }
         out.append(OtherSheet(cx: cx, cy: cy,
                               halfW: 0.035 + rng.uniform() * 0.08, halfH: 0.035 + rng.uniform() * 0.08,
-                              cosA: cos(angle), sinA: sin(angle), colour: c,
+                              cosA: Maths.cos(angle), sinA: Maths.sin(angle), colour: c,
                               ink: lum > 120 ? (40, 40, 50) : (235, 235, 225),
                               rowSpacing: 0.006 + rng.uniform() * 0.012))
     }
@@ -598,9 +598,9 @@ public func makeSyntheticCapture(_ cfg: SyntheticConfig) -> SyntheticCapture {
                         toWidth: Double(cfg.depthWidth), height: Double(cfg.depthHeight))
     let rad = Double.pi / 180
     let az = cfg.tiltAzimuthDeg * rad
-    let eyeDir = Mat3.rotation(axis: Vec3(cos(az), sin(az), 0), angle: cfg.tiltDeg * rad) * Vec3(0, 0, 1)
+    let eyeDir = Mat3.rotation(axis: Vec3(Maths.cos(az), Maths.sin(az), 0), angle: cfg.tiltDeg * rad) * Vec3(0, 0, 1)
     let nominal = lookAt(eye: eyeDir * cfg.distance, target: .zero,
-                         rightHint: Vec3(cos(cfg.rollDeg * rad), sin(cfg.rollDeg * rad), 0))
+                         rightHint: Vec3(Maths.cos(cfg.rollDeg * rad), Maths.sin(cfg.rollDeg * rad), 0))
 
     func gaussVec(_ sigma: Double) -> Vec3 {
         Vec3(rng.gaussian() * sigma, rng.gaussian() * sigma, rng.gaussian() * sigma)
@@ -611,7 +611,7 @@ public func makeSyntheticCapture(_ cfg: SyntheticConfig) -> SyntheticCapture {
     for i in 0..<cfg.frameCount {
         let shakeR = Mat3.rotation(gaussVec(cfg.shakeRotationSigmaDeg * rad))
         let phase = 2 * Double.pi * cfg.sweepTurns * Double(i) / Double(max(1, cfg.frameCount))
-        let sweep = Vec3(cos(phase), sin(phase), 0) * cfg.sweepRadius
+        let sweep = Vec3(Maths.cos(phase), Maths.sin(phase), 0) * cfg.sweepRadius
         let truePose = Mat4(r: nominal.r * shakeR, t: nominal.t + sweep + gaussVec(cfg.shakeTranslationSigma))
         let errR = Mat3.rotation(gaussVec(cfg.poseErrorRotationSigmaDeg * rad))
         let rep = Mat4(r: truePose.r * errR,
@@ -658,7 +658,7 @@ public func makeSyntheticCapture(_ cfg: SyntheticConfig) -> SyntheticCapture {
             if cfg.viewBias != 0 && cfg.sweepRadius > 0 {
                 let u = Double(j % cfg.depthWidth) / Double(cfg.depthWidth)
                 let v = Double(j / cfg.depthWidth) / Double(cfg.depthHeight)
-                view = cfg.viewBias * (cos(phase) * cos(2 * Double.pi * u) + sin(phase) * cos(2 * Double.pi * v))
+                view = cfg.viewBias * (Maths.cos(phase) * Maths.cos(2 * Double.pi * u) + Maths.sin(phase) * Maths.cos(2 * Double.pi * v))
             }
             depth[j] = Float(d + noise[j] * cfg.noiseSigma + cfg.biasOffset + cfg.biasPerMeter * (d - 0.35) + view)
         }
@@ -817,8 +817,8 @@ public func maxDeviationFromLine(_ pts: [Vec2]) -> Double {
     mx /= Double(pts.count); my /= Double(pts.count)
     var sxx = 0.0, sxy = 0.0, syy = 0.0
     for p in pts { sxx += (p.x - mx) * (p.x - mx); sxy += (p.x - mx) * (p.y - my); syy += (p.y - my) * (p.y - my) }
-    let ang = 0.5 * atan2(2 * sxy, sxx - syy)
-    let nx = -sin(ang), ny = cos(ang)
+    let ang = 0.5 * Maths.atan2(2 * sxy, sxx - syy)
+    let nx = -Maths.sin(ang), ny = Maths.cos(ang)
     var worst = 0.0
     for p in pts { worst = max(worst, abs((p.x - mx) * nx + (p.y - my) * ny)) }
     return worst
@@ -954,7 +954,7 @@ public struct ConeSheetSpec: Equatable {
         spec.flatAtDeg = 45
         let b = valleyDeg * Double.pi / 180, f = halfWidthDeg * Double.pi / 180
         // The ridge's fold, from the triangle the three creases make on the unit sphere.
-        let top = 2 * atan(1 / (tan(b) * cos(f)))
+        let top = 2 * Maths.atan(1 / (Maths.tan(b) * Maths.cos(f)))
         spec.kinks = [Kink(atDeg: 90 - halfWidthDeg, angleDeg: valleyDeg),
                       Kink(atDeg: 90, angleDeg: -(180 - top * 180 / Double.pi)),
                       Kink(atDeg: 90 + halfWidthDeg, angleDeg: valleyDeg)]
@@ -969,7 +969,7 @@ public struct ConeSheetSpec: Equatable {
         func index(_ deg: Double) -> Int { max(0, min(count - 1, Int(((deg + 180) / step).rounded()))) }
         let startIdx = index(flatAtDeg)
         let a0 = (Double(startIdx) * step - 180) * Double.pi / 180
-        let g0 = Vec3(cos(a0), sin(a0), 0), t0 = Vec3(-sin(a0), cos(a0), 0)
+        let g0 = Vec3(Maths.cos(a0), Maths.sin(a0), 0), t0 = Vec3(-Maths.sin(a0), Maths.cos(a0), 0)
         func curl(_ deg: Double) -> Double {
             var k = 0.0
             for b in bends where deg >= b.fromDeg && deg <= b.toDeg { k += b.curl }
@@ -990,7 +990,7 @@ public struct ConeSheetSpec: Equatable {
             advance(&g, &t, by: h, curl: curl(deg - step / 2))
             for kink in kinks where index(kink.atDeg) == i {
                 let a = kink.angleDeg * Double.pi / 180
-                t = (t * cos(a) + g.cross(t) * sin(a)).normalized
+                t = (t * Maths.cos(a) + g.cross(t) * Maths.sin(a)).normalized
             }
             gamma[i] = g
         }
@@ -1006,7 +1006,7 @@ public struct ConeSheetSpec: Equatable {
             let dx = s - apex.x, dy = t - apex.y
             let r = (dx * dx + dy * dy).squareRoot()
             guard r > 1e-12 else { return apexWorld }
-            let f = (atan2(dy, dx) * 180 / Double.pi + 180) / step
+            let f = (Maths.atan2(dy, dx) * 180 / Double.pi + 180) / step
             let i = max(0, min(count - 2, Int(f.rounded(.down))))
             let a = f - Double(i)
             return apexWorld + (gamma[i] * (1 - a) + gamma[i + 1] * a).normalized * r

@@ -75,7 +75,7 @@ public struct SheetCrease: Equatable, Codable {
         guard u > 0 else { return 0 }
         let k = Double(power) * h / reach
         switch power {
-        case 0: return creaseDecay * h / reach * exp(-creaseDecay * a / reach) / (1 - creaseDecayEnd)
+        case 0: return creaseDecay * h / reach * Maths.exp(-creaseDecay * a / reach) / (1 - creaseDecayEnd)
         case 1: return k
         case 2: return k * u
         default: return k * u * u
@@ -421,7 +421,7 @@ func findCusps(mesh: SheetMesh, bounds: FlatBounds, guides: [MeshGuide], options
             let doubt = cuspDoubt(f, family: fam, least: o.cuspMinHeight, gain: o.kinkGain, options: o)
             if o.explain {
                 out.log.append(String(format: "creases: (looked %@ at %.0f mm: best at %.1f mm, %.1f°, %+.1f mm, reach %.0f/%.0f shape %d, gain %.0f%%, z %.1f; each %@: %@)",
-                                      acrossS ? "along the long side" : "along the short side", (c - fam.lo) * 1000, (f.at - fam.lo) * 1000, atan(f.tilt) * 180 / Double.pi, f.height * 1000,
+                                      acrossS ? "along the long side" : "along the short side", (c - fam.lo) * 1000, (f.at - fam.lo) * 1000, Maths.atan(f.tilt) * 180 / Double.pi, f.height * 1000,
                                       f.reach * 1000, (f.reachHi ?? f.reach) * 1000, f.power, f.gain * 100, abs(f.height) / max(1e-9, f.heightSigma),
                                       String(format: "(bow %.0f%%) ", f.bowGain * 100) + f.each.map { String(format: "%@%+.1f", fam.sides.contains($0.guide) ? "s" : "p", $0.height * 1000) }.joined(separator: " "), doubt ?? "believed"))
             }
@@ -438,8 +438,8 @@ func findCusps(mesh: SheetMesh, bounds: FlatBounds, guides: [MeshGuide], options
                     let g = fitKinks(samples: fam.samples, near: [c], lo: c - w, hi: c + w, options: heldLook)[0]
                     let why = g.map { cuspDoubt($0, family: fam, least: o.cuspMinHeight, gain: o.kinkGain, options: o) } ?? "nothing to read"
                     if o.explain {
-                        out.log.append(String(format: "creases: (the line at %.0f mm is %.1f° off square on %@: held to %.1f°, %@)", (f.at - fam.lo) * 1000, atan(f.tilt) * 180 / Double.pi,
-                                              printed ? "sides that differ" : "the sides alone", atan(o.squareTilt) * 180 / Double.pi, why ?? "still believed"))
+                        out.log.append(String(format: "creases: (the line at %.0f mm is %.1f° off square on %@: held to %.1f°, %@)", (f.at - fam.lo) * 1000, Maths.atan(f.tilt) * 180 / Double.pi,
+                                              printed ? "sides that differ" : "the sides alone", Maths.atan(o.squareTilt) * 180 / Double.pi, why ?? "still believed"))
                     }
                     guard let g = g, why == nil else { continue }
                     held = true
@@ -478,7 +478,7 @@ func findCusps(mesh: SheetMesh, bounds: FlatBounds, guides: [MeshGuide], options
                     if o.explain {
                         out.log.append("creases: (all together, round \(round), the one near " + String(format: "%.0f mm", (near[n] - fam.lo) * 1000) + " is dropped: "
                                        + (f.map { g in cuspDoubt(g, family: fam, least: o.cuspMinHeight, gain: o.kinkGain, print: false, options: o)
-                                           ?? (g.height * ways[n] > 0 ? String(format: "on the last slant tried (%.1f°)", atan(g.tilt) * 180 / Double.pi) : "the other way up") } ?? "nothing to read") + ")")
+                                           ?? (g.height * ways[n] > 0 ? String(format: "on the last slant tried (%.1f°)", Maths.atan(g.tilt) * 180 / Double.pi) : "the other way up") } ?? "nothing to read") + ")")
                     }
                 }
             }
@@ -537,7 +537,7 @@ func findCusps(mesh: SheetMesh, bounds: FlatBounds, guides: [MeshGuide], options
             report.applied = true
             out.reports.append(report)
             out.log.append(String(format: "creases: the paper's sides%@ are kinked on a line %.1f mm along the page's %@ side, %.1f° from square to it, as over paper that stands %.1f to %.1f mm %@ the net, bent over %.0f and %.0f mm either side (shape %d; %.0f%% of their bend, %.0f times its uncertainty; %d of %d): depth does not show it; it is laid over the net as a cusp, which holds %.1f mm more paper than the net under it",
-                                  f.guides > 2 ? " and print" : "", (at - fam.lo) * 1000, acrossS ? "long" : "short", atan(f.tilt) * 180 / Double.pi,
+                                  f.guides > 2 ? " and print" : "", (at - fam.lo) * 1000, acrossS ? "long" : "short", Maths.atan(f.tilt) * 180 / Double.pi,
                                   abs(a) * 1000, abs(b) * 1000, f.height > 0 ? "above" : "below", f.reach * 1000, (f.reachHi ?? f.reach) * 1000, f.power, f.gain * 100,
                                   abs(f.height) / max(1e-9, f.heightSigma), n + 1, fits.count, crease.extra(v: 0) * 1000)
                            + "; each alone: " + f.each.map { String(format: "%@%.1f", fam.sides.contains($0.guide) ? "side " : "print ", $0.height * 1000) }.joined(separator: ", "))

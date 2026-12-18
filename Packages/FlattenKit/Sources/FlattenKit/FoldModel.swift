@@ -95,7 +95,7 @@ public struct FoldModel: Equatable {
     /// bends toward `normalAxis`: a valley when seen from that side.
     public func foldAngleDeg(crease j: Int) -> Double {
         let v = creaseVertices[j - 1]
-        let a0 = atan2(uy[v - 1], ux[v - 1]), a1 = atan2(uy[v], ux[v])
+        let a0 = Maths.atan2(uy[v - 1], ux[v - 1]), a1 = Maths.atan2(uy[v], ux[v])
         return (a1 - a0) * 180 / Double.pi
     }
 

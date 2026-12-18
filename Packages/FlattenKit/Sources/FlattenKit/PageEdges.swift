@@ -655,7 +655,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                                     }
                                     let d = ((gxx - gyy) * (gxx - gyy) + 4 * gxy * gxy).squareRoot()
                                     mag[y * w + x] = (0.5 * (gxx + gyy + d)).squareRoot()
-                                    ang[y * w + x] = 0.5 * atan2(2 * gxy, gxx - gyy)
+                                    ang[y * w + x] = 0.5 * Maths.atan2f(2 * gxy, gxx - gyy)
                                 }
                             }
                         }
@@ -681,7 +681,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             let m = mag[y * w + x]
             guard m >= threshold else { continue }
             let a = ang[y * w + x]
-            let dx = Int((cos(a)).rounded()), dy = Int((sin(a)).rounded())
+            let dx = Int((Maths.cosf(a)).rounded()), dy = Int((Maths.sinf(a)).rounded())
             guard m >= mag[(y + dy) * w + x + dx], m > mag[(y - dy) * w + x - dx] else { continue }
             edgeAngle[y * w + x] = a
             edges.append((x, y, Double(a)))
@@ -699,7 +699,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         let d2 = (Double(e.x) - cx) * (Double(e.x) - cx) + (Double(e.y) - cy) * (Double(e.y) - cy)
         var a = e.a.truncatingRemainder(dividingBy: Double.pi / 2)
         if a < 0 { a += Double.pi / 2 }
-        hist[min(179, Int(a / rad * 2))] += exp(-d2 / (2 * sigma * sigma)) + 0.15
+        hist[min(179, Int(a / rad * 2))] += Maths.exp(-d2 / (2 * sigma * sigma)) + 0.15
     }
     var bestBin = 0
     var bestVal = -1.0
@@ -746,7 +746,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     for f in 0..<2 {
         for j in 0..<nAngles {
             let a = theta0 + Double(f) * Double.pi / 2 + (Double(j) * stepDeg - spread) * rad
-            cosT[f * nAngles + j] = cos(a); sinT[f * nAngles + j] = sin(a)
+            cosT[f * nAngles + j] = Maths.cos(a); sinT[f * nAngles + j] = Maths.sin(a)
         }
     }
     let voteTol = 10.0
@@ -822,7 +822,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             guard tMin <= tMax else { return }
             let len = tMax - tMin + 1
             let no = 2 * reach + 1
-            let lineAngle = atan2(c.ny, c.nx)
+            let lineAngle = Maths.atan2(c.ny, c.nx)
             // hit[t][o]: an edge pixel of the right direction at offset o − reach.
             var hit = [Bool](repeating: false, count: len * (no + 2))
             for ti in 0..<len {
@@ -1210,7 +1210,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             for i in 0..<4 {
                 let u = sub(ring[(i + 1) % 4], ring[i]), v = sub(ring[(i + 3) % 4], ring[i])
                 let c = (u.x * v.x + u.y * v.y) / max(1e-9, len(u) * len(v))
-                worstAngle = max(worstAngle, abs(acos(max(-1, min(1, c))) / rad - 90))
+                worstAngle = max(worstAngle, abs(Maths.acos(max(-1, min(1, c))) / rad - 90))
             }
             guard worstAngle <= angleLimit else { return nil }
             let sideA = 0.5 * (len(sub(p01, p00)) + len(sub(p11, p10))) / rect.pixelsPerMeter
@@ -2006,8 +2006,8 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             mx /= Double(pts.count); my /= Double(pts.count)
             var sxx = 0.0, sxy = 0.0, syy = 0.0
             for p in pts { sxx += (p.x - mx) * (p.x - mx); sxy += (p.x - mx) * (p.y - my); syy += (p.y - my) * (p.y - my) }
-            let dirAngle = 0.5 * atan2(2 * sxy, sxx - syy)
-            var nx = -sin(dirAngle), ny = cos(dirAngle)
+            let dirAngle = 0.5 * Maths.atan2(2 * sxy, sxx - syy)
+            var nx = -Maths.sin(dirAngle), ny = Maths.cos(dirAngle)
             if nx * l.nx + ny * l.ny < 0 { nx = -nx; ny = -ny }
             guard nx * l.nx + ny * l.ny > 0.97 else { continue }
             lines[s].nx = nx; lines[s].ny = ny; lines[s].rho = mx * nx + my * ny
@@ -2285,7 +2285,7 @@ func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RG
             return (line, false)
         }
         // The straight line with the most edge points: offset and slope, by voting.
-        let maxSlope = tan(maxTurnDeg * Double.pi / 180) * du / dv   // v steps per u step
+        let maxSlope = Maths.tan(maxTurnDeg * Double.pi / 180) * du / dv   // v steps per u step
         let nk = max(3, 2 * Int((maxSlope * Double(nu)).rounded(.up)) + 1)
         let uc = Double(nu) / 2
         var acc = [Float](repeating: 0, count: nk * nv)
@@ -2331,7 +2331,7 @@ func refinePageInFlat(coarse: CoarsePage, eye: Vec3, model: FoldModel, still: RG
         let dl = (1 + tilt * tilt).squareRoot()
         line.dx = (ux + nx * tilt) / dl; line.dy = (uy + ny * tilt) / dl
         log.append(String(format: "  side %d%@: moved %.1f mm, turned %.2f°, %d of %d cuts agree", i, wide ? ", looked for further off" : "",
-                          off * 1000, atan(tilt) * 180 / Double.pi, Int(bestCount), cutsSeen))
+                          off * 1000, Maths.atan(tilt) * 180 / Double.pi, Int(bestCount), cutsSeen))
         return (line, true)
     }
     /// The four corners where the lines meet: corner i is where side i−1 meets side i.
@@ -2391,11 +2391,11 @@ func flatPage(corners flat: [Vec2], refinedSides: Int) -> FlatPage {
     var sx = 0.0, sy = 0.0
     for i in 0..<4 {
         let v = side(i)
-        let a = atan2(v.y, v.x) * 4
-        sx += cos(a) * len(v); sy += sin(a) * len(v)
+        let a = Maths.atan2(v.y, v.x) * 4
+        sx += Maths.cos(a) * len(v); sy += Maths.sin(a) * len(v)
     }
-    let rotation = atan2(sy, sx) / 4        // within ±45°
-    let c = cos(rotation), sn = sin(rotation)
+    let rotation = Maths.atan2(sy, sx) / 4        // within ±45°
+    let c = Maths.cos(rotation), sn = Maths.sin(rotation)
     var b = FlatBounds(sMin: .infinity, sMax: -.infinity, tMin: .infinity, tMax: -.infinity)
     for p in flat {
         let s = p.x * c + p.y * sn, t = -p.x * sn + p.y * c
@@ -2406,7 +2406,7 @@ func flatPage(corners flat: [Vec2], refinedSides: Int) -> FlatPage {
     for i in 0..<4 {
         let v = side(i), u = side((i + 1) % 4)
         let cosA = (v.x * u.x + v.y * u.y) / max(1e-12, len(v) * len(u))
-        worst = max(worst, abs(acos(max(-1, min(1, cosA))) * 180 / Double.pi - 90))
+        worst = max(worst, abs(Maths.acos(max(-1, min(1, cosA))) * 180 / Double.pi - 90))
         if abs(v.x * c + v.y * sn) >= abs(-v.x * sn + v.y * c) { alongS.append(len(v)) } else { alongT.append(len(v)) }
     }
     func mean(_ v: [Double]) -> Double { v.isEmpty ? 0 : v.reduce(0, +) / Double(v.count) }

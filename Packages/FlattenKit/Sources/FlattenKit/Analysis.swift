@@ -124,7 +124,7 @@ func planeRegistration(points: [Vec3], onto reference: Plane, band: Double) -> M
     let axis = plane.normal.cross(reference.normal)
     let sinA = axis.length
     let r = sinA < 1e-12 ? Mat3.identity
-        : Mat3.rotation(axis: axis / sinA, angle: atan2(sinA, plane.normal.dot(reference.normal)))
+        : Mat3.rotation(axis: axis / sinA, angle: Maths.atan2(sinA, plane.normal.dot(reference.normal)))
     return Mat4(r: r, t: c - r * c - reference.normal * reference.signedDistance(c))
 }
 

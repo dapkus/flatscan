@@ -213,7 +213,7 @@ private final class ProfileFitter {
         var g = [Double](repeating: 0, count: np)
         var j = [Double](repeating: 0, count: np)
         var sse = 0.0
-        let cph = cos(p.phi), sph = sin(p.phi)
+        let cph = Maths.cos(p.phi), sph = Maths.sin(p.phi)
         let n = self.n
         xs.withUnsafeBufferPointer { xb in
         ys.withUnsafeBufferPointer { yb in
@@ -331,7 +331,7 @@ private final class ProfileFitter {
         let steps = max(1, Int((180 / options.scanStepDeg).rounded()))
         for a in 0..<steps {
             let phi = Double(a) * Double.pi / Double(steps)
-            let cph = cos(phi), sph = sin(phi)
+            let cph = Maths.cos(phi), sph = Maths.sin(phi)
             for b in 0..<nb { sw[b] = 0; sh[b] = 0; sy[b] = 0; shh[b] = 0; syy[b] = 0; shy[b] = 0; cnt[b] = 0 }
             var used = 0
             i = 0
@@ -404,7 +404,7 @@ private final class ProfileFitter {
     }
 
     func bin(phi: Double, c: Double) -> Binned {
-        let cph = cos(phi), sph = sin(phi)
+        let cph = Maths.cos(phi), sph = Maths.sin(phi)
         var lo = Double.infinity, hi = -Double.infinity
         for i in 0..<n where ws[i] > 0 {
             let xp = xs[i] * cph + ys[i] * sph
@@ -490,7 +490,7 @@ private final class ProfileFitter {
     }
 
     func designEffect(_ p: ProfileParams, blockSize bs: Double) -> Double {
-        let cph = cos(p.phi), sph = sin(p.phi)
+        let cph = Maths.cos(p.phi), sph = Maths.sin(p.phi)
         var xmin = Double.infinity, ymin = Double.infinity, xmax = -Double.infinity, ymax = -Double.infinity
         for i in 0..<n where ws[i] > 0 {
             xmin = min(xmin, xs[i]); xmax = max(xmax, xs[i])
@@ -564,7 +564,7 @@ func edgeFallOff(_ model: FoldModel, options o: FoldFitOptions) -> EdgeFallOff? 
         // Slopes going outward, toward the sheet's end.
         let out = (b[end] - b[v]) / width
         let climb = (b[v] - b[before]) / abs(a[v] - a[before])
-        let turn = (atan(climb) - atan(out)) * 180 / Double.pi
+        let turn = (Maths.atan(climb) - Maths.atan(out)) * 180 / Double.pi
         guard turn >= o.fallOffAngleDeg, climb >= o.fallOffClimb, out < climb, b[v] - low >= o.fallOffLift else { return nil }
         return EdgeFallOff(alpha: a[v] + (high ? -o.fallOffReach : o.fallOffReach), high: high, angleDeg: turn, width: width)
     }
@@ -645,9 +645,9 @@ private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
         var slope = p.s0
         var out: [Double] = []
         for d in p.deltas {
-            let a0 = atan(slope / scale)
+            let a0 = Maths.atan(slope / scale)
             slope += d
-            out.append((atan(slope / scale) - a0) * 180 / Double.pi)
+            out.append((Maths.atan(slope / scale) - a0) * 180 / Double.pi)
         }
         return out
     }
@@ -670,8 +670,8 @@ private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
         var bestScore = Double.infinity
         for k in fits.keys.sorted() {
             let f = fits[k]!
-            let score = nEff * log(max(f.sse, 1e-300) / wTotal)
-                + options.penalty * Double(f.p.paramCount) * log(nEff)
+            let score = nEff * Maths.log(max(f.sse, 1e-300) / wTotal)
+                + options.penalty * Double(f.p.paramCount) * Maths.log(nEff)
             let valid = foldAngles(f.p).allSatisfy { abs($0) >= options.minFoldAngleDeg }
             candidates.append(FoldCandidate(panels: k + 1, weightedRMS: (f.sse / wTotal).squareRoot(),
                                             score: score, valid: valid || onlyCreases != nil))
@@ -687,7 +687,7 @@ private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
     var trimmed = 0
     if options.trimSigma > 0 {
         let p = fits[chosen]!.p
-        let cph = cos(p.phi), sph = sin(p.phi)
+        let cph = Maths.cos(p.phi), sph = Maths.sin(p.phi)
         var e = [Double](repeating: 0, count: n)
         var live: [Double] = []
         live.reserveCapacity(n)
@@ -727,7 +727,7 @@ private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
                                      nEff: max(10, nEff), options: so) {
             // Correlation measured on the curve's residuals: it fits best, so what is
             // left is nearest to noise alone.
-            let cph = cos(sf.phi), sph = sin(sf.phi)
+            let cph = Maths.cos(sf.phi), sph = Maths.sin(sf.phi)
             var used = 0
             for i in 0..<n where sf.weights[i] > 0 { used += 1 }
             let deffS = blockDesignEffect(xs: xs, ys: ys, ws: sf.weights, blockSize: options.blockSize) { i in
@@ -737,8 +737,8 @@ private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
             let nEffS = max(10, Double(used) / deffS)
             var wP = 0.0
             for i in 0..<n where fitter.ws[i] > 0 { wP += fitter.ws[i] }
-            let scoreS = nEffS * log(max(sf.sse, 1e-300) / sf.wTotal) + options.penalty * sf.dof * log(nEffS)
-            let scoreP = nEffS * log(max(pc.sse, 1e-300) / wP) + options.penalty * Double(pc.p.paramCount) * log(nEffS)
+            let scoreS = nEffS * Maths.log(max(sf.sse, 1e-300) / sf.wTotal) + options.penalty * sf.dof * Maths.log(nEffS)
+            let scoreP = nEffS * Maths.log(max(pc.sse, 1e-300) / wP) + options.penalty * Double(pc.p.paramCount) * Maths.log(nEffS)
             let rmsS = (sf.sse / sf.wTotal).squareRoot(), rmsP = (pc.sse / wP).squareRoot()
             let use = scoreS < scoreP && rmsS < options.smoothGain * rmsP
             smoothTrial = SmoothTrial(used: use, weightedRMS: rmsS, panelsWeightedRMS: rmsP, score: scoreS,
@@ -756,7 +756,7 @@ private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
     // Build the model in the coordinates of the input points.
     let p = fits[chosen]!.p
     let phi = smoothFit?.phi ?? p.phi, tilt = smoothFit?.c ?? p.c
-    let cph = cos(phi), sph = sin(phi)
+    let cph = Maths.cos(phi), sph = Maths.sin(phi)
     let scale = (1 + tilt * tilt).squareRoot()
     let a = frame.e1 * cph + frame.e2 * sph
     let ey = frame.e2 * cph - frame.e1 * sph

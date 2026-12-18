@@ -169,7 +169,7 @@ func smoothedRow(_ v: [Double], sigma: Double) -> [Double] {
     var kernel = [Double](repeating: 0, count: 2 * r + 1)
     var sum = 0.0
     for k in -r...r {
-        let w = exp(-0.5 * Double(k * k) / (sigma * sigma))
+        let w = Maths.exp(-0.5 * Double(k * k) / (sigma * sigma))
         kernel[k + r] = w
         sum += w
     }

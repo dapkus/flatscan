@@ -60,10 +60,10 @@ public enum SimCapture {
     /// is not smeared by it.
     public static func tremor(at time: Double) -> Mat4 {
         let tau = 2 * Double.pi
-        let t = Vec3(0.00025 * sin(tau * 2.3 * time), 0.0002 * sin(tau * 3.1 * time + 1),
-                     0.00015 * sin(tau * 1.7 * time + 2))
+        let t = Vec3(0.00025 * Maths.sin(tau * 2.3 * time), 0.0002 * Maths.sin(tau * 3.1 * time + 1),
+                     0.00015 * Maths.sin(tau * 1.7 * time + 2))
         let degrees = Double.pi / 180
-        let r = Mat3.rotation(Vec3(0.03 * degrees * sin(tau * 1.9 * time), 0.03 * degrees * sin(tau * 2.7 * time + 0.5), 0))
+        let r = Mat3.rotation(Vec3(0.03 * degrees * Maths.sin(tau * 1.9 * time), 0.03 * degrees * Maths.sin(tau * 2.7 * time + 0.5), 0))
         return Mat4(r: r, t: t)
     }
 }
@@ -144,7 +144,7 @@ public struct SimView: Equatable {
     /// Looking at (x, y) on the table from `height` above it, tilted `tiltDeg`
     /// toward the person (the camera stands a little toward −y).
     public static func over(x: Double, y: Double, height: Double, tiltDeg: Double = 0, rollDeg: Double = 0) -> SimView {
-        let back = height * tan(tiltDeg * Double.pi / 180)
+        let back = height * Maths.tan(tiltDeg * Double.pi / 180)
         return SimView(eye: Vec3(x, y - back, height), target: Vec3(x, y, 0), rollDeg: rollDeg)
     }
 

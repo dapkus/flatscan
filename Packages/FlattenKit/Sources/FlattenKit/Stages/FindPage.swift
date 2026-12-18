@@ -133,7 +133,7 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                     pts.append(pose0.transformPoint(k0.lift(u: Double(i % dw), v: Double(i / dw), depth: Double(kept[ref].depth[i]))))
                 }
                 guard pts.count >= 200, let own = fitPlane(pts) else { break }
-                let tilt = acos(min(1, abs(own.normal.dot(plane.normal)))) * 180 / Double.pi
+                let tilt = Maths.acos(min(1, abs(own.normal.dot(plane.normal)))) * 180 / Double.pi
                 let shift = abs(own.signedDistance(rect.origin))
                 runLog.edgeLog.append(String(format: "the outline's own plane is tilted %.1f° and %.1f mm off", tilt, shift * 1000))
                 guard tilt > 1.0 || shift > 0.003 else { break }

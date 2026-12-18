@@ -38,13 +38,13 @@ public struct FlattenLayout: Equatable {
         let s = sSign > 0 ? bounds.sMin + ps : bounds.sMax - ps
         let t = tSign > 0 ? bounds.tMin + pt : bounds.tMax - pt
         if rotation == 0 { return (s, t) }
-        let c = cos(rotation), sn = sin(rotation)
+        let c = Maths.cos(rotation), sn = Maths.sin(rotation)
         return (s * c - t * sn, s * sn + t * c)
     }
     public func pixel(s s0: Double, t t0: Double) -> (x: Double, y: Double) {
         var s = s0, t = t0
         if rotation != 0 {
-            let c = cos(rotation), sn = sin(rotation)
+            let c = Maths.cos(rotation), sn = Maths.sin(rotation)
             s = s0 * c + t0 * sn; t = -s0 * sn + t0 * c
         }
         let ps = (sSign > 0 ? s - bounds.sMin : bounds.sMax - s) * pixelsPerMeter
@@ -86,7 +86,7 @@ public func makeFlattenLayout(model: FoldModel, bounds: FlatBounds, dpi: Double,
                                rotation: rotation)
     let sc = 0.5 * (b.sMin + b.sMax), tc = 0.5 * (b.tMin + b.tMax)
     let eps = 0.005
-    let cr = cos(rotation), sr = sin(rotation)
+    let cr = Maths.cos(rotation), sr = Maths.sin(rotation)
     func proj(_ s: Double, _ t: Double) -> Vec2? {
         intrinsics.project(worldToCamera.transformPoint(model.surfacePoint(s: s * cr - t * sr, t: s * sr + t * cr)))
     }
@@ -116,7 +116,7 @@ public func flattenImage(model: FoldModel, layout: FlattenLayout, still: RGB8Ima
     // `layout.flat` with the turn's sine and cosine worked out once.
     var straight = layout
     straight.rotation = 0
-    let cr = cos(layout.rotation), sr = sin(layout.rotation)
+    let cr = Maths.cos(layout.rotation), sr = Maths.sin(layout.rotation)
     let width = layout.width
     out.pixels.withUnsafeMutableBufferPointer { dst in
         // Each row is worked out alone and written to its own pixels: the rows run in

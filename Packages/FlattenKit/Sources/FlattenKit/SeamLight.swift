@@ -134,7 +134,7 @@ private func findSeams(_ image: RGB8Image, rows: PageRows, alongX: Bool, ppm: Do
         let want = Int(Double(n) * options.percentile)
         for ch in 0..<3 {
             let l = paperBin(hist, base: i * 3 * levels + ch * levels, bins: levels, want: want)
-            paper[i * 3 + ch] = log(Double(l) * 4 + 2)
+            paper[i * 3 + ch] = Maths.log(Double(l) * 4 + 2)
         }
     }
     // step[k][b]: the change across bin b, less the drift on either side of it.
@@ -258,8 +258,8 @@ private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRow
                     var whole = true
                     for o in 0..<k {
                         guard let a = prof[j - 1 - o], let b = prof[j + o] else { whole = false; break }
-                        lo[0] += log(a.0); lo[1] += log(a.1); lo[2] += log(a.2)
-                        hi[0] += log(b.0); hi[1] += log(b.1); hi[2] += log(b.2)
+                        lo[0] += Maths.log(a.0); lo[1] += Maths.log(a.1); lo[2] += Maths.log(a.2)
+                        hi[0] += Maths.log(b.0); hi[1] += Maths.log(b.1); hi[2] += Maths.log(b.2)
                     }
                     guard whole else { continue }
                     let d = (0..<3).map { abs(hi[$0] - lo[$0]) / Double(k) }.max()!
@@ -286,10 +286,10 @@ private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRow
                 let p = Int(stationPos[s].rounded())
                 for d in 0..<nd {
                     if let v = paper(&hist, image, along: a0, a0 + sp, across: p - keep - (d + 1) * cp, p - keep - d * cp) {
-                        let i = li(0, s, d); lev[i] = log(v.0); lev[i + 1] = log(v.1); lev[i + 2] = log(v.2)
+                        let i = li(0, s, d); lev[i] = Maths.log(v.0); lev[i + 1] = Maths.log(v.1); lev[i + 2] = Maths.log(v.2)
                     }
                     if let v = paper(&hist, image, along: a0, a0 + sp, across: p + keep + d * cp, p + keep + (d + 1) * cp) {
-                        let i = li(1, s, d); lev[i] = log(v.0); lev[i + 1] = log(v.1); lev[i + 2] = log(v.2)
+                        let i = li(1, s, d); lev[i] = Maths.log(v.0); lev[i + 1] = Maths.log(v.1); lev[i + 2] = Maths.log(v.2)
                     }
                 }
             }
@@ -395,10 +395,10 @@ private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRow
             let target = 0.5 * (ref[0] + ref[1])
             for side in 0..<2 {
                 for d in 0..<nd {
-                    let t = 0.5 * (1 + cos(Double.pi * (Double(d) + 0.5) / Double(nd)))
+                    let t = 0.5 * (1 + Maths.cos(Double.pi * (Double(d) + 0.5) / Double(nd)))
                     let fade = d >= nd - tail ? Double(nd - 1 - d) / Double(tail) : 1
                     let g = (ref[side] - lev[li(side, s, d) + ch]) * fade + (target - ref[side]) * t
-                    gain[li(side, s, d) + ch] = min(log(options.maxGain), max(log(options.minGain), g))
+                    gain[li(side, s, d) + ch] = min(Maths.log(options.maxGain), max(Maths.log(options.minGain), g))
                 }
             }
         }
@@ -436,7 +436,7 @@ private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRow
             for d in 0..<nd { for ch in 0..<3 { gain[li(side, s, d) + ch] *= valid[s] } }
         }
     }
-    for i in gain.indices { gain[i] = exp(gain[i]) }
+    for i in gain.indices { gain[i] = Maths.exp(gain[i]) }
 
     let blend = max(1.0, options.seamBlend * ppm)
     let reach = Double(keep + nd * cp)

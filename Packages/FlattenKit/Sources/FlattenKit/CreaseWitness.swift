@@ -213,7 +213,7 @@ public struct CreaseWitnessReport: Codable, Equatable {
 /// at the crease. `power` 1 is a tent with straight flanks; 2 flanks bent evenly, as a
 /// strip sprung by a turn at its end; 3 flanks bent most near the crease.
 let creaseDecay = 4.0
-let creaseDecayEnd = exp(-4.0)
+let creaseDecayEnd = Maths.exp(-4.0)
 
 @inline(__always)
 func creaseShape(_ d: Double, reach: Double, power: Int) -> Double {
@@ -223,7 +223,7 @@ func creaseShape(_ d: Double, reach: Double, power: Int) -> Double {
     case 0:
         // Dying away as a sprung strip does under its own weight: by the same share for
         // each step from the crease (to a fiftieth at `reach`, where it is cut off).
-        return (exp(-creaseDecay * (1 - u)) - creaseDecayEnd) / (1 - creaseDecayEnd)
+        return (Maths.exp(-creaseDecay * (1 - u)) - creaseDecayEnd) / (1 - creaseDecayEnd)
     case 1: return u
     case 2: return u * u
     default: return u * u * u
@@ -563,7 +563,7 @@ func shadeWitness(_ strip: CreaseStrip, options o: CreaseWitnessOptions) -> (vot
             for y in (b * rowsPer)..<((b + 1) * rowsPer) { let v = strip.lum[y * nx + x]; if v >= 0 { col.append(v) } }
             guard col.count >= max(3, rowsPer / 2) else { continue }
             col.sort()
-            paper[b][x] = log(max(8, Double(col[col.count * 3 / 4])))
+            paper[b][x] = Maths.log(max(8, Double(col[col.count * 3 / 4])))
         }
     }
     let near = max(1, Int((0.001 / strip.ds).rounded())), far = max(near + 2, Int((0.007 / strip.ds).rounded()))
@@ -738,7 +738,7 @@ func fitBlurredCrease(xs: [Double], hs: [Double], ws: [Double], near: Double, ba
     var total = 0.0
     for k in -taps...taps {
         let e = Double(k) / Double(taps) * 3 * blur
-        let g = blur > 0 ? exp(-0.5 * (e / blur) * (e / blur)) : (k == 0 ? 1 : 0)
+        let g = blur > 0 ? Maths.exp(-0.5 * (e / blur) * (e / blur)) : (k == 0 ? 1 : 0)
         off.append(blur > 0 ? e : 0); gw.append(g); total += g
     }
     for k in gw.indices { gw[k] /= total }
@@ -1036,7 +1036,7 @@ func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: 
                 let x = (Double(b) + 0.5) * 0.001
                 // The model's own shape put back: a turn at its crease.
                 let turn = model.foldAngleDeg(crease: j + 1) * Double.pi / 180
-                xs.append(x); hs.append(sorted[sorted.count / 2] + tan(turn) * max(0, x - c)); ws.append(Double(v.count))
+                xs.append(x); hs.append(sorted[sorted.count / 2] + Maths.tan(turn) * max(0, x - c)); ws.append(Double(v.count))
             }
             let w = min(o.window, c - lo, hi - c)
             if w >= 0.02, let f = fitBlurredCrease(xs: xs, hs: hs, ws: ws, near: c, band: min(o.band, w - 0.01), window: w,
@@ -1105,7 +1105,7 @@ func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: 
             if let sp = verdict.spread { line += String(format: " (witnesses within %.1f mm)", sp * 1000) }
             if let f = fit, let hm = report.heightMM {
                 if moves {
-                    line += String(format: ", %.1f° off the line the net bends on: the net is bent there instead, and the height asked again", atan(f.tilt) * 180 / Double.pi)
+                    line += String(format: ", %.1f° off the line the net bends on: the net is bent there instead, and the height asked again", Maths.atan(f.tilt) * 180 / Double.pi)
                 } else {
                     line += String(format: "; the crease stands %.1f to %.1f mm %@ the net, its flanks bent over %.0f mm: the net is moved to it",
                                    abs(hm[0]), abs(hm[1]), f.height > 0 ? "above" : "below", f.reach * 1000)

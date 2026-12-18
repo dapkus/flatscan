@@ -55,11 +55,11 @@ func unroll(model: FoldModel, fit: FoldFitResult, cells: (points: [Vec3], weight
         let d = Double(image.width) / 20
         if let p0 = k.project(w2c.transformPoint(model.surfacePoint(s: sc, t: tc))),
            let a = onSheet(p0.x - d, p0.y), let b = onSheet(p0.x + d, p0.y) {
-            var angle = atan2(b.t - a.t, b.s - a.s)
+            var angle = Maths.atan2(b.t - a.t, b.s - a.s)
             angle -= (angle / (Double.pi / 2)).rounded() * (Double.pi / 2)
             if abs(angle) > turnMinRad {
                 // The region's box in the turned coordinates.
-                let ca = cos(angle), sa = sin(angle)
+                let ca = Maths.cos(angle), sa = Maths.sin(angle)
                 var box = FlatBounds(sMin: .infinity, sMax: -.infinity, tMin: .infinity, tMax: -.infinity)
                 for p in cells.points {
                     let f = fit.model.unfold(p)
@@ -95,7 +95,7 @@ func unroll(model: FoldModel, fit: FoldFitResult, cells: (points: [Vec3], weight
     if let fp = page, options.trim.followOverhang {
         let q = fp.corners.map { c -> Vec2 in let p = layout.pixel(s: c.x, t: c.y); return Vec2(p.x, p.y) }
         if let probe = findPageTrim(flattened, page: q, pixelsPerMeter: layout.pixelsPerMeter, options: trimOptions) {
-            let cr = cos(turn), sr = sin(turn)
+            let cr = Maths.cos(turn), sr = Maths.sin(turn)
             let turned = fp.corners.map { Vec2($0.x * cr + $0.y * sr, -$0.x * sr + $0.y * cr) }
             let mid = Vec2(turned.reduce(0) { $0 + $1.x } / 4, turned.reduce(0) { $0 + $1.y } / 4)
             var wider = shown

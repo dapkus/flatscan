@@ -686,7 +686,7 @@ func singlePlaneModel(points: [Vec3], weights: [Double]?, like model: FoldModel,
 func sameViewBounds(of bounds: FlatBounds, rotation: Double = 0, on model: FoldModel, onto plane: FoldModel,
                     cameraToWorld: Mat4) -> (bounds: FlatBounds, rotation: Double) {
     let eye = cameraToWorld.t
-    let c = cos(rotation), sn = sin(rotation)
+    let c = Maths.cos(rotation), sn = Maths.sin(rotation)
     /// Turned coordinates on the model → plain coordinates on the plane.
     func onPlane(_ s: Double, _ t: Double) -> (s: Double, t: Double) {
         let p = model.surfacePoint(s: s * c - t * sn, t: s * sn + t * c)
@@ -699,9 +699,9 @@ func sameViewBounds(of bounds: FlatBounds, rotation: Double = 0, on model: FoldM
     if rotation != 0 {
         let sc = 0.5 * (bounds.sMin + bounds.sMax), tc = 0.5 * (bounds.tMin + bounds.tMax)
         let a = onPlane(sc - 0.02, tc), b = onPlane(sc + 0.02, tc)
-        turn = atan2(b.t - a.t, b.s - a.s)
+        turn = Maths.atan2(b.t - a.t, b.s - a.s)
     }
-    let pc = cos(turn), ps = sin(turn)
+    let pc = Maths.cos(turn), ps = Maths.sin(turn)
     var sMin = Double.infinity, sMax = -Double.infinity, tMin = Double.infinity, tMax = -Double.infinity
     let steps = 24
     func add(_ s: Double, _ t: Double) {

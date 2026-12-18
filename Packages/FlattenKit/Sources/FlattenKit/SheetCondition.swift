@@ -160,7 +160,7 @@ public struct SheetPageMask: Equatable {
                 lo = min(lo, u); hi = max(hi, u); lo2 = min(lo2, v); hi2 = max(hi2, v)
             }
             let area = (hi - lo) * (hi2 - lo2)
-            if area < best - 1e-9 { best = area; angle = atan2(uy, ux) }
+            if area < best - 1e-9 { best = area; angle = Maths.atan2(uy, ux) }
         }
         return angle
     }
@@ -314,7 +314,7 @@ public enum SheetCondition {
                 let mag2 = gx * gx + gy * gy
                 count += 1
                 energy += mag2
-                var phi = (atan2(gy, gx) - axis).truncatingRemainder(dividingBy: quarter)
+                var phi = (Maths.atan2(gy, gx) - axis).truncatingRemainder(dividingBy: quarter)
                 if phi < 0 { phi += quarter }
                 if phi > lo && phi < hi {
                     offSum += mag2.squareRoot()
