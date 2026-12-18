@@ -2686,7 +2686,11 @@ gave Linux's answer. The Linux numbers were of a slightly different photo from t
   20°, corners run together, crossing or bent sides, a corner well past the picture, filling
   under 60% of the enclosing rectangle) and shapes whose plane the corner rays graze are
   refused. Among the rest the larger is preferred (one page loses to its spread) and the shown
-  one keeps a small edge (up to 20%) against moving. Too little depth: the shape faces the
+  one keeps a small edge (up to 20%) against moving. A smaller shape inside the outline shown
+  (a photo or a table printed on the page) does not replace it while the page itself passed in
+  the last 1.5 s: the first screen-tour run showed why (the simulated form page has a dark photo
+  box; with it chosen, the photos' sharpness was measured on the box and the scan of page 2 ran
+  to its time limit). Too little depth: the shape faces the
   camera at the depth's median distance; no depth: at 30 cm, and its size is not judged.
 - **Measured.** Unit tests with synthetic cameras: a Letter page seen 35° tilted beats the box
   that is square in the picture; a letter with edges curled 1.5 cm passes; a book spread with

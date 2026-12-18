@@ -406,6 +406,35 @@ final class LiveOutlineTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(started ?? 0, 6)
     }
 
+    /// A photo or a table printed on the page is a rectangle too. Found
+    /// alone in a frame (Vision missed the page's own edge), it does not
+    /// replace the page's outline while the page itself passed lately.
+    func testSomethingOnThePageDoesNotReplaceIt() {
+        let scene = Scene(width: Self.letterWidth, height: Self.letterHeight, tiltDegrees: 5)
+        let camera = scene.camera()
+        let page = scene.corners()
+        let photo = shape(scene, [(0.02, 0.06), (0.08, 0.06), (0.08, 0.11), (0.02, 0.11)])
+        let table = shape(scene, [(-0.08, -0.06), (0.08, -0.06), (0.08, 0.02), (-0.08, 0.02)])
+        var tracker = LiveOutlineTracker(lingerSeconds: 0.45, freshSeconds: 0.8)
+        XCTAssertEqual(tracker.offer([photo, page, table], camera: camera, at: 0).chosen, 1)
+        var time = 0.0
+        while time < 1.4 {
+            time += 0.16
+            let choice = tracker.offer(Int(time * 10) % 2 == 0 ? [photo] : [table, photo], camera: camera, at: time)
+            XCTAssertTrue(choice.keptOuter, "t \(time)")
+            XCTAssertTrue(tracker.showing(at: time))
+            XCTAssertLessThan(LiveOutline.largestCornerMove(tracker.chosen!, page), 1e-9)
+        }
+        // The page seen again starts the hold afresh.
+        XCTAssertFalse(tracker.offer([page, photo], camera: camera, at: time + 0.16).keptOuter)
+        // Long after the page itself was last seen, what is found is shown.
+        let later = time + 0.16 + 1.6
+        tracker.offer([photo], camera: camera, at: later - 0.3)
+        let choice = tracker.offer([photo], camera: camera, at: later)
+        XCTAssertFalse(choice.keptOuter)
+        XCTAssertLessThan(LiveOutline.largestCornerMove(tracker.chosen!, LiveOutline.aligned(photo, to: tracker.chosen!)), 1e-9)
+    }
+
     // MARK: The simulated session
 
     /// The app's simulated session (UI tour) draws a Letter page and renders

@@ -227,8 +227,9 @@ final class PageFinder {
         switch found {
         case .failed: return "failed"
         case .quads(let all) where all.isEmpty: return "none"
-        case .quads:
-            guard let chosen else { return "none passed" }
+        case .quads(let all):
+            guard let chosen else { return "none of \(all.count) passed" }
+            // Corners only: the sideways UI test reads them back.
             return chosen.map { String(format: "%.2f,%.2f", $0.x, $0.y) }.joined(separator: " ")
         }
     }

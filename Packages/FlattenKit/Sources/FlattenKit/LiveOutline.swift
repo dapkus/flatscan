@@ -126,6 +126,16 @@ public enum LiveOutline {
         public var moveSteady = 0.03
         public var moveFull = 0.15
 
+        // Something on the page.
+        /// A shape lying inside the outline shown (each corner within this
+        /// share of the picture of it) and smaller than `insideAreaShare` of
+        /// it is taken for something printed or lying on the page (a photo,
+        /// a table, a card): while the page itself passed within
+        /// `insideHoldSeconds`, the page's outline stands and counts as seen.
+        public var insideMargin = 0.02
+        public var insideAreaShare = 0.8
+        public var insideHoldSeconds = 1.5
+
         public init() {}
     }
 
@@ -205,6 +215,9 @@ public enum LiveOutline {
         /// Its corners, turned to start at the corner nearest the first corner
         /// of the outline shown last (so smoothing pairs like with like).
         public var corners: [Vec2]?
+        /// The best shape lay inside the outline shown and was taken for
+        /// something on the page: `corners` are the shown outline's.
+        public var keptOuter = false
     }
 
     // MARK: Choosing
@@ -522,6 +535,23 @@ public enum LiveOutline {
         }
     }
 
+    /// Whether `inner` lies within `outer` (both convex, 0…1 of the
+    /// picture), each corner allowed `margin` outside.
+    public static func lies(_ inner: [Vec2], within outer: [Vec2], margin: Double) -> Bool {
+        guard inner.count == 4, outer.count == 4 else { return false }
+        let orientation: Double = signedArea(outer) > 0 ? 1 : -1
+        for p in inner {
+            for index in 0..<4 {
+                let a = outer[index]
+                let b = outer[(index + 1) % 4]
+                let length = max(hypot(b.x - a.x, b.y - a.y), .leastNonzeroMagnitude)
+                let cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+                if cross * orientation / length < -margin { return false }
+            }
+        }
+        return true
+    }
+
     // MARK: Steadiness
 
     /// `corners` turned round (the same shape, the first corner changed) to
@@ -594,6 +624,8 @@ public struct LiveOutlineTracker {
     public private(set) var chosen: [Vec2]?
     public private(set) var lastAnswer: Double?
     public private(set) var lastSeen: Double?
+    /// When the outline shown last passed itself (not through a shape on it).
+    public private(set) var lastOuterSeen: Double?
 
     public init(lingerSeconds: Double, freshSeconds: Double, tuning: LiveOutline.Tuning = .init()) {
         self.lingerSeconds = lingerSeconds
@@ -605,19 +637,36 @@ public struct LiveOutlineTracker {
         chosen = nil
         lastAnswer = nil
         lastSeen = nil
+        lastOuterSeen = nil
     }
 
     /// One frame's candidates (possibly none). Returns the frame's choice.
     @discardableResult
     public mutating func offer(_ candidates: [[Vec2]], camera: LiveOutline.Camera, at time: Double) -> LiveOutline.Choice {
         let shown = showing(at: time) ? chosen : nil
-        let choice = LiveOutline.choose(candidates, camera: camera, shown: shown, tuning: tuning)
+        var choice = LiveOutline.choose(candidates, camera: camera, shown: shown, tuning: tuning)
         lastAnswer = time
-        if let corners = choice.corners {
-            chosen = corners
+        guard let corners = choice.corners else { return choice }
+        if let shown, isOnThePage(corners, shown: shown, at: time) {
+            choice.corners = shown
+            choice.keptOuter = true
             lastSeen = time
+            return choice
         }
+        chosen = corners
+        lastSeen = time
+        lastOuterSeen = time
         return choice
+    }
+
+    /// A shape inside the shown outline and well smaller than it, while the
+    /// outline itself passed lately: something on the page.
+    private func isOnThePage(_ corners: [Vec2], shown: [Vec2], at time: Double) -> Bool {
+        guard let lastOuterSeen, time - lastOuterSeen <= tuning.insideHoldSeconds else { return false }
+        let shownArea = abs(LiveOutline.signedArea(shown))
+        let area = abs(LiveOutline.signedArea(corners))
+        guard area < tuning.insideAreaShare * shownArea else { return false }
+        return LiveOutline.lies(corners, within: shown, margin: tuning.insideMargin)
     }
 
     /// Whether the finder has answered recently.
