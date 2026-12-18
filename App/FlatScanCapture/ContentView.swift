@@ -601,7 +601,9 @@ struct ContentView: View {
             .fixedSize()
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         } else {
-            Text("\(title) (\(count))").lineLimit(1).minimumScaleFactor(0.7)
+            // Sideways the column has room for it at full size: there it
+            // was shrunk to three quarters with room to spare.
+            Text("\(title) (\(count))").lineLimit(1).minimumScaleFactor(landscape ? 1 : 0.7)
         }
     }
 
@@ -1193,10 +1195,7 @@ struct ContentView: View {
     /// Sideways: the same controls stacked, the shutter in the middle.
     private var shutterColumn: some View {
         VStack(spacing: 6) {
-            // At its full width: in the column it was shrunk to "Documents"
-            // at three quarters of its size, with room to spare.
             libraryBlock
-                .fixedSize(horizontal: true, vertical: false)
             shutterButton
             HStack(spacing: 12) {
                 doneButton
