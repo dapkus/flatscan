@@ -9,11 +9,15 @@ let package = Package(
         .executable(name: "flatscan-analyze", targets: ["flatscan-analyze"]),
     ],
     targets: [
-        .target(name: "FlattenKit"),
+        // The one JPEG decoder for the photo the pipeline flattens, the same C on every
+        // platform (stb_image; see Sources/StbJPEG/README.md).
+        .target(name: "StbJPEG"),
+        .target(name: "FlattenKit", dependencies: ["StbJPEG"]),
         // Evaluation only: the printed-target scorers. Deliberately not in the FlattenKit
         // library product, so the app cannot link it.
         .target(name: "FlattenEval", dependencies: ["FlattenKit"]),
         .executableTarget(name: "flatscan-analyze", dependencies: ["FlattenKit", "FlattenEval"]),
-        .testTarget(name: "FlattenKitTests", dependencies: ["FlattenKit", "FlattenEval"]),
+        .testTarget(name: "FlattenKitTests", dependencies: ["FlattenKit", "FlattenEval"],
+                    resources: [.copy("Resources")]),
     ]
 )

@@ -32,6 +32,7 @@ only and the app does not link it. `flatscan-analyze` is the tool.
 | `CuspHeight.swift` | A crease's cusp height, measured between the capture's photos. Off in the app |
 | `ParallaxRelief.swift` | Fine relief from how print shifts between the capture's photos. Off in the app |
 | `Image.swift`, `Flatten.swift` | RGB image, bilinear sampling, PPM, the flatten-to-image resampler, and `concurrentBands`, which runs work in bands of rows on every core with the same output as one core |
+| `JPEG.swift`, `Sources/StbJPEG` | The one JPEG decoder for the photo the pipeline flattens (stb_image, plain C): the same pixels on iOS, macOS and Linux, as stored (no EXIF rotation, no colour management) |
 | `Trim.swift` | Trim to the paper's edge, square the page, snap to a common paper size |
 | `Shading.swift`, `SeamLight.swift` | Even the light panel by panel and across fold seams |
 | `EdgeStraighten.swift`, `LinePolish.swift` | Move trimmed sides onto straight lines; straighten leftover wobble by the print's own lines |
@@ -160,9 +161,10 @@ by about 0.4 depth pixels (0.8 mm on the page at 35 cm).
 a real capture both ways and keep the one whose flattened photo lines up with
 the creases.
 
-Stills: JPEG is decoded on macOS (ImageIO) and the flattened page is written as
-PNG. On Linux only PPM stills can be read, and the output is PPM; a JPEG still
-is skipped and the report says so. Depth analysis is the same everywhere.
+Stills: JPEG is decoded by FlattenKit's own decoder (`RGB8Image(jpeg:)`, stb_image
+in `Sources/StbJPEG`) on every platform, the same code the app uses, so the pixels are
+the same everywhere; PPM is read too. The flattened page is written as PNG on macOS
+and as PPM on Linux. Depth analysis is the same everywhere.
 
 Run `flatscan-analyze --help` for the remaining options.
 
@@ -173,9 +175,9 @@ swift run -c release flatscan-analyze <capture-folder> --lean [--out dir]
 ```
 
 This calls `flattenCapture` and writes the flattened picture, the single-plane
-picture and `flatten.json`, and prints the time per stage. On Linux a JPEG photo
-cannot be decoded, so a gradient of the same size stands in; that is enough for
-timing.
+picture and `flatten.json`, and prints the time per stage. A photo that cannot be
+decoded (HEIC on Linux) is replaced by a gradient of the same size; that is enough
+for timing.
 
 The tool's defaults are the library's, not the app's: the app also turns on the
 net and asks for 300 dpi. To match it, add `--mesh --dpi 300` (and `--paper
@@ -401,8 +403,9 @@ the verdict.
 - Depth cannot see a flat page sliding in its own plane, or any page sliding
   along its creases. Fine alignment leaves those directions alone, and the
   page-motion check cannot flag them.
-- The ImageIO code path (JPEG in, PNG out) is not compiled on Linux, so the
-  Linux test run does not cover it.
+- The ImageIO code path (PNG and HEIC in, PNG out) is not compiled on Linux, so
+  the Linux test run does not cover it. JPEG decoding is FlattenKit's own and is
+  tested on both (`JPEGDecodeTests` pins a picture's pixels to the byte).
 
 ## Looking into an outline
 

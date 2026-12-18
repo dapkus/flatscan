@@ -35,6 +35,14 @@ this order, which is not quite the target list:
 | 10 | **Read** | `TextReader.read` App/FlatScanCapture/TextReader.swift:298, `readAndSave` :386; `TextLayout.read` TextLayout:122; `ReadingOrder.order` ReadingOrder:103 | picture files only | `TextReading` (ocr.json, text.txt) | does not get folds, outline or page boxes; guesses regions and turns from the text alone (TextReader:1127, 742) |
 | — | **Lay out** | does not exist | | | `TextLayout`/`ReadingOrder` do part of its job after reading |
 
+The photo reaches stage 0 already decoded, by the caller (the app's `Flattener`,
+`flatscan-analyze`), always with FlattenKit's own JPEG decoder (`RGB8Image(jpeg:)`,
+stb_image in `Sources/StbJPEG`, plain C): the same pixels on the phone, the Mac and Linux.
+The pixels are as stored: the photo is in sensor orientation with no EXIF orientation tag,
+and its colour profile (Rec. 709 on the dev scans) is not applied. Before version 0.23 the
+app and the Mac read it with ImageIO and the Linux evaluation with Pillow, which differ by
+up to 21 levels at colour edges, enough to change the outline on a borderline book.
+
 Where the code differs from the target list, and why the list bends:
 
 - **Gather and stack are real stages** that the target list leaves out. They hold the

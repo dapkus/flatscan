@@ -174,9 +174,14 @@ two files it needs, built for Mac Catalyst as `tools/app_reader`. That adds thre
   line per printed line, so its paragraphs and rows come from `docs/target/v2/sheetB-order.txt`, which holds
   the same lines marked by hand.
 
-A Mac run also keeps every photo of a capture as the phone's JPEG, decoded by ImageIO as on
-the phone, in `cache-jpeg`. Linux keeps only the best photo, as PPM. That is why `--parallax`
-does its work only on a Mac, and why Mac and Linux scores differ.
+The analyser is given the photos as the phone wrote them (JPEG) and decodes them with
+FlattenKit's own decoder (`RGB8Image(jpeg:)`, stb_image in `Packages/FlattenKit/Sources/StbJPEG`),
+the same code the phone runs, so Mac, Linux and phone flatten the same pixels (since version
+0.23; before it Linux decoded with Pillow into PPM, which differed from the phone's ImageIO by
+up to 21 levels at colour edges and changed the outline on some books). A Mac run keeps every
+photo of a capture, in `cache-jpeg`; Linux keeps only the best one, in `cache-jpeg-best`, and
+every photo (in `cache-jpeg`) only for a variant that compares photos. Mac and Linux scores can
+still differ where the Mac reads with the app's text reader.
 
 Tesseract's `cer` and `key` are filled only where `tesseract` is installed. Sheet D pages are
 scored by `tools/sheets/score_d.py`: smallest type read, faintest ink read, receipt, grey wedge and

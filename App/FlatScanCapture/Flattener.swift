@@ -481,53 +481,20 @@ enum Flattener {
 
     // MARK: Pixels
 
-    /// Decodes an image file to 8-bit RGB in the orientation it is stored in
-    /// (sensor orientation for a capture's photos: no EXIF rotation is applied).
+    /// Decodes a capture's photo to 8-bit RGB with FlattenKit's own JPEG decoder, the
+    /// same code the Mac and Linux tools use, so every platform flattens the same pixels.
+    /// As stored: sensor orientation (no EXIF rotation; the photos carry no orientation
+    /// tag) and no colour conversion. The photo's own RGB colour space (sRGB if it has
+    /// none) is only read here, to tag the flattened JPEG with.
     private static func decodeRGB(_ url: URL) -> (image: FlattenKit.RGB8Image, colorSpace: CGColorSpace)? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
-        let width = cgImage.width
-        let height = cgImage.height
-        guard width > 0, height > 0 else { return nil }
-
-        // Keep the photo's own RGB colour space (Display P3 on recent phones)
-        // so colours pass through unchanged; fall back to sRGB.
-        let fallback: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        var colorSpace: CGColorSpace = fallback
-        if let own = cgImage.colorSpace, own.model == .rgb {
+        guard let data = try? Data(contentsOf: url),
+              let image = FlattenKit.RGB8Image(jpeg: data) else { return nil }
+        var colorSpace: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        // Creating the CGImage does not decode it; it is asked for its colour space only.
+        if let source = CGImageSourceCreateWithData(data as CFData, nil),
+           let own = CGImageSourceCreateImageAtIndex(source, 0, nil)?.colorSpace, own.model == .rgb {
             colorSpace = own
         }
-        let bitmapInfo = CGImageAlphaInfo.noneSkipLast.rawValue
-        var context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                bytesPerRow: 0, space: colorSpace, bitmapInfo: bitmapInfo)
-        if context == nil {
-            colorSpace = fallback
-            context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                bytesPerRow: 0, space: colorSpace, bitmapInfo: bitmapInfo)
-        }
-        guard let context else { return nil }
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-        guard let base = context.data else { return nil }
-
-        // Rows may be padded: step by the context's bytesPerRow, not width × 4.
-        let rowBytes = context.bytesPerRow
-        let source8 = base.assumingMemoryBound(to: UInt8.self)
-        var rgb = [UInt8](repeating: 0, count: width * height * 3)
-        rgb.withUnsafeMutableBufferPointer { destination in
-            guard let out = destination.baseAddress else { return }
-            for y in 0..<height {
-                var s = source8 + y * rowBytes
-                var d = out + y * width * 3
-                for _ in 0..<width {
-                    d[0] = s[0]
-                    d[1] = s[1]
-                    d[2] = s[2]
-                    s += 4
-                    d += 3
-                }
-            }
-        }
-        guard let image = FlattenKit.RGB8Image(width: width, height: height, pixels: rgb) else { return nil }
         return (image, colorSpace)
     }
 
