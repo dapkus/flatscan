@@ -8,6 +8,16 @@ import Foundation
 // every candidate with the same evidence, read from the picture and the depth alone
 // (`OutlineScene.evidence`), and gives each one number (`OutlineEvidence.score`). The
 // best score less the best score of a different outline is the margin.
+//
+// Who chooses. The rules of the line search choose the outline, and the judge's number goes into
+// the record, with one kind of outline excepted: a spread. Where the outline the judge puts first
+// has a gutter (`OutlineEvidence.isASpread`: a valley in the heights along a line across its
+// middle) and is another outline than the rules', the judge's is the search's outline
+// (`findPageOutline`, the switch `judge-spread`). The rules take one page of an open book for the
+// page, or none: the gutter is the straightest line in the picture, the fore-edge beyond the
+// other page is a fan of page edges the colour of paper, and the gutter's depth is to them a
+// step between two things. On the dev scans the judge's choice is no worse than the rules' on
+// every scan of this kind (docs/STAGES.md, section 6).
 
 // MARK: - What is measured
 
@@ -64,6 +74,18 @@ private let gutterBandMM = 30.0
 private let gutterOffMiddleShare = 0.1
 /// The band is tried at places this share of its own width apart.
 private let gutterTryStepShare = 0.25
+// The gutter of a thick book is seldom a step from one cell of the height map to the next: its pages
+// arch down into it, and the heights show a valley. So the gutter is also looked for as a valley: a
+// line across the outline, within `gutterOffMiddleShare` of its middle, along which the lowest
+// height in the band lies below the paper to both sides of it.
+/// The bottom of a gutter lies at least this far below the paper to either side of it, mm.
+private let gutterValleyDeepMM = 3.0
+/// The paper to either side of a gutter is read between these distances from its line, mm.
+private let gutterShoulderMM = 20.0...40.0
+/// The head and tail of a gutter are left out by this much, mm: the valley runs out at the ends of a book.
+private let gutterEndSkipMM = 10.0
+/// An outline is a spread when a valley runs along this share or more of a line across its middle.
+private let spreadGutterShare = 0.75
 
 /// What the judge measured of one candidate outline. Sides go round with the corners:
 /// side `i` runs from corner `i` to corner `i + 1`.
@@ -112,6 +134,12 @@ struct OutlineEvidence: Codable, Equatable {
     /// How far the worst corner is from a right angle beyond what the bow of its two sides
     /// may turn them, degrees.
     var offSquareBeyondBowDeg: Double = 0
+    /// The share of a line across the outline, near its middle, that lies along the bottom of a
+    /// valley in the heights: the gutter of an open book (0 where there is none, or no depth).
+    var gutterValley: Double = 0
+
+    /// Whether the outline is a spread: two halves of one paper that meet along a gutter.
+    var isASpread: Bool { gutterValley >= spreadGutterShare }
 }
 
 /// One side of an outline: where it starts, its direction, the direction toward the inside, its length (pixels).
@@ -339,6 +367,72 @@ struct OutlineScene {
         return made
     }
 
+    /// The share of the line from `p` to `q` that lies along the bottom of a valley in the heights.
+    private func valleyShare(from p: Vec2, to q: Vec2, heights hm: HeightMap, shoulder: inout [Double]) -> Double {
+        let mm = pixelsPerMM, c = Double(hm.cell)
+        let dx = q.x - p.x, dy = q.y - p.y
+        let len = max(1e-9, (dx * dx + dy * dy).squareRoot())
+        let ux = dx / len, uy = dy / len
+        let halfBand = 0.5 * gutterBandMM * mm
+        let deep = gutterValleyDeepMM / 1000
+        var stations = 0, inAValley = 0
+        var t = gutterEndSkipMM * mm
+        while t <= len - gutterEndSkipMM * mm {
+            stations += 1
+            let x = p.x + ux * t, y = p.y + uy * t
+            t += 2 * c
+            // The valley's bottom: the lowest height in the band about the line.
+            var bottom = Double.infinity
+            var o = -halfBand
+            while o <= halfBand {
+                if let h = hm.height(x: x - uy * o, y: y + ux * o) { bottom = min(bottom, h) }
+                o += c
+            }
+            guard bottom.isFinite else { continue }
+            // The paper to either side: the middle height of each shoulder. Both must stand above the bottom.
+            var lower = Double.infinity
+            for side in [-1.0, 1.0] {
+                shoulder.removeAll(keepingCapacity: true)
+                var o = gutterShoulderMM.lowerBound * mm
+                while o <= gutterShoulderMM.upperBound * mm {
+                    if let h = hm.height(x: x - uy * o * side, y: y + ux * o * side) { shoulder.append(h) }
+                    o += c
+                }
+                guard !shoulder.isEmpty else { lower = -Double.infinity; break }
+                shoulder.sort()
+                lower = min(lower, shoulder[shoulder.count / 2])
+            }
+            if lower - bottom >= deep { inAValley += 1 }
+        }
+        return stations > 0 ? Double(inAValley) / Double(stations) : 0
+    }
+
+    /// How much of a gutter the outline `ring` has: the most of any line across it, from one side to the
+    /// opposite one and within `gutterOffMiddleShare` of the middle, that lies in a valley of the heights.
+    private func gutterValley(ring: [Vec2]) -> Double {
+        guard let hm = heights else { return 0 }
+        var most = 0.0
+        var shoulder: [Double] = []
+        for pair in 0..<2 {
+            // The gutter would run from side `pair` to the side opposite it.
+            let a0 = ring[pair], a1 = ring[pair + 1], b0 = ring[(pair + 3) % 4], b1 = ring[pair + 2]
+            let ax = a1.x - a0.x, ay = a1.y - a0.y, bx = b1.x - b0.x, by = b1.y - b0.y
+            let width = 0.5 * ((ax * ax + ay * ay).squareRoot() + (bx * bx + by * by).squareRoot())
+            // The bottom is looked for across the whole band, so lines half a band apart leave no gap.
+            let tryStep = 0.5 * gutterBandMM * pixelsPerMM / max(1, width)
+            var off = 0.0
+            while off <= gutterOffMiddleShare {
+                for way in (off == 0 ? [1.0] : [-1.0, 1.0]) {
+                    let m = 0.5 + way * off
+                    let p = Vec2(a0.x + ax * m, a0.y + ay * m), q = Vec2(b0.x + bx * m, b0.y + by * m)
+                    most = max(most, valleyShare(from: p, to: q, heights: hm, shoulder: &shoulder))
+                }
+                off += tryStep
+            }
+        }
+        return most
+    }
+
     /// Measures one outline. `ring` is its four corners in pixels of the picture, going round.
     func evidence(ring: [Vec2]) -> OutlineEvidence {
         precondition(ring.count == 4)
@@ -510,7 +604,7 @@ struct OutlineScene {
             sidesRunOn: sidesRunOn,
             paperLight: inner.isEmpty ? 0 : Double(PaperModel.light(paper)),
             beyondLight: outsideLights.isEmpty ? 0 : Double(outsideLights[outsideLights.count / 2]),
-            sideBowMM: bow, offSquareBeyondBowDeg: offSquareBeyondBow)
+            sideBowMM: bow, offSquareBeyondBowDeg: offSquareBeyondBow, gutterValley: gutterValley(ring: ring))
     }
 }
 
@@ -529,7 +623,8 @@ struct OutlineCandidate: Codable {
     /// with the direction of its sides where that is not the commonest),
     /// "first-search" (the outline the search on the first plane chose), "paper-region" (the
     /// four corners of the paper one of the pool's best outlines lies on, OutlineProposers.swift),
-    /// "chosen" (the outline the rules took, with its sides placed).
+    /// "chosen" (the outline the search took, with its sides placed: the rules', or the judge's own
+    /// first where that is a spread, `OutlinePool.judgeChose`).
     var proposer: String
     /// For an outline made from another of the pool's (a paper-region): the proposer of that one.
     /// Its witnesses are that proposer's: the others' best outlines, never its own.
@@ -563,8 +658,8 @@ public struct OutlinePool: Codable {
     var round = 0
     var pixelsPerMM = 1.0
     var candidates: [OutlineCandidate] = []
-    /// The outline the rules chose in this search, measured like any candidate; nil when
-    /// none. `accepted` is whether the search was sure enough of it to give it as the page.
+    /// The outline chosen in this search (the rules', unless `judgeChose`), measured like any
+    /// candidate; nil when none. `accepted` is whether the search was sure enough of it to give it as the page.
     var chosen: OutlineCandidate?
     var accepted = false
     /// True for the one search whose choice became the page's outline.
@@ -584,6 +679,9 @@ public struct OutlinePool: Codable {
     /// they did (their names as `PageEdgeOptions.rules` has them; `one-grow-rule` for the
     /// measurement that stands in for seven of them), for the record.
     var rulesTaken: [String] = []
+    /// True when the search's outline is the judge's own first choice, taken in place of the
+    /// rules' because it is a spread (`chosen` is then that outline, and `margin` its lead).
+    var judgeChose = false
 
     /// How many of the line search's outlines enter the pool from one attempt, best first
     /// by its own score, and how many of its small sheets' outlines.
@@ -632,6 +730,16 @@ public struct OutlinePool: Codable {
             }
         }
         return true
+    }
+
+    /// A choice of the judge's is as sure as it gets when it is this far ahead of the best different
+    /// outline: as far ahead as a choice marked "to check" is behind (`thinMarginLimit`).
+    static let sureMargin = 0.10
+    /// The confidence of an outline the judge chose, from how far it is ahead of the best different
+    /// outline: `least` (the least a search accepts) with no lead, 1 from `sureMargin` on.
+    static func confidence(margin: Double?, least: Double) -> Double {
+        let lead = max(0, min(1, (margin ?? 0) / sureMargin))
+        return least + (1 - least) * lead
     }
 
     /// Scores every candidate and the rules' choice, and takes the margin.

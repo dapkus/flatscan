@@ -427,6 +427,159 @@ final class OutlineJudgeTests: XCTestCase {
         }
     }
 
+    /// An open book as heights, metres: two stacks of pages, each arching down into the gutter at
+    /// `gutter` across over some `rise` mm; `along` is the range the book covers along the gutter.
+    private func bookHeights(turned: Bool, across: Range<Int>, along: Range<Int>, gutter: Int,
+                             stacks: (Double, Double), bottom: Double, rise: Double = 12) -> HeightMap {
+        heights(by: { (x: Int, y: Int) -> Double in
+            let a: Int = turned ? y : x, b: Int = turned ? x : y
+            guard across.contains(a), along.contains(b) else { return 0 }
+            let fromGutter: Double = Double(a - gutter)
+            let stack: Double = fromGutter < 0 ? stacks.0 : stacks.1
+            let up: Double = 1 - exp(-abs(fromGutter) / rise)
+            return bottom + (stack - bottom) * up
+        })
+    }
+
+    /// Random open books, the gutter down the picture or across it: the pages arch down into the
+    /// gutter with no step from one cell of the heights to the next, the two stacks at different
+    /// heights. The gutter is seen as a valley along the middle of the spread, which is then a
+    /// spread; neither page by itself is one, nor the book with as much table again beside it
+    /// (the valley is then not near the middle), nor the same outline on a flat sheet, on a sheet
+    /// that slopes, or on a sheet lying half on a pad (a step with no far side is no valley).
+    func testAGutterIsAValleyAlongTheMiddleOfASpread() throws {
+        var rng = SeededRNG(seed: 631)
+        for trial in 0..<10 {
+            let turned: Bool = trial % 2 == 1
+            let pageAcross: Int = (turned ? 110 : 140) + Int(rng.uniform() * 20)
+            let pageAlong: Int = (turned ? 230 : 190) + Int(rng.uniform() * 40)
+            let a0: Int = 30 + Int(rng.uniform() * 15), b0: Int = 40 + Int(rng.uniform() * 20)
+            let a1: Int = a0 + 2 * pageAcross, b1: Int = b0 + pageAlong
+            let gutter: Int = a0 + pageAcross + Int((rng.uniform() - 0.5) * 16)
+            let bottom: Double = 0.002 + rng.uniform() * 0.006
+            let stacks: (Double, Double) = (bottom + 0.008 + rng.uniform() * 0.010, bottom + 0.008 + rng.uniform() * 0.010)
+            let paper: (Float, Float, Float) = (236, 236, 230), table: (Float, Float, Float) = (110, 75, 45)
+            let inside: (Int, Int) -> Bool = { x, y in
+                let a: Int = turned ? y : x, b: Int = turned ? x : y
+                return a >= a0 && a < a1 && b >= b0 && b < b1
+            }
+            let rect = painted(seed: UInt64(1500 + trial)) { x, y in inside(x, y) ? paper : table }
+            func outline(_ fromA: Int, _ toA: Int) -> [Vec2] {
+                turned ? ring(Double(b0), Double(fromA), Double(b1), Double(toA)) : ring(Double(fromA), Double(b0), Double(toA), Double(b1))
+            }
+            func measured(_ hm: HeightMap, _ ring: [Vec2]) throws -> OutlineEvidence {
+                try XCTUnwrap(findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false).scene).evidence(ring: ring)
+            }
+            let book = bookHeights(turned: turned, across: a0..<a1, along: b0..<b1, gutter: gutter, stacks: stacks, bottom: bottom)
+            let spread = try measured(book, outline(a0, a1))
+            XCTAssertGreaterThan(spread.gutterValley, 0.9, "trial \(trial): the gutter is a valley")
+            XCTAssertTrue(spread.isASpread, "trial \(trial)")
+            XCTAssertLessThan(spread.stepsInside, 0.02, "trial \(trial): no step from cell to cell in this gutter")
+            for page in [outline(a0, gutter), outline(gutter, a1)] {
+                let alone = try measured(book, page)
+                XCTAssertLessThan(alone.gutterValley, 0.2, "trial \(trial): a page has no gutter along its middle")
+                XCTAssertFalse(alone.isASpread, "trial \(trial)")
+            }
+            // The book and as much table again beyond its second page: the valley is a quarter of the way across.
+            let withTable = try measured(book, outline(a0, a1 + (a1 - a0)))
+            XCTAssertFalse(withTable.isASpread, "trial \(trial): \(withTable.gutterValley)")
+            // The same outline where there is no book.
+            let flat = heights(by: { (x: Int, y: Int) -> Double in inside(x, y) ? 0.001 : 0 })
+            XCTAssertEqual(try measured(flat, outline(a0, a1)).gutterValley, 0, "trial \(trial): a flat sheet")
+            let sloping = heights(by: { (x: Int, y: Int) -> Double in
+                guard inside(x, y) else { return 0 }
+                return 0.0002 * Double((turned ? y : x) - a0)
+            })
+            XCTAssertEqual(try measured(sloping, outline(a0, a1)).gutterValley, 0, "trial \(trial): a sheet that slopes")
+            let onAPad = heights(by: { (x: Int, y: Int) -> Double in
+                guard inside(x, y) else { return 0 }
+                return (turned ? y : x) < gutter ? 0.001 : stacks.1
+            })
+            XCTAssertLessThan(try measured(onAPad, outline(a0, a1)).gutterValley, 0.2, "trial \(trial): a step, not a valley")
+        }
+    }
+
+    /// Random thick books whose gutter is deep enough to be a step in the heights. The rules of
+    /// the line search hold a step inside an outline for the mark of two things, and give one page
+    /// or none; the judge's first outline is the spread, it is a spread, and so it is the search's
+    /// outline, with the judge's lead as its margin and a confidence from that lead. With the
+    /// switch `judge-spread` off the search gives what the rules chose. A flat sheet is no spread,
+    /// and the switch moves nothing there.
+    func testASpreadIsTheJudgesToChoose() throws {
+        var rng = SeededRNG(seed: 733)
+        var rulesMissed = 0
+        for trial in 0..<8 {
+            let turned: Bool = trial % 2 == 1
+            let pageAcross: Int = (turned ? 115 : 145) + Int(rng.uniform() * 15)
+            let pageAlong: Int = (turned ? 230 : 200) + Int(rng.uniform() * 30)
+            let a0: Int = 35 + Int(rng.uniform() * 10), b0: Int = 45 + Int(rng.uniform() * 15)
+            let a1: Int = a0 + 2 * pageAcross, b1: Int = b0 + pageAlong
+            let gutter: Int = a0 + pageAcross + Int((rng.uniform() - 0.5) * 10)
+            let stacks: (Double, Double) = (0.030 + rng.uniform() * 0.010, 0.026 + rng.uniform() * 0.010)
+            // A tight binding comes up out of its gutter in a few mm, a loose one over more.
+            let rise: Double = [1.5, 1.5, 3, 3, 6, 6, 12, 12][trial]
+            let light: Float = Float(228 + rng.uniform() * 20)
+            let paper: (Float, Float, Float) = (light, light, light - 6)
+            let shaded: (Float, Float, Float) = (light * 0.8, light * 0.8, light * 0.8 - 5)
+            let table: (Float, Float, Float) = (110, 75, 45)
+            let inside: (Int, Int) -> Bool = { x, y in
+                let a: Int = turned ? y : x, b: Int = turned ? x : y
+                return a >= a0 && a < a1 && b >= b0 && b < b1
+            }
+            // The gutter is a dark line; the first page lies in a lower light.
+            let rect = painted(seed: UInt64(1700 + trial)) { x, y in
+                guard inside(x, y) else { return table }
+                let a: Int = turned ? y : x
+                if abs(a - gutter) < 2 { return (60, 58, 55) }
+                return a < gutter ? shaded : paper
+            }
+            let book = bookHeights(turned: turned, across: a0..<a1, along: b0..<b1, gutter: gutter, stacks: stacks, bottom: 0.004, rise: rise)
+            let whole: [Vec2] = turned ? ring(Double(b0), Double(a0), Double(b1), Double(a1)) : ring(Double(a0), Double(b0), Double(a1), Double(b1))
+            var rulesOnly = PageEdgeOptions()
+            rulesOnly.without = ["judge-spread"]
+            let byRules = findPageOutline(rect: rect, heights: book, options: rulesOnly, wantDebug: false)
+            let s = findPageOutline(rect: rect, heights: book, options: PageEdgeOptions(), wantDebug: false)
+            XCTAssertFalse(byRules.pool.judgeChose, "trial \(trial)")
+            let page = try XCTUnwrap(s.page, "trial \(trial): no outline: \(s.log)")
+            XCTAssertGreaterThan(outlineOverlap(page.cornersPixel, whole), 0.93, "trial \(trial): \(s.log)")
+            let rulesOverlap: Double = byRules.page.map { outlineOverlap($0.cornersPixel, whole) } ?? 0
+            print("DBGT trial", trial, "rise", rise, "rules", rulesOverlap, "now", outlineOverlap(page.cornersPixel, whole), s.pool.judgeChose, byRules.log.suffix(3))
+            if rulesOverlap < OutlinePool.sameOutlineOverlap {
+                rulesMissed += 1
+                XCTAssertTrue(s.pool.judgeChose, "trial \(trial)")
+                let chosen = try XCTUnwrap(s.pool.chosen)
+                XCTAssertTrue(chosen.evidence.isASpread, "trial \(trial)")
+                XCTAssertEqual(chosen.ring.map { $0.x }, page.cornersPixel.map { $0.x }, "trial \(trial): the choice in the pool is the outline given")
+                let margin = try XCTUnwrap(s.pool.margin)
+                XCTAssertGreaterThanOrEqual(margin, 0, "trial \(trial): the judge's first is behind no other outline")
+                let least = PageEdgeOptions().minConfidence
+                XCTAssertEqual(page.confidence, OutlinePool.confidence(margin: margin, least: least), accuracy: 0.006, "trial \(trial)")
+                XCTAssertGreaterThanOrEqual(page.confidence, least, "trial \(trial)")
+            } else {
+                XCTAssertEqual(page.cornersPixel.map { $0.x }, byRules.page?.cornersPixel.map { $0.x }, "trial \(trial): the rules' outline stands where it is the judge's")
+            }
+        }
+        XCTAssertGreaterThan(rulesMissed, 0, "no book here was missed by the rules: the test shows nothing")
+
+        // The confidence of a choice of the judge's: the least a search accepts with no lead, full from `sureMargin` on.
+        XCTAssertEqual(OutlinePool.confidence(margin: 0, least: 0.5), 0.5)
+        XCTAssertEqual(OutlinePool.confidence(margin: nil, least: 0.5), 0.5)
+        XCTAssertEqual(OutlinePool.confidence(margin: OutlinePool.sureMargin, least: 0.5), 1)
+        XCTAssertEqual(OutlinePool.confidence(margin: 1, least: 0.5), 1)
+        XCTAssertEqual(OutlinePool.confidence(margin: OutlinePool.sureMargin / 2, least: 0.5), 0.75, accuracy: 1e-12)
+
+        // A flat sheet is no spread: the switch moves nothing.
+        let sheet = { (x: Int, y: Int) in x >= 60 && x < 340 && y >= 60 && y < 276 }
+        let plain = picture(inside: sheet, ink: { x, y in y >= 90 && y < 240 && x >= 90 && x < 310 && y % 12 < 2 })
+        var rulesOnly = PageEdgeOptions()
+        rulesOnly.without = ["judge-spread"]
+        let a = findPageOutline(rect: plain, heights: heights(inside: sheet), options: PageEdgeOptions(), wantDebug: false)
+        let b = findPageOutline(rect: plain, heights: heights(inside: sheet), options: rulesOnly, wantDebug: false)
+        XCTAssertFalse(a.pool.judgeChose)
+        XCTAssertEqual(a.page?.cornersPixel.map { $0.x }, b.page?.cornersPixel.map { $0.x })
+        XCTAssertEqual(a.page?.confidence, b.page?.confidence)
+    }
+
     /// A side that two outlines share is measured once and reads the same in both; an
     /// outline measured a second time reads the same as the first.
     func testASharedSideIsMeasuredTheSameInEveryOutline() throws {
