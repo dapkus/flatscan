@@ -386,6 +386,9 @@ struct ScanSnapshot: Equatable {
     var outline: PageOutline?
     /// While a guided sweep runs: the arrow and the bar. Set by the recorder.
     var sweep: SweepCue? = nil
+    /// Which way up the screen stood when the outline and the arrow were put
+    /// into the view. The screen draws them only while it still stands so.
+    var view: ViewOrientation = .portrait
 }
 
 extension ScanSnapshot {
@@ -405,8 +408,10 @@ extension ScanSnapshot {
     }
 }
 
-/// The page's outline as the screen draws it. Corners are in the camera view,
-/// 0…1 each way from its top-left, in order round the page.
+/// The page's outline. Corners are 0…1 each way from the top-left, in order
+/// round the page: in the camera picture as the sensor delivers it while the
+/// page finder holds it, in the camera view once the recorder hands it to the
+/// screen (ScanSnapshot.outline).
 struct PageOutline: Equatable {
     var corners: [CGPoint]
     /// Share of the view the page covers.

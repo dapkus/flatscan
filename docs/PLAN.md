@@ -482,10 +482,17 @@ as the first stage with a clean boundary.
    stand or slider is a later thought.
 7. **Fold length** (PR 92): score it; carry the 155315 panel flaw.
 8. **Bisect the two regressions** above (crumpled, handwriting).
-9. **Landscape** (the owner's request). Every screen works with the phone
-   held sideways: scanning, the page strip, the result and its text,
-   Documents, Settings. Scan rules and turning a page upright must not lean
-   on how the phone is held. Landscape joins the simulator screen tour.
+9. **Landscape** (the owner's request). *Built in version 0.22, not yet
+   tried on a phone:* the app turns with the phone (not upside down); the
+   scan screen puts the picture on the long side and the controls in a
+   column beside it; the page, its text and shape, Documents, Settings and
+   the launch screen lay out sideways; the outline and the sweep's arrow are
+   put into the view as the screen stands, and the scan rules read the same
+   numbers whichever way it stands; `capture.json` notes the orientation.
+   Landscape is in the simulator screen tour and a simulated scan. Open: a
+   scan of an open book held sideways on the phone, to see the outline sit on
+   the page there (the simulator cannot check ARKit's own turn) and the page
+   come out upright.
 10. **Markdown** (the owner's request). The layout stage's blocks written as
     Markdown: headings, paragraphs, lists, tables, a figure as a placeholder
     with its caption. In the app, a formatted view of it in the Text tab, and

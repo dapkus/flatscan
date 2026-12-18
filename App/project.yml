@@ -37,8 +37,11 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
         UIRequiredDeviceCapabilities:
           - arkit
+        # Turns with the phone, but never upside down. iPhone only.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         # The picture is docs/art/launch.svg; LaunchView.swift shows the same
         # one, so the hand-over from the system's screen to the app's is unseen.
         UILaunchScreen:

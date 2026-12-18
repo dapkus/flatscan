@@ -17,8 +17,12 @@ struct LaunchView: View {
     static let playSeconds = 2.6
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var heightClass
     @State private var start = Date()
     @State private var drawnShown = false
+
+    /// The phone is held sideways (on an iPhone, a compact height).
+    private var sideways: Bool { heightClass == .compact }
 
     var body: some View {
         ZStack {
@@ -39,9 +43,10 @@ struct LaunchView: View {
                 .opacity(drawnShown ? 0 : 1)
         }
         .ignoresSafeArea()
-        // The name and what the app is for, in the sky above the scene.
-        .overlay(alignment: .top) {
-            VStack(spacing: 6) {
+        // The name and what the app is for, in the sky above the scene;
+        // sideways, where the sky is low, in its top corner beside it.
+        .overlay(alignment: sideways ? .topLeading : .top) {
+            VStack(alignment: sideways ? .leading : .center, spacing: 6) {
                 Text("FlatScan")
                     .font(.system(size: 40, weight: .semibold, design: .serif))
                     .foregroundStyle(.white)
@@ -50,11 +55,13 @@ struct LaunchView: View {
                     .foregroundStyle(.white.opacity(0.7))
             }
             .opacity(drawnShown ? 1 : 0)
-            .padding(.top, 84)
+            .padding(.top, sideways ? 28 : 84)
+            .padding(.leading, sideways ? 72 : 0)
         }
-        // Flatland's line, and who made this.
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 10) {
+        // Flatland's line, and who made this; sideways, in the bottom corner
+        // across from the name.
+        .overlay(alignment: sideways ? .bottomTrailing : .bottom) {
+            VStack(alignment: sideways ? .trailing : .center, spacing: 10) {
                 Text("Upward, not Northward.")
                     .font(.footnote.italic())
                     .fontDesign(.serif)
@@ -65,7 +72,8 @@ struct LaunchView: View {
                     .foregroundStyle(.white.opacity(0.45))
             }
             .opacity(drawnShown ? 1 : 0)
-            .padding(.bottom, 44)
+            .padding(.bottom, sideways ? 24 : 44)
+            .padding(.trailing, sideways ? 72 : 0)
         }
         .onAppear {
             start = Date()
