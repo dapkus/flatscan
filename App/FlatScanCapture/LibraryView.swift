@@ -8,6 +8,7 @@ struct LibraryView: View {
     let backToCamera: () -> Void
 
     @EnvironmentObject private var documents: DocumentSession
+    @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var deleting: ScanDocument?
     @State private var editMode = EditMode.inactive
@@ -49,6 +50,14 @@ struct LibraryView: View {
                         .padding()
                 } else {
                     List(selection: selectionBinding) {
+                        if model.uploadsFailed {
+                            Section {
+                                Text("Not shared yet: \(model.uploadFailureReason ?? "the upload failed"). Will try again.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Button("Retry upload") { model.uploadPending() }
+                            }
+                        }
                         ForEach(documents.documents) { document in
                             Group {
                                 if selecting {

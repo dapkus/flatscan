@@ -1,6 +1,7 @@
 // Ties the UI to the recorder (ARKit with LiDAR depth).
 
 import Combine
+import FlattenKit
 import Foundation
 import SwiftUI
 import UIKit
@@ -192,9 +193,21 @@ final class AppModel: ObservableObject {
     /// Outcome of the latest upload, for the status area.
     @Published private(set) var uploadStatus: String?
     @Published private(set) var uploadStatusIsError = false
+    /// True for a line that is only a remark (sharing is off), not progress or a result.
+    @Published private(set) var uploadStatusIsQuiet = false
 
-    /// The capture whose S3 upload last failed, kept so it can be sent again.
-    @Published private(set) var failedUploadFolder: URL?
+    /// Names of captures whose S3 upload failed and has not been sent again yet.
+    @Published private(set) var failedUploads: Set<String> = []
+    /// Why the last upload failed, kept after the status line is cleared.
+    @Published private(set) var uploadFailureReason: String?
+    var uploadsFailed: Bool { !failedUploads.isEmpty }
+    /// Names being sent now, and folders waiting to be (one is sent at a time).
+    private var uploading: Set<String> = []
+    private var waitingUploads: [URL] = []
+    private var backgroundTasks: [String: UIBackgroundTaskIdentifier] = [:]
+    /// How many of this round's captures there are and how many are sent.
+    private var batchTotal = 0
+    private var batchDone = 0
 
     /// Delete a capture from the phone once S3 has it (the newest is kept).
     @Published var deleteAfterUpload: Bool = UserDefaults.standard.bool(forKey: "deleteAfterUpload") {
@@ -293,6 +306,7 @@ final class AppModel: ObservableObject {
             for folder in self.documents.resume() {
                 self.flatten(captureFolder: folder, copyAfter: !CaptureLibrary.isUploaded(folder))
             }
+            self.uploadPending()
         }
     }
 
@@ -306,6 +320,7 @@ final class AppModel: ObservableObject {
         startCurrentSession()
         lowSpaceWarned = false
         refreshStorage()
+        uploadPending()
     }
 
     /// The app left the foreground.
@@ -885,6 +900,11 @@ final class AppModel: ObservableObject {
     private func deliver(captureFolder: URL) {
         let destination = copyFolderURL
         let s3 = s3UploadConfig
+        if s3 == nil, let note = sharingOffNote {
+            uploadStatus = note
+            uploadStatusIsError = false
+            uploadStatusIsQuiet = true
+        }
         guard destination != nil || s3 != nil else { return }
         let name = captureFolder.lastPathComponent
         let folderName = destination?.lastPathComponent ?? ""
@@ -895,7 +915,9 @@ final class AppModel: ObservableObject {
         if s3 != nil {
             uploadStatus = "Uploading \(name) to S3…"
             uploadStatusIsError = false
-            failedUploadFolder = nil
+            uploadStatusIsQuiet = false
+            uploading.insert(name)
+            beginUploadBackground(name)
         }
         CaptureExporter.deliverZip(of: captureFolder, copyTo: destination, uploadTo: s3,
                                    copied: { [weak self] result in
@@ -908,12 +930,17 @@ final class AppModel: ObservableObject {
     }
 
     private func uploadFinished(_ result: Result<CaptureExportOutcome, Error>, captureFolder: URL) {
+        let name = captureFolder.lastPathComponent
+        uploading.remove(name)
+        endUploadBackground(name)
         switch result {
         case .success(let outcome):
             let megabytes = Double(outcome.byteCount) / 1_048_576
             uploadStatus = String(format: "Uploaded to S3 (%.1f MB)", megabytes)
             uploadStatusIsError = false
-            failedUploadFolder = nil
+            failedUploads.remove(name)
+            if failedUploads.isEmpty { uploadFailureReason = nil }
+            batchDone += 1
             CaptureLibrary.markUploaded(captureFolder)
             if deleteAfterUpload {
                 // The newest stays, so its flattened page can still be opened.
@@ -925,25 +952,91 @@ final class AppModel: ObservableObject {
             } else {
                 refreshStorage()
             }
+            if waitingUploads.isEmpty, batchTotal > 1 {
+                uploadStatus = "Shared \(batchTotal) scans"
+                uploadStatusIsError = false
+            }
+            if waitingUploads.isEmpty { batchTotal = 0; batchDone = 0 }
+            sendNextWaiting()
         case .failure(let error):
-            uploadStatus = "Upload failed: \(error.localizedDescription)"
+            uploadStatus = "Not shared yet: \(error.localizedDescription). Will try again."
             uploadStatusIsError = true
-            failedUploadFolder = captureFolder
+            failedUploads.insert(name)
+            uploadFailureReason = error.localizedDescription
+            // The rest stay unsent; "Retry upload" (or the next launch) picks them up.
+            waitingUploads.removeAll()
+            batchTotal = 0
+            batchDone = 0
         }
     }
 
-    /// Sends the capture whose upload last failed to S3 again. The copy to
-    /// the chosen folder is not repeated.
-    func retryFailedUpload() {
-        guard let folder = failedUploadFolder, let s3 = s3UploadConfig else { return }
+    // MARK: Uploads that outlive a short trip out of the app
+
+    /// iOS lets an app that has just left the screen run for a short while
+    /// (about half a minute) if it asks. A plain URLSession is kept: it is the
+    /// uploader already tested, and a background session would need the zip to
+    /// stay on disk for the system to send, and the 4 tries, the status and the
+    /// uploaded mark to survive the app being relaunched by the system.
+    private func beginUploadBackground(_ name: String) {
+        guard backgroundTasks[name] == nil else { return }
+        let id = UIApplication.shared.beginBackgroundTask(withName: "S3 upload") { [weak self] in
+            self?.uploadRanOutOfTime(name)
+        }
+        backgroundTasks[name] = id
+    }
+
+    private func endUploadBackground(_ name: String) {
+        guard let id = backgroundTasks.removeValue(forKey: name), id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+    }
+
+    /// The time iOS gave ran out before the upload ended. It is marked as not
+    /// done; the next time the app is active it is sent again.
+    private func uploadRanOutOfTime(_ name: String) {
+        failedUploads.insert(name)
+        uploadFailureReason = "the app was paused before it finished"
+        uploadStatus = "Not shared yet: \(uploadFailureReason ?? ""). Will try again."
+        uploadStatusIsError = true
+        endUploadBackground(name)
+    }
+
+    /// Sends every saved capture that S3 does not have yet, one after the other:
+    /// the ones whose upload failed, and any made while sharing was off. Called at
+    /// launch, when the app comes back, when sharing is switched on, and by
+    /// "Retry upload". A capture already being sent is not sent twice. The copy
+    /// to the chosen folder is not repeated.
+    func uploadPending() {
+        guard s3UploadConfig != nil, !isCapturing, flattenPending == 0 else { return }
+        let waiting = Set(waitingUploads.map { $0.lastPathComponent })
+        let items = captures.map {
+            UploadQueue.Item(name: $0.name, uploaded: $0.uploaded, complete: $0.complete)
+        }
+        let names = UploadQueue.toSend(items, busy: uploading.union(waiting))
+        let byName = Dictionary(captures.map { ($0.name, $0.url) }, uniquingKeysWith: { first, _ in first })
+        for name in names {
+            if let url = byName[name] { waitingUploads.append(url) }
+        }
+        if uploading.isEmpty { batchDone = 0; batchTotal = 0 }
+        batchTotal += names.count
+        failedUploads = []
+        sendNextWaiting()
+    }
+
+    /// Starts the next waiting upload, if none is running.
+    private func sendNextWaiting() {
+        guard uploading.isEmpty, !waitingUploads.isEmpty, let s3 = s3UploadConfig else { return }
+        let folder = waitingUploads.removeFirst()
         let name = folder.lastPathComponent
-        failedUploadFolder = nil
-        uploadStatus = "Uploading \(name) to S3…"
+        uploading.insert(name)
+        beginUploadBackground(name)
+        let label = batchTotal > 1 ? "Sharing \(batchDone + 1) of \(batchTotal)…" : "Uploading \(name) to S3…"
+        uploadStatus = label
         uploadStatusIsError = false
+        uploadStatusIsQuiet = false
         CaptureExporter.deliverZip(of: folder, copyTo: nil, uploadTo: s3,
                                    copied: { _ in },
                                    uploadRetrying: { [weak self] attempt in
-            self?.uploadStatus = "Uploading \(name) to S3… (try \(attempt) of 4)"
+            self?.uploadStatus = "\(label) (try \(attempt) of 4)"
         }, uploaded: { [weak self] result in
             self?.uploadFinished(result, captureFolder: folder)
         })
@@ -953,7 +1046,7 @@ final class AppModel: ObservableObject {
 
     /// True when settings were typed in on this phone. They take the place of the ones
     /// built into the app.
-    private var s3HasOwnSettings: Bool {
+    var s3HasOwnSettings: Bool {
         !s3Settings.bucket.isEmpty && !s3Settings.accessKeyId.isEmpty && s3HasSecretKey
     }
 
@@ -963,6 +1056,15 @@ final class AppModel: ObservableObject {
         if s3HasOwnSettings { return s3Settings.enabled ? s3Settings.config() : nil }
         // The key built into the app is used only with the person's say-so.
         return TestSheets.sharingAllowed ? S3Settings.builtIn() : nil
+    }
+
+    /// The quiet line for a capture that was not uploaded because sharing is off,
+    /// or nil when that is not the reason.
+    var sharingOffNote: String? {
+        SharingNote.line(hasBuiltIn: S3Settings.builtIn() != nil,
+                         hasOwnSettings: s3HasOwnSettings,
+                         ownEnabled: s3Settings.enabled,
+                         sharingAllowed: TestSheets.sharingAllowed)
     }
 
     /// "On", "Off", "On (built in)" or "Not set", for the settings row.

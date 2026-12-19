@@ -583,6 +583,8 @@ struct CaptureManifest: Codable {
     /// whether "Sharpen creases" was on. For telling captures apart later;
     /// the flattener does not read them.
     var appBuild: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+    /// The app's version number (0.26, …), beside the build.
+    var appVersion: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     var sharpenCreases: Bool? = UserDefaults.standard.bool(forKey: "finePass")
 
     /// The phone's thermal state when the capture began: "nominal", "fair",

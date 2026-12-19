@@ -18,6 +18,14 @@ struct S3SettingsView: View {
     @State private var message: String?
     @State private var messageIsError = false
 
+    /// The on/off switch is for settings typed on this phone. With only the
+    /// built-in key it would do nothing, so it shows once there is nothing built
+    /// in, settings are saved, or the person starts typing their own.
+    private var showsOwnToggle: Bool {
+        S3Settings.builtIn() == nil || model.s3HasOwnSettings
+            || !bucket.isEmpty || !accessKeyId.isEmpty || !secretKey.isEmpty
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -27,8 +35,15 @@ struct S3SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                Section {
-                    Toggle("Upload after each capture", isOn: $enabled)
+                if showsOwnToggle {
+                    Section {
+                        Toggle("Upload after each capture", isOn: $enabled)
+                    }
+                } else {
+                    Section {
+                        Text("Uploads follow the switch \"Share my scans for testing\" in Settings.")
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Section {
                     Button("Paste settings") { paste() }
