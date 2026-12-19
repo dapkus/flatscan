@@ -104,32 +104,43 @@ final class MathsTests: XCTestCase {
         XCTAssertEqual(Maths.exp(1000), Double.infinity)
     }
 
-    /// The vendored functions are as good as the platform's: both are within about one
-    /// unit in the last place of the true value, so within two of each other everywhere
-    /// sampled. (They often differ in the last bit; that is why there is one library.)
-    func testWithinTwoUlpsOfThePlatform() {
-        func check(_ name: String, _ ours: (Double) -> Double, _ theirs: (Double) -> Double,
-                   _ lo: Double, _ hi: Double) {
-            var g = LCG(state: 99), worst = 0.0, differ = 0
+    /// The vendored functions are accurate: under one unit in the last place of the true
+    /// value everywhere sampled (atan2 under one and a half). The truth is the platform's 80-bit long double function
+    /// (eleven more bits than a double), so this runs on x86-64 Linux only; the same C runs
+    /// everywhere, as the hashes above show.
+    func testWithinOneUlpOfTheTruth() throws {
+        #if arch(x86_64) && os(Linux)
+        func check(_ name: String, _ ours: (Double) -> Double, _ truth: (Float80) -> Float80,
+                   _ lo: Double, _ hi: Double, within: Double = 1) {
+            var g = LCG(state: 99), worst = 0.0
             for _ in 0..<100_000 {
                 let x = g.within(lo, hi)
-                let a = ours(x), b = theirs(x)
-                if a.isNaN && b.isNaN { continue }
-                if a != b { differ += 1; worst = max(worst, abs(a - b) / b.ulp) }
+                let t = truth(Float80(x))
+                let ulp = Double(t).ulp
+                guard t.isFinite, ulp > 0 else { continue }
+                worst = max(worst, Double(abs(Float80(ours(x)) - t) / Float80(ulp)))
             }
-            XCTAssertLessThanOrEqual(worst, 2, "\(name): \(differ) differ, worst \(worst) ulp")
+            print(String(format: "MathsTests: %@ worst %.3f ulp", name, worst))
+            XCTAssertLessThan(worst, within, "\(name): \(worst) ulp from the truth")
         }
-        check("sin", Maths.sin, { sin($0) }, -10, 10)
-        check("cos", Maths.cos, { cos($0) }, -10, 10)
-        check("tan", Maths.tan, { tan($0) }, -1.5, 1.5)
-        check("asin", Maths.asin, { asin($0) }, -1, 1)
-        check("acos", Maths.acos, { acos($0) }, -1, 1)
-        check("atan", Maths.atan, { atan($0) }, -10, 10)
-        check("exp", Maths.exp, { exp($0) }, -30, 30)
-        check("log", Maths.log, { log($0) }, 1e-6, 1e6)
-        check("atan2", { Maths.atan2($0, 0.7) }, { atan2($0, 0.7) }, -3, 3)
-        check("pow", { Maths.pow(1.7, $0) }, { pow(1.7, $0) }, -20, 20)
-        check("hypot", { Maths.hypot($0, 3.25) }, { hypot($0, 3.25) }, -100, 100)
+        check("sin", Maths.sin, { sinl($0) }, -10, 10)
+        check("cos", Maths.cos, { cosl($0) }, -10, 10)
+        check("tan", Maths.tan, { tanl($0) }, -1.5, 1.5)
+        check("asin", Maths.asin, { asinl($0) }, -1, 1)
+        check("acos", Maths.acos, { acosl($0) }, -1, 1)
+        check("atan", Maths.atan, { atanl($0) }, -10, 10)
+        check("exp", Maths.exp, { expl($0) }, -30, 30)
+        check("log", Maths.log, { logl($0) }, 1e-6, 1e6)
+        // The fixed arguments are the doubles nearest 0.7 and 1.7, given to the truth exactly.
+        let seven: Double = 0.7, base: Double = 1.7
+        // fdlibm's atan2 takes atan of the rounded y / x, so it is the one above one ulp:
+        // 1.33 at worst here, on 641 of a million inputs at one or more (glibc's is 0.52).
+        check("atan2", { Maths.atan2($0, seven) }, { atan2l($0, Float80(seven)) }, -3, 3, within: 1.5)
+        check("pow", { Maths.pow(base, $0) }, { powl(Float80(base), $0) }, -20, 20)
+        check("hypot", { Maths.hypot($0, 3.25) }, { hypotl($0, 3.25) }, -100, 100)
+        #else
+        throw XCTSkip("needs 80-bit long double (x86-64 Linux)")
+        #endif
     }
 
     // MARK: no platform maths in FlattenKit's sources

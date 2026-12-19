@@ -183,6 +183,11 @@ photo of a capture, in `cache-jpeg`; Linux keeps only the best one, in `cache-jp
 every photo (in `cache-jpeg`) only for a variant that compares photos. Mac and Linux scores can
 still differ where the Mac reads with the app's text reader.
 
+The maths functions are shared the same way (since version 0.25): FlattenKit calls musl's
+sin, cos, exp, log, pow and the rest (`Maths`, `Packages/FlattenKit/Sources/PortableMaths`),
+never the platform's libm, whose last bits differ between Apple and glibc. Before that the
+same build gave the same picture on the Mac and on Linux for only 87 of the 121 dev scans.
+
 Tesseract's `cer` and `key` are filled only where `tesseract` is installed. Sheet D pages are
 scored by `tools/sheets/score_d.py`: smallest type read, faintest ink read, receipt, grey wedge and
 ramp. Their figures stay apart from sheet B and mail and show at the end of each D row.

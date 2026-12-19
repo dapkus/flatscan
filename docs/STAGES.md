@@ -42,6 +42,10 @@ The pixels are as stored: the photo is in sensor orientation with no EXIF orient
 and its colour profile (Rec. 709 on the dev scans) is not applied. Before version 0.23 the
 app and the Mac read it with ImageIO and the Linux evaluation with Pillow, which differ by
 up to 21 levels at colour edges, enough to change the outline on a borderline book.
+Every sin, cos, exp, log, pow and the like in the pipeline is FlattenKit's own as well
+(`Maths`, musl's C in `Sources/PortableMaths`), not the platform's libm: Apple's and glibc's
+differ in the last bit, and before version 0.25 that alone gave different pictures on the
+Mac and on Linux for 34 of the 121 dev scans.
 
 Where the code differs from the target list, and why the list bends:
 
