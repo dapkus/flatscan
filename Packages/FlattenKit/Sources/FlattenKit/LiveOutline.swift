@@ -1,0 +1,683 @@
+import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
+
+/// Chooses the page's outline on the live scan screen by what each candidate is
+/// in the world, not in the picture.
+///
+/// Vision offers a few four-cornered shapes per camera frame. Most pages are
+/// rectangles, and the phone knows its lens and has LiDAR depth, so each shape
+/// is lifted into the world: the four corner rays meet a plane fitted to the
+/// depth readings inside the shape (not at the corners, whose depth straddles
+/// the page's edge). A shape whose world corners are near right angles, whose
+/// opposite sides are near equal, whose size is that of paper or an open book,
+/// and whose inside lies near the plane, is page-like. One that only looks
+/// square in the picture because the phone is tilted is not.
+///
+/// This is a preference, not a gate on flatness: a curled letter or an open
+/// book is not a perfect rectangle in the world, so the tolerances are loose.
+/// What it does refuse is a degenerate shape (a corner nearly straight, so it
+/// reads as a triangle; corners run together; sides crossing; a shape that
+/// fills little of its own enclosing rectangle) and a shape far from a
+/// rectangle in the world.
+///
+/// For the live screen only. The scan's own outline is found again after the
+/// photo by the pipeline, which reads none of this.
+public enum LiveOutline {
+    // MARK: Tuning
+
+    /// The numbers the choice rests on, each named for what it means.
+    public struct Tuning: Equatable {
+        // Shapes refused before any lifting, in the picture (0…1 each way).
+        /// A corner may lie this far outside the picture and still count (Vision
+        /// sometimes puts a corner just past the rim of a page cut by it).
+        public var cornerBeyondPictureAllowance = 0.05
+        /// No side shorter than this share of the picture: corners run together.
+        public var minPictureSide = 0.03
+        /// No turn at a corner gentler than this sine (about 20°): a nearly
+        /// straight corner turns a four-cornered shape into a triangle.
+        public var minPictureCornerSine = 0.34
+        /// The shape must fill at least this share of its smallest enclosing
+        /// rectangle. A rectangle fills all of it, a strong perspective
+        /// trapezoid about three quarters, a triangle half.
+        public var minFillOfEnclosingRectangle = 0.6
+
+        // Lifting.
+        /// Depth is read inside the shape pulled toward its middle by this share
+        /// of the way to each corner, keeping clear of the edge, where depth
+        /// mixes page and table.
+        public var depthInsetShare = 0.8
+        /// At most about this many depth readings per shape (cost per frame).
+        public var maxDepthSamples = 600
+        /// Fewer readings than this inside the shape: no plane is fitted.
+        public var minPlaneSamples = 30
+        /// Fewer than this: not even a distance is taken from depth.
+        public var minDistanceSamples = 8
+        /// ARKit's depth confidence: 0 low, 1 medium, 2 high. Low is skipped.
+        public var minDepthConfidence: UInt8 = 1
+        /// After the first plane fit, readings farther than this many median
+        /// misfits (and the floor below) are dropped and the plane fitted again.
+        public var trimMedianMultiple = 3.0
+        public var trimFloorMeters = 0.004
+        /// A plane seen nearer edge-on than this (cosine of about 75°) gives
+        /// corner rays that graze it: no plane.
+        public var minPlaneFacing = 0.26
+        /// With no depth at all, the shape is put this far away facing the
+        /// camera, a usual scanning distance. Its size is then not judged.
+        public var assumedDistanceMeters = 0.3
+
+        // The world shape. Most pages are rectangles, so the score leans
+        // toward one, but it is a prior, not a gate: a page that is honestly
+        // not square (a bowed book page, a torn or trimmed sheet) keeps its
+        // outline. Corners and sides are judged by a smooth curve,
+        // 1 / (1 + (off / half)^steepness): flat near square, steep for the
+        // absurd.
+        /// How fast the curves fall past their half point.
+        public var priorSteepness = 4.0
+        /// A corner this many degrees from 90 counts half. Each corner counts,
+        /// and the four multiply: a trapezoid of 75° and 105° corners (a bowed
+        /// book page) keeps about 0.87, of 65° and 115° about 0.4; a
+        /// parallelogram of 60° and 120° about 0.2; a corner of 30° or 150°
+        /// (a sliver or a triangle) about 0.1 by itself.
+        public var cornerHalfDegrees = 35.0
+        /// The shorter of two opposite sides over the longer, worse pair: one
+        /// minus it counts half at this. 0.75 keeps 0.9, 0.6 about 0.6, 0.4
+        /// about a quarter.
+        public var sideShortfallHalf = 0.45
+        /// Side lengths of paper or an open book. A till receipt is 57 mm wide
+        /// and a business card 51, so 5 cm is the shortest page side; 3 cm is
+        /// a strip of something else. An open tabloid or A3 spread is about
+        /// 60 cm across, so 70 cm is the longest; a shape a metre long is a
+        /// table or a wall.
+        public var shortestSideGoodMeters = 0.05
+        public var shortestSideBadMeters = 0.03
+        public var longestSideGoodMeters = 0.7
+        public var longestSideBadMeters = 1.0
+        /// The share of depth readings inside the shape near the fitted plane.
+        /// A page with what lies around it, or the gap between two objects, is
+        /// not one surface.
+        public var nearPlaneShareGood = 0.75
+        public var nearPlaneShareBad = 0.45
+        /// "Near the plane": within this, or within this share of the shape's
+        /// mean side if that is more (a book's spread curls up a few cm).
+        public var nearPlaneFloorMeters = 0.015
+        public var nearPlaneShareOfSide = 0.08
+        /// The world shape's fill of its smallest enclosing rectangle on the
+        /// plane: one minus it counts half at this. A trapezoid of 75° and
+        /// 105° corners fills about 0.8 and keeps 0.9; a near-triangle fills
+        /// half and keeps 0.2.
+        public var worldFillShortfallHalf = 0.35
+
+        /// Below this a shape is not shown, however it compares with others.
+        public var minAcceptableShape = 0.3
+
+        // Choosing among the acceptable.
+        /// The larger is preferred: a shape of half the largest acceptable one's
+        /// area loses a quarter of its score (one page against the spread).
+        public var smallerPenalty = 0.5
+        /// Moving away from the outline shown last costs up to this share of the
+        /// score, so near-equal shapes do not trade places frame by frame. Less
+        /// than what one page loses against the spread, so a spread that comes
+        /// into view still takes over from its page.
+        public var movePenalty = 0.2
+        /// Corner moves (share of the picture) under this are steady; from it
+        /// up to `moveFull` the penalty grows to its whole.
+        public var moveSteady = 0.03
+        public var moveFull = 0.15
+
+        // Something on the page.
+        /// A shape lying inside the outline shown (each corner within this
+        /// share of the picture of it) and smaller than `insideAreaShare` of
+        /// it is taken for something printed or lying on the page (a photo,
+        /// a table, a card): while the page itself passed within
+        /// `insideHoldSeconds`, the page's outline stands and counts as seen.
+        public var insideMargin = 0.02
+        public var insideAreaShare = 0.8
+        public var insideHoldSeconds = 1.5
+
+        public init() {}
+    }
+
+    // MARK: Inputs
+
+    /// The camera for one frame: its lens on a raster, and the depth on the
+    /// same raster when there is depth. The picture's unit square (0…1 from its
+    /// top-left) covers the raster.
+    public struct Camera {
+        public var intrinsics: Intrinsics
+        public var width: Int
+        public var height: Int
+        /// Metres along the camera's axis, `width × height`, row by row.
+        public var depth: [Float]?
+        /// ARKit's confidence for each depth reading, same size, or nil.
+        public var confidence: [UInt8]?
+
+        public init(intrinsics: Intrinsics, width: Int, height: Int,
+                    depth: [Float]? = nil, confidence: [UInt8]? = nil) {
+            self.intrinsics = intrinsics
+            self.width = width
+            self.height = height
+            self.depth = depth
+            self.confidence = confidence
+        }
+
+        /// Pixel index of a unit point (pixel centres at index + ½).
+        func pixel(_ p: Vec2) -> Vec2 {
+            Vec2(p.x * Double(width) - 0.5, p.y * Double(height) - 0.5)
+        }
+
+        /// The ray through a unit point, with z = 1.
+        func ray(_ p: Vec2) -> Vec3 {
+            let q = pixel(p)
+            return intrinsics.ray(u: q.x, v: q.y)
+        }
+    }
+
+    /// Where the world corners came from.
+    public enum Source: String, Equatable {
+        /// Corner rays met a plane fitted to depth inside the shape.
+        case depthPlane
+        /// Too little depth for a plane: the shape faces the camera at the
+        /// readings' median distance.
+        case depthDistance
+        /// No depth: facing the camera at an assumed distance.
+        case pictureOnly
+    }
+
+    /// One candidate judged.
+    public struct Judged: Equatable {
+        public var corners: [Vec2]
+        /// Why the shape was refused outright, or nil.
+        public var fault: String?
+        public var source: Source?
+        /// World corners, metres, in the camera's frame.
+        public var world: [Vec3] = []
+        public var worstCornerDegrees = 0.0
+        public var worstSideRatio = 1.0
+        public var shortestSideMeters = 0.0
+        public var longestSideMeters = 0.0
+        public var areaSquareMeters = 0.0
+        public var nearPlaneShare: Double?
+        public var worldFill = 1.0
+        /// The product of the terms, 0…1.
+        public var shape = 0.0
+        public var acceptable = false
+    }
+
+    /// The frame's choice.
+    public struct Choice: Equatable {
+        public var judged: [Judged]
+        /// Selection scores (shape, size preference and steadiness), one per candidate.
+        public var scores: [Double]
+        /// The chosen candidate, if any is acceptable.
+        public var chosen: Int?
+        /// Its corners, turned to start at the corner nearest the first corner
+        /// of the outline shown last (so smoothing pairs like with like).
+        public var corners: [Vec2]?
+        /// The best shape lay inside the outline shown and was taken for
+        /// something on the page: `corners` are the shown outline's.
+        public var keptOuter = false
+    }
+
+    // MARK: Choosing
+
+    /// Judges every candidate (corners 0…1 from the picture's top-left, in
+    /// order round the shape) and chooses the best acceptable one, against
+    /// `shown`, the outline shown last frame, if any.
+    public static func choose(_ candidates: [[Vec2]], camera: Camera, shown: [Vec2]?,
+                              tuning: Tuning = Tuning()) -> Choice {
+        let judged = candidates.map { judge($0, camera: camera, tuning: tuning) }
+        var largest = 0.0
+        for item in judged where item.acceptable {
+            largest = max(largest, item.areaSquareMeters)
+        }
+        var scores = [Double](repeating: 0, count: judged.count)
+        var best: Int?
+        for index in judged.indices where judged[index].acceptable {
+            let item = judged[index]
+            let share = largest > 0 ? item.areaSquareMeters / largest : 1
+            let sizeFactor = 1 - tuning.smallerPenalty * (1 - min(1, share))
+            var moveFactor = 1.0
+            if let shown, shown.count == 4 {
+                let moved = largestCornerMove(aligned(item.corners, to: shown), shown)
+                let grown = rampUp(moved, from: tuning.moveSteady, to: tuning.moveFull)
+                moveFactor = 1 - tuning.movePenalty * grown
+            }
+            let score = item.shape * sizeFactor * moveFactor
+            scores[index] = score
+            if best == nil || score > scores[best!] { best = index }
+        }
+        var corners: [Vec2]?
+        if let best {
+            let raw = judged[best].corners
+            if let shown, shown.count == 4 {
+                corners = aligned(raw, to: shown)
+            } else {
+                corners = raw
+            }
+        }
+        return Choice(judged: judged, scores: scores, chosen: best, corners: corners)
+    }
+
+    /// Judges one candidate on its own.
+    public static func judge(_ corners: [Vec2], camera: Camera, tuning: Tuning = Tuning()) -> Judged {
+        var item = Judged(corners: corners)
+        if let fault = pictureFault(corners, tuning: tuning) {
+            item.fault = fault
+            return item
+        }
+        guard let lifted = lift(corners, camera: camera, tuning: tuning) else {
+            item.fault = "seen edge-on in depth"
+            return item
+        }
+        item.source = lifted.source
+        item.world = lifted.world
+        measure(&item, nearPlaneHits: lifted.distances, tuning: tuning)
+        return item
+    }
+
+    // MARK: Refusals in the picture
+
+    /// Why a shape is no page in the picture, or nil: wrong count, not finite,
+    /// a corner well outside the picture, sides crossing, corners run together,
+    /// a corner nearly straight, or a shape filling little of its enclosing
+    /// rectangle.
+    public static func pictureFault(_ corners: [Vec2], tuning: Tuning = Tuning()) -> String? {
+        guard corners.count == 4 else { return "not four corners" }
+        guard corners.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { return "not finite" }
+        let allowance = tuning.cornerBeyondPictureAllowance
+        let low = -allowance
+        let high = 1 + allowance
+        for p in corners where p.x < low || p.y < low || p.x > high || p.y > high {
+            return "corner outside the picture"
+        }
+        var sign = 0.0
+        for index in 0..<4 {
+            let a = corners[index]
+            let b = corners[(index + 1) % 4]
+            let c = corners[(index + 2) % 4]
+            let ab = Vec2(b.x - a.x, b.y - a.y)
+            let bc = Vec2(c.x - b.x, c.y - b.y)
+            let lengthAB = hypot(ab.x, ab.y)
+            let lengthBC = hypot(bc.x, bc.y)
+            if lengthAB < tuning.minPictureSide { return "corners run together" }
+            let cross = ab.x * bc.y - ab.y * bc.x
+            let sine = cross / max(lengthAB * lengthBC, .leastNonzeroMagnitude)
+            if abs(sine) < tuning.minPictureCornerSine { return "a corner nearly straight" }
+            let turn: Double = cross > 0 ? 1 : -1
+            if sign == 0 {
+                sign = turn
+            } else if turn != sign {
+                return "sides cross or bend inward"
+            }
+        }
+        if fillOfEnclosingRectangle(corners) < tuning.minFillOfEnclosingRectangle {
+            return "fills little of its rectangle"
+        }
+        return nil
+    }
+
+    /// A convex polygon's area over that of its smallest enclosing rectangle
+    /// (whose one side lies along one of the polygon's sides).
+    public static func fillOfEnclosingRectangle(_ corners: [Vec2]) -> Double {
+        let area = abs(signedArea(corners))
+        var smallest = Double.infinity
+        let count = corners.count
+        for index in 0..<count {
+            let a = corners[index]
+            let b = corners[(index + 1) % count]
+            let length = hypot(b.x - a.x, b.y - a.y)
+            guard length > 0 else { continue }
+            let ux = (b.x - a.x) / length
+            let uy = (b.y - a.y) / length
+            var minAlong = Double.infinity, maxAlong = -Double.infinity
+            var minAcross = Double.infinity, maxAcross = -Double.infinity
+            for p in corners {
+                let dx = p.x - a.x
+                let dy = p.y - a.y
+                let along = dx * ux + dy * uy
+                let across = dx * uy - dy * ux
+                minAlong = min(minAlong, along)
+                maxAlong = max(maxAlong, along)
+                minAcross = min(minAcross, across)
+                maxAcross = max(maxAcross, across)
+            }
+            let box = (maxAlong - minAlong) * (maxAcross - minAcross)
+            smallest = min(smallest, box)
+        }
+        guard smallest.isFinite, smallest > 0 else { return 0 }
+        return area / smallest
+    }
+
+    static func signedArea(_ corners: [Vec2]) -> Double {
+        var twice = 0.0
+        for index in corners.indices {
+            let a = corners[index]
+            let b = corners[(index + 1) % corners.count]
+            twice += a.x * b.y - b.x * a.y
+        }
+        return twice / 2
+    }
+
+    // MARK: Lifting
+
+    struct Lifted {
+        var source: Source
+        var world: [Vec3]
+        /// Each depth reading's distance from the plane, when there is one.
+        var distances: [Double]?
+    }
+
+    /// The four corners in the world (the camera's frame, metres).
+    static func lift(_ corners: [Vec2], camera: Camera, tuning: Tuning) -> Lifted? {
+        let rays = corners.map { camera.ray($0) }
+        let samples = depthInside(corners, camera: camera, tuning: tuning)
+        if samples.count >= tuning.minPlaneSamples, let plane = robustPlane(samples, tuning: tuning) {
+            // Depth enough for a plane, but the corner rays graze it or miss
+            // it: what lies inside is no sheet facing the phone (a step
+            // between two surfaces fits a steep plane). Not a page.
+            guard let world = meet(rays, plane: plane, tuning: tuning) else { return nil }
+            let distances = samples.map { abs(plane.signedDistance($0)) }
+            return Lifted(source: .depthPlane, world: world, distances: distances)
+        }
+        if samples.count >= tuning.minDistanceSamples {
+            let distance = median(samples.map(\.z))
+            return Lifted(source: .depthDistance, world: rays.map { $0 * distance }, distances: nil)
+        }
+        let distance = tuning.assumedDistanceMeters
+        return Lifted(source: .pictureOnly, world: rays.map { $0 * distance }, distances: nil)
+    }
+
+    /// Depth readings inside the shape pulled in toward its middle, lifted
+    /// into the camera's frame.
+    static func depthInside(_ corners: [Vec2], camera: Camera, tuning: Tuning) -> [Vec3] {
+        guard let depth = camera.depth, depth.count == camera.width * camera.height,
+              camera.width > 1, camera.height > 1 else { return [] }
+        let middle = Vec2(corners.map(\.x).reduce(0, +) / 4, corners.map(\.y).reduce(0, +) / 4)
+        let inset = tuning.depthInsetShare
+        let inner = corners.map { Vec2(middle.x + (($0.x - middle.x) * inset), middle.y + (($0.y - middle.y) * inset)) }
+        let pixels = inner.map { camera.pixel($0) }
+        let minU = max(0, Int(floor(pixels.map(\.x).min() ?? 0)))
+        let maxU = min(camera.width - 1, Int(ceil(pixels.map(\.x).max() ?? 0)))
+        let minV = max(0, Int(floor(pixels.map(\.y).min() ?? 0)))
+        let maxV = min(camera.height - 1, Int(ceil(pixels.map(\.y).max() ?? 0)))
+        guard maxU >= minU, maxV >= minV else { return [] }
+        let boxPixels = Double((maxU - minU + 1) * (maxV - minV + 1))
+        let stride = max(1, Int((boxPixels / Double(tuning.maxDepthSamples)).squareRoot().rounded(.up)))
+        let orientation: Double = signedArea(pixels) > 0 ? 1 : -1
+        var points: [Vec3] = []
+        points.reserveCapacity(tuning.maxDepthSamples * 2)
+        var v = minV
+        while v <= maxV {
+            var u = minU
+            while u <= maxU {
+                let index = v * camera.width + u
+                let here = Vec2(Double(u), Double(v))
+                if inside(here, pixels, orientation: orientation), let point = reading(index, u, v, depth, camera, tuning) {
+                    points.append(point)
+                }
+                u += stride
+            }
+            v += stride
+        }
+        return points
+    }
+
+    private static func reading(_ index: Int, _ u: Int, _ v: Int, _ depth: [Float],
+                                _ camera: Camera, _ tuning: Tuning) -> Vec3? {
+        let value = depth[index]
+        guard isValidDepth(value) else { return nil }
+        if let confidence = camera.confidence, confidence.count == depth.count,
+           confidence[index] < tuning.minDepthConfidence { return nil }
+        return camera.intrinsics.lift(u: Double(u), v: Double(v), depth: Double(value))
+    }
+
+    private static func inside(_ p: Vec2, _ quad: [Vec2], orientation: Double) -> Bool {
+        for index in 0..<quad.count {
+            let a = quad[index]
+            let b = quad[(index + 1) % quad.count]
+            let cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+            if cross * orientation < 0 { return false }
+        }
+        return true
+    }
+
+    /// A least-squares plane, fitted again without the readings far off it.
+    static func robustPlane(_ points: [Vec3], tuning: Tuning) -> Plane? {
+        guard let first = fitPlane(points) else { return nil }
+        let misfits = points.map { abs(first.signedDistance($0)) }
+        let limit = max(tuning.trimFloorMeters, tuning.trimMedianMultiple * median(misfits))
+        var kept: [Vec3] = []
+        kept.reserveCapacity(points.count)
+        for (point, misfit) in zip(points, misfits) where misfit <= limit {
+            kept.append(point)
+        }
+        guard kept.count >= tuning.minPlaneSamples, let plane = fitPlane(kept) else { return first }
+        return plane
+    }
+
+    /// Where the corner rays (from the camera at the origin) meet the plane.
+    static func meet(_ rays: [Vec3], plane: Plane, tuning: Tuning) -> [Vec3]? {
+        var world: [Vec3] = []
+        for ray in rays {
+            let along = plane.normal.dot(ray.normalized)
+            guard abs(along) >= tuning.minPlaneFacing else { return nil }
+            let t = -plane.d / plane.normal.dot(ray)
+            guard t.isFinite, t > 0 else { return nil }
+            world.append(ray * t)
+        }
+        return world
+    }
+
+    // MARK: The world shape
+
+    static func measure(_ item: inout Judged, nearPlaneHits distances: [Double]?, tuning: Tuning) {
+        let world = item.world
+        var sides: [Double] = []
+        var worstCorner = 0.0
+        var cornerPrior = 1.0
+        for index in 0..<4 {
+            let previous = world[(index + 3) % 4]
+            let here = world[index]
+            let next = world[(index + 1) % 4]
+            let toNext = next - here
+            let toPrevious = previous - here
+            sides.append(toNext.length)
+            let denominator = max(toNext.length * toPrevious.length, .leastNonzeroMagnitude)
+            let cosine = max(-1, min(1, toNext.dot(toPrevious) / denominator))
+            let degrees = acos(cosine) * 180 / .pi
+            let off = abs(degrees - 90)
+            worstCorner = max(worstCorner, off)
+            cornerPrior *= soft(off, half: tuning.cornerHalfDegrees, steepness: tuning.priorSteepness)
+        }
+        let ratioA = min(sides[0], sides[2]) / max(sides[0], sides[2], .leastNonzeroMagnitude)
+        let ratioB = min(sides[1], sides[3]) / max(sides[1], sides[3], .leastNonzeroMagnitude)
+        item.worstCornerDegrees = worstCorner
+        item.worstSideRatio = min(ratioA, ratioB)
+        item.shortestSideMeters = sides.min() ?? 0
+        item.longestSideMeters = sides.max() ?? 0
+        let flat = onPlane(world)
+        item.areaSquareMeters = abs(signedArea(flat))
+        item.worldFill = fillOfEnclosingRectangle(flat)
+
+        var shape = cornerPrior
+        shape *= soft(1 - item.worstSideRatio, half: tuning.sideShortfallHalf, steepness: tuning.priorSteepness)
+        shape *= soft(1 - item.worldFill, half: tuning.worldFillShortfallHalf, steepness: tuning.priorSteepness)
+        if item.source != .pictureOnly {
+            let shortest = rampUpTo(item.shortestSideMeters, bad: tuning.shortestSideBadMeters,
+                                    good: tuning.shortestSideGoodMeters)
+            let longest = rampDown(item.longestSideMeters, from: tuning.longestSideGoodMeters,
+                                   to: tuning.longestSideBadMeters)
+            shape *= shortest * longest
+        }
+        if let distances, !distances.isEmpty {
+            let meanSide = sides.reduce(0, +) / 4
+            let band = max(tuning.nearPlaneFloorMeters, tuning.nearPlaneShareOfSide * meanSide)
+            let near = distances.filter { $0 <= band }.count
+            let share = Double(near) / Double(distances.count)
+            item.nearPlaneShare = share
+            shape *= rampUpTo(share, bad: tuning.nearPlaneShareBad, good: tuning.nearPlaneShareGood)
+        }
+        item.shape = shape
+        item.acceptable = shape >= tuning.minAcceptableShape
+    }
+
+    /// Four world corners laid flat on their own best plane, in metres.
+    static func onPlane(_ world: [Vec3]) -> [Vec2] {
+        let middle = (world[0] + world[1] + world[2] + world[3]) / 4
+        let normal = ((world[2] - world[0]).cross(world[3] - world[1])).normalized
+        let e1 = (world[1] - world[0]).normalized
+        let e2 = normal.cross(e1).normalized
+        return world.map {
+            let q = $0 - middle
+            return Vec2(q.dot(e1), q.dot(e2))
+        }
+    }
+
+    /// Whether `inner` lies within `outer` (both convex, 0…1 of the
+    /// picture), each corner allowed `margin` outside.
+    public static func lies(_ inner: [Vec2], within outer: [Vec2], margin: Double) -> Bool {
+        guard inner.count == 4, outer.count == 4 else { return false }
+        let orientation: Double = signedArea(outer) > 0 ? 1 : -1
+        for p in inner {
+            for index in 0..<4 {
+                let a = outer[index]
+                let b = outer[(index + 1) % 4]
+                let length = max(hypot(b.x - a.x, b.y - a.y), .leastNonzeroMagnitude)
+                let cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
+                if cross * orientation / length < -margin { return false }
+            }
+        }
+        return true
+    }
+
+    // MARK: Steadiness
+
+    /// `corners` turned round (the same shape, the first corner changed) to
+    /// lie closest to `reference`, corner by corner.
+    public static func aligned(_ corners: [Vec2], to reference: [Vec2]) -> [Vec2] {
+        guard corners.count == 4, reference.count == 4 else { return corners }
+        var best = corners
+        var bestMove = Double.infinity
+        for shift in 0..<4 {
+            let turned = (0..<4).map { corners[($0 + shift) % 4] }
+            let move = largestCornerMove(turned, reference)
+            if move < bestMove {
+                bestMove = move
+                best = turned
+            }
+        }
+        return best
+    }
+
+    /// The largest distance between matching corners.
+    public static func largestCornerMove(_ a: [Vec2], _ b: [Vec2]) -> Double {
+        var largest = 0.0
+        for (p, q) in zip(a, b) {
+            largest = max(largest, hypot(p.x - q.x, p.y - q.y))
+        }
+        return largest
+    }
+
+    // MARK: Ramps
+
+    /// 1 at no shortfall, a half at `half`, falling steeply past it.
+    static func soft(_ off: Double, half: Double, steepness: Double) -> Double {
+        guard off.isFinite else { return 0 }
+        return 1 / (1 + pow(max(0, off) / half, steepness))
+    }
+
+    /// 1 at or below `from`, 0 at or above `to`.
+    static func rampDown(_ value: Double, from good: Double, to bad: Double) -> Double {
+        guard value.isFinite else { return 0 }
+        if value <= good { return 1 }
+        if value >= bad { return 0 }
+        return (bad - value) / (bad - good)
+    }
+
+    /// 0 at or below `bad`, 1 at or above `good`.
+    static func rampUpTo(_ value: Double, bad: Double, good: Double) -> Double {
+        guard value.isFinite else { return 0 }
+        if value >= good { return 1 }
+        if value <= bad { return 0 }
+        return (value - bad) / (good - bad)
+    }
+
+    /// 0 at or below `from`, 1 at or above `to`.
+    static func rampUp(_ value: Double, from start: Double, to end: Double) -> Double {
+        1 - rampDown(value, from: start, to: end)
+    }
+}
+
+/// The live outline over time: the last chosen outline, kept a short while
+/// when no candidate is acceptable, then none. Pure; the app's page finder
+/// holds one and feeds it what Vision offers.
+public struct LiveOutlineTracker {
+    /// An outline is still shown this long after a candidate last passed.
+    public var lingerSeconds: Double
+    /// An answer older than this no longer counts as "the finder is looking".
+    public var freshSeconds: Double
+    public var tuning: LiveOutline.Tuning
+
+    /// The corners of the outline chosen last (0…1 of the picture), unsmoothed.
+    public private(set) var chosen: [Vec2]?
+    public private(set) var lastAnswer: Double?
+    public private(set) var lastSeen: Double?
+    /// When the outline shown last passed itself (not through a shape on it).
+    public private(set) var lastOuterSeen: Double?
+
+    public init(lingerSeconds: Double, freshSeconds: Double, tuning: LiveOutline.Tuning = .init()) {
+        self.lingerSeconds = lingerSeconds
+        self.freshSeconds = freshSeconds
+        self.tuning = tuning
+    }
+
+    public mutating func reset() {
+        chosen = nil
+        lastAnswer = nil
+        lastSeen = nil
+        lastOuterSeen = nil
+    }
+
+    /// One frame's candidates (possibly none). Returns the frame's choice.
+    @discardableResult
+    public mutating func offer(_ candidates: [[Vec2]], camera: LiveOutline.Camera, at time: Double) -> LiveOutline.Choice {
+        let shown = showing(at: time) ? chosen : nil
+        var choice = LiveOutline.choose(candidates, camera: camera, shown: shown, tuning: tuning)
+        lastAnswer = time
+        guard let corners = choice.corners else { return choice }
+        if let shown, isOnThePage(corners, shown: shown, at: time) {
+            choice.corners = shown
+            choice.keptOuter = true
+            lastSeen = time
+            return choice
+        }
+        chosen = corners
+        lastSeen = time
+        lastOuterSeen = time
+        return choice
+    }
+
+    /// A shape inside the shown outline and well smaller than it, while the
+    /// outline itself passed lately: something on the page.
+    private func isOnThePage(_ corners: [Vec2], shown: [Vec2], at time: Double) -> Bool {
+        guard let lastOuterSeen, time - lastOuterSeen <= tuning.insideHoldSeconds else { return false }
+        let shownArea = abs(LiveOutline.signedArea(shown))
+        let area = abs(LiveOutline.signedArea(corners))
+        guard area < tuning.insideAreaShare * shownArea else { return false }
+        return LiveOutline.lies(corners, within: shown, margin: tuning.insideMargin)
+    }
+
+    /// Whether the finder has answered recently.
+    public func answered(at time: Double) -> Bool {
+        guard let lastAnswer else { return false }
+        return abs(time - lastAnswer) <= freshSeconds
+    }
+
+    /// Whether an acceptable outline stands at `time` (chosen within the linger).
+    public func showing(at time: Double) -> Bool {
+        guard answered(at: time), let lastSeen, chosen != nil else { return false }
+        return abs(time - lastSeen) <= lingerSeconds
+    }
+}
