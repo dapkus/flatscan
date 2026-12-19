@@ -959,7 +959,7 @@ final class AppModel: ObservableObject {
             if waitingUploads.isEmpty { batchTotal = 0; batchDone = 0 }
             sendNextWaiting()
         case .failure(let error):
-            uploadStatus = "Not shared yet: \(error.localizedDescription). Will try again.""
+            uploadStatus = "Not shared yet: \(error.localizedDescription). Will try again."
             uploadStatusIsError = true
             failedUploads.insert(name)
             uploadFailureReason = error.localizedDescription
