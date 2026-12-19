@@ -310,6 +310,9 @@ public struct CaptureManifest: Codable, Equatable {
     /// What the person capturing said the paper is ("Letter", "A4", …, "other"). The
     /// truth to check the measured size against. Nil when they did not say.
     public var paper: String? = nil
+    /// The app's version number that made the capture (CFBundleShortVersionString).
+    /// Nil in older captures. For telling captures apart; nothing reads it.
+    public var appVersion: String? = nil
     /// The guided sweep, when the capture asked for one: a few photos from places
     /// well apart on the page's plane, for reading height by parallax. Nil in older
     /// captures and when none was asked for. Nothing in the flattening reads it yet.
@@ -340,7 +343,7 @@ public struct CaptureManifest: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case formatVersion, source, label, notes, createdAt, deviceModel, systemVersion, depthFrames, stills
-        case settings, warnings, stats, depthEncoding, paper, sweep, motion
+        case settings, warnings, stats, depthEncoding, paper, appVersion, sweep, motion
     }
 
     public init(from decoder: Decoder) throws {
@@ -363,6 +366,7 @@ public struct CaptureManifest: Codable, Equatable {
         warnings += skippedStills
         stats = (try? c.decodeIfPresent(CaptureStats.self, forKey: .stats)) ?? nil
         paper = (try? c.decodeIfPresent(String.self, forKey: .paper)) ?? nil
+        appVersion = (try? c.decodeIfPresent(String.self, forKey: .appVersion)) ?? nil
         sweep = (try? c.decodeIfPresent(CaptureSweep.self, forKey: .sweep)) ?? nil
         motion = (try? c.decodeIfPresent(CaptureMotion.self, forKey: .motion)) ?? nil
         // Not an extra: a wrong guess here would misread every depth file, so a name
@@ -394,6 +398,7 @@ public struct CaptureManifest: Codable, Equatable {
         if !warnings.isEmpty { try c.encode(warnings, forKey: .warnings) }
         try c.encodeIfPresent(stats, forKey: .stats)
         try c.encodeIfPresent(paper, forKey: .paper)
+        try c.encodeIfPresent(appVersion, forKey: .appVersion)
         try c.encodeIfPresent(sweep, forKey: .sweep)
         try c.encodeIfPresent(motion, forKey: .motion)
     }

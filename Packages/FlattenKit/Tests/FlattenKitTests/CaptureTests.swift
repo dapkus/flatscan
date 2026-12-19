@@ -143,6 +143,25 @@ final class CaptureFormatTests: XCTestCase {
         }
     }
 
+    func testAppVersionIsOptionalAndOnlyRecorded() throws {
+        // App 0.26 writes appVersion beside appBuild. Old captures have none.
+        let old = try CaptureManifest.decode(from: Data(Self.fixture.utf8))
+        XCTAssertNil(old.appVersion)
+        let held = Self.fixture.replacingOccurrences(
+            of: "\"systemVersion\": \"18.2\",\n",
+            with: "\"systemVersion\": \"18.2\",\n  \"appVersion\": \"0.26\",\n")
+        XCTAssertNotEqual(held, Self.fixture)
+        var m = try CaptureManifest.decode(from: Data(held.utf8))
+        XCTAssertEqual(m.appVersion, "0.26")
+        // Nothing else changes with it, and a value of the wrong type is ignored.
+        m.appVersion = nil
+        XCTAssertEqual(m, old)
+        let odd = Self.fixture.replacingOccurrences(
+            of: "\"systemVersion\": \"18.2\",\n",
+            with: "\"systemVersion\": \"18.2\",\n  \"appVersion\": 7,\n")
+        XCTAssertEqual(try CaptureManifest.decode(from: Data(odd.utf8)), old)
+    }
+
     func testManifestRoundTripKeepsEverythingAndWritesNulls() throws {
         let m = try CaptureManifest.decode(from: Data(Self.fixture.utf8))
         let data = try m.encoded()

@@ -67,6 +67,9 @@ struct ContentView: View {
             settingsSheet
         }
         .onChange(of: showingSettings) { _, _ in noteSheets() }
+        .onChange(of: shareScans) { _, on in
+            if on { model.uploadPending() }
+        }
         // The sheet never stays over a scan; the camera runs under it.
         .onChange(of: model.isCapturing) { _, capturing in
             if capturing { showingSettings = false }
@@ -139,6 +142,9 @@ struct ContentView: View {
             Form {
                 Section("This scan") {
                     thisScanRows
+                }
+                Section("Sharing") {
+                    s3Row
                 }
                 if model.scanMode == .manual {
                     Section("After a capture") {
@@ -865,11 +871,12 @@ struct ContentView: View {
                 }
                 if let uploadStatus = model.uploadStatus {
                     Text(uploadStatus)
-                        .foregroundStyle(model.uploadStatusIsError ? Color.red : Color.green)
+                        .foregroundStyle(model.uploadStatusIsError ? Color.red
+                                         : (model.uploadStatusIsQuiet ? Color.white.opacity(0.7) : Color.green))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if model.failedUploadFolder != nil {
-                    Button("Retry upload") { model.retryFailedUpload() }
+                if model.uploadsFailed {
+                    Button("Retry upload") { model.uploadPending() }
                         .buttonStyle(.bordered)
                         .tint(.white)
                 }
@@ -1092,7 +1099,6 @@ struct ContentView: View {
 
             copyFolderRow
 
-            s3Row
             Toggle("Delete from phone once uploaded (keeps the newest)", isOn: $model.deleteAfterUpload)
             Toggle("Trim uploaded scans to save space (keeps every page)", isOn: $model.autoFreeUp)
     }
@@ -1120,6 +1126,13 @@ struct ContentView: View {
                 }
                 .accessibilityLabel(marked == 1 ? "1 page to check" : "\(marked) pages to check")
                 .accessibilityHint("Opens the first page that needs a look")
+            } else if model.uploadsFailed {
+                Button { model.uploadPending() } label: {
+                    Text("Not shared yet · retry")
+                }
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Not shared yet. Retry")
+                .accessibilityHint(model.uploadFailureReason ?? "")
             } else if waiting > 0 {
                 HStack(spacing: 4) {
                     ProgressView()

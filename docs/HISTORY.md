@@ -2757,3 +2757,5 @@ last bit. The outline's borderline decisions turn last bits into different pictu
   reading's tables, not the picture).
 - **Checked.** New list of 121: `tools/baselines/dev-kit-98be1909f690.sha1`. Not run:
   held-out, the Mac evaluation (so the Mac-against-Linux count is not yet measured), the phone.
+
+Version 0.26: a quiet line when sharing is off; each capture records the app version; sharing, upload failures and retry show in Scan mode; all unsent captures are retried.
