@@ -272,13 +272,13 @@ func scoreLines(ink: [Bool], w: Int, h: Int, mmPerPixel: Double, options: LineSc
         var sxx = 0.0, sxy = 0.0
         for i in 0..<l.along.count { sxx += (l.along[i] - mx) * (l.along[i] - mx); sxy += (l.along[i] - mx) * (l.across[i] - my) }
         let slope = sxx > 0 ? sxy / sxx : 0
-        let dev = (0..<l.along.count).map { (l.across[$0] - my - slope * (l.along[$0] - mx)) * cos(atan(slope)) }
+        let dev = (0..<l.along.count).map { (l.across[$0] - my - slope * (l.along[$0] - mx)) * Maths.cos(Maths.atan(slope)) }
         if let p = end(l, slope: slope, mx: mx, my: my, forward: false) { starts.append(p) }
         if let p = end(l, slope: slope, mx: mx, my: my, forward: true) { ends.append(p) }
         let sq = dev.reduce(0) { $0 + $1 * $1 }
         all += sq; allN += n
         lineRms.append((sq / n).squareRoot())
-        angles.append((atan(slope) * 180 / Double.pi, l.along.last! - l.along.first!, my))
+        angles.append((Maths.atan(slope) * 180 / Double.pi, l.along.last! - l.along.first!, my))
         for i in 0..<dev.count {
             let b = min(nAlong - 1, max(0, Int(l.along[i] / score.binMM)))
             devSq[b] += dev[i] * dev[i]; devN[b] += 1

@@ -361,7 +361,7 @@ private func cleanColour(_ image: inout RGB8Image, pixelsPerMeter ppm: Double,
     for c in 0..<3 { back[c] = back[c].map { $0 * knee } }
 
     let steps = 2048
-    let curve = (0...steps).map { k -> Double in 255 * pow(Double(k) / Double(steps), options.gamma) }
+    let curve = (0...steps).map { k -> Double in 255 * Maths.pow(Double(k) / Double(steps), options.gamma) }
     let floorLevel = 255 / options.maxGain
 
     image.pixels.withUnsafeMutableBufferPointer { px in

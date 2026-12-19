@@ -94,7 +94,7 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
     // Crease positions count from the page's edge when it was found, else from the edge
     // of the fitted region. The page may be turned a little against the creases, so
     // measure where each crease crosses the page's middle.
-    let cosTurn = cos(turn), sinTurn = sin(turn)
+    let cosTurn = Maths.cos(turn), sinTurn = Maths.sin(turn)
     func creasePosition(_ flatS: Double) -> Double {
         guard flatPage != nil else { return flatS - fit.bounds.sMin }
         let tMid = 0.5 * (shown.tMin + shown.tMax)

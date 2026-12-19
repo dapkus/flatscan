@@ -278,7 +278,7 @@ func fitShiftField(lines: [TextLine], alongX: Bool, alongSize: Double, acrossSiz
                     let dc = (Double(c) * field.cell - y) / o.reachAcrossMM
                     for a in a0...a1 {
                         let da = (Double(a) * field.cell - x) / o.reachAlongMM
-                        let wgt = exp(-0.5 * (da * da + dc * dc))
+                        let wgt = Maths.exp(-0.5 * (da * da + dc * dc))
                         let j = c * field.nAlong + a
                         if one[j] == 0 { touched.append(j) }
                         sum[j] += wgt * k.r[i]; squares[j] += wgt * k.r[i] * k.r[i]; weight[j] += wgt; one[j] += wgt

@@ -432,7 +432,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                             l = max(l, 1)
                             let gain = min(options.maxGain, max(options.minGain, white / l))
                             var v = Double(px[i + ch]) * gain
-                            if v > white, room > 0 { v = white + room * (1 - exp((white - v) / room)) }
+                            if v > white, room > 0 { v = white + room * (1 - Maths.exp((white - v) / room)) }
                             px[i + ch] = v >= 255 ? 255 : UInt8(v + 0.5)
                         }
                     }
@@ -529,7 +529,7 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
         for k in 0..<strips {
             for b in (gap + span)..<(nb - gap - span) {
                 guard let l = side(k, b - gap - span), let r = side(k, b + gap) else { continue }
-                stepOf[k][b] = log(max(1, r.l) / max(1, l.l))
+                stepOf[k][b] = Maths.log(max(1, r.l) / max(1, l.l))
                 tintOf[k][b] = max(abs(r.r - l.r), abs(r.b - l.b))
             }
         }

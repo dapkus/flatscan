@@ -2705,3 +2705,55 @@ gave Linux's answer. The Linux numbers were of a slightly different photo from t
   about 0.2 ms on the Linux builder.
 - **What did not change.** The capture and the flattener: FlattenKit only gained new functions,
   and the pipeline reads none of them.
+
+## 2026-12-19: one maths library on every platform (version 0.25)
+
+With the one JPEG decoder (0.23), the same build still gave the same picture on the Mac and on
+Linux for only 87 of the 121 dev scans. Fused multiply-add was ruled out (Swift does not fuse).
+A probe hashing a million results per function found sqrt the same on both, and sin, cos, tan,
+atan, asin, acos, exp, log, pow and atan2 all different between Apple's libm and glibc in the
+last bit. The outline's borderline decisions turn last bits into different pictures.
+
+- **Built.** FlattenKit's own maths functions, `Maths.sin(x)` and the rest (Maths.swift), over
+  musl 1.2.5's double routines vendored as the C target `PortableMaths` (MIT; release, tarball
+  hash and the two small changes in `Sources/PortableMaths/README.md`): sin, cos, tan, asin,
+  acos, atan, atan2, exp, log, pow and hypot, with the helpers they call (argument reduction,
+  scalbn, floor). Every symbol carries an `fk_` prefix. The C is built with floating-point
+  contraction off by pragma (clang fuses `a*b+c` by default on arm64, not on x86-64; checked: no
+  fused instruction in the arm64 code), the fused paths in log and pow off, and fast-math an
+  error. sqrt and fabs are the compiler's exact builtins. Every call in FlattenKit, FlattenEval,
+  flatscan-analyze and the new LiveOutline goes through `Maths`. The three Float calls (the
+  edge orientation field in PageEdges) work in Double and round to Float (`Maths.sinf`,
+  `cosf`, `atan2f`). The app's own maths (launch animation, shape view, sweep guide, the
+  motion gate in ScanJudge, the reader's line read-back) is left on the platform: none of it
+  feeds the flattened picture, and it runs only on Apple's libm.
+- **Tests.** `MathsTests` hashes a million fixed inputs per function (FNV-1a over the bits);
+  `flattenkit-linux` and `flattenkit-macos` give the same eleven hashes. On Linux the results are
+  checked against 80-bit long double: under one ulp everywhere sampled (worst 0.5 for exp, log
+  and pow, 0.9 for acos and hypot), except atan2 at 1.33 (fdlibm takes atan of the rounded
+  y / x; glibc's is 0.52). A source scan fails if any FlattenKit source calls a platform
+  transcendental (`sin(`, `Foundation.exp(`, `powf(` ...) instead of `Maths`. 467 tests pass; no
+  existing test's numbers moved.
+- **Result on dev, Linux** (against main at 53a1c5b, which reproduces the 0.23 list exactly).
+  75 of the 121 pictures change: glibc and musl differ in last bits. The page search's outline
+  is the same in all 121 (overlap with the marks equal to the fourth decimal: right on 87, the
+  judge 93, refitted 89, the pool holds a right one on 113, as before). After the search, one
+  outline moved: on 191547 (a book spread) the net now moves one side by 26 mm, the page goes
+  from 359 to 385 mm wide and the final outline from wrong (overlap 0.939) to right (0.970);
+  final outlines right 82 before, 83 after. No other final outline moved by more than 0.003.
+  Placement on the printed sheets did not change. Reading moved as noise moves it: mail
+  curled 24.9 to 24.0 %, flat 4.2 to 4.3 %, receipts 23.1 to 21.4 %, books 10.1 to 10.3 %, sheet
+  B sweeps 4.2 to 4.1 %. Against main: 2 cases better, 4 worse (three on reading error, and
+  114430 now flagged UNREAD: Tesseract read 30 words of 44), 115 unchanged. Nothing was tuned to
+  win anything back.
+- **Time.** No cost: the analyser's own time per scan was 6.6 s before and 5.7 s after (mean of
+  121, three at once on four cores; median 6.7 and 5.9). musl's routines are a little quicker
+  than glibc's here. The phone and the Mac were not timed.
+- **Also looked at** (not changed, no evidence of a difference yet): FlattenKit has no
+  Accelerate or simd and no `#if os` beyond CGPoint's Equatable; `concurrentBands` splits by the
+  processor count, and the calls read write each band's own rows or gather in index order. Two
+  loops walk a Dictionary in hash order (which Swift seeds per process) into floating-point
+  sums: the depth witness in CreaseWitness (off by default) and `columnFacts` in TextLayout (the
+  reading's tables, not the picture).
+- **Checked.** New list of 121: `tools/baselines/dev-kit-98be1909f690.sha1`. Not run:
+  held-out, the Mac evaluation (so the Mac-against-Linux count is not yet measured), the phone.

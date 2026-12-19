@@ -245,7 +245,7 @@ struct OutlineScene {
         // The rim: the side as the path of edge pixels between its corners, and the colours to either side of it.
         let wander = max(1, Int((sideWanderMM * mm).rounded()))
         do {
-            let normalAngle = atan2(s.ny, s.nx)
+            let normalAngle = Maths.atan2(s.ny, s.nx)
             let reach = Int((bow * mm).rounded())
             let count = s.len - skip >= skip ? Int(s.len - 2 * skip) + 1 : 0
             guard count > 0 else { return SideMeasure(bowMM: bow) }
@@ -492,7 +492,7 @@ struct OutlineScene {
             let x = Int(px.rounded()), y = Int(py.rounded())
             guard x >= 0, y >= 0, x < width, y < height, usable[y * width + x] else { return nil }
             for o in -wander...wander {
-                let qx = Int((px + cos(normalAngle) * Double(o)).rounded()), qy = Int((py + sin(normalAngle) * Double(o)).rounded())
+                let qx = Int((px + Maths.cos(normalAngle) * Double(o)).rounded()), qy = Int((py + Maths.sin(normalAngle) * Double(o)).rounded())
                 guard qx >= 0, qy >= 0, qx < width, qy < height else { continue }
                 let a = edgeAngle[qy * width + qx]
                 if !a.isNaN && abs(angleBetweenLines(Double(a), normalAngle)) < edgeAlongSideRad { return true }
@@ -504,7 +504,7 @@ struct OutlineScene {
             var seen = 0, hits = 0
             var t = skip
             while t <= runOnMM * mm {
-                if let hit = onEdge(corner.x + s.ux * t, corner.y + s.uy * t, normalAngle: atan2(s.ny, s.nx)) {
+                if let hit = onEdge(corner.x + s.ux * t, corner.y + s.uy * t, normalAngle: Maths.atan2(s.ny, s.nx)) {
                     seen += 1
                     if hit { hits += 1 }
                 }
@@ -585,11 +585,11 @@ struct OutlineScene {
         // Shape.
         var offSquare = 0.0, offSquareBeyondBow = 0.0
         // A side that may bow by so much may be turned by so much in the picture.
-        let turn = (0..<4).map { atan(bow[$0] * mm / sides[$0].len) * 180 / Double.pi }
+        let turn = (0..<4).map { Maths.atan(bow[$0] * mm / sides[$0].len) * 180 / Double.pi }
         for i in 0..<4 {
             let s = sides[i], p = sides[(i + 3) % 4]
             let cosine = abs(s.ux * p.ux + s.uy * p.uy)
-            let off = asin(min(1, cosine)) * 180 / Double.pi
+            let off = Maths.asin(min(1, cosine)) * 180 / Double.pi
             offSquare = max(offSquare, off)
             offSquareBeyondBow = max(offSquareBeyondBow, off - turn[i] - turn[(i + 3) % 4])
         }

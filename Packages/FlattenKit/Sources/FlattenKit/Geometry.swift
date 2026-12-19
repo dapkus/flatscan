@@ -83,7 +83,7 @@ public struct Mat3: Equatable {
             return Mat3(1, -rv.z, rv.y, rv.z, 1, -rv.x, -rv.y, rv.x, 1)
         }
         let k = rv / angle
-        let c = cos(angle), s = sin(angle), v = 1 - c
+        let c = Maths.cos(angle), s = Maths.sin(angle), v = 1 - c
         return Mat3(c + k.x * k.x * v, k.x * k.y * v - k.z * s, k.x * k.z * v + k.y * s,
                     k.y * k.x * v + k.z * s, c + k.y * k.y * v, k.y * k.z * v - k.x * s,
                     k.z * k.x * v - k.y * s, k.z * k.y * v + k.x * s, c + k.z * k.z * v)

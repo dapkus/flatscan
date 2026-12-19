@@ -723,7 +723,7 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         }
         let was = others[v.si].worldToCamera.inverseRigid, now = v.worldToCamera.inverseRigid
         let turned = was.r.transposed * now.r
-        let angle = acos(max(-1, min(1, (turned.m00 + turned.m11 + turned.m22 - 1) / 2))) * 180 / Double.pi
+        let angle = Maths.acos(max(-1, min(1, (turned.m00 + turned.m11 + turned.m22 - 1) / 2))) * 180 / Double.pi
         log?(String(format: "parallax: photo %d, %.1f mm away by tracking, %.1f mm by the print (moved %.1f mm, turned %.2f°): %d of %d patches found, %.2f px RMS left",
                     v.si, baselines[v.si] * 1000, (now.t - eye).length * 1000, (now.t - was.t).length * 1000, angle,
                     v.pairs.count, n, (sq / Double(max(1, v.pairs.count))).squareRoot() * pixelScale))

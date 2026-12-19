@@ -167,7 +167,7 @@ public struct PageShape: Equatable {
             weighted[f] = n; unit[f] = n.normalized
             for k in [a, b, c] { around[Int(k)].append(f) }
         }
-        let limit = cos(creaseDegrees * Double.pi / 180)
+        let limit = Maths.cos(creaseDegrees * Double.pi / 180)
         var P: [Float] = [], N: [Float] = [], T: [Float] = []
         P.reserveCapacity(count * 9); N.reserveCapacity(count * 9); T.reserveCapacity(count * 6)
         for f in 0..<count {

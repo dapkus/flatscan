@@ -38,9 +38,9 @@ public struct SeededRNG: RandomNumberGenerator {
         var u = uniform()
         if u < 1e-300 { u = 1e-300 }
         let v = uniform()
-        let r = (-2 * log(u)).squareRoot()
-        spare = r * sin(2 * Double.pi * v)
-        return r * cos(2 * Double.pi * v)
+        let r = (-2 * Maths.log(u)).squareRoot()
+        spare = r * Maths.sin(2 * Double.pi * v)
+        return r * Maths.cos(2 * Double.pi * v)
     }
 
     public mutating func int(below n: Int) -> Int {

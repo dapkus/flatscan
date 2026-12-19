@@ -386,7 +386,7 @@ public struct SheetMesh: Equatable {
         precondition(nx >= 2 && ny >= 2 && nodes.count == nx * ny)
         self.s0 = s0; self.t0 = t0; self.spacing = spacing; self.nx = nx; self.ny = ny
         self.rotation = rotation; self.nodes = nodes
-        cr = cos(rotation); sr = sin(rotation)
+        cr = Maths.cos(rotation); sr = Maths.sin(rotation)
     }
 
     /// The net itself at its own turned flat coordinates. Beyond the net it carries on straight.
@@ -427,7 +427,7 @@ public struct SheetMesh: Equatable {
         let s0 = bounds.sMin - margin, t0 = bounds.tMin - margin
         let nx = max(2, Int(((bounds.length + 2 * margin) / h).rounded(.up)) + 1)
         let ny = max(2, Int(((bounds.width + 2 * margin) / h).rounded(.up)) + 1)
-        let c = cos(rotation), sn = sin(rotation)
+        let c = Maths.cos(rotation), sn = Maths.sin(rotation)
         var nodes: [Vec3] = []
         nodes.reserveCapacity(nx * ny)
         for j in 0..<ny {
@@ -681,7 +681,7 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
     let nx = mesh.nx, ny = mesh.ny, n = nx * ny, h = mesh.spacing
     let start = mesh.nodes
     let wStretchEnd = 1 / o.stretchSigma, wAnchor = 1 / o.anchorSigma
-    let cr = cos(mesh.rotation), sr = sin(mesh.rotation)
+    let cr = Maths.cos(mesh.rotation), sr = Maths.sin(mesh.rotation)
 
     // How free each node is to bend: 1, or `creaseFreedom` within a node of a crease.
     var bendScale = [Double](repeating: 1, count: n)
@@ -892,7 +892,7 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
     let wData = 1 / o.dataSigma, wBend = 1 / o.bendSigma
     for round in 0..<o.iterations {
         report.rounds = round + 1
-        let slack = pow(max(1, o.slackAtStart), max(0, 1 - Double(round) / Double(max(1, o.tightenRounds))))
+        let slack = Maths.pow(max(1, o.slackAtStart), max(0, 1 - Double(round) / Double(max(1, o.tightenRounds))))
         let wStretch = wStretchEnd / slack
         var rows = SparseRows()
         rows.reserve(rows: strings.count + 9 * n + 3 * n + data.count,
@@ -1110,7 +1110,7 @@ func liftPrintRelief(mesh: inout SheetMesh, home: inout [Vec3], data: inout [Mes
         for j in j0...j1 { for i in i0...i1 {
             let ds = mesh.s0 + Double(i) * h - q.sp, dt = mesh.t0 + Double(j) * h - q.tp
             let da = (alongS ? ds : dt) / reachAlong, dc = (alongS ? dt : ds) / reachAcross
-            let g = exp(-0.5 * (da * da + dc * dc))
+            let g = Maths.exp(-0.5 * (da * da + dc * dc))
             num[j * nx + i] -= g * q.r * q.lever; den[j * nx + i] += g * q.lever * q.lever
         } }
     }
@@ -1262,7 +1262,7 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
             guard k0 <= k1 else { continue }
             for k in k0...k1 {
                 let da = (a0 + Double(k) * h - a[i]) / o.sideReliefAlong
-                let w = exp(-0.5 * da * da)
+                let w = Maths.exp(-0.5 * da * da)
                 num[k] -= w * r * lever; den[k] += w * lever * lever
             }
         }
@@ -1461,7 +1461,7 @@ func paperPointsBeyondOutline(model: FoldModel, page: FlatPage, reading: DepthRe
                               intrinsics k: Intrinsics, worldToCamera w2c: Mat4, shrink: Double,
                               options o: SheetMeshOptions, log: inout [String]) -> [Vec3] {
     let w = reading.width, h = reading.height
-    let c = cos(page.rotation), sn = sin(page.rotation)
+    let c = Maths.cos(page.rotation), sn = Maths.sin(page.rotation)
     var world = [Vec3](repeating: .zero, count: w * h)
     // 0: not usable, 1: paper-coloured and within reach, 2: on the page already.
     var kind = [UInt8](repeating: 0, count: w * h)
@@ -1759,7 +1759,7 @@ func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
         let a = corners[(i + 3) % 4], p = corners[i], c = corners[(i + 1) % 4]
         let ux = a.x - p.x, uy = a.y - p.y, vx = c.x - p.x, vy = c.y - p.y
         let cosine = (ux * vx + uy * vy) / max(1e-12, (ux * ux + uy * uy).squareRoot() * (vx * vx + vy * vy).squareRoot())
-        worst = max(worst, abs(acos(max(-1, min(1, cosine))) * 180 / Double.pi - 90))
+        worst = max(worst, abs(Maths.acos(max(-1, min(1, cosine))) * 180 / Double.pi - 90))
     }
     out.worstAngleDeg = worst
     return (out, moved)
@@ -1950,7 +1950,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     var page = page
     var cuspLook = 0
     var cuspReports: [CreaseWitnessReport]?
-    let c = cos(page.rotation), sn = sin(page.rotation)
+    let c = Maths.cos(page.rotation), sn = Maths.sin(page.rotation)
 
     // Paper's colour, learned inside the outline.
     var mid = Vec2(0, 0)

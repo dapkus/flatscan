@@ -173,7 +173,7 @@ func findCuspsByParallax(mesh: SheetMesh, bounds b: FlatBounds, patches: [Relief
             guard let p = best, let f = read(p.at, p.tilt, quick: false) else { continue }
             let a = f.fit.height + f.fit.slope * f.line.lo, e = f.fit.height + f.fit.slope * f.line.hi
             let said = String(format: "%.1f mm along the page's %@ side, %.1f° from square, %+.1f to %+.1f mm off the net, known to %.2f mm, %d and %d patches, %.0f%% of their scatter",
-                              (p.at - lo) * 1000, acrossS ? "long" : "short", atan(p.tilt) * 180 / Double.pi, a * 1000, e * 1000, f.fit.sigma * 1000, f.fit.nearOther, f.fit.near, f.fit.gain * 100)
+                              (p.at - lo) * 1000, acrossS ? "long" : "short", Maths.atan(p.tilt) * 180 / Double.pi, a * 1000, e * 1000, f.fit.sigma * 1000, f.fit.nearOther, f.fit.near, f.fit.gain * 100)
             guard f.z >= o.cuspPhotoZ, a * e > 0, max(abs(a), abs(e)) >= o.cuspMinHeight, f.fit.gain >= o.cuspPhotoGain,
                   f.fit.near >= o.cuspPhotoPatches, f.fit.nearOther >= o.cuspPhotoPatches, abs(p.tilt) < o.tiltMost - 1e-9 else {
                 if o.explain { log.append("creases: (the photos' heights, looked at " + said + ": not believed)") }

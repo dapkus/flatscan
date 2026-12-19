@@ -108,7 +108,7 @@ public struct SweepDirectionChoice: Equatable {
     public var turned = false
 
     /// Unit vector in page coordinates: x along the long side, y along the short side.
-    public var pageDirection: Vec2 { Vec2(cos(pageRadians), sin(pageRadians)) }
+    public var pageDirection: Vec2 { Vec2(Maths.cos(pageRadians), Maths.sin(pageRadians)) }
 
     /// The same choice a quarter turn round.
     public func turnedQuarter() -> SweepDirectionChoice {
@@ -153,7 +153,7 @@ public enum SweepPlan {
         let la = len(e0) + len(e2), lb = len(e1) + len(e3)
         let v = la >= lb ? a : b
         guard len(v) > 0 else { return nil }
-        return halfTurn(atan2(v.y, v.x))
+        return halfTurn(Maths.atan2(v.y, v.x))
     }
 
     /// The page's relief from one depth map: a plane fitted to the page's depth
@@ -258,7 +258,7 @@ public enum SweepPlan {
         }
         let trace = jxx + jyy
         let coherence = trace > 0 ? (((jxx - jyy) * (jxx - jyy) + 4 * jxy * jxy).squareRoot() / trace) : 0
-        let angle = halfTurn(0.5 * atan2(2 * jxy, jxx - jyy))
+        let angle = halfTurn(0.5 * Maths.atan2(2 * jxy, jxx - jyy))
         let normal = Vec3(-a, -b, 1).normalized
         return SweepRelief(normal: normal, reliefMM: rms, coherence: min(1, max(0, coherence)),
                            gradientImageRadians: angle, points: points)
@@ -331,8 +331,8 @@ public struct SweepPageFrame: Equatable {
     public init(cameraToWorld: Mat4, normalCamera: Vec3?, longSideImageRadians: Double, origin: Vec3) {
         var nc = (normalCamera ?? Vec3(0, 0, 1)).normalized
         if nc.length < 0.5 { nc = Vec3(0, 0, 1) }
-        let lx = Vec3(cos(longSideImageRadians), sin(longSideImageRadians), 0)
-        let ly = Vec3(-sin(longSideImageRadians), cos(longSideImageRadians), 0)
+        let lx = Vec3(Maths.cos(longSideImageRadians), Maths.sin(longSideImageRadians), 0)
+        let ly = Vec3(-Maths.sin(longSideImageRadians), Maths.cos(longSideImageRadians), 0)
         var px = lx - nc * lx.dot(nc)
         if px.length < 1e-6 { px = anyPerpendicular(to: nc) }
         px = px.normalized

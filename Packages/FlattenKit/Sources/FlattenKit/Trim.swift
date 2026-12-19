@@ -1208,7 +1208,7 @@ private func paintAndSquarePage(_ image: inout RGB8Image, layout: inout FlattenL
             let a = q[(i + 3) % 4], b = q[i], c = q[(i + 1) % 4]
             let ux = a.x - b.x, uy = a.y - b.y, vx = c.x - b.x, vy = c.y - b.y
             let cosine = (ux * vx + uy * vy) / max(1e-9, (ux * ux + uy * uy).squareRoot() * (vx * vx + vy * vy).squareRoot())
-            angle = max(angle, abs(acos(max(-1, min(1, cosine))) * 180 / .pi - 90))
+            angle = max(angle, abs(Maths.acos(max(-1, min(1, cosine))) * 180 / .pi - 90))
         }
         let m0 = (l[0] + l[2]) / 2, m1 = (l[1] + l[3]) / 2
         let uneven = max(abs(l[0] - l[2]) / m0, abs(l[1] - l[3]) / m1) * 100

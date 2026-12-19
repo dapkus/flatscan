@@ -299,8 +299,8 @@ public enum LiveOutline {
             let c = corners[(index + 2) % 4]
             let ab = Vec2(b.x - a.x, b.y - a.y)
             let bc = Vec2(c.x - b.x, c.y - b.y)
-            let lengthAB = hypot(ab.x, ab.y)
-            let lengthBC = hypot(bc.x, bc.y)
+            let lengthAB = Maths.hypot(ab.x, ab.y)
+            let lengthBC = Maths.hypot(bc.x, bc.y)
             if lengthAB < tuning.minPictureSide { return "corners run together" }
             let cross = ab.x * bc.y - ab.y * bc.x
             let sine = cross / max(lengthAB * lengthBC, .leastNonzeroMagnitude)
@@ -327,7 +327,7 @@ public enum LiveOutline {
         for index in 0..<count {
             let a = corners[index]
             let b = corners[(index + 1) % count]
-            let length = hypot(b.x - a.x, b.y - a.y)
+            let length = Maths.hypot(b.x - a.x, b.y - a.y)
             guard length > 0 else { continue }
             let ux = (b.x - a.x) / length
             let uy = (b.y - a.y) / length
@@ -486,7 +486,7 @@ public enum LiveOutline {
             sides.append(toNext.length)
             let denominator = max(toNext.length * toPrevious.length, .leastNonzeroMagnitude)
             let cosine = max(-1, min(1, toNext.dot(toPrevious) / denominator))
-            let degrees = acos(cosine) * 180 / .pi
+            let degrees = Maths.acos(cosine) * 180 / .pi
             let off = abs(degrees - 90)
             worstCorner = max(worstCorner, off)
             cornerPrior *= soft(off, half: tuning.cornerHalfDegrees, steepness: tuning.priorSteepness)
@@ -544,7 +544,7 @@ public enum LiveOutline {
             for index in 0..<4 {
                 let a = outer[index]
                 let b = outer[(index + 1) % 4]
-                let length = max(hypot(b.x - a.x, b.y - a.y), .leastNonzeroMagnitude)
+                let length = max(Maths.hypot(b.x - a.x, b.y - a.y), .leastNonzeroMagnitude)
                 let cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
                 if cross * orientation / length < -margin { return false }
             }
@@ -575,7 +575,7 @@ public enum LiveOutline {
     public static func largestCornerMove(_ a: [Vec2], _ b: [Vec2]) -> Double {
         var largest = 0.0
         for (p, q) in zip(a, b) {
-            largest = max(largest, hypot(p.x - q.x, p.y - q.y))
+            largest = max(largest, Maths.hypot(p.x - q.x, p.y - q.y))
         }
         return largest
     }
@@ -585,7 +585,7 @@ public enum LiveOutline {
     /// 1 at no shortfall, a half at `half`, falling steeply past it.
     static func soft(_ off: Double, half: Double, steepness: Double) -> Double {
         guard off.isFinite else { return 0 }
-        return 1 / (1 + pow(max(0, off) / half, steepness))
+        return 1 / (1 + Maths.pow(max(0, off) / half, steepness))
     }
 
     /// 1 at or below `from`, 0 at or above `to`.

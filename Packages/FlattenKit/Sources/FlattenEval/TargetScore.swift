@@ -327,9 +327,9 @@ func fitSimilarity(from a: [Vec2], to b: [Vec2]) -> (scale: Double, angle: Doubl
         saa += px * px + py * py
     }
     guard saa > 0 else { return nil }
-    let angle = atan2(sxy, sxx)
+    let angle = Maths.atan2(sxy, sxx)
     let scale = (sxx * sxx + sxy * sxy).squareRoot() / saa
-    let c = cos(angle) * scale, s = sin(angle) * scale
+    let c = Maths.cos(angle) * scale, s = Maths.sin(angle) * scale
     return (scale, angle, { p in
         let x = p.x - ca.x, y = p.y - ca.y
         return Vec2(c * x - s * y + cb.x, s * x + c * y + cb.y)
@@ -457,7 +457,7 @@ func assignLattice(_ pts: [Vec2], pitch: Double, centre: Vec2) -> [(a: Int, b: I
     var seed = -1
     for k in order {
         guard let u = neighbour(of: k, alongX: true), let v = neighbour(of: k, alongX: false) else { continue }
-        if hypot(u.x - u0.x, u.y - u0.y) < 0.15 * pitch, hypot(v.x - v0.x, v.y - v0.y) < 0.15 * pitch { seed = k; break }
+        if Maths.hypot(u.x - u0.x, u.y - u0.y) < 0.15 * pitch, Maths.hypot(v.x - v0.x, v.y - v0.y) < 0.15 * pitch { seed = k; break }
     }
     guard seed >= 0 else { return [] }
 
@@ -674,10 +674,10 @@ func scoreTrueSizeTarget(_ image: RGB8Image, mmPerPixel: Double, pageFillsPictur
                 let base = Double(quarter) * Double.pi / 2
                 for off in [-0.2, 0.0, 0.2] {
                     let t = base + Double.pi / 4 + off
-                    ring += darkness(m * cos(t), m * sin(t))
+                    ring += darkness(m * Maths.cos(t), m * Maths.sin(t))
                     n += 1
                 }
-                let (cx, sx) = (cos(base), sin(base))
+                let (cx, sx) = (Maths.cos(base), Maths.sin(base))
                 for along in [-3.4, -2.9, 2.9] {
                     // A point on the side that faces direction `base`, `along` from its middle.
                     square += darkness(m * cx - along * sx, m * sx + along * cx)
@@ -803,8 +803,8 @@ func deviationsFromLine(_ p: [Vec2]) -> [Double] {
     let cx = p.reduce(0) { $0 + $1.x } / n, cy = p.reduce(0) { $0 + $1.y } / n
     var sxx = 0.0, sxy = 0.0, syy = 0.0
     for q in p { sxx += (q.x - cx) * (q.x - cx); sxy += (q.x - cx) * (q.y - cy); syy += (q.y - cy) * (q.y - cy) }
-    let angle = 0.5 * atan2(2 * sxy, sxx - syy)
-    let nx = -sin(angle), ny = cos(angle)
+    let angle = 0.5 * Maths.atan2(2 * sxy, sxx - syy)
+    let nx = -Maths.sin(angle), ny = Maths.cos(angle)
     return p.map { ($0.x - cx) * nx + ($0.y - cy) * ny }
 }
 

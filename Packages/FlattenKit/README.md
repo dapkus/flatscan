@@ -33,6 +33,7 @@ only and the app does not link it. `flatscan-analyze` is the tool.
 | `ParallaxRelief.swift` | Fine relief from how print shifts between the capture's photos. Off in the app |
 | `Image.swift`, `Flatten.swift` | RGB image, bilinear sampling, PPM, the flatten-to-image resampler, and `concurrentBands`, which runs work in bands of rows on every core with the same output as one core |
 | `JPEG.swift`, `Sources/StbJPEG` | The one JPEG decoder for the photo the pipeline flattens (stb_image, plain C): the same pixels on iOS, macOS and Linux, as stored (no EXIF rotation, no colour management) |
+| `Maths.swift`, `Sources/PortableMaths` | The one maths library: sin, cos, tan, asin, acos, atan, atan2, exp, log, pow and hypot from musl (plain C), the same last bit on iOS, macOS and Linux. Call `Maths.sin(x)`, never the platform's `sin(x)`; `MathsTests` checks |
 | `Trim.swift` | Trim to the paper's edge, square the page, snap to a common paper size |
 | `Shading.swift`, `SeamLight.swift` | Even the light panel by panel and across fold seams |
 | `EdgeStraighten.swift`, `LinePolish.swift` | Move trimmed sides onto straight lines; straighten leftover wobble by the print's own lines |
@@ -163,7 +164,8 @@ the creases.
 
 Stills: JPEG is decoded by FlattenKit's own decoder (`RGB8Image(jpeg:)`, stb_image
 in `Sources/StbJPEG`) on every platform, the same code the app uses, so the pixels are
-the same everywhere; PPM is read too. The flattened page is written as PNG on macOS
+the same everywhere; PPM is read too. The maths functions are FlattenKit's own too
+(`Maths`, musl's C in `Sources/PortableMaths`), so the arithmetic is the same everywhere. The flattened page is written as PNG on macOS
 and as PPM on Linux. Depth analysis is the same everywhere.
 
 Run `flatscan-analyze --help` for the remaining options.

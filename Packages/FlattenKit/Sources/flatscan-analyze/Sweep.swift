@@ -97,7 +97,7 @@ func runSweep(quick: Bool) {
     print("   Entries: runs (of \(seeds)) that found exactly two panels, 1 frame | \(frames) frames.")
     let angles = [1.0, 2.0, 3.0, 5.0, 8.0, 12.0, 20.0]
     print("   fold deg (relief mm):   " + angles.map { a in
-        String(format: "%4.0f (%4.1f)", a, 0.25 * 279.4 * tan(a * Double.pi / 360))
+        String(format: "%4.0f (%4.1f)", a, 0.25 * 279.4 * Maths.tan(a * Double.pi / 360))
     }.joined(separator: " "))
     for sigma in [2.0, 5.0] {
         for corr in [0, 6] {
