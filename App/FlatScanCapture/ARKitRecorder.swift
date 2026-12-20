@@ -78,6 +78,8 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     /// capture. Started and stopped on `queue`; it guards its own numbers.
     private let motionLog = MotionLog()
     private var idleFrameCount = 0
+    /// The newest frame's time, for the live outline log's end of scan.
+    private var lastFrameTime: TimeInterval = 0
     private var lastScanPublish: TimeInterval = 0
     private var lastScanSnapshot: ScanSnapshot?
     /// Before a scan: the live reading and "Start by itself" (FlattenKit's rules).
@@ -425,6 +427,13 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         burst.finished = true
         burst.recording = false
         if self.burst === burst { self.burst = nil }
+        // The live outline's last moments, with the outline the screen holds.
+        let held = pageFinder.current(at: lastFrameTime).outline?.corners
+        if let log = pageFinder.log.scanEnded(at: lastFrameTime, how: burst.endedBy ?? "interrupted", shown: held) {
+            burst.writer.setLiveOutline(reads: log.reads.count, dropped: log.dropped) {
+                try? LiveOutlineLog.encode(log)
+            }
+        }
         // Always stopped here, so the motion manager never outlives its scan.
         burst.writer.setMotion(motionLog.stop())
         // What has been measured by now; a frame still being measured is left out.
@@ -754,6 +763,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     /// One camera frame, from ARKit or the simulated session. Delegate queue.
     private func receive(_ frame: SourceFrame) {
         let tracking = frame.tracking
+        lastFrameTime = frame.timestamp
 
         if frame.timestamp - lastStatusTime >= 0.2 || frame.timestamp < lastStatusTime {
             lastStatusTime = frame.timestamp
@@ -802,6 +812,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                 // for the page's pixels stands only so long, the two distance cues
                 // do not flip at once, and no start while the phone approaches).
                 let outcome = idle.update(reading, pageSeen: page.reading?.found == true)
+                pageFinder.log.auto(autoStartState(started: outcome.start), at: frame.timestamp)
                 var snapshot = ScanSnapshot(outcome.screen)
                 setOutline(page.outline, on: &snapshot, frame: frame)
                 publishScan(snapshot, at: frame.timestamp)
@@ -819,6 +830,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         } else {
             start = frame.timestamp
             burst.startTime = start
+            pageFinder.log.scanStarted(at: start)
             requestStill(for: burst, at: start)
         }
 
@@ -1017,6 +1029,13 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
 
     // MARK: Helpers
 
+    /// "Start by itself" as the live outline log keeps it.
+    private func autoStartState(started: Bool) -> String {
+        if !idle.autoStartEnabled { return "off" }
+        if started { return "fired" }
+        return idle.autoArmed ? "armed" : "waiting"
+    }
+
     /// Delegate queue. Samples the frame's depth and brightness; a few thousand
     /// pixels in all.
     private func makeReading(frame: SourceFrame, trackingNormal: Bool,
@@ -1070,6 +1089,8 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     /// about fifteen times a second.
     private func publishScan(_ unoffered: ScanSnapshot, at time: TimeInterval) {
         let snapshot = withTorchOffer(unoffered, at: time)
+        // The instruction, for the live outline log (kept only when it changes).
+        pageFinder.log.hint(snapshot.cue, at: time)
         guard snapshot != lastScanSnapshot else { return }
         guard time - lastScanPublish >= 0.066 || time < lastScanPublish else { return }
         lastScanPublish = time

@@ -15,6 +15,11 @@ enum UIScreensSample {
     static let documentName = "Sample letter"
     static let captures = ["ui-screens-sample-1", "ui-screens-sample-2"]
 
+    /// The app was launched for the screen tour. The scan screen then also
+    /// shows the sign of sharing (as after a shared scan), which the tour's
+    /// simulator, with no upload key, would otherwise never show.
+    static var isAsked: Bool { ProcessInfo.processInfo.arguments.contains(argument) }
+
     /// Writes the sample document and makes it the open one, if the app was
     /// launched with -uiScreens. Replaces the sample of an earlier launch.
     static func seedIfAsked() {

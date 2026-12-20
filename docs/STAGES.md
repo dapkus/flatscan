@@ -1303,6 +1303,12 @@ The outline on the scan screen, before the photo, is chosen by `LiveOutline` (Fl
 them. It only steers the screen, the hints and the automatic start. The pipeline does not read
 it and finds the page again from the capture, as above.
 
+From 0.27 each capture keeps a log of it, `liveoutline.json` (`LiveOutlineLog`): the finder's
+readings over the 10 s before the scan and during it, each shape's world facts and score
+terms, the choice and why, the outline shown, the hint and the auto-start state. The pipeline
+ignores it; `flatscan-analyze --outline-log` summarises it, for studying the finder on open
+books before it is changed again.
+
 ### Steps 2 to 6
 
 Steps 2 and 3 are built (above), of step 5 the proposer for sheets with no four clean lines,

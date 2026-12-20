@@ -17,6 +17,7 @@ One capture is one folder. One capture is one burst of one page.
   image_0000.jpg      one per still (fewer than depth frames)
   preview_0000.jpg    optional small video-frame image per depth frame
   motion.bin          optional, the phone's raw motion readings (see below)
+  liveoutline.json    optional, what the live outline did before and during the scan (see below)
 ```
 
 ## Binary files
@@ -328,6 +329,22 @@ The app also writes these. Readers may use them but must not need them.
   `ARFrame.timestamp`, so the same as every depth and still `timestamp`), `rx ry rz`
   (rotation rate, rad/s), `ax ay az` (user acceleration, g), `gx gy gz` (gravity, g),
   `qw qx qy qz` (attitude). The last 120 s at most are kept.
+- Top level (ARKit, 0.27 on): `liveOutline`, naming `liveoutline.json` beside the capture:
+  `file`, `reads` (readings kept), `dropped` (left out because the scan ran long) and `bytes`.
+  The file is the page finder's log (FlattenKit's `LiveOutlineLog`, read back by
+  `flatscan-analyze --outline-log`): its readings over the 10 s before the scan and during it
+  (at most 60, about 10 s), each with the time from the scan's start (`t`), the interface orientation
+  (`o`), the Vision requests run (`req`), every shape offered (`cands`: its request `r`, corners
+  `q` as x0,y0…x3,y3 in the picture as the sensor delivers it, 0…1 from its top-left; Vision's
+  confidence `c`; a refusal `fault`; how it was lifted `lift`; the world corner angles `ang`,
+  side ratio `side`, fill `fill`, shortest and longest sides `short`/`long` in m, area `area` in
+  m², share near the plane `near`, shape score `shape` (it passes at 0.3), and for a shape that passed the steadiness
+  term `move` and the score `score`; the size term follows from the areas), the choice `pick` and why (`why`), the outline shown after it
+  (`shown`, smoothed) and whether it touches the edge (`edge`), and what keeping it cost (`us`,
+  microseconds). `events` holds the instruction's changes (`hint`), the auto-start state
+  (`auto`: off, armed, waiting, fired) and the end (`end`, with the outline held). Geometry and
+  numbers only: no pixels, nothing read from the page. Recorded only; the flattener does not
+  read it. Old captures, the simulator's first frames and scans with the outline off lack it.
 - Still: `exposureOffset` is now written (it was measured but left out before).
 - Top level: `appBuild` (the app's build number, from build 29) and `thermalState`, the phone's
   thermal state when the capture began: "nominal", "fair", "serious" or "critical". Recorded only: the

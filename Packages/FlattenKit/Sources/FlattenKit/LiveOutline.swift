@@ -218,6 +218,11 @@ public enum LiveOutline {
         /// The best shape lay inside the outline shown and was taken for
         /// something on the page: `corners` are the shown outline's.
         public var keptOuter = false
+        /// The two selection terms behind `scores`, one per candidate (1 for
+        /// one not acceptable): the size preference and the steadiness. For
+        /// the outline log only; nothing chooses by them here.
+        public var sizeFactors: [Double] = []
+        public var moveFactors: [Double] = []
     }
 
     // MARK: Choosing
@@ -233,6 +238,8 @@ public enum LiveOutline {
             largest = max(largest, item.areaSquareMeters)
         }
         var scores = [Double](repeating: 0, count: judged.count)
+        var sizeFactors = [Double](repeating: 1, count: judged.count)
+        var moveFactors = [Double](repeating: 1, count: judged.count)
         var best: Int?
         for index in judged.indices where judged[index].acceptable {
             let item = judged[index]
@@ -246,6 +253,8 @@ public enum LiveOutline {
             }
             let score = item.shape * sizeFactor * moveFactor
             scores[index] = score
+            sizeFactors[index] = sizeFactor
+            moveFactors[index] = moveFactor
             if best == nil || score > scores[best!] { best = index }
         }
         var corners: [Vec2]?
@@ -257,7 +266,8 @@ public enum LiveOutline {
                 corners = raw
             }
         }
-        return Choice(judged: judged, scores: scores, chosen: best, corners: corners)
+        return Choice(judged: judged, scores: scores, chosen: best, corners: corners,
+                      sizeFactors: sizeFactors, moveFactors: moveFactors)
     }
 
     /// Judges one candidate on its own.

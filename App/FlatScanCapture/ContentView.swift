@@ -1,3 +1,4 @@
+import FlattenKit
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -482,8 +483,7 @@ struct ContentView: View {
             Spacer(minLength: 0)
 
             modePicker
-            autoStartToggle
-            manualSummaryButton
+            modeRow
 
             // Just above the home indicator, which stays clear of the button.
             shutterRow
@@ -501,8 +501,7 @@ struct ContentView: View {
             ScrollView {
                 VStack(spacing: 8) {
                     modePicker
-                    autoStartToggle
-                    manualSummaryButton
+                    modeRow
                 }
                 .padding(.top, 8)
             }
@@ -556,15 +555,28 @@ struct ContentView: View {
         .padding(.horizontal)
     }
 
+    /// Under the mode: "Start by itself" in Scan mode, the scan's summary row in
+    /// Manual mode, in one slot as tall as the taller of the two, so the shutter
+    /// and the picture do not move when the mode changes.
+    private var modeRow: some View {
+        ZStack {
+            autoStartToggle
+                .opacity(model.scanMode == .auto ? 1 : 0)
+                .allowsHitTesting(model.scanMode == .auto)
+                .accessibilityHidden(model.scanMode != .auto)
+            manualSummaryButton
+        }
+    }
+
     /// Flipped often, so here and not in the settings. It starts a scan in
-    /// Scan mode only; Manual mode shows it greyed.
+    /// Scan mode only, so Manual mode hides it (a switch shown on but doing
+    /// nothing drew the eye and raised questions).
     private var autoStartToggle: some View {
         Toggle("Start by itself", isOn: $model.autoStart)
             .font(.callout)
-            .disabled(model.isCapturing || model.scanMode != .auto)
+            .disabled(model.isCapturing)
             .padding(.horizontal)
             .accessibilityLabel("Start by itself when the page is still")
-            .accessibilityHint(model.scanMode == .auto ? "" : "Works in Scan mode only")
     }
 
     /// Manual mode: how this test scan is taken, one tap from changing it.
@@ -1051,26 +1063,30 @@ struct ContentView: View {
                 Toggle("Photos at steady moments only", isOn: $model.manualSteadyOnlyStills)
                     .disabled(model.isCapturing)
             }
-            HStack {
-                Text("Burst")
-                Picker("Burst", selection: $model.burstSeconds) {
-                    ForEach(AppModel.burstDurations, id: \.self) { seconds in
-                        Text(String(format: "%g s", seconds)).tag(seconds)
+            // A scan that ends itself uses neither the burst nor the stills
+            // setting (ARKitRecorder.captureBurst): shown only for a fixed burst.
+            if !model.manualEndWhenGood {
+                HStack {
+                    Text("Burst")
+                    Picker("Burst", selection: $model.burstSeconds) {
+                        ForEach(AppModel.burstDurations, id: \.self) { seconds in
+                            Text(String(format: "%g s", seconds)).tag(seconds)
+                        }
                     }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
-            }
-            .disabled(model.isCapturing || model.manualEndWhenGood)
-            HStack {
-                Text("Stills")
-                Picker("Stills", selection: $model.stillsMode) {
-                    ForEach(StillsMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
+                .disabled(model.isCapturing)
+                HStack {
+                    Text("Stills")
+                    Picker("Stills", selection: $model.stillsMode) {
+                        ForEach(StillsMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
                     }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
+                .disabled(model.isCapturing)
             }
-            .disabled(model.isCapturing || model.manualEndWhenGood)
             // A guided sweep after the photo, for test captures of any sheet.
             Toggle("Sweep (slide the phone after the photo)", isOn: $model.manualSweep)
                 .disabled(model.isCapturing)
@@ -1099,8 +1115,12 @@ struct ContentView: View {
 
             copyFolderRow
 
-            Toggle("Delete from phone once uploaded (keeps the newest)", isOn: $model.deleteAfterUpload)
-            Toggle("Trim uploaded scans to save space (keeps every page)", isOn: $model.autoFreeUp)
+            // Both act only once a scan has been uploaded: with sharing off
+            // they would show a state that does nothing, so they are hidden.
+            if model.s3UploadConfig != nil {
+                Toggle("Delete from phone once uploaded (keeps the newest)", isOn: $model.deleteAfterUpload)
+                Toggle("Trim uploaded scans to save space (keeps every page)", isOn: $model.autoFreeUp)
+            }
     }
 
     /// Under Documents, over nothing that moves: "1 to check" with an amber
@@ -1150,6 +1170,22 @@ struct ContentView: View {
         .lineLimit(1)
         // One short line in the narrow space beside the shutter.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    /// Under Documents, after the progress line: a small cloud while scans go to S3, a cloud with a
+    /// tick once they are there. Quiet: no colour, no words on screen; failure
+    /// is said by "Not shared yet · retry" under it. Nothing when sharing is off.
+    @ViewBuilder
+    private var sharingSignView: some View {
+        if let sign = model.sharingSign {
+            Image(systemName: sign.symbol)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                // Small beside the shutter at every text size.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .accessibilityLabel(sign.spoken)
+                .accessibilityIdentifier("sharingSign")
+        }
     }
 
     /// Manual mode's version of the same caption, under Captures: the
@@ -1232,7 +1268,10 @@ struct ContentView: View {
                     libraryLabel("Documents", count: documents.documents.count, symbol: "folder")
                 }
                 .accessibilityLabel("Documents (\(documents.documents.count))")
-                scanProgressMark
+                HStack(spacing: 6) {
+                    scanProgressMark
+                    sharingSignView
+                }
             }
         } else {
             VStack(alignment: .leading, spacing: 2) {

@@ -21,6 +21,11 @@
 // The recorder turns the corners into the view as the screen stands when it
 // hands them to the screen.
 //
+// Each reading is also kept, as numbers, in a short log (OutlineLogBook,
+// FlattenKit's LiveOutlineLog): the ten seconds before a scan and the scan
+// itself go into the capture as liveoutline.json, for study. Corners, world
+// sizes and scores only; no pixels.
+//
 // Called from the ARKit recorder's queue. The Vision work runs on its own
 // queue, one picture at a time; a frame that arrives while one is being read
 // is skipped. Only the frame's pixel buffer and a copy of its depth are kept
@@ -53,6 +58,8 @@ final class PageFinder {
 
     private let work = DispatchQueue(label: "com.flatscan.capture.pagefinder", qos: .userInitiated)
     private let lock = NSLock()
+    /// The readings of the last moments, for the capture's liveoutline.json.
+    let log = OutlineLogBook()
 
     // Guarded by `lock`.
     private var enabled = true
@@ -129,10 +136,12 @@ final class PageFinder {
             var tracker = self.tracker
             self.lock.unlock()
             var chosen: [CGPoint]?
-            if case .quads(let candidates) = found {
-                let choice = tracker.offer(candidates.map { $0.map { Vec2(Double($0.x), Double($0.y)) } },
-                                           camera: camera, at: timestamp)
-                chosen = choice.corners?.map { CGPoint(x: $0.x, y: $0.y) }
+            var choice: LiveOutline.Choice?
+            if case .quads(let shapes) = found {
+                let offered = tracker.offer(shapes.map { $0.corners.map { Vec2(Double($0.x), Double($0.y)) } },
+                                            camera: camera, at: timestamp)
+                chosen = offered.corners?.map { CGPoint(x: $0.x, y: $0.y) }
+                choice = offered
             }
             var thumb: [UInt8] = []
             if let chosen {
@@ -142,9 +151,11 @@ final class PageFinder {
             SimCaptureFeed.noteFinder(rectangles: rectangles, found: Self.describe(found, chosen: chosen))
             #endif
             self.lock.lock()
-            defer { self.lock.unlock() }
             self.busy = false
-            guard self.enabled, self.generation == started else { return }
+            guard self.enabled, self.generation == started else {
+                self.lock.unlock()
+                return
+            }
             switch found {
             case .failed:
                 // Try the plainer detector from now on.
@@ -159,6 +170,13 @@ final class PageFinder {
                     self.thumb = thumb
                 }
             }
+            let showing = tracker.showing(at: timestamp)
+            let shown = showing ? self.outline : nil
+            self.lock.unlock()
+            // The log, off the lock: what Vision offered, how each shape was
+            // judged, what was chosen and why, and what the screen shows.
+            self.log.addReading(found: found.forLog, choice: choice, showing: showing, shown: shown,
+                                rectanglesOnly: rectangles, at: timestamp)
         }
     }
 
@@ -214,11 +232,24 @@ final class PageFinder {
 
     // MARK: Vision
 
+    /// One shape Vision offered: its corners in the picture, 0…1 from its
+    /// top-left, in order round it; the request it came from; its confidence.
+    struct Shape {
+        var corners: [CGPoint]
+        var request: String
+        var confidence: Double
+    }
+
     private enum Found {
         case failed
-        /// Each shape's corners in the picture, 0…1 from its top-left, in
-        /// order round it; none when Vision saw nothing.
-        case quads([[CGPoint]])
+        /// The shapes; none when Vision saw nothing.
+        case quads([Shape])
+
+        /// For the log: nil when Vision failed.
+        var forLog: [Shape]? {
+            if case .quads(let shapes) = self { return shapes }
+            return nil
+        }
     }
 
     #if DEBUG && targetEnvironment(simulator)
@@ -246,27 +277,29 @@ final class PageFinder {
         shapes.minimumAspectRatio = 0.2
         shapes.quadratureTolerance = 30
         let document = VNDetectDocumentSegmentationRequest()
-        var observations: [VNRectangleObservation] = []
+        var observations: [(VNRectangleObservation, String)] = []
         do {
             if rectangles {
                 try handler.perform([shapes])
             } else {
                 try handler.perform([document, shapes])
-                observations += document.results ?? []
+                observations += (document.results ?? []).map { ($0, "doc") }
             }
-            observations += shapes.results ?? []
+            observations += (shapes.results ?? []).map { ($0, "rect") }
         } catch {
             return rectangles ? .quads([]) : .failed
         }
-        var quads: [[CGPoint]] = []
-        for observation in observations where observation.confidence >= minConfidence {
+        var quads: [Shape] = []
+        for (observation, request) in observations where observation.confidence >= minConfidence {
             // Vision measures from the bottom-left; the picture's own
             // coordinates run from the top-left.
             let corners = [observation.topLeft, observation.topRight,
                            observation.bottomRight, observation.bottomLeft].map {
                 CGPoint(x: $0.x, y: 1 - $0.y)
             }
-            if corners.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) { quads.append(corners) }
+            if corners.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) {
+                quads.append(Shape(corners: corners, request: request, confidence: Double(observation.confidence)))
+            }
         }
         return .quads(quads)
     }

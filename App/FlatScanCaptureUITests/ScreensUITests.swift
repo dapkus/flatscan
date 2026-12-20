@@ -462,6 +462,18 @@ final class ScreensUITests: XCTestCase {
         assertApart(done, gear, "Done", "Settings")
         assertApart(documentsButton, done, "Documents", "Done")
 
+        // The sign of sharing under Documents (the sample shows it as after a
+        // shared scan): there, on screen, clear of Documents and the shutter.
+        let sign = app.descendants(matching: .any).matching(identifier: "sharingSign").firstMatch
+        if sign.waitForExistence(timeout: 3) {
+            XCTAssertEqual(sign.label, "Scans shared", "The sharing sign's label (\(sizeName) text)")
+            assertOnScreen(sign, "The sharing sign")
+            assertApart(sign, documentsButton, "The sharing sign", "Documents")
+            assertApart(sign, shutter, "The sharing sign", "the shutter")
+        } else {
+            XCTFail("The sharing sign is missing under Documents (\(sizeName) text)")
+        }
+
         // The flashlight button: shown in the simulated session (a state with
         // no light behind it), small enough not to cover the Details button.
         let torch = app.buttons["Flashlight"].firstMatch
