@@ -560,10 +560,13 @@ struct ContentView: View {
     /// and the picture do not move when the mode changes.
     private var modeRow: some View {
         ZStack {
-            autoStartToggle
-                .opacity(model.scanMode == .auto ? 1 : 0)
-                .allowsHitTesting(model.scanMode == .auto)
-                .accessibilityHidden(model.scanMode != .auto)
+            // Hidden in Manual, but still holding its place (and gone from
+            // VoiceOver and the accessibility tree).
+            if model.scanMode == .auto {
+                autoStartToggle
+            } else {
+                autoStartToggle.hidden()
+            }
             manualSummaryButton
         }
     }
@@ -1268,9 +1271,14 @@ struct ContentView: View {
                     libraryLabel("Documents", count: documents.documents.count, symbol: "folder")
                 }
                 .accessibilityLabel("Documents (\(documents.documents.count))")
-                HStack(spacing: 6) {
+                // With sharing off, the progress line stands alone, as before.
+                if model.sharingSign != nil {
+                    HStack(spacing: 6) {
+                        scanProgressMark
+                        sharingSignView
+                    }
+                } else {
                     scanProgressMark
-                    sharingSignView
                 }
             }
         } else {
