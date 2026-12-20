@@ -289,7 +289,8 @@ early. What the screen shows:
   in the last 0.5 s), so the hand following "Move closer" does not carry on
   inside 25 cm mid-scan. The same
   page is not scanned twice; take it out of view for a second to arm it
-  again. The shutter always works.
+  again. The shutter always works. Manual mode hides the switch (it starts
+  scans in Scan mode only).
 
 Why this shape, in Norman's terms. The first design showed the system's
 insides: five lights for five checks, and a ring that counted them. The
@@ -669,6 +670,17 @@ download what you want to keep. To change that, set the template's
 A dropped or reset connection is tried again, up to four tries in all (after
 2, 6 and 15 seconds). If all four fail, a **Retry upload** button appears over
 the camera view; the capture stays on the phone either way.
+
+A capture is uploaded once its page is settled: made, or given up on (its
+flattening failed, or was never asked for). Captures not yet on S3 are swept up
+at launch, when the app comes back, when sharing is switched on, when the
+flattener goes idle, and by Retry; one whose page is waiting or being made is
+left for later (`UploadQueue` in FlattenKit). The `.uploaded` mark records what
+was sent (the sizes and times of `capture.json`, `flatten.json`,
+`flattened.jpg` and `ocr.json`); when those change ("Process again", a page
+turned) the capture is sent again under the same name, unless its raw frames
+have been trimmed since. In Scan mode a small cloud under Documents shows a
+scan on its way, and a cloud with a tick once all sent this session are there.
 
 With **Delete from phone once uploaded** on, a capture is removed from the
 phone once S3 has answered 200 for its zip. The newest capture is kept, so its

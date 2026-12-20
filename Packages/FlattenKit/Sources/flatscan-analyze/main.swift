@@ -5,6 +5,12 @@ import FlattenEval
 let usage = """
 flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
 
+  flatscan-analyze --outline-log <capture-folder or liveoutline.json>... [--edge-pct N]
+      what the live outline showed before and during each scan, from the capture's
+      liveoutline.json: shares of spread-sized, page-sized, odd, refused and no
+      outlines, the longest steady stretch, jumps, the hints, and for each "Move back
+      to show the whole page" whether a shown corner lay within N% of the edge (default 3)
+
   flatscan-analyze <capture-folder> [options]
       --roi x,y,w,h     page rectangle in depth pixels of the first frame (default: automatic).
                         With --lean it is taken as the page: the edges are not looked for.
@@ -124,7 +130,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--one-grow-rule", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--ends-and-folds", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--no-seams", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-no-print-check", "--outline-pool", "--sheet-condition", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--one-grow-rule", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--ends-and-folds", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--no-seams", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-no-print-check", "--outline-pool", "--sheet-condition", "--outline-log", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -276,6 +282,35 @@ if let path = flags["--score-image"] {
                       target: wantTarget || !wantLines, lines: wantLines || !wantTarget, outDir: out, printScale: printScale)
     } catch { fail("\(error)") }
     exit(0)
+}
+
+// `flatscan-analyze --outline-log <capture folder or liveoutline.json>... [--edge-pct N]`:
+// a summary of what the live outline did before and during each scan
+// (LiveOutlineLog, LiveOutlineSummary). N: a corner this close to the picture's
+// edge, in percent, counts as at it (default 3).
+if flags["--outline-log"] != nil {
+    let edge = (double("--edge-pct") ?? 3) / 100
+    var failed = false
+    for path in positional {
+        var url = URL(fileURLWithPath: path)
+        var isFolder: ObjCBool = false
+        if FileManager.default.fileExists(atPath: path, isDirectory: &isFolder), isFolder.boolValue {
+            url = url.appendingPathComponent(LiveOutlineLog.fileName)
+        }
+        let name = isFolder.boolValue ? URL(fileURLWithPath: path).lastPathComponent : url.lastPathComponent
+        guard let data = try? Data(contentsOf: url) else {
+            print("\(name): no \(LiveOutlineLog.fileName)")
+            continue
+        }
+        do {
+            let file = try LiveOutlineLog.decode(data)
+            print(LiveOutlineSummary.make(file, edgeShare: edge).text(name: name, edgeShare: edge))
+        } catch {
+            print("\(name): cannot read \(LiveOutlineLog.fileName): \(error)")
+            failed = true
+        }
+    }
+    exit(failed ? 1 : 0)
 }
 
 // Hidden: the sheet-condition measure over capture folders (SheetConditionRun.swift).

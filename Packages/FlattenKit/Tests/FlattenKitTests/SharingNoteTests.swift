@@ -28,3 +28,17 @@ final class SharingNoteTests: XCTestCase {
         }
     }
 }
+
+final class SharingSignTests: XCTestCase {
+    func testNothingWhenOffOrFailedOrNothingSent() {
+        XCTAssertNil(SharingSign.state(sharingOn: false, failed: false, sending: true, sentThisSession: 3))
+        XCTAssertNil(SharingSign.state(sharingOn: true, failed: true, sending: true, sentThisSession: 3))
+        XCTAssertNil(SharingSign.state(sharingOn: true, failed: false, sending: false, sentThisSession: 0))
+    }
+
+    func testSendingThenShared() {
+        XCTAssertEqual(SharingSign.state(sharingOn: true, failed: false, sending: true, sentThisSession: 0), .sending)
+        XCTAssertEqual(SharingSign.state(sharingOn: true, failed: false, sending: false, sentThisSession: 2), .shared)
+        XCTAssertEqual(SharingSign.shared.spoken, "Scans shared")
+    }
+}

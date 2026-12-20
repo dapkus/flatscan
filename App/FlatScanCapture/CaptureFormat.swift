@@ -40,6 +40,8 @@ enum CaptureFormat {
 
     /// The phone's raw motion readings, one file per capture (see MotionLog.swift).
     static let motionFileName = "motion.bin"
+    /// What the live outline did before and during the scan (LiveOutlineLog).
+    static let liveOutlineFileName = "liveoutline.json"
     /// The numbers of one motion row, in order. Each is a Float64, little-endian,
     /// rows tightly packed, no header. `t` is seconds since boot (CMLogItem.timestamp,
     /// the same clock as ARFrame.timestamp, which depth and still `timestamp` carry
@@ -512,6 +514,18 @@ struct LightRecord: Codable {
     }
 }
 
+/// Extra, non-core block: the live outline's log beside the capture
+/// (`liveoutline.json`, FlattenKit's LiveOutlineLog): the page finder's readings
+/// over the ten seconds before the scan and during it. Geometry and numbers only.
+/// Recorded only; nothing in the flattening reads it.
+struct LiveOutlineRecord: Codable {
+    var file: String
+    /// Readings kept, and those left out because the scan ran long.
+    var reads: Int
+    var dropped: Int
+    var bytes: Int
+}
+
 /// Extra, non-core block: the raw motion file beside the capture. Recorded
 /// only; nothing reads it yet. Absent when the phone gave no motion.
 struct MotionRecord: Codable {
@@ -626,6 +640,10 @@ struct CaptureManifest: Codable {
     /// ARKit captures on a phone: the raw motion file (see MotionRecord). Recorded
     /// only; the flattener does not read it.
     var motion: MotionRecord? = nil
+
+    /// ARKit captures: the live outline's log beside the capture (see
+    /// LiveOutlineRecord). Recorded only; the flattener does not read it.
+    var liveOutline: LiveOutlineRecord? = nil
 }
 
 /// Which document a capture belonged to when it was scanned, and where.
@@ -856,6 +874,18 @@ final class CaptureWriter {
                                                 fields: CaptureFormat.motionFields,
                                                 encoding: CaptureFormat.motionEncoding,
                                                 clock: CaptureFormat.motionClock)
+        }
+    }
+
+    /// Writes the live outline's log and names it in capture.json. `make` gives
+    /// the file's bytes; it runs on the writer's queue. Nothing is written for
+    /// nil, or when the file cannot be written. Call before `finish`.
+    func setLiveOutline(reads: Int, dropped: Int, make: @escaping () -> Data?) {
+        queue.async {
+            guard !self.finished, let data = make() else { return }
+            guard self.write(data, to: CaptureFormat.liveOutlineFileName) else { return }
+            self.manifest.liveOutline = LiveOutlineRecord(file: CaptureFormat.liveOutlineFileName,
+                                                          reads: reads, dropped: dropped, bytes: data.count)
         }
     }
 
