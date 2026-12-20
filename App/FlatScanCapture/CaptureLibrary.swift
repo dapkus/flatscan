@@ -1,5 +1,6 @@
 // Where captures live on disk, and the list shown in the UI.
 
+import FlattenKit
 import Foundation
 
 struct CaptureInfo: Identifiable, Hashable {
@@ -12,6 +13,13 @@ struct CaptureInfo: Identifiable, Hashable {
     var complete: Bool
     /// True once the capture's zip has reached S3.
     var uploaded = false
+    /// What was sent (see UploadQueue), and the result files as they are now.
+    var sent: UploadQueue.Sent = .never
+    var fingerprint = ""
+    /// The page was made (flattened.jpg is there).
+    var made = false
+    /// Its raw frames were removed to save space.
+    var trimmed = false
 
     var id: String { name }
 }
@@ -61,7 +69,11 @@ enum CaptureLibrary {
                 info.notes = manifest.notes
                 info.complete = true
             }
-            info.uploaded = isUploaded(url)
+            info.sent = sentMark(url)
+            info.uploaded = info.sent != .never
+            info.fingerprint = fingerprint(url)
+            info.made = fm.fileExists(atPath: url.appendingPathComponent("flattened.jpg").path)
+            info.trimmed = Storage.isTrimmed(url)
             dated.append((values.creationDate ?? .distantPast, info))
         }
         return dated.sorted { $0.0 > $1.0 }.map { $0.1 }
@@ -70,8 +82,32 @@ enum CaptureLibrary {
     /// An empty file left in a capture's folder once S3 has taken its zip.
     private static let uploadedMarker = ".uploaded"
 
-    static func markUploaded(_ folder: URL) {
-        FileManager.default.createFile(atPath: folder.appendingPathComponent(uploadedMarker).path, contents: nil)
+    /// Marks the capture as on S3, with what was sent: the fingerprint of its
+    /// result files when it was zipped (UploadQueue.fingerprint).
+    static func markUploaded(_ folder: URL, fingerprint: String) {
+        FileManager.default.createFile(atPath: folder.appendingPathComponent(uploadedMarker).path,
+                                       contents: Data(fingerprint.utf8))
+    }
+
+    /// What the uploaded mark says was sent. An empty mark (0.26 and before)
+    /// is `.unknown`.
+    static func sentMark(_ folder: URL) -> UploadQueue.Sent {
+        let url = folder.appendingPathComponent(uploadedMarker)
+        guard FileManager.default.fileExists(atPath: url.path) else { return .never }
+        let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        return UploadQueue.sent(markText: text)
+    }
+
+    /// The sizes and times of the capture's result files, as UploadQueue
+    /// compares them. A few file attributes; no file is read.
+    static func fingerprint(_ folder: URL) -> String {
+        let fm = FileManager.default
+        return UploadQueue.fingerprint { name in
+            guard let attributes = try? fm.attributesOfItem(atPath: folder.appendingPathComponent(name).path),
+                  let size = (attributes[.size] as? NSNumber)?.int64Value,
+                  let date = attributes[.modificationDate] as? Date else { return nil }
+            return (size, date.timeIntervalSince1970)
+        }
     }
 
     static func isUploaded(_ folder: URL) -> Bool {

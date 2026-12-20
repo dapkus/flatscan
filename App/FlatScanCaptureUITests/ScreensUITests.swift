@@ -83,9 +83,11 @@ final class ScreensUITests: XCTestCase {
         // Manual mode, then back.
         let manual = app.buttons["Manual"].firstMatch
         if manual.exists, manual.isHittable {
+            let shutterInScan = app.buttons["Shutter"].firstMatch.frame
             manual.tap()
             pause(1)
             shot("manual")
+            checkManualMode(shutterInScan: shutterInScan)
             let captures = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Captures'")).firstMatch
             checkLibraryButton(captures, word: "Captures")
             app.buttons["Scan"].firstMatch.tap()
@@ -240,9 +242,11 @@ final class ScreensUITests: XCTestCase {
         // Manual mode, then back.
         let manual = app.buttons["Manual"].firstMatch
         if manual.exists {
+            let shutterInScan = app.buttons["Shutter"].firstMatch.frame
             manual.tap()
             pause(1)
             shot("manual")
+            checkManualMode(shutterInScan: shutterInScan)
             let captures = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Captures'")).firstMatch
             checkLibraryButton(captures, word: "Captures")
             app.buttons["Scan"].firstMatch.tap()
@@ -462,6 +466,18 @@ final class ScreensUITests: XCTestCase {
         assertApart(done, gear, "Done", "Settings")
         assertApart(documentsButton, done, "Documents", "Done")
 
+        // The sign of sharing under Documents (the sample shows it as after a
+        // shared scan): there, on screen, clear of Documents and the shutter.
+        let sign = app.descendants(matching: .any).matching(identifier: "sharingSign").firstMatch
+        if sign.waitForExistence(timeout: 3) {
+            XCTAssertEqual(sign.label, "Scans shared", "The sharing sign's label (\(sizeName) text)")
+            assertOnScreen(sign, "The sharing sign")
+            assertApart(sign, documentsButton, "The sharing sign", "Documents")
+            assertApart(sign, shutter, "The sharing sign", "the shutter")
+        } else {
+            XCTFail("The sharing sign is missing under Documents (\(sizeName) text)")
+        }
+
         // The flashlight button: shown in the simulated session (a state with
         // no light behind it), small enough not to cover the Details button.
         let torch = app.buttons["Flashlight"].firstMatch
@@ -635,5 +651,18 @@ final class ScreensUITests: XCTestCase {
             return
         }
         XCTFail("Could not tap \(what)")
+    }
+
+    /// Manual mode hides "Start by itself" (it starts nothing there), and the
+    /// shutter, upright, stays at the height it stood at in Scan mode.
+    private func checkManualMode(shutterInScan: CGRect) {
+        let autoStart = app.switches["Start by itself when the page is still"].firstMatch
+        XCTAssertFalse(autoStart.exists, "\"Start by itself\" shows in Manual mode (\(sizeName) text)")
+        // Upright only: sideways, Done comes and goes in the shutter's own column.
+        let window = app.windows.firstMatch.frame
+        guard window.height > window.width else { return }
+        let shutter = app.buttons["Shutter"].firstMatch.frame
+        XCTAssertEqual(shutter.midY, shutterInScan.midY, accuracy: 1,
+                       "The shutter moved when the mode changed: \(shutterInScan) to \(shutter) (\(sizeName) text)")
     }
 }

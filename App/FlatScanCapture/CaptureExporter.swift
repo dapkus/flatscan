@@ -8,6 +8,9 @@ import Foundation
 struct CaptureExportOutcome {
     var zipName: String
     var byteCount: Int64
+    /// The capture's result files as they stood just before zipping
+    /// (CaptureLibrary.fingerprint): what the uploaded mark records.
+    var fingerprint = ""
 }
 
 enum CaptureExportError: Error, LocalizedError {
@@ -147,6 +150,9 @@ enum CaptureExporter {
             let workFolder = fm.temporaryDirectory
                 .appendingPathComponent("FlatScanExport", isDirectory: true)
                 .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            // Taken before the zip: a file changed while zipping then reads as
+            // newer than what was sent, and is sent again later.
+            let fingerprint = CaptureLibrary.fingerprint(captureFolder)
             let zipURL: URL
             do {
                 zipURL = try makeZip(of: captureFolder, in: workFolder)
@@ -159,7 +165,7 @@ enum CaptureExporter {
                 return
             }
             let outcome = CaptureExportOutcome(zipName: zipURL.lastPathComponent,
-                                               byteCount: fileSize(zipURL))
+                                               byteCount: fileSize(zipURL), fingerprint: fingerprint)
 
             if let destinationFolder {
                 let result: Result<CaptureExportOutcome, Error>

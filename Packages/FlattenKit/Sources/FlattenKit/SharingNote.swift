@@ -21,3 +21,34 @@ public enum SharingNote {
 
     public static let offLine = "Not shared: sharing is off (Settings)"
 }
+
+/// The small sign of sharing under Documents on the scan screen: a cloud with an
+/// arrow while scans are on their way to S3, a cloud with a tick once all sent
+/// this session have arrived. Nothing when sharing is off, when nothing has been
+/// sent yet, or when an upload failed (the "Not shared yet · retry" line says so).
+public enum SharingSign: Equatable {
+    case sending
+    case shared
+
+    public static func state(sharingOn: Bool, failed: Bool, sending: Bool, sentThisSession: Int) -> SharingSign? {
+        guard sharingOn, !failed else { return nil }
+        if sending { return .sending }
+        return sentThisSession > 0 ? .shared : nil
+    }
+
+    /// The SF Symbol drawn.
+    public var symbol: String {
+        switch self {
+        case .sending: return "icloud.and.arrow.up"
+        case .shared: return "checkmark.icloud"
+        }
+    }
+
+    /// What VoiceOver says.
+    public var spoken: String {
+        switch self {
+        case .sending: return "Sharing scans"
+        case .shared: return "Scans shared"
+        }
+    }
+}

@@ -208,6 +208,25 @@ final class AppModel: ObservableObject {
     /// How many of this round's captures there are and how many are sent.
     private var batchTotal = 0
     private var batchDone = 0
+    /// Captures saved this session whose page is not settled yet: from the
+    /// moment capture.json is written until they are delivered (after their
+    /// flattening, or at once when none is to be done). The pending-upload
+    /// sweep leaves them alone (UploadQueue.Stage.waiting), as it does pages
+    /// in the flattener's queue and pages a document still has waiting.
+    private var inTheMaking: Set<String> = []
+    /// Uploads that reached S3 this session, for the sign under Documents.
+    @Published private(set) var sharedThisSession = 0
+    /// The small sign of sharing under Documents, or nil.
+    var sharingSign: SharingSign? {
+        #if DEBUG && targetEnvironment(simulator)
+        // The screen tour has no upload key: its sample shows the sign as
+        // after a shared scan, so the tour sees where it sits.
+        if UIScreensSample.isAsked { return .shared }
+        #endif
+        return SharingSign.state(sharingOn: s3UploadConfig != nil, failed: uploadsFailed,
+                          sending: !uploading.isEmpty || !waitingUploads.isEmpty,
+                          sentThisSession: sharedThisSession)
+    }
 
     /// Delete a capture from the phone once S3 has it (the newest is kept).
     @Published var deleteAfterUpload: Bool = UserDefaults.standard.bool(forKey: "deleteAfterUpload") {
@@ -538,6 +557,9 @@ final class AppModel: ObservableObject {
     }
 
     private func captureFinished(_ result: CaptureResult, generation: Int) {
+        // Until it is delivered, the pending-upload sweep leaves it alone: its
+        // page may yet be made (UploadQueue).
+        if result.error == nil { inTheMaking.insert(result.name) }
         guard generation == captureGeneration else {
             // It ended after it was given up on. What was saved is kept and
             // delivered, but it is no page: the person was told to scan again.
@@ -764,6 +786,7 @@ final class AppModel: ObservableObject {
         let name = captureFolder.lastPathComponent
         // Its frames were removed to save space: it cannot be made again.
         if Storage.isTrimmed(captureFolder) {
+            inTheMaking.remove(name)
             let made = FileManager.default.fileExists(atPath: captureFolder.appendingPathComponent("flattened.jpg").path)
             flattenStatus = "\(name): its scan data was removed to save space"
             flattenStatusIsError = true
@@ -836,6 +859,10 @@ final class AppModel: ObservableObject {
                 self.deliver(captureFolder: captureFolder)
             }
             completion?(succeeded)
+            // The flattener is idle: anything it held back (and a page made
+            // again, whose results are newer than what S3 has) can go now.
+            // Not after a failure: that waits for Retry, or the next launch.
+            if self.flattenPending == 0, !self.uploadsFailed { self.uploadPending() }
         })
     }
 
@@ -898,6 +925,8 @@ final class AppModel: ObservableObject {
     /// uploads it to S3, whichever of the two are set up. A failure of one
     /// does not affect the other.
     private func deliver(captureFolder: URL) {
+        // Its page is settled now: made, failed, or never to be made.
+        inTheMaking.remove(captureFolder.lastPathComponent)
         let destination = copyFolderURL
         let s3 = s3UploadConfig
         if s3 == nil, let note = sharingOffNote {
@@ -941,7 +970,8 @@ final class AppModel: ObservableObject {
             failedUploads.remove(name)
             if failedUploads.isEmpty { uploadFailureReason = nil }
             batchDone += 1
-            CaptureLibrary.markUploaded(captureFolder)
+            sharedThisSession += 1
+            CaptureLibrary.markUploaded(captureFolder, fingerprint: outcome.fingerprint)
             if deleteAfterUpload {
                 // The newest stays, so its flattened page can still be opened.
                 CaptureLibrary.deleteUploaded(keeping: captureFolder)
@@ -1001,15 +1031,21 @@ final class AppModel: ObservableObject {
     }
 
     /// Sends every saved capture that S3 does not have yet, one after the other:
-    /// the ones whose upload failed, and any made while sharing was off. Called at
-    /// launch, when the app comes back, when sharing is switched on, and by
-    /// "Retry upload". A capture already being sent is not sent twice. The copy
-    /// to the chosen folder is not repeated.
+    /// the ones whose upload failed, any made while sharing was off, and any whose
+    /// results are newer than what was sent. Called at launch, when the app comes
+    /// back, when sharing is switched on, when the flattener goes idle, and by
+    /// "Retry upload". A capture already being sent is not sent twice, and one
+    /// whose page is waiting or being made is not sent at all (UploadQueue): it
+    /// goes once made, with its page. The copy to the chosen folder is not repeated.
     func uploadPending() {
-        guard s3UploadConfig != nil, !isCapturing, flattenPending == 0 else { return }
+        guard s3UploadConfig != nil, !isCapturing else { return }
+        refreshCaptures()
         let waiting = Set(waitingUploads.map { $0.lastPathComponent })
-        let items = captures.map {
-            UploadQueue.Item(name: $0.name, uploaded: $0.uploaded, complete: $0.complete)
+        let held = unsettledCaptures()
+        let items = captures.map { info in
+            UploadQueue.Item(name: info.name, complete: info.complete,
+                             stage: held.contains(info.name) ? .waiting : (info.made ? .made : .unmade),
+                             sent: info.sent, now: info.fingerprint, trimmed: info.trimmed)
         }
         let names = UploadQueue.toSend(items, busy: uploading.union(waiting))
         let byName = Dictionary(captures.map { ($0.name, $0.url) }, uniquingKeysWith: { first, _ in first })
@@ -1020,6 +1056,19 @@ final class AppModel: ObservableObject {
         batchTotal += names.count
         failedUploads = []
         sendNextWaiting()
+    }
+
+    /// Captures whose page may still be made: saved and not yet delivered this
+    /// session, in the flattener's queue, or a document's page still waiting
+    /// (scanned before the app last closed, and not flattened yet).
+    private func unsettledCaptures() -> Set<String> {
+        var names = inTheMaking.union(flattenNames)
+        for document in documents.documents {
+            for page in document.pages where page.state == .waiting {
+                names.insert(page.capture)
+            }
+        }
+        return names
     }
 
     /// Starts the next waiting upload, if none is running.
