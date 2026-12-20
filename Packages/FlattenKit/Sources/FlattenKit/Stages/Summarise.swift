@@ -128,6 +128,7 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
         pageCorners: pageCorners, pageOutline: pageOutline, sheetMesh: sheet?.summary)
     summary.linePolish = linePolish
     summary.edgeStraighten = edgeStraighten
+    summary.tone = clean.tone
     summary.parallax = parallaxReport
     summary.confidenceCuts = judged.cuts
     summary.outlineScore = outline.score.map { r3($0) }

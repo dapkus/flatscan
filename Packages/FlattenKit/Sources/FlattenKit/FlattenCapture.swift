@@ -277,6 +277,11 @@ public struct FlattenSummary: Codable, Equatable {
     /// After it the layout places a point near an edge to within the largest shift
     /// made, no closer.
     public var edgeStraighten: EdgeStraightenReport? = nil
+    /// What the light evening did to the flattened picture: its panels and creases, how
+    /// much each panel's paper was scaled, and where it withdrew itself (Shading.swift,
+    /// ShadingCheck.swift). Nil when it was not asked for, and in files written before
+    /// this existed.
+    public var tone: ToneReport? = nil
     /// The page's four corners in the photo, as [x, y] in pixels of the still as stored
     /// (sensor orientation, never turned). They go clockwise as seen in the saved
     /// picture, starting from its top-left corner.

@@ -25,7 +25,7 @@ public struct ShadingOptions {
     // MARK: Choices: what the person asked for (1)
     /// What bare paper is brought to, 0…255, every channel.
     public var paperWhite = 240.0
-    // MARK: Switches: an on/off for a rule (3)
+    // MARK: Switches: an on/off for a rule (5)
     /// Paper brighter than its surroundings (a facet of a crumple turned to the light)
     /// comes out above `paperWhite`. Rather than cut everything there off at 255, which
     /// wipes out faint print lying on such a facet, the levels above `paperWhite` are
@@ -42,7 +42,15 @@ public struct ShadingOptions {
     /// folds along one direction only: seams are looked for across it (along either of
     /// the picture's directions when the model has no crease).
     public var evenSeams = true
-    // MARK: Weights: limits and terms of a score or an energy (23)
+    /// Once the light is modelled, check the division against the photo: where it would
+    /// leave paper standing out from its surroundings more than the photo shows, it is
+    /// withdrawn by the excess (see ShadingCheck.swift).
+    public var checkItself = true
+    /// Once each panel's light is modelled, let the paper say where along each crease one
+    /// panel's light gives way to the next one's, and part the panels there rather than
+    /// on the crease's straight line (see ShadingBoundary.swift).
+    public var followLight = true
+    // MARK: Weights: limits and terms of a score or an energy (29)
     /// The level of bare paper in a cell: this fraction of its pixels are darker.
     public var percentile = 0.8
     /// The most and least a pixel may be scaled by.
@@ -99,9 +107,36 @@ public struct ShadingOptions {
     public var seamSmooth = 0.06
     /// Half-width of the mix of the two sides on the line, meters.
     public var seamBlend = 0.001
-    // MARK: Method: a step size, a count or a grid of the arithmetic (1)
+    /// The check's surroundings of a cell: the cells within this far of it, meters.
+    public var checkReach = 0.03
+    /// The check lets paper stand out from its surroundings by this much more than it
+    /// does in the photo (log of the ratio; 0.02 is 5 levels of 240) before it acts:
+    /// a cell's level is read to about a hundredth.
+    public var checkMargin = 0.02
+    /// The check takes a cell for paper in its surroundings' light when it differs from
+    /// the bare paper round it by this at most in the photo (log of the ratio, every
+    /// channel); at twice this it leaves the cell alone.
+    public var checkEven = 0.03
+    /// The light's boundary keeps this share of the way to the next crease clear at least.
+    public var boundaryRoom = 0.4
+    /// A station along a crease says where the light's boundary is when this many of its
+    /// slices are witnesses for one panel or the other; and the boundary leaves the
+    /// crease's line only when that many more witnesses come to lie on their own side.
+    public var boundaryWitnesses = 3
+    /// The boundary leaves a crease's line only when this share of the stations that fix
+    /// its place lie near one slowly turning line.
+    public var boundaryAgree = 0.7
+    // MARK: Method: a step size, a count or a grid of the arithmetic (5)
     /// Side of a grid cell, meters.
     public var cell = 0.008
+    /// The check runs this many times: a cell's surroundings change when they are put right.
+    public var checkRounds = 2
+    /// The least number of measured cells the check takes for a cell's surroundings.
+    public var checkLeast = 8
+    /// Width of a slice across a crease in which the paper's level is read, meters.
+    public var boundarySlice = 0.001
+    /// The least number of pixels read in a slice for it to count.
+    public var boundaryLeast = 12
     public init() {}
 }
 
@@ -116,6 +151,15 @@ public struct ShadingReport: Equatable {
     /// Mean level of bare paper in each panel before, 0…255 (green channel's weight
     /// mostly; plain luminance).
     public var paperLevels: [Double]
+    /// The creases between the panels as used, in order across the page.
+    public var creases: [ToneCrease] = []
+    /// The least and the most each panel's paper was scaled by.
+    public var gainLow: [Double] = []
+    public var gainHigh: [Double] = []
+    /// Share of the paper where the check withdrew the evening, and the largest change
+    /// it made to the light, as a fraction (see ShadingCheck.swift).
+    public var withdrawnShare = 0.0
+    public var withdrawnMost = 0.0
 }
 
 /// Evens out the light on a flattened page, in place. `page` is the page's outline in
@@ -124,12 +168,16 @@ public struct ShadingReport: Equatable {
 /// Returns nil, and leaves the picture alone, when there is too little bare paper to go by.
 /// `applyBeyond`: the light is also evened this many pixels outside the outline (where
 /// the paper's edge lies a little beyond it); it is still measured inside only.
+/// `declined` is told why when the picture is left alone.
 @discardableResult
 public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2, Vec2)],
                         pixelsPerMeter: Double, options: ShadingOptions = ShadingOptions(),
-                        applyBeyond: Double = 0) -> ShadingReport? {
+                        applyBeyond: Double = 0, declined: ((String) -> Void)? = nil) -> ShadingReport? {
     let w = image.width, h = image.height
-    guard page.count == 4, w > 8, h > 8, pixelsPerMeter > 0 else { return nil }
+    guard page.count == 4, w > 8, h > 8, pixelsPerMeter > 0 else {
+        declined?("the page has no four corners")
+        return nil
+    }
 
     // The page's sides as a·x + b·y + c, positive inside, in pixels.
     var area = 0.0
@@ -137,14 +185,20 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
         let a = page[i], b = page[(i + 1) % 4]
         area += a.x * b.y - b.x * a.y
     }
-    guard abs(area) > 1 else { return nil }
+    guard abs(area) > 1 else {
+        declined?("the page has no area")
+        return nil
+    }
     let wind = area > 0 ? 1.0 : -1.0
     var sides: [(a: Double, b: Double, c: Double)] = []
     for i in 0..<4 {
         let p = page[i], q = page[(i + 1) % 4]
         let dx = q.x - p.x, dy = q.y - p.y
         let len = (dx * dx + dy * dy).squareRoot()
-        guard len > 0 else { return nil }
+        guard len > 0 else {
+            declined?("the page has no area")
+            return nil
+        }
         let a = -dy / len * wind, b = dx / len * wind
         sides.append((a, b, -(a * p.x + b * p.y)))
     }
@@ -159,6 +213,16 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
         folds.append((a, b, -(a * p.x + b * p.y)))
     }
     var moved = 0, added = 0
+    /// Where a line crosses the page's middle, mm across the page from its left or top side.
+    func across(_ f: (a: Double, b: Double, c: Double)) -> Double {
+        let flip = abs(f.a) >= abs(f.b) ? f.a < 0 : f.b < 0
+        let a = flip ? -f.a : f.a, b = flip ? -f.b : f.b, c = flip ? -f.c : f.c
+        let cx = (page[0].x + page[1].x + page[2].x + page[3].x) / 4
+        let cy = (page[0].y + page[1].y + page[2].y + page[3].y) / 4
+        let least = page.map { a * $0.x + b * $0.y }.min() ?? 0
+        return (a * cx + b * cy - least - (a * cx + b * cy + c)) / pixelsPerMeter * 1000
+    }
+    var used = folds.map { ToneCrease(atMM: across($0), source: "model", movedMM: 0, step: 0) }
     let untouched = options.evenSeams ? image.pixels : []
     // The fold model's own creases, and jumps along them, are its business (panels, and
     // `creasesFromLight`): seams are looked for only the other way.
@@ -170,8 +234,17 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     if options.findCreases {
         let found = creasesFromLight(image, page: page, sides: sides, folds: folds,
                                      pixelsPerMeter: pixelsPerMeter, options: options)
+        used = zip(found.folds, found.seen).map { f, seen in
+            var c = ToneCrease(atMM: across(f), source: "added", movedMM: 0, step: seen.step)
+            if let g = seen.given, g < folds.count {
+                c.movedMM = seen.step > 0 ? c.atMM - across(folds[g]) : 0
+                c.source = seen.step > 0 ? "moved" : "model"
+            }
+            return c
+        }
         folds = found.folds; moved = found.moved; added = found.added
     }
+    used.sort { $0.atMM < $1.atMM }
     if folds.count > 1 {
         let n0 = (folds[0].a, folds[0].b)
         for i in folds.indices where folds[i].a * n0.0 + folds[i].b * n0.1 < 0 {
@@ -188,198 +261,253 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     let cells = gw * gh
     let keepOff = options.keepOff * pixelsPerMeter
 
-    // MARK: 1. bare paper in every cell of every panel
-    let bins = 128
-    var hist = [UInt16](repeating: 0, count: panels * cells * 3 * bins)
-    var count = [Int32](repeating: 0, count: panels * cells)
-    let step = w * h > 600_000 ? 2 : 1
-    image.pixels.withUnsafeBufferPointer { px in
-        var y = 0
-        while y < h {
-            let fy = Double(y)
-            let gy = min(gh - 1, Int(fy / cell))
-            var x = 0
-            while x < w {
-                defer { x += step }
-                let fx = Double(x)
-                var inside = true
-                for s in sides where s.a * fx + s.b * fy + s.c < keepOff { inside = false; break }
-                guard inside else { continue }
-                var panel = 0
-                var near = false
-                for f in folds {
-                    let d = f.a * fx + f.b * fy + f.c
-                    if abs(d) < keepOff { near = true; break }
-                    if d > 0 { panel += 1 }
+    var level: [[Double]] = [], weight: [[Double]] = [], field: [[Double]] = []
+    var paperLevels: [Double] = []
+    // Where the light's boundary leaves each crease's line; nowhere, to begin with.
+    var shifts = CreaseShifts()
+    shifts.bent = [Bool](repeating: false, count: folds.count)
+    shifts.most = [Double](repeating: 0, count: folds.count)
+    /// Steps 1 and 2 of this file's head, with the panels parted as `shifts` has them.
+    /// Returns why the light cannot be modelled, or nil when it is.
+    func modelLight() -> String? {
+        // MARK: 1. bare paper in every cell of every panel
+        let bins = 128
+        var hist = [UInt16](repeating: 0, count: panels * cells * 3 * bins)
+        var count = [Int32](repeating: 0, count: panels * cells)
+        let step = w * h > 600_000 ? 2 : 1
+        image.pixels.withUnsafeBufferPointer { px in
+            var y = 0
+            while y < h {
+                let fy = Double(y)
+                let gy = min(gh - 1, Int(fy / cell))
+                var x = 0
+                while x < w {
+                    defer { x += step }
+                    let fx = Double(x)
+                    var inside = true
+                    for s in sides where s.a * fx + s.b * fy + s.c < keepOff { inside = false; break }
+                    guard inside else { continue }
+                    var panel = 0
+                    var near = false
+                    for (j, f) in folds.enumerated() {
+                        var d = f.a * fx + f.b * fy + f.c
+                        if shifts.bent[j] { d -= shifts.at(j, f.a, f.b, fx, fy) }
+                        if abs(d) < keepOff { near = true; break }
+                        if d > 0 { panel += 1 }
+                    }
+                    guard !near else { continue }
+                    let ci = panel * cells + gy * gw + min(gw - 1, Int(fx / cell))
+                    let i = (y * w + x) * 3
+                    let base = ci * 3 * bins
+                    for ch in 0..<3 {
+                        let k = base + ch * bins + Int(px[i + ch]) >> 1
+                        if hist[k] < UInt16.max { hist[k] += 1 }
+                    }
+                    count[ci] += 1
                 }
-                guard !near else { continue }
-                let ci = panel * cells + gy * gw + min(gw - 1, Int(fx / cell))
-                let i = (y * w + x) * 3
-                let base = ci * 3 * bins
-                for ch in 0..<3 {
-                    let k = base + ch * bins + Int(px[i + ch]) >> 1
-                    if hist[k] < UInt16.max { hist[k] += 1 }
-                }
-                count[ci] += 1
+                y += step
             }
-            y += step
         }
-    }
-    let full = (cell / Double(step)) * (cell / Double(step))
-    let minCount = Int32(max(12, full * 0.15))
-    // level[panel][channel][cell]; weight[panel][cell]
-    var level = [[Double]](repeating: [Double](repeating: 0, count: cells * 3), count: panels)
-    var weight = [[Double]](repeating: [Double](repeating: 0, count: cells), count: panels)
-    for p in 0..<panels {
-        for c in 0..<cells {
-            let n = count[p * cells + c]
-            guard n >= minCount else { continue }
-            let want = Int((Double(n) * options.percentile).rounded(.down))
-            for ch in 0..<3 {
-                let b = paperBin(hist, base: (p * cells + c) * 3 * bins + ch * bins, bins: bins, want: want)
-                level[p][c * 3 + ch] = Double(b) * 2 + 1
+        let full = (cell / Double(step)) * (cell / Double(step))
+        let minCount = Int32(max(12, full * 0.15))
+        // level[panel][channel][cell]; weight[panel][cell]
+        level = [[Double]](repeating: [Double](repeating: 0, count: cells * 3), count: panels)
+        weight = [[Double]](repeating: [Double](repeating: 0, count: cells), count: panels)
+        for p in 0..<panels {
+            for c in 0..<cells {
+                let n = count[p * cells + c]
+                guard n >= minCount else { continue }
+                let want = Int((Double(n) * options.percentile).rounded(.down))
+                for ch in 0..<3 {
+                    let b = paperBin(hist, base: (p * cells + c) * 3 * bins + ch * bins, bins: bins, want: want)
+                    level[p][c * 3 + ch] = Double(b) * 2 + 1
+                }
+                weight[p][c] = min(1, Double(n) / full)
             }
-            weight[p][c] = min(1, Double(n) / full)
+        }
+
+        // MARK: 2. the light in every panel
+        func lum(_ p: Int, _ c: Int) -> Double {
+            luma(level[p][c * 3], level[p][c * 3 + 1], level[p][c * 3 + 2])
+        }
+        field = [[Double]](repeating: [Double](repeating: 0, count: cells * 3), count: panels)
+        paperLevels = [Double](repeating: 0, count: panels)
+        var usable = [Bool](repeating: false, count: panels)
+        var cellsWithData = 0, notPaper = 0
+        for p in 0..<panels {
+            let have = (0..<cells).filter { weight[p][$0] > 0 }
+            guard have.count >= 3 else { continue }
+            // The panel's own tint: the middle red and blue share of its cells.
+            let rs = have.map { level[p][$0 * 3] / max(1, lum(p, $0)) }.sorted()
+            let bs = have.map { level[p][$0 * 3 + 2] / max(1, lum(p, $0)) }.sorted()
+            let rMid = rs[rs.count / 2], bMid = bs[bs.count / 2]
+            var keep = have.filter {
+                let l = max(1, lum(p, $0))
+                return PaperModel.shadingCellOfPanelTint(red: level[p][$0 * 3], blue: level[p][$0 * 3 + 2], light: l,
+                                                         rMid: rMid, bMid: bMid, tolerance: options.tintTolerance)
+            }
+            guard keep.count >= 3 else { continue }
+            let neutral = keep
+            cellsWithData += have.count
+            if abs(rMid - 1) > options.paperRedTolerance || abs(bMid - 1) > options.paperBlueTolerance {
+                notPaper += have.count
+                continue
+            }
+            // A surface through the brightness, refitted without the cells that fall below it.
+            var coef = [Double](repeating: 0, count: 6)
+            func terms(_ c: Int, _ order: Int) -> [Double] {
+                let x = (Double(c % gw) + 0.5) / Double(gw) * 2 - 1, y = (Double(c / gw) + 0.5) / Double(gh) * 2 - 1
+                switch order {
+                case 0: return [1]
+                case 1: return [1, x, y]
+                default: return [1, x, y, x * x, x * y, y * y]
+                }
+            }
+            func value(_ k: [Double], _ c: Int) -> Double {
+                let t = terms(c, k.count == 1 ? 0 : (k.count == 3 ? 1 : 2))
+                var v = 0.0
+                for i in t.indices { v += k[i] * t[i] }
+                return v
+            }
+            func fit(_ ids: [Int], _ get: (Int) -> Double) -> [Double] {
+                let order = ids.count >= 24 ? 2 : (ids.count >= 8 ? 1 : 0)
+                return leastSquares(ids.map { terms($0, order) }, ids.map(get), ids.map { weight[p][$0] })
+                    ?? [ids.map(get).reduce(0, +) / Double(ids.count)]
+            }
+            coef = fit(keep) { lum(p, $0) }
+            for _ in 0..<5 {
+                let next = neutral.filter {
+                    let f = value(coef, $0), v = lum(p, $0)
+                    return v >= f * (1 - options.printDrop) && v <= f * 1.12
+                }
+                guard next.count >= 3 else { break }
+                if next == keep { break }
+                keep = next
+                coef = fit(keep) { lum(p, $0) }
+            }
+            if Double(keep.count) < options.minPaperShare * Double(have.count) {
+                notPaper += have.count
+                continue
+            }
+            // Every channel through the kept cells; then what is left over, smoothed.
+            var follow = neutral.filter {
+                let f = value(coef, $0), v = lum(p, $0)
+                return v >= f * (1 - options.shadowDrop) && v <= f * 1.15
+            }
+            // Light may also change its tint and fall off steeply, as in the valley of a
+            // fold. It does so smoothly, where print has an edge: take in, step by step, the
+            // cells that differ only a little from a neighbour already taken.
+            var taken = [Bool](repeating: false, count: cells)
+            for c in follow { taken[c] = true }
+            var grew = true, rounds = 0
+            while grew, rounds < 40 {
+                grew = false; rounds += 1
+                for c in have where !taken[c] {
+                    let x = c % gw, y = c / gw
+                    for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+                        guard nx >= 0, nx < gw, ny >= 0, ny < gh, taken[ny * gw + nx] else { continue }
+                        let n = ny * gw + nx
+                        var close = true
+                        for ch in 0..<3 {
+                            let a = level[p][c * 3 + ch], b = max(1, level[p][n * 3 + ch])
+                            if abs(a / b - 1) > options.smoothStep { close = false; break }
+                        }
+                        if close { taken[c] = true; follow.append(c); grew = true; break }
+                    }
+                }
+            }
+            let lo = keep.map { lum(p, $0) }.min() ?? 0, hi = keep.map { lum(p, $0) }.max() ?? 255
+            var mean = 0.0
+            for ch in 0..<3 {
+                let k = fit(keep) { level[p][$0 * 3 + ch] }
+                var ratio = [Double](repeating: 0, count: cells), rw = [Double](repeating: 0, count: cells)
+                for c in follow {
+                    let f = max(1, value(k, c))
+                    ratio[c] = level[p][c * 3 + ch] / f * weight[p][c]
+                    rw[c] = weight[p][c]
+                }
+                blur(&ratio, gw, gh); blur(&rw, gw, gh)
+                let chLo = lo * (ch == 0 ? rMid : (ch == 2 ? bMid : 1)) * 0.5
+                let chHi = hi * (ch == 0 ? rMid : (ch == 2 ? bMid : 1)) * 1.15
+                for c in 0..<cells {
+                    // Where no paper is near, trust the surface alone.
+                    let q = rw[c] > 0.05 ? ratio[c] / rw[c] : 1
+                    let trust = min(1, rw[c] / 0.3)
+                    let v = value(k, c) * (1 + (q - 1) * trust)
+                    field[p][c * 3 + ch] = min(max(v, max(30, chLo)), max(chHi, 60))
+                }
+                if ch == 1 { mean = keep.map { level[p][$0 * 3 + 1] }.reduce(0, +) / Double(keep.count) }
+            }
+            paperLevels[p] = mean
+            usable[p] = true
+        }
+        // White paper over most of the page, or nothing is done.
+        guard usable.contains(true), Double(notPaper) <= 0.15 * Double(cellsWithData) else {
+            return cellsWithData == 0 ? "too little of the page could be measured"
+                : (notPaper > 0 ? "too little of the page is bare white paper" : "too little bare paper to go by")
+        }
+        // A panel with no paper to go by (a sliver) borrows its neighbour's light.
+        for p in 0..<panels where !usable[p] {
+            var best: Int?
+            for q in 0..<panels where usable[q] {
+                if best == nil || abs(q - p) < abs(best! - p) { best = q }
+            }
+            if let q = best { field[p] = field[q]; paperLevels[p] = paperLevels[q] }
+        }
+
+        return nil
+    }
+    func leaveAlone(_ why: String) {
+        if seams > 0 { image.pixels = untouched }
+        declined?(why)
+    }
+    if let why = modelLight() {
+        leaveAlone(why)
+        return nil
+    }
+    // MARK: 2a. the panels parted where the light steps (ShadingBoundary.swift)
+    if options.followLight, !folds.isEmpty {
+        let found = creaseShiftsFromLight(image, page: page, sides: sides, folds: folds, field: field, gw: gw, gh: gh,
+                                          cell: cell, pixelsPerMeter: pixelsPerMeter, options: options)
+        if found.bent.contains(true) {
+            // The light again, each panel now measured on its own paper.
+            let straight = (level, weight, field, paperLevels)
+            shifts = found
+            if modelLight() != nil {
+                shifts.bent = [Bool](repeating: false, count: folds.count)
+                shifts.most = [Double](repeating: 0, count: folds.count)
+                (level, weight, field, paperLevels) = straight
+            }
         }
     }
 
-    // MARK: 2. the light in every panel
-    func lum(_ p: Int, _ c: Int) -> Double {
-        luma(level[p][c * 3], level[p][c * 3 + 1], level[p][c * 3 + 2])
+    // MARK: 2b. the check on itself (ShadingCheck.swift)
+    let white = options.paperWhite
+    var check = LightCheck()
+    if options.checkItself {
+        let reach = max(1, Int((options.checkReach * pixelsPerMeter / cell).rounded()))
+        check = withdrawWhereLessEven(field: &field, level: level, weight: weight, gw: gw, gh: gh,
+                                      reach: reach, white: white, options: options)
     }
-    var field = [[Double]](repeating: [Double](repeating: 0, count: cells * 3), count: panels)
-    var paperLevels = [Double](repeating: 0, count: panels)
-    var usable = [Bool](repeating: false, count: panels)
-    var cellsWithData = 0, notPaper = 0
+    var gainLow = [Double](repeating: 1, count: panels), gainHigh = gainLow
     for p in 0..<panels {
-        let have = (0..<cells).filter { weight[p][$0] > 0 }
-        guard have.count >= 3 else { continue }
-        // The panel's own tint: the middle red and blue share of its cells.
-        let rs = have.map { level[p][$0 * 3] / max(1, lum(p, $0)) }.sorted()
-        let bs = have.map { level[p][$0 * 3 + 2] / max(1, lum(p, $0)) }.sorted()
-        let rMid = rs[rs.count / 2], bMid = bs[bs.count / 2]
-        var keep = have.filter {
-            let l = max(1, lum(p, $0))
-            return PaperModel.shadingCellOfPanelTint(red: level[p][$0 * 3], blue: level[p][$0 * 3 + 2], light: l,
-                                                     rMid: rMid, bMid: bMid, tolerance: options.tintTolerance)
+        var lo = Double.infinity, hi = 0.0
+        for c in 0..<cells where weight[p][c] > 0 {
+            let l = luma(field[p][c * 3], field[p][c * 3 + 1], field[p][c * 3 + 2])
+            let g = min(options.maxGain, max(options.minGain, white / max(1, l)))
+            lo = min(lo, g); hi = max(hi, g)
         }
-        guard keep.count >= 3 else { continue }
-        let neutral = keep
-        cellsWithData += have.count
-        if abs(rMid - 1) > options.paperRedTolerance || abs(bMid - 1) > options.paperBlueTolerance {
-            notPaper += have.count
-            continue
-        }
-        // A surface through the brightness, refitted without the cells that fall below it.
-        var coef = [Double](repeating: 0, count: 6)
-        func terms(_ c: Int, _ order: Int) -> [Double] {
-            let x = (Double(c % gw) + 0.5) / Double(gw) * 2 - 1, y = (Double(c / gw) + 0.5) / Double(gh) * 2 - 1
-            switch order {
-            case 0: return [1]
-            case 1: return [1, x, y]
-            default: return [1, x, y, x * x, x * y, y * y]
-            }
-        }
-        func value(_ k: [Double], _ c: Int) -> Double {
-            let t = terms(c, k.count == 1 ? 0 : (k.count == 3 ? 1 : 2))
-            var v = 0.0
-            for i in t.indices { v += k[i] * t[i] }
-            return v
-        }
-        func fit(_ ids: [Int], _ get: (Int) -> Double) -> [Double] {
-            let order = ids.count >= 24 ? 2 : (ids.count >= 8 ? 1 : 0)
-            return leastSquares(ids.map { terms($0, order) }, ids.map(get), ids.map { weight[p][$0] })
-                ?? [ids.map(get).reduce(0, +) / Double(ids.count)]
-        }
-        coef = fit(keep) { lum(p, $0) }
-        for _ in 0..<5 {
-            let next = neutral.filter {
-                let f = value(coef, $0), v = lum(p, $0)
-                return v >= f * (1 - options.printDrop) && v <= f * 1.12
-            }
-            guard next.count >= 3 else { break }
-            if next == keep { break }
-            keep = next
-            coef = fit(keep) { lum(p, $0) }
-        }
-        if Double(keep.count) < options.minPaperShare * Double(have.count) {
-            notPaper += have.count
-            continue
-        }
-        // Every channel through the kept cells; then what is left over, smoothed.
-        var follow = neutral.filter {
-            let f = value(coef, $0), v = lum(p, $0)
-            return v >= f * (1 - options.shadowDrop) && v <= f * 1.15
-        }
-        // Light may also change its tint and fall off steeply, as in the valley of a
-        // fold. It does so smoothly, where print has an edge: take in, step by step, the
-        // cells that differ only a little from a neighbour already taken.
-        var taken = [Bool](repeating: false, count: cells)
-        for c in follow { taken[c] = true }
-        var grew = true, rounds = 0
-        while grew, rounds < 40 {
-            grew = false; rounds += 1
-            for c in have where !taken[c] {
-                let x = c % gw, y = c / gw
-                for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
-                    guard nx >= 0, nx < gw, ny >= 0, ny < gh, taken[ny * gw + nx] else { continue }
-                    let n = ny * gw + nx
-                    var close = true
-                    for ch in 0..<3 {
-                        let a = level[p][c * 3 + ch], b = max(1, level[p][n * 3 + ch])
-                        if abs(a / b - 1) > options.smoothStep { close = false; break }
-                    }
-                    if close { taken[c] = true; follow.append(c); grew = true; break }
-                }
-            }
-        }
-        let lo = keep.map { lum(p, $0) }.min() ?? 0, hi = keep.map { lum(p, $0) }.max() ?? 255
-        var mean = 0.0
-        for ch in 0..<3 {
-            let k = fit(keep) { level[p][$0 * 3 + ch] }
-            var ratio = [Double](repeating: 0, count: cells), rw = [Double](repeating: 0, count: cells)
-            for c in follow {
-                let f = max(1, value(k, c))
-                ratio[c] = level[p][c * 3 + ch] / f * weight[p][c]
-                rw[c] = weight[p][c]
-            }
-            blur(&ratio, gw, gh); blur(&rw, gw, gh)
-            let chLo = lo * (ch == 0 ? rMid : (ch == 2 ? bMid : 1)) * 0.5
-            let chHi = hi * (ch == 0 ? rMid : (ch == 2 ? bMid : 1)) * 1.15
-            for c in 0..<cells {
-                // Where no paper is near, trust the surface alone.
-                let q = rw[c] > 0.05 ? ratio[c] / rw[c] : 1
-                let trust = min(1, rw[c] / 0.3)
-                let v = value(k, c) * (1 + (q - 1) * trust)
-                field[p][c * 3 + ch] = min(max(v, max(30, chLo)), max(chHi, 60))
-            }
-            if ch == 1 { mean = keep.map { level[p][$0 * 3 + 1] }.reduce(0, +) / Double(keep.count) }
-        }
-        paperLevels[p] = mean
-        usable[p] = true
-    }
-    // White paper over most of the page, or nothing is done.
-    guard usable.contains(true), Double(notPaper) <= 0.15 * Double(cellsWithData) else {
-        if seams > 0 { image.pixels = untouched }
-        return nil
-    }
-    // A panel with no paper to go by (a sliver) borrows its neighbour's light.
-    for p in 0..<panels where !usable[p] {
-        var best: Int?
-        for q in 0..<panels where usable[q] {
-            if best == nil || abs(q - p) < abs(best! - p) { best = q }
-        }
-        if let q = best { field[p] = field[q]; paperLevels[p] = paperLevels[q] }
+        if hi > 0 { gainLow[p] = (lo * 100).rounded() / 100; gainHigh[p] = (hi * 100).rounded() / 100 }
     }
 
     // MARK: 3. divide
     let blend = max(1.0, options.creaseBlend * pixelsPerMeter)
-    let white = options.paperWhite
     // Room above paper white for what is brighter than paper; none when it is not wanted.
     let room = options.softWhite ? 254.5 - white : 0
     let flat = field.flatMap { $0 }
     let foldCount = folds.count
     let foldLines = folds, sideLines = sides
+    let parted = shifts, bent = shifts.bent
     flat.withUnsafeBufferPointer { fld in
         image.pixels.withUnsafeMutableBufferPointer { px in
             @inline(__always) func light(_ p: Int, _ c00: Int, _ c10: Int, _ c01: Int, _ c11: Int,
@@ -406,7 +534,8 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                         var nearFold = -1
                         for j in 0..<foldCount {
                             let f = foldLines[j]
-                            let d = f.a * fx + f.b * fy + f.c
+                            var d = f.a * fx + f.b * fy + f.c
+                            if bent[j] { d -= parted.at(j, f.a, f.b, fx, fy) }
                             if d > 0 { panel += 1 }
                             if abs(d) < abs(nearDist) { nearDist = d; nearFold = j }
                         }
@@ -440,8 +569,29 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
             }
         }
     }
-    return ShadingReport(panels: panels, creasesMoved: moved, creasesAdded: added, seams: seams,
-                         paperLevels: paperLevels.map { ($0 * 10).rounded() / 10 })
+    var report = ShadingReport(panels: panels, creasesMoved: moved, creasesAdded: added, seams: seams,
+                               paperLevels: paperLevels.map { ($0 * 10).rounded() / 10 })
+    if let f = folds.first, used.count == folds.count {
+        let backward = abs(f.a) >= abs(f.b) ? f.a < 0 : f.b < 0
+        for i in used.indices {
+            used[i].bentMM = shifts.most[backward ? folds.count - 1 - i : i] / pixelsPerMeter * 1000
+        }
+    }
+    report.creases = used.map {
+        ToneCrease(atMM: ($0.atMM * 10).rounded() / 10, source: $0.source,
+                   movedMM: ($0.movedMM * 10).rounded() / 10, step: ($0.step * 1000).rounded() / 1000,
+                   bentMM: ($0.bentMM * 10).rounded() / 10)
+    }
+    report.gainLow = gainLow
+    report.gainHigh = gainHigh
+    // Panels are numbered along the creases' normal; the report runs left to right (or
+    // top to bottom), as its creases do.
+    if let f = folds.first, abs(f.a) >= abs(f.b) ? f.a < 0 : f.b < 0 {
+        report.paperLevels.reverse(); report.gainLow.reverse(); report.gainHigh.reverse()
+    }
+    report.withdrawnShare = (check.share * 1000).rounded() / 1000
+    report.withdrawnMost = (check.most * 1000).rounded() / 1000
+    return report
 }
 
 /// Where the paper's brightness jumps along a line right across the page: the creases,

@@ -133,12 +133,22 @@ Check it with `tools/eval_loop.py --captures DIR --selfcheck`: three cases are f
 from scratch and must give the same turn and reading numbers (needs Docker and tesseract). The Mac
 reader (`vcer`, `vkey`) picks its own turn and is unchanged.
 
+## Shade the tone step adds
+
+`tools/shade_added.py --captures DIR --out OUT [--set dev | --cases 233141,161909] [--json FILE]`
+flattens each case with and without `--no-shading` (the same build, so the same geometry) and
+gives one line per case, in % of the paper cells: `added` (paper the photo lit evenly that the
+step left more than 4 % darker than the paper within 30 mm), `lit` (the same, lighter),
+`removed`, `left` and `left8` (shadow of the photo still there at more than 4 % and 8 %), and
+how uneven the paper is before and after. It reuses an eval run of the same build and refuses
+held-out cases. `--maps DIR` writes a light map per case; these show private pages.
+
 ## Where things go
 
 Under `--out` (outside this repository; the default is a scratch folder):
 
 - `cache/` unpacked captures, `bin/` analysers by kit hash, `build/` the Swift build folder
-- `runs/<kit>[-variant]/<case>/` `flattened.jpg` to look at, `flatten.json` (its keys `confidenceCuts` and `folds` are the stage records, see `docs/STAGES.md`, "As built"; `outlineScore` and `outlineMargin` are the one judge's, section 6 there), `log.txt`, `result.json`
+- `runs/<kit>[-variant]/<case>/` `flattened.jpg` to look at, `flatten.json` (its keys `confidenceCuts` and `folds` are the stage records, see `docs/STAGES.md`, "As built"; `outlineScore` and `outlineMargin` are the one judge's, section 6 there; `tone` is what the light evening did), `log.txt`, `result.json`
 - `results/` every run's table and JSON, and `latest.json`
 - `baselines/NAME.json`
 
