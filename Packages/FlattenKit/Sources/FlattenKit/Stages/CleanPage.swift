@@ -11,6 +11,8 @@ struct CleanPicture {
     /// picture (nothing changes it in between) and need not find it again.
     var ink: FoundInk?
     var edgeStraighten: EdgeStraightenReport?
+    /// What the light evening did; nil when it was not asked for.
+    var tone: ToneReport?
 }
 
 /// Trims the unrolled picture to the page (with the light evened, the outside painted, the
@@ -35,6 +37,12 @@ func cleanPage(_ unrolled: FlatPicture, surface: SheetSurface, model: FoldModel,
     // picture (nothing changes it in between) and need not find it again.
     var polishInk: FoundInk?
     var edgeStraighten: EdgeStraightenReport?
+    var tone: ToneReport?
+    if options.evenShading {
+        var t = ToneReport()
+        t.why = "no page outline was found"
+        tone = t
+    }
     if let fp = flatPage {
         let across = layout.sAlongX ? fp.lengthAlongS : fp.lengthAlongT
         let down = layout.sAlongX ? fp.lengthAlongT : fp.lengthAlongS
@@ -59,6 +67,20 @@ func cleanPage(_ unrolled: FlatPicture, surface: SheetSurface, model: FoldModel,
         }
         if let r = done.shading {
             runLog.edgeLog.append("light evened over \(r.panels) panels (creases moved to a jump in brightness: \(r.creasesMoved), added at one: \(r.creasesAdded)); paper was at \(r.paperLevels)")
+            var t = ToneReport()
+            t.applied = true
+            t.panels = r.panels; t.creases = r.creases; t.seams = r.seams
+            t.paperLevels = r.paperLevels; t.gainLow = r.gainLow; t.gainHigh = r.gainHigh
+            t.withdrawnShare = r.withdrawnShare; t.withdrawnMost = r.withdrawnMost
+            if r.withdrawnShare > 0 {
+                let note = String(format: "The light evening was withdrawn over %.1f %% of the paper, by up to %.0f %%: there it would have left the paper standing out from its surroundings more than the photo shows (a panel's boundary is likely not where the light steps).", r.withdrawnShare * 100, r.withdrawnMost * 100)
+                t.notes.append(note)
+                runLog.edgeLog.append("light: " + note)
+            }
+            tone = t
+        } else if let why = done.shadingDeclined {
+            tone?.why = why
+            runLog.edgeLog.append("light left as the photo has it: \(why)")
         }
         runLog.edgeLog.append(contentsOf: done.notes)
         runLog.edgeLog.append("trim: the paper's edge was seen at \(done.edgeStations) of \(done.stations) stations along the sides")
@@ -101,5 +123,5 @@ func cleanPage(_ unrolled: FlatPicture, surface: SheetSurface, model: FoldModel,
     var picture = unrolled
     picture.image = flattened; picture.layout = layout
     return CleanPicture(picture: picture, scaledToPaper: scaledToPaper, squared: squared, linePolish: linePolish,
-                        ink: polishInk, edgeStraighten: edgeStraighten)
+                        ink: polishInk, edgeStraighten: edgeStraighten, tone: tone)
 }

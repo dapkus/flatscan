@@ -1046,6 +1046,8 @@ extension PageTrim {
 /// What `finishPagePicture` did.
 struct PageFinish {
     var shading: ShadingReport?
+    /// Why the light was left as it is, when it was to be evened and was not.
+    var shadingDeclined: String?
     /// Stations that saw the paper's edge, and stations in all, over the four sides.
     var edgeStations = 0
     var stations = 0
@@ -1087,7 +1089,10 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
                                     whiteOutside: whiteOutside, straighten: straighten, background: background,
                                     done: &done)
     if let so = shading {
-        done.shading = shadePage(&image, work: work, quad: quad, creaseS: creaseS, options: so, applyBeyond: found.beyond)
+        var why: String?
+        done.shading = shadePage(&image, work: work, quad: quad, creaseS: creaseS, options: so, applyBeyond: found.beyond,
+                                 declined: { why = $0 })
+        done.shadingDeclined = done.shading == nil ? (why ?? "") : nil
     }
     guard let t = found.trim else { return done }
     paintAndSquarePage(&image, layout: &layout, work: work, trim: t, found: found, trimOptions: trimOptions,
@@ -1162,11 +1167,12 @@ private func findTrimAndCleanRim(_ image: inout RGB8Image, work: FlattenLayout, 
 /// Step two: evens the light over the page; the caller notes the report in `PageFinish.shading`.
 /// Moved whole out of `finishPagePicture`.
 private func shadePage(_ image: inout RGB8Image, work: FlattenLayout, quad: [Vec2], creaseS: [Double],
-                       options so: ShadingOptions, applyBeyond beyond: Double) -> ShadingReport? {
+                       options so: ShadingOptions, applyBeyond beyond: Double,
+                       declined: ((String) -> Void)? = nil) -> ShadingReport? {
     func px(_ s: Double, _ t: Double) -> Vec2 { let p = work.pixel(s: s, t: t); return Vec2(p.x, p.y) }
         let folds = creaseS.map { (px($0, 0), px($0, 0.1)) }
     return evenShading(&image, page: quad, creases: folds, pixelsPerMeter: work.pixelsPerMeter,
-                       options: so, applyBeyond: beyond)
+                       options: so, applyBeyond: beyond, declined: declined)
 }
 
 /// Step three: paints what lies outside the paper, crops, makes the page a true rectangle

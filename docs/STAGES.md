@@ -1309,6 +1309,50 @@ terms, the choice and why, the outline shown, the hint and the auto-start state.
 ignores it; `flatscan-analyze --outline-log` summarises it, for studying the finder on open
 books before it is changed again.
 
+### The tone step: light at the folds, and a check on itself (version 0.28; pictures change)
+
+`evenShading` (Shading.swift) divides each panel of the page by a model of the light on it.
+Two things were added after the model is fitted, both from the paper in the picture and
+neither keyed to a kind of document.
+
+- **The boundary follows the light** (`followLight`, ShadingBoundary.swift). The panels used
+  to meet on straight lines: the fold model's creases, moved to a jump in the light where
+  `creasesFromLight` finds one. Paper between that line and the place the light really steps
+  was divided by the wrong panel's light, thrown out of both panels' fits as "print", and came
+  out as a band. Now, once each panel's light is modelled, the paper's level is read in slices
+  1 mm wide across every crease, station by station along it. A slice that fits one panel's
+  light and clearly not the other's is a witness. The boundary at a station goes where the
+  witnesses change sides; it leaves the crease's line only when 70 % of the stations that fix
+  a place lie near one slowly turning line, and never goes further than 40 % of the way to the
+  next crease. The light is then modelled once more with the panels parted there. Only the
+  light's boundary bends. The creases, the geometry and `foldLines` are as before.
+- **The check** (`checkItself`, ShadingCheck.swift). On the model's own grid, each cell's paper
+  level is compared with the middle level of the cells within 30 mm, before and after the
+  division. A cell that was even with its surroundings in the photo (within 3 %) and would
+  stand out from them after, by 2 % more than it did, has the division withdrawn by the excess.
+  So the step may take a difference out of the paper's light and may not put one in where the
+  photo shows none. A cell that already stands out in the photo (print, a picture, a tinted
+  box, a real shadow) is left to its panel's light: the check never lightens print. Its limit:
+  a solid block that matches the next panel's paper to 3 % in every channel, with that paper
+  as most of its surroundings, is taken for that paper.
+
+**The record.** `flatten.json` gains `tone` (optional, after every old key):
+
+| Key | What it holds |
+|---|---|
+| `applied`, `why` | whether the light was evened; if not, the reason in words |
+| `panels`, `seams` | panels the page was treated as; fold lines evened by SeamLight |
+| `creases` | per crease, in page order: `atMM` (from the left or top edge at the page's middle), `source` (`model`, `moved`, `added`), `movedMM`, `step` (the jump in light that moved or added it), `bentMM` (how far the light's boundary leaves the line at most) |
+| `paperLevels` | each panel's paper level in the photo, 0 to 255 |
+| `gainLow`, `gainHigh` | per panel, the least and most the paper was multiplied by |
+| `withdrawnShare`, `withdrawnMost` | share of the paper where the check changed the light by more than 1 %, and the largest change |
+| `notes` | a sentence when the check acted |
+
+`tools/shade_added.py` measures the step from outside: each case flattened with and without
+`--no-shading`, paper cells of 4 mm compared with the paper within 30 mm. "added" is paper the
+photo lit evenly that came out more than 4 % darker than its surroundings; "left" is shadow
+of more than 4 % that is still there.
+
 ### Steps 2 to 6
 
 Steps 2 and 3 are built (above), of step 5 the proposer for sheets with no four clean lines,

@@ -2761,3 +2761,100 @@ last bit. The outline's borderline decisions turn last bits into different pictu
 Version 0.26: a quiet line when sharing is off; each capture records the app version; sharing, upload failures and retry show in Scan mode; all unsent captures are retried.
 
 Version 0.27: a scan is uploaded only once its page is made (or given up on), and again when its results change; a small cloud under Documents shows sharing; each capture keeps a log of what the live outline did (`liveoutline.json`, `flatscan-analyze --outline-log`); "Start by itself" is hidden in Manual mode.
+
+## 2026-12-20: shade the flattening added at folds (version 0.28)
+
+The owner's complaint: the flattened page sometimes shows a band of shade where the photo has
+none. Three scans were named: a trifold (233141), a book spread (161909) and a flat mailer
+(201103).
+
+- **A measure.** `tools/shade_added.py` flattens a case with and without the tone step and
+  compares paper cells of 4 mm with the paper within 30 mm. "Added" is paper the photo lit
+  evenly (within 2 %) that came out more than 4 % darker than its surroundings. On dev (119
+  scored; 2 have too little paper) main adds shade on 0.29 % of the paper on average, on more
+  than 0.5 % in 19 scans; the trifold is worst at 7.2 % (the Mac's own measure gave 7.7 %).
+- **The cause**, the same in all three: the line where two panels' lights meet was not where
+  the light steps. Paper between the two was divided by the wrong panel's light. Those cells
+  sit more than 6 % under the panel's surface, so the fit threw them out as print; the step is
+  sharper than the follow pass allows (7 % a cell); the surface was carried over them.
+  - Trifold 233141: the fold model's one crease lay 5.3 degrees off the real fold and about
+    25 mm from it at the middle. `creasesFromLight` found no jump to move it to: its strips must
+    agree at one 1.5 mm bin, and along a line 5 degrees off they never do. A wedge 11 to 28 mm
+    wide, 15 % of the bright panel, came out at 0.76 of its light.
+  - Mailer 201103: the real folds step by about 26 % in brightness and by 0.10 to 0.16 in
+    colour share, over the 0.06 limit that guards against coloured print, so they were
+    refused. Lesser jumps of 4 to 7 %, 7 to 17 mm away, were taken instead, one of them in
+    the middle of a panel. Bands 12 to 17 mm wide.
+  - Book 161909: the gutter's creases were moved to partial jumps of 4 to 5 %; the shadow's real
+    edge (a step of 24 %) lay 8 to 16 mm further.
+- **The change.** Two rules, both read from the paper, neither keyed to a scan or a kind of
+  document ([STAGES.md](STAGES.md), "The tone step"). (1) Once the light is modelled, the
+  boundary between two panels follows the paper along the crease: thin slices that fit one
+  panel's light and clearly not the other's say where it is. (2) A check: paper that was even
+  with its surroundings in the photo may not stand out from them after; where it would, the
+  division is withdrawn by the excess. The check alone, without its "was even in the photo"
+  test, lifted a dark block by a fold (0.30 to 0.38) and was put right before any run.
+  `flatten.json` gains `tone`: panels, creases and how far each boundary bent, per-panel gain
+  range, the share of paper where the check acted, and a note when it did.
+- **Result on dev, Linux** (against main at 4625aa5, which reproduces the 0.25 list exactly).
+
+  | | before | after |
+  |---|---|---|
+  | shade added, mean % of paper | 0.29 | 0.18 |
+  | scans with more than 0.5 % added | 19 | 14 |
+  | paper made lighter than its surroundings, mean % | 0.12 | 0.09 |
+  | cells further from their surroundings by 4 points, mean % | 0.85 | 0.49 |
+  | paper's unevenness after the step, mean % (5.30 in the photo) | 3.80 | 3.57 |
+  | shadow of the photo still over 8 %, mean % of paper | 5.73 | 5.44 |
+
+  The three: trifold 7.16 to 0.40 % (unevenness 6.1 to 1.4), book 0.28 to 0, mailer 0.05 to 0;
+  by eye the wedge and the bands are gone. The ten worst before: 233141 7.16 to 0.40; 170948
+  2.30 to 1.76; 134510 1.88 to 1.05; 172012 1.74 to 0.86; 233220 1.59 to 1.56; 083208 1.57 to
+  2.50; 144834 1.28 to 1.19; 171935 0.85 to 0.60; 094301 0.84 to 0.47; 114157 0.83 to 0.83.
+  The boundary bent on 70 scans, by 5 mm or more on 37. The check acted on 89, over more than
+  2 % of the paper on 19 and more than 5 % on 6 (most: 10 % on 154432).
+- **Less even on five.** 083208 (a crumpled receipt half in shadow): a white band the old
+  step painted across the shadow's edge (2.5 % of the paper) is gone; a thin dark line along
+  that edge is left (added 1.6 to 2.5 %). Better by eye, worse by "added". 100942 (a banknote,
+  not white paper): unevenness 3.4 to 4.1. 122100 (spiral-bound book): the binding's own shadow
+  is left over 1.0 % of the paper, 0.5 before; unevenness 1.8 to 2.2. 162135: shadow left over
+  2.0 %, 1.4 before. 134532: 0.7 % of the paper lighter than its surroundings, 0.1 before.
+- **Reading and placement** (Tesseract, five readings). 98 of the 121 pictures change; in half
+  of those under 1 % of the cells move by more than 2 %. With the tone step off all 121 are the
+  same bytes as main's, and every outline, page size and crease in `flatten.json` is the same.
+  Placement on the printed sheets did not change. Against main: 4 scans better, 0 worse, 117
+  within noise. Sheet B sweeps 5.3 to 2.2 % misread (233141: 17.5 to 5.0 %, numbers 32 to
+  57 %); mail zigzag 9.3 to 7.1 % (201726: 18.9 to 12.4 %); mail flat 4.3 to 4.2 %; books 10.3
+  to 10.2 %; receipts 22.8 to 21.9 %. The largest moves the other way are inside the spread of
+  the five readings: 201356 4.2 ± 1.7 to 5.4, 154406 3.5 to 4.6 ± 2.3, lengthwise 143058 2.2
+  to 3.0 ± 1.8, 170924 0.7 to 1.4 ± 1.3, 172012 0.3 to 0.9 ± 0.8. After the tone step the line
+  polish no longer moves 170924 and the edge straightening moves a second side of 100824.
+- **Shadow left behind** (measured, not changed). Paper over 4 % darker than the page's paper
+  in the photo and still over 8 % darker after: 5.4 % of the paper on average. By kind: books
+  6.6 % (14 of 48 scans over 5 %), booklets 8.2, mail flat 6.2, mail curled 6.0, crumpled 4.9,
+  the rest under 2 (banknotes and the page on an object aside: they are not white paper). The
+  number is an upper limit: a pale tinted box counts as shadow. The step leaves a shadow when
+  it is more than 14 % under the panel's surface with an edge sharper than 7 % a cell: by
+  brightness alone that is a grey printed block, and the rule is never to lighten print. Only
+  1.1 of the books' 6.6 points lie within 25 mm of a crease, so a steeper term along the
+  gutter would reach about a sixth of it; most is cast shadow in the open page. Not built. What
+  would tell cast shadow from grey print is colour and texture (a shadow keeps the paper's
+  tint and grain) or the depth map (the page's own relief casts it); neither is measured yet.
+- **Handwriting** (121717, 121740; Tesseract misreads 57 to 92 % of it, so this is a weak
+  stand-in for the app's reader). Best of four turns, five readings: photo 57.2 and 57.0 %;
+  plain 74.0 and 70.6; flattened with the photo's light 67.0 and 59.2; flattened 63.4 and
+  58.8 before, 63.4 and 59.2 after. So the loss is between the photo and the geometry, not in
+  the tone step. Stroke depth with and without the tone step, same geometry: faint strokes (6
+  to 12 % deep) 7.4 to 6.9 % and 7.5 to 7.0 %, 98 % of them still over 4 %; dark strokes 37.8
+  to 37.5 %. The half point is the squeeze of paper above white (`softWhite`), not the light
+  model following strokes. Nothing was erased; nothing was changed for it.
+- **Tests.** Nine synthetic pages in `ShadingCheckTests`: evenly lit paper with a fold and a
+  dark block by it gets no band; a smooth shadow across a panel is still evened; a boundary
+  5 mm off the fold does not paint one panel's light on the other (with the control that
+  shows the band without the two rules); a fold at a slant is followed; the check withdraws
+  what a boundary 15 mm off would add; print is never lightened; a block as dark as the next
+  panel's paper does not pull the boundary round itself; the report. 500 tests pass.
+- **Checked.** New list of 121: `tools/baselines/dev-kit-ce9fe6b50eee.sha1`. Not run:
+  held-out, the Mac evaluation, the phone.
+
+Version 0.28: the flattened page no longer gets a band of shade beside a fold where the photo has none.

@@ -117,6 +117,10 @@ final class ShadingTests: XCTestCase {
         var o = ShadingOptions()
         o.findCreases = false
         o.evenSeams = false
+        // Nor are the two later remedies at work here: the panels parted where the light
+        // steps, and the check on the division (ShadingCheckTests has those).
+        o.followLight = false
+        o.checkItself = false
         let off = 0.015 * ppm
         _ = evenShading(&im, page: outline, creases: creases(at: creaseX.map { $0 - off }), pixelsPerMeter: ppm, options: o)
         XCTAssertGreaterThan(abs(paper(im, 225..<290, 230..<340) - 240), 20)
