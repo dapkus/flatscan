@@ -37,7 +37,7 @@ APP_READER_SOURCES = ["App/FlatScanCapture/TextReader.swift", "App/FlatScanCaptu
                       "App/FlatScanCapture/LineRecovery.swift", "tools/app_reader/main.swift",
                       "tools/app_reader/AppStubs.swift",
                       "Packages/FlattenKit/Sources/FlattenKit/ReadingOrder.swift"]
-SCORER = 8                       # bump when the scoring changes, so old cached scores are not reused
+SCORER = 9                       # bump when the scoring changes, so old cached scores are not reused
 SWIFT_IMAGE = "swift:6.0-noble"
 # The app flattens with FlattenOptions.app (FlattenCapture.swift): sheetMesh, 300 dpi, 10 million pixels.
 # These flags say the same to the analyser; change them together.
@@ -91,8 +91,11 @@ QUICK = "141413 142125 142630 143058 143550 144735 144808 083115 083612 084054".
 
 # name, unit, lower is better, floor below which a change is "no change"
 GEOMETRY = [("sim", 0.03), ("hom", 0.03), ("local30", 0.03), ("p95", 0.06), ("step", 0.3)]
-COLUMNS = ["sim", "hom", "local30", "p95", "found", "step", "cer", "ocer", "rows", "key", "vcer", "vocer", "vrows", "vcer0", "vkey", "bend", "sec"]
-LOWER_BETTER = {"sim", "hom", "local30", "p95", "step", "cer", "ocer", "vcer", "vocer", "vcer0", "bend", "sec"}
+COLUMNS = ["sim", "hom", "local30", "p95", "found", "step", "cer", "ocer", "rows", "key", "vcer", "vocer", "vrows", "vcer0", "vkey", "bend",
+           "ovl", "bg", "cut", "rag", "sec", "phone"]
+LOWER_BETTER = {"sim", "hom", "local30", "p95", "step", "cer", "ocer", "vcer", "vocer", "vcer0", "bend", "bg", "cut", "rag", "sec", "phone"}
+SAYS = {"app": ("good", "check", "retake"), "eye": ("good", "look", "poor")}
+NOT_JUDGED = ("sec", "phone")                                          # the machine's load, or the phone's build, moves them
 READING = ("cer", "ocer", "rows", "key", "vcer", "vocer", "vrows", "vcer0", "vkey")      # numbers with a spread over five readings
 TESSERACT = ("cer", "ocer", "rows", "key")                             # the ones that depend on the rotation Tesseract read at
 
@@ -270,6 +273,44 @@ def build_native(repo, out, key, rebuild):
     return binary, key, time.time() - t
 
 
+def build_verdict(repo, out, key):
+    """tools/app_verdict against this kit: what the app says of a flatten.json (good, check, retake).
+    The app works the verdict out when it reads the file, so FlattenKit's own rule is asked, not a
+    copy of it. None, with a word on stderr, when it does not build (a kit from before the rule)."""
+    src = os.path.join(HERE, "app_verdict")
+    mine = sha(os.path.join(src, "Package.swift"), os.path.join(src, "Sources", "app-verdict", "main.swift"))[:8]
+    bindir = os.path.join(out, "bin", f"app_verdict-{key}-{mine}" + ("-mac" if MAC else ""))
+    binary = os.path.join(bindir, "app-verdict")
+    if os.path.exists(binary):
+        return binary
+    kit = os.path.join(repo, "Packages", "FlattenKit")
+    scratch = os.path.join(out, "build-verdict" + ("-mac" if MAC else ""))
+    os.makedirs(bindir, exist_ok=True)
+    os.makedirs(scratch, exist_ok=True)
+    with open(os.path.join(out, "build.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if os.path.exists(binary):
+            return binary
+        print(f"building the app's verdict ({key}) ...", file=sys.stderr, flush=True)
+        if MAC:
+            r = sh(["swift", "build", "-c", "release", "--package-path", src, "--scratch-path", scratch,
+                    "--product", "app-verdict"], env=dict(os.environ, FLATTENKIT_PATH=kit))
+            built = os.path.join(scratch, "release", "app-verdict")
+            if r.returncode == 0 and os.path.exists(built):
+                shutil.copy2(built, binary + ".new")
+                os.replace(binary + ".new", binary)
+        else:
+            r = sh(["docker", "run", "--rm", "-v", kit + ":/kit:ro", "-v", src + ":/src:ro", "-v", scratch + ":/build",
+                    "-v", bindir + ":/out", "-e", "FLATTENKIT_PATH=/kit", SWIFT_IMAGE, "bash", "-c",
+                    "set -o pipefail; swift build -c release --package-path /src --scratch-path /build "
+                    "--product app-verdict --static-swift-stdlib 2>&1 | tail -40 "
+                    "&& cp /build/release/app-verdict /out/app-verdict.new && mv /out/app-verdict.new /out/app-verdict"])
+    if not os.path.exists(binary):
+        print("the app's verdict did not build; its column is left out:\n" + (r.stdout + r.stderr)[-2000:], file=sys.stderr)
+        return None
+    return binary
+
+
 def build_app_reader(repo, out):
     """macOS: the app's TextReader as a command, built for Mac Catalyst (it imports UIKit)."""
     srcs = [os.path.join(repo, f) for f in APP_READER_SOURCES]
@@ -426,17 +467,97 @@ def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stam
         elif reader:
             score_app_reading(row, picture, truth, reader, rundir, order)
         score_lines(row, picture, dpi, binary, rundir)
-    row["wall_score"] = round(time.time() - t, 1)
-
     # Keep a small copy to look at; the big pictures would fill the disk.
     from PIL import Image
     Image.MAX_IMAGE_PIXELS = None
-    Image.open(picture).convert("RGB").save(os.path.join(rundir, "flattened.jpg"), quality=90)
+    shown = Image.open(picture).convert("RGB")
+    if row["page_found"]:                                    # else it is the whole photo: no page's edge to follow
+        sys.path.insert(0, HERE)
+        import page_scores
+        rag = page_scores.raggedness(shown, dpi)
+        row["rag"], row["rag_sides"] = rag["rag"], rag["sides"]
+    row["wall_score"] = round(time.time() - t, 1)
+    shown.save(os.path.join(rundir, "flattened.jpg"), quality=90)
     for f in ("flattened.ppm", "plain.ppm", "flattened.png", "plain.png"):
         if os.path.exists(os.path.join(rundir, f)):
             os.remove(os.path.join(rundir, f))
     json.dump(row, open(saved, "w"), indent=1)
     return row
+
+
+def annotate(row, captures, folder, rundir, verdict_tool, documents):
+    """What is not kept with the cached run, because marks, truth and the document list change while
+    the picture does not: the app's verdict, the mark by eye, the outline against the marked page,
+    the document, and the phone's own time."""
+    sys.path.insert(0, HERE)
+    import page_scores as ps
+    case = row["case"]
+    row["document"] = documents.get(case, case)
+    there = os.path.join(captures, "cases", case)
+    eye = ps.eye_mark(there)
+    if eye:
+        row["eye"], row["eye_tags"] = eye["mark"], eye["tags"]
+    row.update(phone_time(os.path.join(there, case + ".zip")))
+    truth = os.path.join(there, "outline_truth.json")
+    truth = json.load(open(truth)) if os.path.exists(truth) else None
+    row["marked_page"] = bool(truth) and truth.get("kind") != "none"
+    summary = os.path.join(rundir, "flatten.json")
+    if not os.path.exists(summary):
+        return
+    if row["marked_page"]:
+        still = json.load(open(os.path.join(folder, "capture.json")))
+        still = next(s for s in still["stills"] if s["index"] == still["evalStillIndex"])
+        o = ps.outline_scores(json.load(open(summary)).get("pageCorners"), (still["imageWidth"], still["imageHeight"]), truth)
+        if o:
+            row.update({"ovl": o["overlap"], "bg": o["bg"], "cut": o["cut"]})
+    if verdict_tool:
+        r = sh([verdict_tool, summary])
+        if r.returncode == 0:
+            v = json.loads(r.stdout)
+            row.update({"app": v["verdict"], "app_reason": v["reason"], "app_mark": v["mark"], "app_warnings": v["warnings"],
+                        "app_heading": v.get("heading")})
+        else:
+            row["app_error"] = r.stderr.strip()[-200:]
+
+
+def phone_time(path):
+    """The seconds the phone took to flatten this scan and the app build that did it, from the
+    flatten.json and capture.json it sent; {} when it sent none."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = {os.path.basename(n): n for n in z.namelist()}
+            if "flatten.json" not in names:
+                return {}
+            sec = (json.loads(z.read(names["flatten.json"])).get("timings") or {}).get("total")
+            build = json.loads(z.read(names["capture.json"])).get("appBuild")
+        return {} if sec is None else {"phone": round(sec, 1), "phone_build": build}
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        return {}
+
+
+def load_documents(captures, out, given):
+    """({case: document id}, the file read). A private file, looked for where --documents says, else
+    beside the cases, else in --out. A case it does not name is a document of its own."""
+    if given and not os.path.exists(given):
+        sys.exit(f"--documents: no file {given}")
+    for p in ([given] if given else [os.path.join(captures, "cases", "documents.json"), os.path.join(out, "documents.json")]):
+        if os.path.exists(p):
+            return json.load(open(p)).get("documents") or {}, p
+    return {}, None
+
+
+def write_proposal(cases, out):
+    sys.path.insert(0, HERE)
+    import page_scores as ps
+    path = os.path.join(out, "documents.json")
+    if os.path.exists(path):
+        sys.exit(f"{path} exists; move it away to have a new proposal")
+    docs = ps.propose_documents(cases)
+    guessed = sorted({d for c, d in docs.items() if cases[c]["sheet"] == "mail" and list(docs.values()).count(d) > 1})
+    json.dump({"about": "Which scans show the same document. Proposed from capture times and kinds only, no page was read; "
+                        "the ids under `check` are guesses. Private: file as cases/documents.json in the captures repository.",
+               "check": guessed, "documents": docs}, open(path, "w"), indent=1)
+    print(f"{len(docs)} cases, {len(set(docs.values()))} documents: {path}\nto check: {', '.join(guessed) or 'none'}")
 
 
 def score_geometry(row, picture, dpi, sheet, captures, rundir):
@@ -604,7 +725,7 @@ def fmt(name, v):
         return f"{v:.0f}"
     if name in ("key", "vkey", "rows", "vrows"):
         return f"{v:.0f}"
-    if name == "sec":
+    if name in ("sec", "phone", "ovl", "bg", "cut"):
         return f"{v:.1f}"
     return f"{v:.2f}"
 
@@ -616,10 +737,14 @@ def threshold(name, a, b):
             return floor
     if name == "bend":
         return 0.03
+    if name in ("ovl", "bg", "cut"):
+        return 0.5
+    if name == "rag":
+        return 0.1
     if name == "found":
         return 4
-    if name == "sec":
-        return max(1.0, 0.25 * max(a.get("sec") or 0, b.get("sec") or 0))
+    if name in NOT_JUDGED:
+        return max(1.0, 0.25 * max(a.get(name) or 0, b.get(name) or 0))
     if name in READING:
         se = math.hypot(a.get(name + "_noise", 0), b.get(name + "_noise", 0)) / math.sqrt(5)
         return max(1.5 if name.endswith("key") else 0.3, 2 * se)
@@ -634,7 +759,7 @@ def delta(name, new, old):
     d = a - b
     if abs(d) <= threshold(name, new, old):
         return "·", 0
-    if name == "sec":                 # shown, never judged: the machine's load moves it
+    if name in NOT_JUDGED:            # shown, never judged
         return f"{d:+.1f}", 0
     better = (d < 0) == (name in LOWER_BETTER)
     digits = 0 if name in ("found", "key", "vkey") else 2
@@ -674,8 +799,8 @@ def hard_flags(r):
 def mean_delta(name, st):
     if name not in st or name + "_base" not in st:
         return "", None
-    new = {name: st[name], name + "_noise": st.get(name + "_noise", 0), "sec": st.get("sec")}
-    old = {name: st[name + "_base"], name + "_noise": st.get(name + "_base_noise", 0), "sec": st.get("sec_base")}
+    new = {name: st[name], name + "_noise": st.get(name + "_noise", 0), "sec": st.get("sec"), "phone": st.get("phone")}
+    old = {name: st[name + "_base"], name + "_noise": st.get(name + "_base_noise", 0), "sec": st.get("sec_base"), "phone": st.get("phone_base")}
     if name in READING:                             # the mean of several pages is steadier than one page
         d = st[name] - st[name + "_base"]
         th = max(0.8 if name.endswith("key") else 0.15, 2 * math.hypot(new[name + "_noise"], old[name + "_noise"]) / math.sqrt(5))
@@ -689,10 +814,11 @@ def mean_delta(name, st):
 def table(results, base, show_cases=True):
     lines = []
     W = {"sim": 7, "hom": 7, "local30": 8, "p95": 7, "found": 6, "step": 6, "cer": 12, "ocer": 12, "rows": 6, "key": 5, "vcer": 12, "vocer": 12, "vrows": 6, "vcer0": 12,
-         "vkey": 5, "bend": 7, "sec": 6}
+         "vkey": 5, "bend": 7, "ovl": 7, "bg": 6, "cut": 6, "rag": 6, "sec": 6, "phone": 7}
+    says = [(k, w) for k, w in (("app", 10), ("eye", 10)) if any(r.get(k) for r in results.values())]
     shown = [c for c in COLUMNS if any(r.get(c) is not None for r in results.values())
              or any(r.get(c) is not None for r in (base or {}).values())]
-    head = f"{'case':<8}{'sh':<5}" + "".join(f"{c:>{W[c]}}" for c in shown) + "  page / flags"
+    head = f"{'case':<8}{'sh':<5}" + "".join(f"{c:>{W[c]}}" for c in shown) + "".join(f"{k:>{w}}" for k, w in says) + "  page / flags"
     tally = {1: 0, -1: 0, 0: 0}
     headlines = []
     for group in GROUPS:
@@ -707,6 +833,7 @@ def table(results, base, show_cases=True):
                 if c in ("cer", "ocer", "vcer", "vocer", "vcer0") and r.get(c) is not None:
                     t += f"±{r.get(c + '_noise', 0):.1f}"
                 cells += f"{t:>{W[c]}}"
+            cells += "".join(f"{r.get(k) or '':>{w}}" for k, w in says)
             extra = page_text(r)
             if r.get("d"):
                 d = r["d"]
@@ -720,7 +847,7 @@ def table(results, base, show_cases=True):
             if b:
                 moved = r.get("turn_changed_from") is not None      # read at another rotation: not a reading change
                 ds = [("", None) if moved and c in TESSERACT else delta(c, r, b) for c in shown]
-                verdicts = [v for (_, v), c in zip(ds, shown) if v is not None and c != "sec"]
+                verdicts = [v for (_, v), c in zip(ds, shown) if v is not None and c not in NOT_JUDGED]
                 v = -1 if -1 in verdicts else 1 if 1 in verdicts else 0
                 was, now = set(hard_flags(b)), set(hard_flags(r))
                 if now - was:
@@ -738,6 +865,7 @@ def table(results, base, show_cases=True):
                     lines.append(f"{'  vs base':<13}" + "".join(f"{t:>{W[c]}}" for (t, _), c in zip(ds, shown)) + note)
         st = group_stats(rows)
         lines.append(f"{'mean':<13}" + "".join(f"{fmt(c, st.get(c)):>{W[c]}}" for c in shown)
+                     + "".join(f"{'/'.join(str(sum(r.get(k) == v for r in rows)) for v in SAYS[k]):>{w}}" for k, w in says)
                      + f"  {st['flagged']} of {st['cases']} flagged")
         parts = []
         if "sim" in st:
@@ -757,6 +885,10 @@ def table(results, base, show_cases=True):
                          f"{sum(d['wedge_apart'] or 0 for d in ds) / len(ds):.1f}/10 apart ({len(ds)} pages)")
         if "bend" in st:
             parts.append(f"lines bend {st['bend']:.2f} mm")
+        if "ovl" in st:
+            parts.append(f"outline overlap {st['ovl']:.1f} %, background kept {st['bg']:.1f} %, content cut {st['cut']:.1f} % ({st['ovl_n']} outlines)")
+        if "rag" in st:
+            parts.append(f"edges ragged {st['rag']:.2f} mm")
         parts.append(f"{st['flagged']} of {st['cases']} flagged")
         hl = f"{group}: " + "; ".join(parts)
         if base:
@@ -782,7 +914,10 @@ by Tesseract, ± spread of five readings. key: % of numbers read exactly. vcer, 
 app's own reader; vcer0: that reader with the skipped-line read-back off. ocer, vocer: reading order, % of
 characters misread when each reference paragraph must come out whole (pages with paragraph-marked references).
 rows, vrows: % of the reference's table rows (marked `| `) whose cells come out together and in order. bend: mm RMS that text lines bend.
-sec: analyser's own time. page: the outline found, and the paper size it was snapped to."""
+ovl, bg, cut: the outline taken against the page marked by eye, in the photo, %: overlap; background kept (outline that is
+not page); content cut (page outside the outline). rag: mm RMS that the picture's worst side strays from a straight line.
+sec: analyser's own time. phone: the phone's own time for that scan, by the build it had. app: the app's verdict (in a
+group's line, how many good/check/retake). eye: the mark made by eye (good/look/poor). page: the outline found, and the paper size it was snapped to."""
 
 
 def main():
@@ -802,6 +937,10 @@ def main():
     ap.add_argument("--fresh", action="store_true", help="do not reuse cached runs of this build")
     ap.add_argument("--rebuild", action="store_true")
     ap.add_argument("--summary", action="store_true", help="group means and headlines only")
+    ap.add_argument("--documents", metavar="FILE", help="which scans show the same document (default: cases/documents.json in the "
+                    "captures, else documents.json in --out)")
+    ap.add_argument("--propose-documents", action="store_true",
+                    help="write OUT/documents.json for the dev set, from capture times and kinds only, and stop")
     ap.add_argument("--selfcheck", action="store_true",
                     help="flatten and score three cases twice (fresh) and check the reading numbers and rotation are identical")
     ap.add_argument("--no-app-reader", action="store_true", help="on a Mac, skip the app's own reader")
@@ -823,6 +962,9 @@ def main():
     if a.selfcheck and not a.cases:
         a.cases = SELFCHECK_CASES
     cases = pick(manifest(captures), a.set, a.cases)
+    if a.propose_documents:
+        return write_proposal(pick(manifest(captures), "dev", None), out)
+    documents, documents_file = load_documents(captures, out, a.documents)
     given = {}
     if a.given_outline:
         given = {c: marked_outline(captures, c) for c in cases}
@@ -830,6 +972,7 @@ def main():
     if not cases:
         sys.exit("no cases")
     binary, key, build_s = build(os.path.abspath(a.repo), out, a.rebuild)
+    verdict_tool = build_verdict(os.path.abspath(a.repo), out, key)
     # The reader is part of the yardstick: always this checkout's, whatever --repo builds the analyser from.
     reader, reader_key = build_app_reader(REPO, out) if MAC and not a.no_app_reader else (None, "-")
     variant = shlex.split(a.variant)
@@ -863,17 +1006,22 @@ def main():
             print(f"\r{i}/{len(jobs)} cases", end="", file=sys.stderr, flush=True)
     print(file=sys.stderr)
     run_s = time.time() - t1
+    for j in jobs:
+        annotate(results[j["case"]], captures, j["folder"], j["rundir"], verdict_tool, documents)
 
     head = sh(["git", "-C", a.repo, "rev-parse", "--short", "HEAD"]).stdout.strip()
     dirty = bool(sh(["git", "-C", a.repo, "status", "--porcelain", "Packages/FlattenKit"]).stdout.strip())
     text, headlines = table(results, (base or {}).get("cases"), show_cases=not a.summary)
+    import page_scores
+    two = page_scores.two_scores(results.values())
+    text = "\n".join(two + [text] + page_scores.report(results.values(), GROUPS))
     cached = sum(1 for r in results.values() if r.get("cached"))
     meta = {"head": head + ("+edits" if dirty else ""), "kit": key, "platform": "mac" if MAC else "linux",
             "app_reader": reader_key, "tesseract": bool(shutil.which("tesseract")), "variant": a.variant, "set": a.cases or a.set,
             "cases": len(results), "when": time.strftime("%Y-%m-%d %H:%M:%S"), "jobs": a.jobs,
             "seconds": {"build": round(build_s, 1), "prepare": round(prep_s, 1), "run": round(run_s, 1),
                         "total": round(time.time() - t0, 1)}, "from_cache": cached,
-            "against": a.against, "scorer": SCORER, "pictures": os.path.join(out, "runs", run)}
+            "against": a.against, "scorer": SCORER, "documents": documents_file, "pictures": os.path.join(out, "runs", run)}
     print(f"FlattenKit {meta['head']} (kit {key})" + (f", variant {a.variant!r}" if a.variant else "")
           + f", set {meta['set']}, {len(results)} cases" + (f", against {a.against} ({base['meta']['head']})" if base else ""))
     print(LEGEND)
@@ -881,7 +1029,7 @@ def main():
     print(f"\ntime: {meta['seconds']['total']:.0f} s (build {build_s:.0f}, unpack {prep_s:.0f}, run and score {run_s:.0f}"
           + (f"; {cached} of {len(results)} cases reused from cache" if cached else "") + ")")
     print(f"pictures to look at: {meta['pictures']}/<case>/flattened.jpg")
-    doc = {"meta": meta, "headlines": headlines, "cases": results,
+    doc = {"meta": meta, "scores": two, "headlines": headlines, "cases": results,
            "groups": {g: group_stats([r for r in results.values() if r["group"] == g])
                       for g in GROUPS if any(r["group"] == g for r in results.values())}}
     name = f"{time.strftime('%Y%m%d-%H%M%S')}-{run}-{re.sub(r'[^A-Za-z0-9]+', '_', meta['set'])[:30]}"
