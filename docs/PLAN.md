@@ -212,6 +212,17 @@ pixels on each page.
   100957): box the object and correct perspective when depth shows the camera
   tilted, never at the cost of rectangular documents. Manual capture is
   acceptable. Not a core use.
+- **Inbox for agents** (the owner's idea, 2026-12-22; recorded, not to be acted
+  on yet). An option to sync final scans to a place agents can read, to route
+  them to an archive, extract context and act on them. Leaning: a Google Drive
+  folder. Two files a document, one name: a searchable PDF (the archive) and a
+  Markdown file (text in reading order under a short header: scan time, page
+  count, PDF name, pages marked "check", pages saved as Plain or Photo without
+  text, app version). The inbox is append-only and agents keep their own
+  ledger, since a Drive connector may refuse to move or rename files it did not
+  create. Open: the Files picker or the Drive API with sign-in (access only to
+  files the app creates); fallback, iCloud by way of the Mac. Needs Markdown
+  export first.
 
 ## Stop doing
 
