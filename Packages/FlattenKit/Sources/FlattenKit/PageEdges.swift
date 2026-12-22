@@ -96,13 +96,6 @@ public struct PageEdgeOptions {
     public var pixelsPerMM = 1.0
     /// Line candidates kept on each of the four sides.
     public var candidatesPerSide = 28
-    // MARK: To remove or justify (1)
-    /// For the same measurement: the seven rules that take a larger outline around the
-    /// first choice (`cut-short`, `band`, `carry`, `print-block`, `whole-sheet`,
-    /// `runs-past`, `leaning`) give way to the one test they share: the larger outline holds the
-    /// choice, scores near it, has no step in height inside it, and what lies between
-    /// the two is the sheet's paper and not the table. Off.
-    public var oneGrowRule = false
     /// What `without` may name. Rules of the search, then terms of the score (`t-`), then
     /// the checks made once the sheet is fitted (`check-`), then the mark of a thin margin
     /// of the one judge (`thin-margin`, which moves no outline), then the judge's own choice
@@ -1449,8 +1442,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // grid line, a crease) can score a shade higher than the whole page. Where the
         // larger one shares the other three sides, is nearly as good overall, and its own
         // fourth side is the better edge, the larger one is the page.
-        let oneRule = options.oneGrowRule
-        for _ in 0..<(oneRule ? 0 : 3) {
+        for _ in 0..<3 {
             var better: Scored?
             var carriedOn: Scored?
             for s in scored {
@@ -1592,7 +1584,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // by its margin: a larger outline holds the block, what lies between the two is
         // all one plain colour, the same as the larger one's own rim, with no table in it,
         // and beyond the larger one there is something else. Then the larger one is the page.
-        if on("print-block"), !oneRule {
+        if on("print-block") {
             var page: Scored?
             for s in scored {
                 guard s.score >= pick.score - 0.12 else { break }
@@ -1632,7 +1624,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 result.log.append(text)
             }
         }
-        for _ in 0..<(on("whole-sheet") && !oneRule ? 3 : 0) {
+        for _ in 0..<(on("whole-sheet") ? 3 : 0) {
             var whole: Scored?
             for s in scored {
                 guard s.score >= pick.score - 0.14 else { break }
@@ -1669,7 +1661,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // step in height, while beyond the larger one's side there is something other than
         // paper, the larger one is the page. Paper of another shade beside the page (a second
         // sheet, a panel in shadow) does not count: that is the fold rule's business above.
-        for _ in 0..<(on("runs-past") && !oneRule ? 2 : 0) {
+        for _ in 0..<(on("runs-past") ? 2 : 0) {
             var wider: Scored?
             for s in scored {
                 guard s.score >= pick.score - 0.12 else { break }
@@ -1708,7 +1700,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // them, as far as a side that is itself an edge; the surface carries on across
         // the line with no step in height; and none of what lies between is the table.
         // Two things lying side by side seldom line up on both sides with no gap.
-        if options.carriesOnPastABand, on("carry"), !oneRule {
+        if options.carriesOnPastABand, on("carry") {
             for _ in 0..<3 {
                 var whole: Scored?
                 var why: [String] = []
@@ -1787,7 +1779,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         // to be chosen (cut at a line of print). An outline that leans a little more is
         // taken when it holds the choice, scores better even with its lean counted against
         // it, has no step in height inside it, and adds no table.
-        if on("leaning"), !oneRule {
+        if on("leaning") {
             var whole: Scored?
             for s in scored where !upright(s) {
                 guard s.score > pick.score, s.score > (whole?.score ?? -1), s.area > pick.area * 1.05 else { continue }
@@ -1802,30 +1794,6 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
                 result.pool.rulesTaken.append("leaning")
                 pick = s
             }
-        }
-        // MARK: one rule in place of the seven above (`oneGrowRule`, a measurement)
-        //
-        // What the seven share, and nothing else: a larger outline that holds the choice and
-        // scores near it is the page when it is one thing (no step in height inside it), its
-        // rim is as much one colour, and what lies between the two is the sheet's own paper
-        // with no table in it. The largest such outline is taken, and asked again from there.
-        for _ in 0..<(oneRule ? 4 : 0) {
-            var larger: Scored?
-            for s in scored {
-                guard s.score >= pick.score - 0.14 else { break }
-                guard s.area > pick.area * 1.05, s.area > (larger?.area ?? 0) else { continue }
-                guard pick.corners.allSatisfy({ depthInside($0, s.corners) >= -8 * scale }) else { continue }
-                guard s.numbers[1] >= pick.numbers[1] - 0.25 else { continue }
-                guard let strip = between(pick.corners, s.corners, paper: pick.paperColour, table: pick.tableColour ?? s.tableColour),
-                      strip.table <= 0.12, strip.paper >= 0.6 else { continue }
-                guard cliffCells(s) < 10 else { continue }
-                larger = s
-            }
-            guard let s = larger else { break }
-            result.log.append(String(format: "  a larger outline holds the first choice with only the sheet's paper between them; taking it (score %.3f, not %.3f)", s.score, pick.score))
-            result.pool.rulesTaken.append("one-grow-rule")
-            partScore = max(partScore, pick.score)
-            pick = s
         }
         // MARK: a sheet lying on a larger thing
         //

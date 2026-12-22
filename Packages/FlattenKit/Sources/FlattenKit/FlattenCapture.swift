@@ -99,19 +99,6 @@ public struct FlattenOptions {
     /// through that instead (see SheetMesh.swift). Only when the page's edges were found.
     /// Off in the package; the app turns it on.
     public var sheetMesh = false
-    /// Measure from the capture's other photos when, and only when, they can measure
-    /// (`photosCanMeasure`: `parallax.minOthers` or more other photos with a tracked
-    /// place, the farthest at least `parallax.witnessBaseline` from the one flattened, as
-    /// a guided sweep or a scan taken while the phone moves gives). Then parallax relief
-    /// runs, and with the net the crease layer lays cusps whose height the photos
-    /// measured (never one the kinks alone gave). Otherwise neither runs, and the picture
-    /// is the same as with both off. The other photos must be handed in as `extraStills`;
-    /// `wantsOtherPhotos` says, before any is decoded, whether they will be used. Off: on
-    /// the dev set it changed only the captures whose photos qualify and no group's
-    /// placement got worse (crumpled sweeps 1.53 to 1.34 mm), but on a sweep of a folded
-    /// letter the relief drew one line of text about a third taller at a fold, and it
-    /// read worse (docs/HISTORY.md, 2026-12-15, "measured cusps only").
-    public var reliefWhenPhotosMeasure = false
     // MARK: Derived: set by the driver from another stage (1)
     /// Set on the second pass, after an outline was found and then did not hold up: the
     /// whole depth region is used and the warning says the edges were not found.
@@ -152,28 +139,6 @@ public struct FlattenOptions {
         options.maxOutputPixels = 10_000_000
         return options
     }
-
-    /// Whether `flattenCapture` will use the capture's other photos with these options,
-    /// told from their tracked places alone, before any is decoded.
-    public func wantsOtherPhotos(stills: [StillRecord], stillIndex: Int) -> Bool {
-        if parallax.enabled { return true }
-        if sheetMesh, mesh.crease.enabled, mesh.crease.layer, mesh.crease.heightsFromPhotos { return true }
-        return reliefWhenPhotosMeasure && photosCanMeasure(stills: stills, stillIndex: stillIndex, options: parallax)
-    }
-}
-
-/// Whether a capture's other photos can measure the paper's height by parallax: at least
-/// `minOthers` of them with a tracked place, the farthest at least `witnessBaseline` from
-/// the photo flattened. From the phone's tracked places only (no photo's content). Photos
-/// taken at steady moments a millimetre or two apart cannot; those of a guided sweep, or
-/// of a scan taken while the phone moves, can.
-public func photosCanMeasure(stills: [StillRecord], stillIndex: Int, options: ParallaxOptions = ParallaxOptions()) -> Bool {
-    guard let me = stills.first(where: { $0.index == stillIndex })?.pose?.t else { return false }
-    let apart = stills.compactMap { s -> Double? in
-        guard s.index != stillIndex, let p = s.pose else { return nil }
-        return (p.t - me).length
-    }
-    return apart.count >= options.minOthers && (apart.max() ?? 0) >= options.witnessBaseline
 }
 
 /// Seconds spent in each stage.
@@ -575,10 +540,6 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     let l2w = surface.localToWorld
     let w2c = surface.stillWorldToCamera
     let reliefField = surface.relief
-    // The two options the relief step turns on or off for this capture. `options` itself
-    // is not written; every later read takes these.
-    let parallaxOn = surface.parallaxOn
-    let creaseOn = surface.creaseOn
     if surface.poseMode == .poseFree && !selection.poseImplausible {
         runLog.notes.append("This capture has no motion tracking: the depth readings were lined up by their own shape.")
     }
@@ -603,8 +564,6 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
         // Not sure enough to crop to it: the driver starts again on the whole depth region.
         let spent = now() - start
         var again = options
-        again.parallax.enabled = parallaxOn
-        again.mesh.crease.enabled = creaseOn
         again.edgeSearchFailed = true
         return .outlineDidNotHold(restart: again, edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, outlinePools: runLog.outlinePools,
                                   confidence: judged.rawConfidence ?? 0, spent: spent)
@@ -798,11 +757,9 @@ let snapFlatReliefRms = 0.003
 /// and puts the outline 2 to 5 mm past the paper on each lifted side.
 ///
 /// So a sheet that lies flat (within `flat` of one plane, RMS, meters) is given 4%, and one
-/// that does not 5%. Creases laid over the net as cusps hold paper the net did not, which
-/// also reads as a larger page: 5% as well, and no more for both. `paperSnap` still asks
-/// that the two sides agree, and holds half sheets closer whatever is given here.
-func paperSnapAllowance(reliefRms: Double, cusps: Bool, flat: Double = snapFlatReliefRms) -> Double {
-    cusps || reliefRms >= flat ? 0.05 : 0.04
+/// that does not 5%. `paperSnap` still asks that the two sides agree, and holds half sheets closer whatever is given here.
+func paperSnapAllowance(reliefRms: Double, flat: Double = snapFlatReliefRms) -> Double {
+    reliefRms >= flat ? 0.05 : 0.04
 }
 
 /// The common paper size a measured page is shaped like, if exactly one fits: long side

@@ -42,10 +42,6 @@ enum SensorFacts {
     static let depthPointHuber = 0.002
     /// With one depth reading only, a depth point's error is taken this many times larger.
     static let singleReadingSigma = 3.0
-    /// Only where what lies just past the outline is at least this much further from the
-    /// camera than the sheet carried on (meters): an edge that rests on the table has
-    /// nothing below it to mix with.
-    static let edgeDrop = 0.004
     /// Depth points within reach of traced print count this much (1: as elsewhere).
     static let depthNearPrint = 0.4
     /// Depth points where the net is raised by `reliefDeaf` or more count this much.

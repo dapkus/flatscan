@@ -78,11 +78,9 @@ final class WholeSheetTests: XCTestCase {
     /// sheets are held as closely as before.
     func testALiftedSheetIsAllowedALittleMoreToItsPaper() {
         let letter = (short: 0.2159, long: 0.2794)
-        let flat = paperSnapAllowance(reliefRms: 0.001, cusps: false)
-        let lifted = paperSnapAllowance(reliefRms: 0.006, cusps: false)
+        let flat = paperSnapAllowance(reliefRms: 0.001)
+        let lifted = paperSnapAllowance(reliefRms: 0.006)
         XCTAssertEqual(flat, 0.04); XCTAssertEqual(lifted, 0.05)
-        XCTAssertEqual(paperSnapAllowance(reliefRms: 0.001, cusps: true), 0.05)
-        XCTAssertEqual(paperSnapAllowance(reliefRms: 0.006, cusps: true), 0.05)
         // 4.1% and 4.7% too large: a lifted sheet, not a flat one.
         XCTAssertFalse(paperSnap(across: 0.959, down: 0.953, paper: letter, most: flat).snap)
         XCTAssertTrue(paperSnap(across: 0.959, down: 0.953, paper: letter, most: lifted).snap)

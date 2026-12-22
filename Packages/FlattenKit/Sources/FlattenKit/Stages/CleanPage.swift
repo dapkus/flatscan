@@ -57,8 +57,7 @@ func cleanPage(_ unrolled: FlatPicture, surface: SheetSurface, model: FoldModel,
                                      straighten: options.straightenEdges ? options.edgeStraighten : nil,
                                      background: options.background,
                                      snapMost: paperSnapAllowance(
-                                        reliefRms: plane?.rms ?? singlePlaneModel(points: cells.points, weights: cells.weights, like: fit.model, toward: toward)?.rms ?? 0,
-                                        cusps: (sheet?.summary.creases ?? []).contains { $0.applied && $0.depthAtMM < 0 }))
+                                        reliefRms: plane?.rms ?? singlePlaneModel(points: cells.points, weights: cells.weights, like: fit.model, toward: toward)?.rms ?? 0))
         edgeStraighten = done.straightened
         if let r = done.straightened {
             runLog.edgeLog.append(r.applied
