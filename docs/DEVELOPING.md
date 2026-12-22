@@ -6,7 +6,7 @@ Phase 0, the feasibility spike, is complete: the decision is to go on with
 modelling the page from depth and photo evidence and rendering it flat. The app
 scans, flattens, reads and builds documents. [PLAN.md](PLAN.md) says what is on, what is off and what is open;
 [HISTORY.md](HISTORY.md) says what was tried. Keep PLAN.md current as work
-lands and move finished stories to HISTORY.md.
+lands and short; finished stories go in HISTORY.md.
 
 ## Repo layout
 
@@ -17,7 +17,7 @@ lands and move finished stories to HISTORY.md.
 | `docs/` | Spec, plan, history, and the [capture format](CAPTURE_FORMAT.md). |
 | `infra/` | CloudFormation template for the bucket that test captures are uploaded to. |
 | `tools/` | The evaluation loop, scorers and judge (see [EVAL_LOOP.md](EVAL_LOOP.md)). Evaluation only. |
-| `.github/` | CI, TestFlight and Auto-merge workflows. |
+| `.github/` | CI, App screens, TestFlight and Auto-merge workflows. |
 
 ## What you need
 
@@ -200,14 +200,14 @@ the second number in any pull request that changes what the person sees or
 what a scan comes out as: a new screen or control, a changed hint, a flattening
 step turned on. Fixes that only restore intended behaviour, speed-ups with
 identical output, tools and docs do not bump it. The build number still counts
-by itself. Settings shows both at its foot: "Version 0.4 (80)".
+by itself. Settings shows both, version and build, at its foot.
 
 One-time settings on GitHub: Settings, General, "Allow auto-merge" is on; a
 rule on `main` requires a pull request and the checks `flattenkit-linux`,
-`flattenkit-macos` and `capture-app`. As of 2026-12-15 neither is set, and the
+`flattenkit-macos` and `capture-app`. As of 2026-12-22 neither is set, and the
 default branch is still a session branch, so the Auto-merge workflow does
-nothing (it checks first). The train itself runs: a scheduled run checks out
-`main` whatever the default branch is, and builds up to 75 have been sent.
+nothing (it checks first); merge by hand. The train itself runs: a scheduled
+run checks out `main` whatever the default branch is.
 
 ## Send a build to TestFlight
 
@@ -231,23 +231,25 @@ Capture these pages:
 - wrinkled
 
 For each, try a few distances around
-30 to 40 cm. Vary the lighting. Put the page label in the label field, and pick the
-paper's size under Paper when you know it. The default, "auto", leaves the
-size to the flattener and records no answer. The app remembers the last
-choice. The size you pick is the answer key: it lets us check the measured size, and later train a
-filter that decides when to trust the page's shape.
+30 to 40 cm. Vary the lighting. The app does not ask for a label: the Mac
+session labels each upload from its photos. Pick the paper's size under Paper
+when you know it. The default, "auto", leaves the size to the flattener and
+records no answer. The app remembers the last choice. The size you pick is the
+answer key: it lets us check the measured size, and later train a filter that
+decides when to trust the page's shape.
 
 ### Two modes: Scan and Manual
 
 A switch above the shutter row, changeable at any time. The screen is the
 picture, the instruction, the switch, a "Start by itself" row and the shutter
 row (Documents, shutter, Done, a gear). The gear opens the Settings sheet:
-"This scan" (label, paper, notes; in Manual mode also light and the capture
-settings, including Sweep), after-capture settings, test sheets and storage.
+"This scan" (paper and a note; in Manual mode also the capture settings,
+including Sweep), sharing, test sheets and storage, and in Manual mode
+after-capture settings.
 Manual mode shows a summary row of the next scan's settings that opens the
 same sheet. The result never pops over the camera. Every scan is
 kept, flattened and uploaded in both, good or bad; none is thrown away or
-retaken for you. The label, paper and notes stay in both.
+retaken for you. The paper and note stay in both.
 
 **Scan** is the scan as a user gets it (`ScanJudge.swift`,
 `ARKitRecorder.swift`, `PageFinder.swift`). Tap the shutter once. The scan

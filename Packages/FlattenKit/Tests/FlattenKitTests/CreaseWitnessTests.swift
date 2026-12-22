@@ -175,4 +175,51 @@ final class CreaseWitnessTests: XCTestCase {
         print(String(format: "crease line found %.2f mm off (%.0f× noise)", (line.vote.at - at) * 1000, line.vote.strength))
         XCTAssertLessThan(abs(line.vote.at - at), 0.0006)
     }
+
+    /// The depth profile's bins are kept in a dictionary, whose order of iteration Swift
+    /// changes from run to run. The points handed to the fit must not follow it: the fit
+    /// sums them, and a sum of the same numbers in another order is other bits. Here the
+    /// same bins, in two dictionaries filled in different orders, give the same points in
+    /// order of place and the same fit to the last bit.
+    func testDepthFitIsTheSameBitsHoweverTheBinsWereFilled() throws {
+        let o = CreaseWitnessOptions()
+        var dice = Dice(state: 21)
+        var heights: [(bin: Int, values: [Double])] = []
+        for b in -70..<70 {
+            let x = (Double(b) + 0.5) * 0.001
+            let n = 3 + (b + 70) % 5
+            heights.append((b, (0..<n).map { _ in
+                paper(x, at: 0.0037, turn: 0.36, height: -0.004, reach: 0.018, power: 1) + 0.0003 * dice.bell()
+            }))
+        }
+        var inOrder: [Int: [Double]] = [:]
+        for h in heights { inOrder[h.bin] = h.values }
+        // The same bins put in another order into a table of another size.
+        var shuffled: [Int: [Double]] = [:]
+        shuffled.reserveCapacity(5000)
+        var rest = heights
+        while !rest.isEmpty {
+            let h = rest.remove(at: Int(dice.next() * Double(rest.count)))
+            shuffled[h.bin] = h.values
+        }
+        XCTAssertEqual(inOrder, shuffled)
+
+        let a = depthPoints(bins: inOrder, near: 0.002, window: o.window, turn: 0.1)
+        let b = depthPoints(bins: shuffled, near: 0.002, window: o.window, turn: 0.1)
+        XCTAssertGreaterThanOrEqual(a.xs.count, 100)
+        XCTAssertEqual(a.xs, a.xs.sorted(), "points come in order of place")
+        XCTAssertEqual(a.xs, b.xs)
+        XCTAssertEqual(a.hs, b.hs)
+        XCTAssertEqual(a.ws, b.ws)
+        for shape in [false, true] {
+            let fa = try XCTUnwrap(fitBlurredCrease(xs: a.xs, hs: a.hs, ws: a.ws, near: 0.002, band: o.band, window: o.window,
+                                                    blur: o.depthBlur, shape: shape, options: o))
+            let fb = try XCTUnwrap(fitBlurredCrease(xs: b.xs, hs: b.hs, ws: b.ws, near: 0.002, band: o.band, window: o.window,
+                                                    blur: o.depthBlur, shape: shape, options: o))
+            for (name, x, y) in [("at", fa.at, fb.at), ("turn", fa.turn, fb.turn), ("height", fa.height, fb.height),
+                                 ("sse", fa.sse, fb.sse), ("sseHinge", fa.sseHinge, fb.sseHinge), ("sigma", fa.sigma, fb.sigma)] {
+                XCTAssertEqual(x.bitPattern, y.bitPattern, "\(name) with shape \(shape): \(x) and \(y)")
+            }
+        }
+    }
 }

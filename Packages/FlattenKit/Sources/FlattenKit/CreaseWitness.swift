@@ -720,6 +720,22 @@ struct BlurredCreaseFit {
     var sigma: Double
 }
 
+/// The depth profile near a crease as points for `fitBlurredCrease`: for each millimetre bin with
+/// three heights or more, its middle, its median height with a turn of `turn` radians put back
+/// past `c`, and its count as weight. In order of place: a dictionary's own order changes from
+/// run to run, and the fit's sums, and so its choice of place, would change with it.
+func depthPoints(bins: [Int: [Double]], near c: Double, window: Double, turn: Double)
+    -> (xs: [Double], hs: [Double], ws: [Double]) {
+    var xs: [Double] = [], hs: [Double] = [], ws: [Double] = []
+    for b in bins.keys.sorted() where abs((Double(b) + 0.5) * 0.001 - c) <= window + 0.001 {
+        guard let v = bins[b], v.count >= 3 else { continue }
+        let sorted = v.sorted()
+        let x = (Double(b) + 0.5) * 0.001
+        xs.append(x); hs.append(sorted[sorted.count / 2] + Maths.tan(turn) * max(0, x - c)); ws.append(Double(v.count))
+    }
+    return (xs, hs, ws)
+}
+
 /// Fits `h ≈ blur ∗ (level + slope·x + turn·(x − at)₊ + height·shape((x − at)/reach))`
 /// to a depth profile (`xs` ascending or not, `hs` heights, `ws` weights) by trying
 /// places within `band` of `near` and each reach; the rest is linear. With `fixedAt` the
@@ -1030,16 +1046,10 @@ func witnessCreases(mesh: SheetMesh, model: FoldModel, page: FlatPage, creaseS: 
         }
         // Depth, through its blur: the fallback, and the others' check.
         do {
-            var xs: [Double] = [], hs: [Double] = [], ws: [Double] = []
-            for (b, v) in bins where abs((Double(b) + 0.5) * 0.001 - c) <= o.window + 0.001 && v.count >= 3 {
-                let sorted = v.sorted()
-                let x = (Double(b) + 0.5) * 0.001
-                // The model's own shape put back: a turn at its crease.
-                let turn = model.foldAngleDeg(crease: j + 1) * Double.pi / 180
-                xs.append(x); hs.append(sorted[sorted.count / 2] + Maths.tan(turn) * max(0, x - c)); ws.append(Double(v.count))
-            }
+            // The model's own shape put back: a turn at its crease.
+            let d = depthPoints(bins: bins, near: c, window: o.window, turn: model.foldAngleDeg(crease: j + 1) * Double.pi / 180)
             let w = min(o.window, c - lo, hi - c)
-            if w >= 0.02, let f = fitBlurredCrease(xs: xs, hs: hs, ws: ws, near: c, band: min(o.band, w - 0.01), window: w,
+            if w >= 0.02, let f = fitBlurredCrease(xs: d.xs, hs: d.hs, ws: d.ws, near: c, band: min(o.band, w - 0.01), window: w,
                                                     blur: o.depthBlur, shape: false, options: o) {
                 vote("depth", f.at, max(0.003, f.sigma), 0)
             } else {
