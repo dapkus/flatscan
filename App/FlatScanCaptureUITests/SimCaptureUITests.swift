@@ -543,6 +543,7 @@ final class SimCaptureUITests: XCTestCase {
         XCTAssertTrue(corner.exists, "No corner sideways")
         XCTAssertTrue(app.buttons["edgesDone"].firstMatch.isHittable, "Done cannot be pressed sideways")
         shot("adjust-edges-sideways")
+        checkEdgesSideways()
         XCUIDevice.shared.orientation = .portrait
         pause(2)
 
@@ -574,6 +575,52 @@ final class SimCaptureUITests: XCTestCase {
         }
         shot("page-edges-automatic")
         closePageOne(when: "after its edges were adjusted")
+    }
+
+    /// Sideways the photo is large, the corners sit on it where they say they
+    /// are, and a dragged corner follows the finger. Left reset, as found.
+    private func checkEdgesSideways() {
+        let photo = app.descendants(matching: .any).matching(identifier: "edgesPhoto").firstMatch
+        guard photo.exists else {
+            XCTFail("No photo on Adjust edges sideways")
+            return
+        }
+        let window = app.windows.firstMatch.frame
+        let short = min(window.width, window.height)
+        XCTAssertGreaterThanOrEqual(photo.frame.height, short * 0.6,
+                                    "The photo sideways is small: \(photo.frame) in \(window)")
+        XCTAssertTrue(app.buttons["edgesCancel"].firstMatch.isHittable, "Cancel cannot be pressed sideways")
+        for index in 0...3 { checkCorner(index, on: photo.frame) }
+
+        let corner = app.descendants(matching: .any).matching(identifier: "edgeCorner0").firstMatch
+        let from = corner.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let goal = CGPoint(x: corner.frame.midX + 24, y: corner.frame.midY + 24)
+        let to = from.withOffset(CGVector(dx: 24, dy: 24))
+        from.press(forDuration: 0.3, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
+        pause(1)
+        XCTAssertEqual(corner.frame.midX, goal.x, accuracy: 8, "The corner did not follow the finger across")
+        XCTAssertEqual(corner.frame.midY, goal.y, accuracy: 8, "The corner did not follow the finger down")
+        checkCorner(0, on: photo.frame)
+        shot("adjust-edges-sideways-moved")
+        let reset = app.buttons["edgesReset"].firstMatch
+        XCTAssertTrue(reset.exists && reset.isHittable, "No Reset sideways after a corner was moved")
+        if reset.exists { reset.tap() }
+        pause(1)
+    }
+
+    /// A corner stands at the share of the photo its value says.
+    private func checkCorner(_ index: Int, on photo: CGRect) {
+        let corner = app.descendants(matching: .any).matching(identifier: "edgeCorner\(index)").firstMatch
+        let value = corner.value as? String ?? ""
+        let shares = value.split { !$0.isNumber }.compactMap { Double($0) }
+        guard shares.count == 2 else {
+            XCTFail("Corner \(index) says \"\(value)\"")
+            return
+        }
+        let x = photo.minX + photo.width * CGFloat(shares[0] / 100)
+        let y = photo.minY + photo.height * CGFloat(shares[1] / 100)
+        XCTAssertEqual(corner.frame.midX, x, accuracy: photo.width * 0.01 + 2, "Corner \(index) is off the photo across")
+        XCTAssertEqual(corner.frame.midY, y, accuracy: photo.height * 0.01 + 2, "Corner \(index) is off the photo down")
     }
 
     private func openEdges() -> Bool {

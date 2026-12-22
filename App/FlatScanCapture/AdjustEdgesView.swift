@@ -1,6 +1,7 @@
 // Adjust edges: the plain photo with the page's outline on it, its four corners
 // to drag, and a magnified view of the spot being moved. Done makes the page
-// again inside the outline shown; Reset puts back the automatic one.
+// again inside the outline shown; Reset puts back the automatic one. Sideways
+// the buttons and words stand beside the photo, which gets the whole height.
 
 import SwiftUI
 import UIKit
@@ -14,6 +15,7 @@ struct AdjustEdgesView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// The corners as shares of the picture shown, in order round the page.
     @State private var corners: [CGPoint]
     /// The outline shown is the automatic one, untouched.
@@ -44,50 +46,112 @@ struct AdjustEdgesView: View {
     private var problem: String? { edges.problem(with: photoCorners) }
 
     var body: some View {
+        if sideways {
+            sidewaysScreen
+        } else {
+            uprightScreen
+        }
+    }
+
+    /// The phone is held sideways (on an iPhone, a compact height).
+    private var sideways: Bool { heightClass == .compact }
+
+    private var uprightScreen: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                GeometryReader { space in
-                    canvas(in: space.size)
-                }
-                .background(Color.black)
+                photoArea
                 footer
             }
             .navigationTitle("Adjust edges")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") { dismiss() }
-                        .accessibilityIdentifier("edgesCancel")
-                }
+                ToolbarItem(placement: .topBarLeading) { cancelButton }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { finish() }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("edgesDone")
+                    doneButton.buttonStyle(.borderedProminent)
                 }
             }
         }
     }
 
-    /// What to do, or what is wrong with the outline, and Reset when there is
-    /// something to go back from.
+    /// No bar across the top or bottom: both would come off the photo's
+    /// height. The column scrolls when large text does not fit.
+    private var sidewaysScreen: some View {
+        HStack(spacing: 0) {
+            photoArea
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Adjust edges")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    doneButton.buttonStyle(.borderedProminent)
+                    cancelButton.buttonStyle(.bordered)
+                    resetButton
+                    hintText
+                }
+                .padding()
+            }
+            .frame(width: typeSize.isAccessibilitySize ? 260 : 200)
+            .background(.bar)
+        }
+        .background(Color(uiColor: .systemBackground))
+    }
+
+    private var photoArea: some View {
+        GeometryReader { space in
+            canvas(in: space.size)
+        }
+        .background(Color.black)
+    }
+
+    private var cancelButton: some View {
+        Button { dismiss() } label: {
+            Text("Cancel")
+                .frame(maxWidth: sideways ? .infinity : nil)
+        }
+        .accessibilityIdentifier("edgesCancel")
+    }
+
+    private var doneButton: some View {
+        Button { finish() } label: {
+            Text("Done")
+                .frame(maxWidth: sideways ? .infinity : nil)
+        }
+        .accessibilityIdentifier("edgesDone")
+    }
+
+    /// Reset, when there is something to go back from.
+    @ViewBuilder
+    private var resetButton: some View {
+        if !isAutomatic {
+            Button { reset() } label: {
+                Text("Reset")
+                    .frame(maxWidth: sideways ? .infinity : nil)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityHint("Puts back the automatic outline")
+            .accessibilityIdentifier("edgesReset")
+        }
+    }
+
+    /// What to do, or what is wrong with the outline.
+    private var hintText: some View {
+        Text(hint)
+            .font(.footnote)
+            .foregroundStyle(problem == nil ? Color.secondary : Color.orange)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("edgesHint")
+    }
+
+    /// Upright, under the photo: the words and Reset.
     private var footer: some View {
         HStack(spacing: 12) {
-            Text(hint)
-                .font(.footnote)
-                .foregroundStyle(problem == nil ? Color.secondary : Color.orange)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("edgesHint")
-            if !isAutomatic {
-                Button("Reset") { reset() }
-                    .buttonStyle(.bordered)
-                    .accessibilityHint("Puts back the automatic outline")
-                    .accessibilityIdentifier("edgesReset")
-            }
+            hintText
+            resetButton
         }
         .frame(minHeight: 36)
         .padding(.horizontal)
-        .padding(.vertical, heightClass == .compact ? 4 : 10)
+        .padding(.vertical, 10)
         .background(.bar)
     }
 
@@ -106,8 +170,9 @@ struct AdjustEdgesView: View {
             Image(uiImage: edges.picture)
                 .resizable()
                 .frame(width: frame.width, height: frame.height)
-                .offset(x: frame.minX, y: frame.minY)
-                .accessibilityHidden(true)
+                .accessibilityLabel("Photo of the page")
+                .accessibilityIdentifier("edgesPhoto")
+                .position(x: frame.midX, y: frame.midY)
             shade(frame: frame)
             outline(frame: frame)
                 .stroke(lineColor, lineWidth: 2)
