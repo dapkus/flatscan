@@ -159,6 +159,8 @@ page's paper, up to 15 mm in. Fit a straight line through those places; `rag` is
 on the worst of the four sides. A side where paper is met on fewer than three quarters of the stations
 (a photo or a cover printed to its edge) is not measured. It counts a smooth bow and a jagged tear alike,
 takes deep shadow in a crumple at the border for table, and does not see a straight but wrong cut.
+On the dev set of 22 December the pages tagged `ragged-edge` by eye had a median of 1.9 mm and the others 1.2:
+it goes the eye's way, but one page's number does not settle it.
 
 ## By document
 
