@@ -129,8 +129,8 @@ is in DEVELOPING.md.
 
 What it cannot do yet (the numbers are in PLAN.md): crumpled paper is not
 flattened well, paper is lost at creases, and the page's size is not yet
-trustworthy to 2%. A page whose outline is wrong can only be rescanned;
-there is no dragging of corners.
+trustworthy to 2%. Where a page's outline is wrong, open the page and tap
+**Adjust edges** to move its corners.
 
 In the **Captures** list (Manual mode), the wand flattens an older capture
 and opens the result. Once a capture has a result the button opens it.

@@ -208,6 +208,6 @@ Mac results are cached apart from Linux ones (the build key ends in `-mac`), and
     tools/eval_loop.py --captures ~/flatscan-captures --save-baseline mac-02ed59a
     tools/eval_loop.py --captures ~/flatscan-captures --against mac-02ed59a
 
-The current Mac baselines are `mac-main-c0057a9` (dev, 71 cases) and
-`mac-main-7bf0a13-heldout` (held-out, 33 cases: it predates the six held-out scans of
-15 December, which a run against it lists as new).
+The last recorded Mac baselines are `mac-main-c0057a9` (dev, 71 cases) and
+`mac-main-7bf0a13-heldout` (held-out, 33 cases). Both are old: the sets now hold
+121 and 84, and a run against them lists the rest as new.
