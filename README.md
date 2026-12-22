@@ -24,7 +24,8 @@ depth joined with clues from the photos, such as parallax and shadows, gives the
 shape of the paper, and the photo is then rendered flat. Much of Phases 1 and 2
 is already built. Folded mail is close; crumpled paper is still hard.
 [docs/PLAN.md](docs/PLAN.md) says what is on, what is off, what is open and what
-comes next. The app is at version 0.29.
+comes next. The version is `MARKETING_VERSION` in
+[App/project.yml](App/project.yml).
 
 What works today:
 
@@ -39,6 +40,8 @@ What works today:
   choose a look (Original, Clean colour, Greyscale, Black & white); save a
   PDF, JPEGs, PNGs or the text through the Files picker; share the PDF; a list
   of past documents, from which several can be shared or deleted at once.
+- Move a page's corners when the outline is wrong ("Adjust edges"), and show
+  and save each page as Flattened, Plain or Photo.
 - Keep every raw capture, and optionally send it to a private store for
   analysis.
 - Print four test sheets from the app and score scans of them off the phone,
@@ -61,14 +64,14 @@ sheet scorers on 14 test pages (see
 - **Edges are only partly straight.** A side is held where print runs along
   it or much of it is in doubt; crumpled and curled sides stay irregular.
 - **Light is uneven on crumpled pages**, with clipped highlights.
-- **Reading is imperfect.** Receipts read 7.2% wrong and handwriting 22.3% on
-  the development set. Text can be shown as lines, or as layout or Markdown
-  (an option; headings, paragraphs, lists and tables are guessed from the
-  page and not yet tuned).
+- **Reading is imperfect.** When last measured with the app's reader, receipts
+  read 7.2% wrong and handwriting 22.3% on the development set. Text is shown
+  as layout (headings, paragraphs, lists and tables, guessed from the page and
+  not yet tuned), as lines, or as Markdown.
 - **Capture still lets bad scans through.** The after-scan checks and the
   scan screen have not been tried on a phone with real thresholds.
-- Not built: dragging the corners when the outline is wrong; HEIC and TIFF
-  export; direct Google Drive sign-in.
+- Not built: splitting a book spread into its two pages; HEIC and TIFF export;
+  direct Google Drive sign-in.
 - Page size is not yet trustworthy to the 2% the spec asks for.
 
 ## How it works
@@ -92,8 +95,10 @@ moved, and those nearest the photo that agree are kept.
 the page lies on. The photo is redrawn as seen from straight above that
 plane, and the four sides are looked for there as straight lines, scored by
 edge pixels and paper colour. Depth confirms a side where it steps down to
-the table. If the outline does not hold up once the page is unrolled, the app
-falls back to a depth-only region and says so.
+the table. A judge that scores several candidate outlines chooses when the
+page is an open spread. If no page is found, the app says so and keeps the
+straightened photo, or the photo as taken; the corners can then be set by
+hand.
 
 **The shape of the sheet.** Three models, coarse to fine:
 
@@ -161,7 +166,8 @@ are for scoring only. The app must not recognise them, and a test
 
 The work began on 11 December 2026. What was tried, what worked and what
 was dropped, with the numbers, is in [docs/HISTORY.md](docs/HISTORY.md). The
-plan holds only what is true now.
+plan holds what is true now and what comes next; its old running notes are in
+[docs/PLAN_DIARY.md](docs/PLAN_DIARY.md).
 
 ## Build
 

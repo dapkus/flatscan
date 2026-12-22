@@ -19,7 +19,7 @@ you would peel a label off a bottle and press it flat. Paper bends but does not
 stretch, so the unrolled shape is the true page.
 
 This document says what the product is meant to be. Notes in italics say
-what is built, as of 2026-12-15. The [plan](PLAN.md) says where things stand; the [history](HISTORY.md) has the measurements.
+what is built, as of 2026-12-22. The [plan](PLAN.md) says where things stand; the [history](HISTORY.md) has the measurements.
 
 ## Goals
 
@@ -36,7 +36,8 @@ what is built, as of 2026-12-15. The [plan](PLAN.md) says where things stand; th
 - Phones without LiDAR (the app says a LiDAR iPhone or iPad is needed).
 - App Store release and polish, until flattening is proven. Personal use
   first.
-- Bound books (two-page spreads, gutter shadows). Possible later.
+- Bound books (two-page spreads, gutter shadows). Possible later. *As built:
+  an open book is scanned as one page; the spread is not split.*
 - Accounts, sync servers, or any backend of our own.
 - Torn or crumpled paper reconstructed to perfection. We improve it; we do not
   promise to fix it.
@@ -78,9 +79,8 @@ Tiers 1–2 ship first. Tier 3 next. Tier 4 is the stretch goal.
 Flattening runs in the background. Capture never waits on it.
 
 *As built:* steps 1, 3 and 5 to 7 work in the app's Scan mode. In step 2
-the outline on the live view comes from the photo alone (Apple Vision's
-document segmentation) and is for the screen only; photo and depth are used
-together later, when the page is flattened. In step 3 the scan ends itself
+Apple Vision proposes outlines from the photo, and the depth helps pick the one
+shown. It is for the screen only; the flattener finds the page again. In step 3 the scan ends itself
 when it has a sharp photo of the whole page; starting by itself is an
 option, off by default. Step 4 is not built as written: there is no quick
 pass, and the verdict comes with the finished page, as a mark on its
@@ -159,8 +159,8 @@ delete, reorder; a scan that ends itself, and a shutter; shadow and lighting
 cleanup (shading, panel by panel); PDF, JPEG and PNG export; saving through the
 Files picker; sharing the PDF; the document library, with several documents
 selected at once to share or delete; page looks (Original, Clean colour,
-Greyscale, Black & white) per document and per page, used by export.
-*Not built:* manual edge adjustment.
+Greyscale, Black & white) per document and per page, used by export; manual
+edge adjustment ("Adjust edges").
 
 ### v2 — harder paper, better files
 
@@ -174,10 +174,11 @@ Greyscale, Black & white) per document and per page, used by export.
 - Flattened/original toggle per page, so a bad unroll never costs you a scan.
 
 *Built so far, of v2:* curved pages; text recognition, plain-text export and
-searchable PDF; opt-in structure and Markdown; rotate after capture. *Not built:*
-structure by default; HEIC and TIFF; Google Drive sign-in; naming rules;
-crop and re-enhance; the per-page toggle inside a document (the result
-screen of a single capture does show flattened, plain and photo).
+searchable PDF; structure (shown by default in the Text tab) and Markdown;
+rotate after capture; crop by moving the corners ("Adjust edges"); per page,
+Flattened, Plain or Photo (a Plain or Photo page has no text layer in the PDF).
+*Not built:* HEIC and TIFF; Google Drive sign-in; a default destination and
+naming rules; re-enhance.
 
 ### v3 — parity with leading apps
 
@@ -225,12 +226,12 @@ the page off the phone.
 
 *As built:* the app reads lines of print with Apple Vision
 (`VNRecognizeTextRequest`), on the phone, from the flattened page, and
-writes them out in reading order as plain text. The searchable PDF is
-built. Structure is opt-in: the Text tab opens on Lines, and a geometry-only
-layout reader can show headings, paragraphs, lists and tables as Layout or
-Markdown, and "Save text as Markdown" keeps them. Not kept: label-and-value
-pairs, marked addresses, and pages in two or more columns of running text. The
-language-model pass is not built.
+writes them out in reading order, columns one after another. The searchable
+PDF is built. A geometry-only layout reader shows headings, paragraphs, lists
+and tables: the Text tab opens on Layout, and offers Lines and Markdown; "Save
+text as Markdown" keeps the structure. It is not yet tuned. Not kept:
+label-and-value pairs and marked addresses. The language-model pass is not
+built.
 
 ## Developer mode
 
@@ -266,7 +267,7 @@ mode turns it into a test the next version must pass.
 - Speed: capture under 0.5 s; flattened result within 2 s on the oldest
   supported device.
 
-*Measured so far:* the app flattens at 300 dpi. Straightness and size are
+*Measured so far (14 to 15 December):* the app flattens at 300 dpi. Straightness and size are
 not yet met on all paper: on 2026-12-14 a tri-folded test sheet came out
 1.47 mm RMS from true and short at each crease, and crumpled sheets from
 0.85 to 3.12 mm RMS. Page size has read several percent off. Capture takes
