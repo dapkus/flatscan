@@ -25,24 +25,29 @@ public struct PixelRect: Equatable, Codable {
 }
 
 public struct PageRegionOptions {
-    // MARK: Sensor facts: measured once (6)
-    /// Half-width of the slab around the dominant plane that counts as page, meters.
-    public var band = SensorFacts.pageSlabHalfWidth
-    /// Inlier distance for the RANSAC plane, meters.
-    public var ransacThreshold = SensorFacts.planeInlierDistance
-    /// Neighbouring pixels further apart in depth than this are not connected, meters.
-    public var maxDepthStep = SensorFacts.connectedDepthStep
+    // MARK: Sensor facts: measured once (1)
     /// Pixels with confidence below this are ignored (ARKit: 0 low, 1 medium, 2 high).
     public var minConfidence: UInt8 = 0
-    public var minDepth = 0.05
-    public var maxDepth = 3.0
-    // MARK: Weights: limits and terms of a score or an energy (1)
-    /// Fraction of the image (each axis) used as the central window.
-    public var centerFraction = 0.4
-    // MARK: Method: a step size, a count or a grid of the arithmetic (2)
-    public var ransacIterations = 200
-    public var erodePixels = 1
     public init() {}
+}
+
+/// Settled numbers beside `PageRegionOptions`: no caller sets them.
+enum PageRegionLimits {
+    // MARK: Sensor facts: measured once
+    /// Half-width of the slab around the dominant plane that counts as page, meters.
+    static let band = SensorFacts.pageSlabHalfWidth
+    /// Inlier distance for the RANSAC plane, meters.
+    static let ransacThreshold = SensorFacts.planeInlierDistance
+    /// Neighbouring pixels further apart in depth than this are not connected, meters.
+    static let maxDepthStep = SensorFacts.connectedDepthStep
+    static let minDepth = 0.05
+    static let maxDepth = 3.0
+    // MARK: Weights: limits and terms of a score or an energy
+    /// Fraction of the image (each axis) used as the central window.
+    static let centerFraction = 0.4
+    // MARK: Method: a step size, a count or a grid of the arithmetic
+    static let ransacIterations = 200
+    static let erodePixels = 1
 }
 
 public struct PageRegion {
@@ -68,7 +73,7 @@ public func findPageRegion(depth: [Float], confidence: [UInt8]? = nil, width: In
         for u in 0..<width {
             let i = v * width + u
             let d = depth[i]
-            guard isValidDepth(d), Double(d) >= options.minDepth, Double(d) <= options.maxDepth else { continue }
+            guard isValidDepth(d), Double(d) >= PageRegionLimits.minDepth, Double(d) <= PageRegionLimits.maxDepth else { continue }
             if let c = confidence, c.count == n, c[i] < options.minConfidence { continue }
             valid[i] = true
             pts[i] = k.lift(u: Double(u), v: Double(v), depth: Double(d))
@@ -83,8 +88,8 @@ public func findPageRegion(depth: [Float], confidence: [UInt8]? = nil, width: In
         guard x1 > x0, y1 > y0 else { return nil }
         win = PixelRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
     } else {
-        let w = max(8, Int(Double(width) * options.centerFraction))
-        let h = max(8, Int(Double(height) * options.centerFraction))
+        let w = max(8, Int(Double(width) * PageRegionLimits.centerFraction))
+        let h = max(8, Int(Double(height) * PageRegionLimits.centerFraction))
         win = PixelRect(x: (width - w) / 2, y: (height - h) / 2, width: min(w, width), height: min(h, height))
     }
     var seedPts: [Vec3] = []
@@ -95,13 +100,13 @@ public func findPageRegion(depth: [Float], confidence: [UInt8]? = nil, width: In
     }
     guard seedPts.count >= 50 else { return nil }
     var rng = SeededRNG(seed: seed)
-    guard let ransac = fitPlaneRANSAC(seedPts, threshold: options.ransacThreshold,
-                                      iterations: options.ransacIterations, rng: &rng) else { return nil }
+    guard let ransac = fitPlaneRANSAC(seedPts, threshold: PageRegionLimits.ransacThreshold,
+                                      iterations: PageRegionLimits.ransacIterations, rng: &rng) else { return nil }
     var plane = ransac.plane
     // Refit on everything in the band inside the window, so folds on both sides of the
     // dominant plane pull it to their average.
     for _ in 0..<2 {
-        let sel = seedPts.filter { abs(plane.signedDistance($0)) <= options.band }
+        let sel = seedPts.filter { abs(plane.signedDistance($0)) <= PageRegionLimits.band }
         guard let p = fitPlane(sel) else { break }
         plane = p
     }
@@ -109,7 +114,7 @@ public func findPageRegion(depth: [Float], confidence: [UInt8]? = nil, width: In
 
     var inBand = [Bool](repeating: false, count: n)
     for i in 0..<n where valid[i] {
-        inBand[i] = abs(plane.signedDistance(pts[i])) <= options.band
+        inBand[i] = abs(plane.signedDistance(pts[i])) <= PageRegionLimits.band
     }
 
     var mask = [Bool](repeating: false, count: n)
@@ -136,7 +141,7 @@ public func findPageRegion(depth: [Float], confidence: [UInt8]? = nil, width: In
         var comp = [Bool](repeating: false, count: n)
         var stack = [seedIndex]
         comp[seedIndex] = true
-        let maxStep = Float(options.maxDepthStep)
+        let maxStep = Float(PageRegionLimits.maxDepthStep)
         while let i = stack.popLast() {
             let u = i % width, v = i / width
             for dv in -1...1 {
@@ -161,7 +166,7 @@ public func findPageRegion(depth: [Float], confidence: [UInt8]? = nil, width: In
             }
         }
         var eroded = filled
-        for _ in 0..<max(0, options.erodePixels) {
+        for _ in 0..<max(0, PageRegionLimits.erodePixels) {
             var next = eroded
             for v in 0..<height {
                 for u in 0..<width where eroded[v * width + u] {

@@ -44,7 +44,7 @@ struct LightCheck: Equatable {
 /// measured, all as `evenShading` holds them: `[panel][cell * 3 + channel]` and
 /// `[panel][cell]`.
 func withdrawWhereLessEven(field: inout [[Double]], level: [[Double]], weight: [[Double]],
-                           gw: Int, gh: Int, reach: Int, white: Double, options: ShadingOptions) -> LightCheck {
+                           gw: Int, gh: Int, reach: Int, white: Double) -> LightCheck {
     let panels = field.count, cells = gw * gh
     guard panels > 0, cells > 0, reach > 0 else { return LightCheck() }
     // The change made so far, log of the factor on the light: [panel][cell * 3 + channel].
@@ -53,12 +53,12 @@ func withdrawWhereLessEven(field: inout [[Double]], level: [[Double]], weight: [
     var midBefore = [Double](repeating: 0, count: cells * 3), midAfter = midBefore
     var known = [Bool](repeating: false, count: cells)
     var near: [Double] = [], nearAfter: [Double] = []
-    for _ in 0..<options.checkRounds {
+    for _ in 0..<ShadingLimits.checkRounds {
         for p in 0..<panels {
             for c in 0..<cells where weight[p][c] > 0 {
                 for ch in 0..<3 {
                     let l = max(1, level[p][c * 3 + ch])
-                    let gain = min(options.maxGain, max(options.minGain, white / max(1, field[p][c * 3 + ch])))
+                    let gain = min(ShadingLimits.maxGain, max(ShadingLimits.minGain, white / max(1, field[p][c * 3 + ch])))
                     before[p][c * 3 + ch] = Maths.log(l)
                     after[p][c * 3 + ch] = Maths.log(l * gain)
                 }
@@ -81,7 +81,7 @@ func withdrawWhereLessEven(field: inout [[Double]], level: [[Double]], weight: [
                             }
                         }
                     }
-                    known[c] = near.count >= options.checkLeast
+                    known[c] = near.count >= ShadingLimits.checkLeast
                     guard known[c] else { break }
                     near.sort(); nearAfter.sort()
                     midBefore[c * 3 + ch] = near[near.count / 2]
@@ -97,12 +97,12 @@ func withdrawWhereLessEven(field: inout [[Double]], level: [[Double]], weight: [
                 var stood = 0.0
                 for ch in 0..<3 { stood = max(stood, abs(before[p][c * 3 + ch] - midBefore[c * 3 + ch])) }
                 // Fully even: the whole excess is withdrawn; at twice `checkEven`, none of it.
-                let even = min(1, max(0, (2 * options.checkEven - stood) / options.checkEven))
+                let even = min(1, max(0, (2 * ShadingLimits.checkEven - stood) / ShadingLimits.checkEven))
                 guard even > 0 else { continue }
                 for ch in 0..<3 {
                     let was = before[p][c * 3 + ch] - midBefore[c * 3 + ch]
                     let comes = after[p][c * 3 + ch] - midAfter[c * 3 + ch]
-                    let excess = abs(comes) - abs(was) - options.checkMargin
+                    let excess = abs(comes) - abs(was) - ShadingLimits.checkMargin
                     if excess > 0 { change[p][c * 3 + ch] = (comes > 0 ? excess : -excess) * even }
                 }
             }

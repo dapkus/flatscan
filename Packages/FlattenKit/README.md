@@ -28,8 +28,6 @@ only and the app does not link it. `flatscan-analyze` is the tool.
 | `FoldFit.swift`, `SmoothProfile.swift` | Fit that surface to noisy points and choose the number of panels, or a smooth curve across the bend |
 | `Stacking.swift` | Merges a burst into a height field, fine-aligns frames, checks for page motion, noise-against-frames curve |
 | `SheetMesh.swift` | The net: a mesh settled on the depth, then on the photo's print lines and the paper's sides; the app flattens through it |
-| `CreaseWitness.swift`, `CreaseLayer.swift` | Creases placed by several witnesses, and their shape. Off in the app |
-| `CuspHeight.swift` | A crease's cusp height, measured between the capture's photos. Off in the app |
 | `ParallaxRelief.swift` | Fine relief from how print shifts between the capture's photos. Off in the app |
 | `Image.swift`, `Flatten.swift` | RGB image, bilinear sampling, PPM, the flatten-to-image resampler, and `concurrentBands`, which runs work in bands of rows on every core with the same output as one core |
 | `JPEG.swift`, `Sources/StbJPEG` | The one JPEG decoder for the photo the pipeline flattens (stb_image, plain C): the same pixels on iOS, macOS and Linux, as stored (no EXIF rotation, no colour management) |

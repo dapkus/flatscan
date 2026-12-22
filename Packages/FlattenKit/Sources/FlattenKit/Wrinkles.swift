@@ -17,38 +17,37 @@ import Foundation
 // It reads the picture and nothing else: no depth, no knowledge of what is printed.
 // It only reports; nothing in flattening acts on it.
 
-public struct WrinkleOptions {
-    // MARK: Weights: limits and terms of a score or an energy (10)
+enum WrinkleLimits {
+    // MARK: Weights: limits and terms of a score or an energy
     /// A block's paper level is this quantile of its pixels' light, so thin strokes of
     /// print do not darken it.
-    public var paperQuantile = 0.8
+    static let paperQuantile = 0.8
     /// A block darker than this share of the paper around it is ink, not paper.
-    public var paperLevel = 0.8
+    static let paperLevel = 0.8
     /// A block whose own pixels differ by more than this share of its level holds print.
-    public var inkContrast = 0.15
+    static let inkContrast = 0.15
     /// A block whose colour differs from the page's by more than this (0–255) is not
     /// plain paper.
-    public var colourSpan = 30.0
+    static let colourSpan = 30.0
     /// Shading counts as standing off its surroundings beyond this, percent.
-    public var offPercent = 1.0
+    static let offPercent = 1.0
     /// Wrinkles are likely when this share of the blank paper stands off, and the
     /// lines of print (at least `minLines` of them) are off straight by this much over
     /// all, millimetres RMS, and by this much on the median line. The median keeps one
     /// badly bent line on an otherwise straight page from counting.
-    public var likelyShare = 0.2
-    public var minLines = 12
-    public var likelyBendMM = 0.35
-    public var likelyMedianBendMM = 0.12
+    static let likelyShare = 0.2
+    static let minLines = 12
+    static let likelyBendMM = 0.35
+    static let likelyMedianBendMM = 0.12
     /// Fewer usable blocks than this and nothing is said.
-    public var minBlocks = 200
-    // MARK: Method: a step size, a count or a grid of the arithmetic (3)
+    static let minBlocks = 200
+    // MARK: Method: a step size, a count or a grid of the arithmetic
     /// Side of the blocks the picture is read in, metres.
-    public var block = 0.001
+    static let block = 0.001
     /// Half-widths of the small and the large window, metres: shading finer than the
     /// small one is noise, broader than the large one is the room's light.
-    public var small = 0.0015
-    public var large = 0.008
-    public init() {}
+    static let small = 0.0015
+    static let large = 0.008
 }
 
 public struct WrinkleReport: Codable, Equatable {
@@ -71,29 +70,27 @@ public struct WrinkleReport: Codable, Equatable {
 
 /// The gate itself, on numbers alone: the share of blank paper shaded off its
 /// surroundings, and the lines of print (count, bend RMS and median-line bend, mm).
-public func wrinklesLikely(shadedShare: Double, lines: Int, bendMM: Double, medianBendMM: Double,
-                           options o: WrinkleOptions = WrinkleOptions()) -> Bool {
-    shadedShare >= o.likelyShare && lines >= o.minLines
-        && bendMM >= o.likelyBendMM && medianBendMM >= o.likelyMedianBendMM
+public func wrinklesLikely(shadedShare: Double, lines: Int, bendMM: Double, medianBendMM: Double) -> Bool {
+    shadedShare >= WrinkleLimits.likelyShare && lines >= WrinkleLimits.minLines
+        && bendMM >= WrinkleLimits.likelyBendMM && medianBendMM >= WrinkleLimits.likelyMedianBendMM
 }
 
 /// Shading and print together: `shadingRoughness`, then, only if the shading passes,
 /// the lines of print. Nil when too little blank paper can be read.
 public func wrinkleSignal(_ image: RGB8Image, mmPerPixel: Double,
-                          background: (UInt8, UInt8, UInt8) = (255, 255, 255),
-                          options o: WrinkleOptions = WrinkleOptions()) -> WrinkleReport? {
-    wrinkleSignal(image, mmPerPixel: mmPerPixel, background: background, ink: nil, options: o)
+                          background: (UInt8, UInt8, UInt8) = (255, 255, 255)) -> WrinkleReport? {
+    wrinkleSignal(image, mmPerPixel: mmPerPixel, background: background, ink: nil)
 }
 
 /// `wrinkleSignal`, with the ink map of this very picture when one was found before
 /// (by the line polish); it is used only if it is the one the lines would be read from.
 func wrinkleSignal(_ image: RGB8Image, mmPerPixel: Double, background: (UInt8, UInt8, UInt8),
-                   ink: FoundInk?, options o: WrinkleOptions) -> WrinkleReport? {
-    guard var report = shadingRoughness(image, mmPerPixel: mmPerPixel, background: background, options: o) else { return nil }
-    guard report.score >= o.likelyShare else { return report }
+                   ink: FoundInk?) -> WrinkleReport? {
+    guard var report = shadingRoughness(image, mmPerPixel: mmPerPixel, background: background) else { return nil }
+    guard report.score >= WrinkleLimits.likelyShare else { return report }
     let lineOptions = LineScoreOptions()
     let lines = ink.flatMap { found in
-        found.fits(width: image.width, height: image.height, mmPerPixel: mmPerPixel, darkShare: lineOptions.darkShare)
+        found.fits(width: image.width, height: image.height, mmPerPixel: mmPerPixel, darkShare: LineScoreLimits.darkShare)
             ? scoreLines(ink: found.ink, w: image.width, h: image.height, mmPerPixel: mmPerPixel, options: lineOptions) : nil
     } ?? scoreLines(image, mmPerPixel: mmPerPixel, options: lineOptions)
     func r3(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
@@ -101,7 +98,7 @@ func wrinkleSignal(_ image: RGB8Image, mmPerPixel: Double, background: (UInt8, U
     report.printBendMM = r3(lines.rms)
     report.printMedianBendMM = r3(lines.medianLineRms)
     report.likely = wrinklesLikely(shadedShare: report.score, lines: lines.linesMeasured, bendMM: lines.rms,
-                                   medianBendMM: lines.medianLineRms, options: o)
+                                   medianBendMM: lines.medianLineRms)
     return report
 }
 
@@ -133,17 +130,16 @@ func boxSum(_ a: [Double], _ w: Int, _ h: Int, _ r: Int) -> [Double] {
 /// taken for no page: bright paper has pure-white pixels of its own. `likely` is left
 /// false. Nil when too little blank paper can be read.
 public func shadingRoughness(_ image: RGB8Image, mmPerPixel: Double,
-                          background: (UInt8, UInt8, UInt8) = (255, 255, 255),
-                          options o: WrinkleOptions = WrinkleOptions()) -> WrinkleReport? {
+                          background: (UInt8, UInt8, UInt8) = (255, 255, 255)) -> WrinkleReport? {
     guard mmPerPixel > 0 else { return nil }
-    let b = max(2, Int((o.block * 1000 / mmPerPixel).rounded()))
+    let b = max(2, Int((WrinkleLimits.block * 1000 / mmPerPixel).rounded()))
     let w = image.width / b, h = image.height / b
     guard w >= 8, h >= 8 else { return nil }
     let mmPerBlock = Double(b) * mmPerPixel
-    let rl = max(2, Int((o.large * 1000 / mmPerBlock).rounded()))
-    let rs = max(1, Int((o.small * 1000 / mmPerBlock).rounded()))
+    let rl = max(2, Int((WrinkleLimits.large * 1000 / mmPerBlock).rounded()))
+    let rs = max(1, Int((WrinkleLimits.small * 1000 / mmPerBlock).rounded()))
     let n = b * b
-    let qTop = Int(o.paperQuantile * Double(n - 1)), qLow = Int(0.1 * Double(n - 1))
+    let qTop = Int(WrinkleLimits.paperQuantile * Double(n - 1)), qLow = Int(0.1 * Double(n - 1))
 
     var top = [Double](repeating: 0, count: w * h), low = top, chroma = top
     var onPage = [Bool](repeating: false, count: w * h)
@@ -199,7 +195,7 @@ public func shadingRoughness(_ image: RGB8Image, mmPerPixel: Double,
     }
     for c in 0..<(w * h) { onPage[c] = !outside[c] }
     let pageCount = onPage.reduce(0) { $0 + ($1 ? 1 : 0) }
-    guard pageCount >= o.minBlocks else { return nil }
+    guard pageCount >= WrinkleLimits.minBlocks else { return nil }
 
     func mask(_ m: [Bool]) -> [Double] { m.map { $0 ? 1 : 0 } }
     // The paper's level round each block, and the page's own colour cast.
@@ -212,13 +208,13 @@ public func shadingRoughness(_ image: RGB8Image, mmPerPixel: Double,
     let cast = casts[casts.count / 2]
     // Blocks with print in them, and one block round each; blocks at the page's rim.
     var inky = [Bool](repeating: false, count: w * h)
-    for c in 0..<(w * h) { inky[c] = (top[c] - low[c]) > o.inkContrast * top[c] }
+    for c in 0..<(w * h) { inky[c] = (top[c] - low[c]) > WrinkleLimits.inkContrast * top[c] }
     let nearInk = boxSum(mask(inky), w, h, 1)
     let nearRim = boxSum(mask(onPage.map { !$0 }), w, h, 3)
     var paper = [Bool](repeating: false, count: w * h)
     for c in 0..<(w * h) {
         let level = pageTop[c] / max(pageN[c], 1)
-        paper[c] = onPage[c] && PaperModel.wrinkleBlockIsPaper(top: top[c], level: level, chroma: chroma[c], cast: cast, options: o)
+        paper[c] = onPage[c] && PaperModel.wrinkleBlockIsPaper(top: top[c], level: level, chroma: chroma[c], cast: cast)
             && nearInk[c] < 0.5 && nearRim[c] < 0.5
     }
     // Light in the small window against light in the large one, over paper only.
@@ -231,10 +227,10 @@ public func shadingRoughness(_ image: RGB8Image, mmPerPixel: Double,
     for c in 0..<(w * h) where paper[c] && nL[c] > 0.3 * fullL && nS[c] > 0.6 * fullS {
         off.append(abs(sS[c] / nS[c] - sL[c] / nL[c]) * 100)
     }
-    guard off.count >= o.minBlocks else { return nil }
+    guard off.count >= WrinkleLimits.minBlocks else { return nil }
     off.sort()
     var above = 0
-    for v in off where v > o.offPercent { above += 1 }
+    for v in off where v > WrinkleLimits.offPercent { above += 1 }
     let score = Double(above) / Double(off.count)
     func r3(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
     return WrinkleReport(score: r3(score), typicalPercent: r3(off[off.count / 2]),

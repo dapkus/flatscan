@@ -74,18 +74,17 @@ private struct PageRows {
 /// `sides` are the page's sides as a·x + b·y + c, positive inside. Returns the seams
 /// that were evened. `ways`: lines along x (true), along y (false), or both. `least`: a
 /// seam whose middle step is smaller than this is not taken (see
-/// `ShadingOptions.seamStepUnfolded`).
+/// `ShadingLimits.seamStepUnfolded`).
 @discardableResult
 func evenSeams(_ image: inout RGB8Image, sides: [(a: Double, b: Double, c: Double)],
-               pixelsPerMeter ppm: Double, along ways: [Bool] = [true, false], least: Double = 0,
-               options: ShadingOptions) -> [LightSeam] {
+               pixelsPerMeter ppm: Double, along ways: [Bool] = [true, false], least: Double = 0) -> [LightSeam] {
     let w = image.width, h = image.height
-    let rows = PageRows(width: w, height: h, sides: sides, keepOff: max(2, options.keepOff * ppm))
+    let rows = PageRows(width: w, height: h, sides: sides, keepOff: max(2, ShadingLimits.keepOff * ppm))
     guard rows.xHi - rows.xLo > 40, rows.yHi - rows.yLo > 40 else { return [] }
     var done: [LightSeam] = []
     for alongX in ways {
-        for seam in findSeams(image, rows: rows, alongX: alongX, ppm: ppm, options: options)
-        where seam.step >= least && evenSeam(&image, seam, rows: rows, ppm: ppm, options: options) {
+        for seam in findSeams(image, rows: rows, alongX: alongX, ppm: ppm)
+        where seam.step >= least && evenSeam(&image, seam, rows: rows, ppm: ppm) {
             done.append(seam)
         }
     }
@@ -93,8 +92,7 @@ func evenSeams(_ image: inout RGB8Image, sides: [(a: Double, b: Double, c: Doubl
 }
 
 /// Step 1: the lines along one of the picture's directions, strongest first.
-private func findSeams(_ image: RGB8Image, rows: PageRows, alongX: Bool, ppm: Double,
-                       options: ShadingOptions) -> [LightSeam] {
+private func findSeams(_ image: RGB8Image, rows: PageRows, alongX: Bool, ppm: Double) -> [LightSeam] {
     let w = image.width
     let aLo = alongX ? rows.xLo : rows.yLo, aHi = alongX ? rows.xHi : rows.yHi
     let cLo = alongX ? rows.yLo : rows.xLo, cHi = alongX ? rows.yHi : rows.xHi
@@ -131,7 +129,7 @@ private func findSeams(_ image: RGB8Image, rows: PageRows, alongX: Bool, ppm: Do
     for i in 0..<strips * nb {
         let n = Int(count[i])
         guard Double(n) >= 0.5 * fullCount, n >= 12 else { continue }
-        let want = Int(Double(n) * options.percentile)
+        let want = Int(Double(n) * ShadingLimits.percentile)
         for ch in 0..<3 {
             let l = paperBin(hist, base: i * 3 * levels + ch * levels, bins: levels, want: want)
             paper[i * 3 + ch] = Maths.log(Double(l) * 4 + 2)
@@ -156,8 +154,8 @@ private func findSeams(_ image: RGB8Image, rows: PageRows, alongX: Bool, ppm: Do
     // Lines: every place and slope; the strips that show a step there.
     struct Line { var n: Int; var size: Double; var bin: Int; var slope: Double }
     var lines: [Line] = []
-    let minPanel = options.minPanel * ppm
-    let need = Int((options.seamShare * Double(strips)).rounded(.up))
+    let minPanel = ShadingLimits.minPanel * ppm
+    let need = Int((ShadingLimits.seamShare * Double(strips)).rounded(.up))
     var v = [Double](repeating: 0, count: strips)
     for si in 0...40 {
         let slope = -0.05 + 0.0025 * Double(si)
@@ -173,7 +171,7 @@ private func findSeams(_ image: RGB8Image, rows: PageRows, alongX: Bool, ppm: Do
                 let j = min(nb - 3, max(2, b + off[k]))
                 let s = max(step[k * nb + j - 1], step[k * nb + j], step[k * nb + j + 1])
                 v[k] = s
-                if s >= options.seamStep { n += 1 }
+                if s >= ShadingLimits.seamStep { n += 1 }
             }
             if n >= need { lines.append(Line(n: n, size: v.sorted()[strips / 2], bin: b, slope: slope)) }
         }
@@ -191,8 +189,7 @@ private func findSeams(_ image: RGB8Image, rows: PageRows, alongX: Bool, ppm: Do
 
 /// Steps 2 to 4 for one seam. False, and the picture untouched, when the paper beside
 /// the line cannot be followed over at least half its length.
-private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRows, ppm: Double,
-                      options: ShadingOptions) -> Bool {
+private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRows, ppm: Double) -> Bool {
     let w = image.width, h = image.height
     let alongX = seam.alongX
     let aLo = alongX ? rows.xLo : rows.yLo, aHi = alongX ? rows.xHi : rows.yHi
@@ -202,10 +199,10 @@ private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRow
     let ns = (aHi - aLo + 1) / sp
     let cp = max(4, Int((0.002 * ppm).rounded()))
     // The paper bends over a millimetre or two at the fold: measured from beyond that.
-    let keep = max(1, Int((options.keepOff * ppm).rounded()))
+    let keep = max(1, Int((ShadingLimits.keepOff * ppm).rounded()))
     let lean = abs(seam.slope) * Double(aHi - aLo) / 2 + 0.006 * ppm
     let room = min(seam.at - Double(cLo), Double(cHi) - seam.at) - lean
-    let nd = Int(min(options.seamReach * ppm, room)) / cp
+    let nd = Int(min(ShadingLimits.seamReach * ppm, room)) / cp
     guard ns >= 6, nd >= 8 else { return false }
 
     /// Bare paper in a box of the page, every channel; nil when too little of it is page.
@@ -311,7 +308,7 @@ private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRow
             var other = false
             for ch in 0..<3 {
                 let run = 2 * lev[li(side, s, 1) + ch] - lev[li(side, s, 2) + ch]
-                if abs(lev[li(side, s, 0) + ch] - run) > options.seamSmooth { other = true }
+                if abs(lev[li(side, s, 0) + ch] - run) > ShadingLimits.seamSmooth { other = true }
             }
             if other {
                 for ch in 0..<3 { lev[li(side, s, 0) + ch] = 2 * lev[li(side, s, 1) + ch] - lev[li(side, s, 2) + ch] }
@@ -371,7 +368,7 @@ private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRow
                 }
                 for d in 1..<nd {
                     let c = change(d)
-                    if c > options.seamSmooth + max(change(d - 1), change(d + 1)) || c > 3 * options.seamSmooth {
+                    if c > ShadingLimits.seamSmooth + max(change(d - 1), change(d + 1)) || c > 3 * ShadingLimits.seamSmooth {
                         ok[side * ns + s] = false
                     }
                 }
@@ -398,7 +395,7 @@ private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRow
                     let t = 0.5 * (1 + Maths.cos(Double.pi * (Double(d) + 0.5) / Double(nd)))
                     let fade = d >= nd - tail ? Double(nd - 1 - d) / Double(tail) : 1
                     let g = (ref[side] - lev[li(side, s, d) + ch]) * fade + (target - ref[side]) * t
-                    gain[li(side, s, d) + ch] = min(Maths.log(options.maxGain), max(Maths.log(options.minGain), g))
+                    gain[li(side, s, d) + ch] = min(Maths.log(ShadingLimits.maxGain), max(Maths.log(ShadingLimits.minGain), g))
                 }
             }
         }
@@ -438,7 +435,7 @@ private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRow
     }
     for i in gain.indices { gain[i] = Maths.exp(gain[i]) }
 
-    let blend = max(1.0, options.seamBlend * ppm)
+    let blend = max(1.0, ShadingLimits.seamBlend * ppm)
     let reach = Double(keep + nd * cp)
     gain.withUnsafeBufferPointer { g in
         image.pixels.withUnsafeMutableBufferPointer { px in
@@ -463,7 +460,7 @@ private func evenSeam(_ image: inout RGB8Image, _ seam: LightSeam, rows: PageRow
                         @inline(__always) func at(_ side: Int, _ ch: Int) -> Double {
                             let i00 = ((side * ns + s0) * nd + d0) * 3 + ch, i10 = ((side * ns + s1) * nd + d0) * 3 + ch
                             let v = (g[i00] * (1 - ax) + g[i10] * ax) * (1 - ad) + (g[i00 + 3] * (1 - ax) + g[i10 + 3] * ax) * ad
-                            return min(options.maxGain, max(options.minGain, v))
+                            return min(ShadingLimits.maxGain, max(ShadingLimits.minGain, v))
                         }
                         let i = (y * w + x) * 3
                         for ch in 0..<3 {

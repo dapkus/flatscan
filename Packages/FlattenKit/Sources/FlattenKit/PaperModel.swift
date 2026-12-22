@@ -104,61 +104,59 @@ enum PaperModel {
     private static func chroma(_ c: (Double, Double, Double)) -> Double { max(c.0, c.1, c.2) - min(c.0, c.1, c.2) }
 
     /// `findPageTrim`: a sample on the side's one table colour, or a shade of it.
-    static func sideTableLike(_ c: (Double, Double, Double), table t: (Double, Double, Double), options o: TrimOptions) -> Bool {
+    static func sideTableLike(_ c: (Double, Double, Double), table t: (Double, Double, Double)) -> Bool {
         let k = min(sideTableScaleMax, max(sideTableScaleMin, (c.0 + c.1 + c.2) / max(1, t.0 + t.1 + t.2)))
-        return max(abs(c.0 - t.0 * k), abs(c.1 - t.1 * k), abs(c.2 - t.2 * k)) <= o.tableTolerance
+        return max(abs(c.0 - t.0 * k), abs(c.1 - t.1 * k), abs(c.2 - t.2 * k)) <= TrimLimits.tableTolerance
     }
 
     /// `followOverhang`: paper past the edge must look like the page: as bright for the most
     /// part, and no more coloured (a second surface under the page, wood say, is not it).
-    static func overhangPaper(_ c: (Double, Double, Double), pageL: Double, pageTint: Double, options o: TrimOptions) -> Bool {
-        c.0 + c.1 + c.2 >= overhangPaperLightShare * pageL && max(c.0, c.1, c.2) - min(c.0, c.1, c.2) <= pageTint + o.overhangTint
+    static func overhangPaper(_ c: (Double, Double, Double), pageL: Double, pageTint: Double) -> Bool {
+        c.0 + c.1 + c.2 >= overhangPaperLightShare * pageL && max(c.0, c.1, c.2) - min(c.0, c.1, c.2) <= pageTint + TrimLimits.overhangTint
     }
 
     /// `followOverhang`: the side's table colour, or (`shade`, when the page is the brighter)
     /// a darker shade of it.
-    static func overhangTable(_ c: (Double, Double, Double), table t: (Double, Double, Double), tl: Double, shade: Bool,
-                              options o: TrimOptions) -> Bool {
-        if dist(c, t) <= o.tableTolerance { return true }
+    static func overhangTable(_ c: (Double, Double, Double), table t: (Double, Double, Double), tl: Double, shade: Bool) -> Bool {
+        if dist(c, t) <= TrimLimits.tableTolerance { return true }
         guard shade else { return false }
         let cl = c.0 + c.1 + c.2
         guard cl < tl else { return false }
         let k = cl / tl
         guard k > overhangTableScaleMin else { return false }
-        return dist(c, (t.0 * k, t.1 * k, t.2 * k)) <= o.tableTolerance * overhangTableToleranceShare
+        return dist(c, (t.0 * k, t.1 * k, t.2 * k)) <= TrimLimits.tableTolerance * overhangTableToleranceShare
     }
 
     /// `edgeOffset`: the table at one station: one of `tables`, or a darker shade of it when
     /// the innermost samples (`innerL`) are the brighter.
-    static func profileTable(_ c: (Double, Double, Double), tables: [(Double, Double, Double)], innerL: Double,
-                             options o: TrimOptions) -> Bool {
+    static func profileTable(_ c: (Double, Double, Double), tables: [(Double, Double, Double)], innerL: Double) -> Bool {
         for t in tables {
-            if dist(c, t) <= o.tableTolerance { return true }
+            if dist(c, t) <= TrimLimits.tableTolerance { return true }
             let tl = t.0 + t.1 + t.2
-            guard innerL > tl + profileTableContrastSteps * o.minContrast, tl > profileTableDarkMin else { continue }
+            guard innerL > tl + profileTableContrastSteps * TrimLimits.minContrast, tl > profileTableDarkMin else { continue }
             let cl = c.0 + c.1 + c.2
             guard cl < tl else { continue }
             let k = cl / tl
             guard k > profileTableScaleMin else { continue }
-            if dist(c, (t.0 * k, t.1 * k, t.2 * k)) <= o.tableTolerance * profileTableToleranceShare { return true }
+            if dist(c, (t.0 * k, t.1 * k, t.2 * k)) <= TrimLimits.tableTolerance * profileTableToleranceShare { return true }
         }
         return false
     }
 
     /// `edgeOffset`: the table's own colour, not a shade.
-    static func profilePlainTable(_ c: (Double, Double, Double), tables: [(Double, Double, Double)], options o: TrimOptions) -> Bool {
-        tables.contains { dist(c, $0) <= o.tableTolerance }
+    static func profilePlainTable(_ c: (Double, Double, Double), tables: [(Double, Double, Double)]) -> Bool {
+        tables.contains { dist(c, $0) <= TrimLimits.tableTolerance }
     }
 
     /// `cleanRim`: the table's colour or a darker shade of it, with the table's own colour
     /// in it (black print is near a dark shade of brown, but has no brown).
-    static func rimTable(_ c: (Double, Double, Double), _ tables: [(Double, Double, Double)], options o: TrimOptions) -> Bool {
+    static func rimTable(_ c: (Double, Double, Double), _ tables: [(Double, Double, Double)]) -> Bool {
         for t in tables {
             let tl = t.0 + t.1 + t.2
             guard tl > 1 else { continue }
             let k = min(rimTableScaleMax, max(rimTableScaleMin, (c.0 + c.1 + c.2) / tl))
             let e = (t.0 * k, t.1 * k, t.2 * k)
-            guard max(abs(c.0 - e.0), abs(c.1 - e.1), abs(c.2 - e.2)) <= o.tableTolerance else { continue }
+            guard max(abs(c.0 - e.0), abs(c.1 - e.1), abs(c.2 - e.2)) <= TrimLimits.tableTolerance else { continue }
             if chroma(e) > rimTableChromaMin, chroma(c) < 0.5 * chroma(e) { continue }
             return true
         }
@@ -168,17 +166,17 @@ enum PaperModel {
     /// `cleanRim`: part table, part paper (the edge's own blur): on the line from the paper's
     /// colour to the table's, a fair way along it.
     static func rimPartTable(_ c: (Double, Double, Double), _ p: (Double, Double, Double),
-                             _ tables: [(Double, Double, Double)], options o: TrimOptions) -> Bool {
+                             _ tables: [(Double, Double, Double)]) -> Bool {
         for t in tables {
             for k in [1.0, 0.7, 0.45] {
                 let ax = (t.0 * k - p.0, t.1 * k - p.1, t.2 * k - p.2)
                 let aa = ax.0 * ax.0 + ax.1 * ax.1 + ax.2 * ax.2
                 guard aa > 1 else { continue }
                 let f = ((c.0 - p.0) * ax.0 + (c.1 - p.1) * ax.1 + (c.2 - p.2) * ax.2) / aa
-                guard f >= o.rimShare else { continue }
+                guard f >= TrimLimits.rimShare else { continue }
                 let g = min(f, rimPartScaleMax)
                 let e = (p.0 + g * ax.0, p.1 + g * ax.1, p.2 + g * ax.2)
-                guard max(abs(c.0 - e.0), abs(c.1 - e.1), abs(c.2 - e.2)) <= o.tableTolerance else { continue }
+                guard max(abs(c.0 - e.0), abs(c.1 - e.1), abs(c.2 - e.2)) <= TrimLimits.tableTolerance else { continue }
                 if chroma(e) > rimPartChromaMin, chroma(c) < 0.5 * chroma(e) { continue }
                 return true
             }
@@ -189,11 +187,11 @@ enum PaperModel {
     /// `cleanRim`: table still, on a coloured table: the colour of the table pixel before, a
     /// little changed, while it keeps the table's tint and is well off the paper's colour.
     static func rimTableGoesOn(_ c: (Double, Double, Double), before b: (Double, Double, Double),
-                               table t: (Double, Double, Double), paper p: (Double, Double, Double), options o: TrimOptions) -> Bool {
-        max(abs(c.0 - b.0), abs(c.1 - b.1), abs(c.2 - b.2)) <= rimGoesOnToleranceShare * o.tableTolerance
+                               table t: (Double, Double, Double), paper p: (Double, Double, Double)) -> Bool {
+        max(abs(c.0 - b.0), abs(c.1 - b.1), abs(c.2 - b.2)) <= rimGoesOnToleranceShare * TrimLimits.tableTolerance
             && chroma(c) >= 0.5 * chroma(t) * min(1, (c.0 + c.1 + c.2) / max(1, t.0 + t.1 + t.2))
             && chroma(c) >= rimGoesOnChromaMin
-            && max(abs(c.0 - p.0), abs(c.1 - p.1), abs(c.2 - p.2)) >= o.minContrast
+            && max(abs(c.0 - p.0), abs(c.1 - p.1), abs(c.2 - p.2)) >= TrimLimits.minContrast
     }
 
     // MARK: - Beside the trim
@@ -214,8 +212,8 @@ enum PaperModel {
 
     /// `wrinkleSignal` (Wrinkles.swift): a block as bright as the paper round it
     /// (`level`) and of the page's own colour cast.
-    static func wrinkleBlockIsPaper(top: Double, level: Double, chroma: Double, cast: Double, options o: WrinkleOptions) -> Bool {
-        top > o.paperLevel * level && abs(chroma - cast) < o.colourSpan
+    static func wrinkleBlockIsPaper(top: Double, level: Double, chroma: Double, cast: Double) -> Bool {
+        top > WrinkleLimits.paperLevel * level && abs(chroma - cast) < WrinkleLimits.colourSpan
     }
 }
 

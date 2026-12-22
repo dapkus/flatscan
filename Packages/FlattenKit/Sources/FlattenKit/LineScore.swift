@@ -57,14 +57,7 @@ public struct LineScore: Codable, Equatable {
 }
 
 public struct LineScoreOptions {
-    // MARK: Weights: limits and terms of a score or an energy (4)
-    /// A pixel is ink when darker than this share of the light around it.
-    public var darkShare = 0.8
-    /// Shortest line measured, mm.
-    public var minLengthMM = 40.0
-    /// Tallest band of ink still taken for a line of print, mm. Taller is a box, a
-    /// logo, a chart.
-    public var maxHeightMM = 6.0
+    // MARK: Weights: limits and terms of a score or an energy (1)
     /// How far a line may step across itself from one strip to the next, mm.
     public var joinMM = 0.7
     // MARK: Method: a step size, a count or a grid of the arithmetic (2)
@@ -72,6 +65,18 @@ public struct LineScoreOptions {
     public var stripMM = 8.0
     public var stepMM = 4.0
     public init() {}
+}
+
+/// Settled numbers beside `LineScoreOptions`: no caller sets them.
+enum LineScoreLimits {
+    // MARK: Weights: limits and terms of a score or an energy
+    /// A pixel is ink when darker than this share of the light around it.
+    static let darkShare = 0.8
+    /// Shortest line measured, mm.
+    static let minLengthMM = 40.0
+    /// Tallest band of ink still taken for a line of print, mm. Taller is a box, a
+    /// logo, a chart.
+    static let maxHeightMM = 6.0
 }
 
 struct TextLine {
@@ -97,7 +102,7 @@ func traceLines(ink: [Bool], w: Int, h: Int, mmPerPixel: Double, options: LineSc
         }
     }
     let smooth = max(0, Int((0.2 * ppm).rounded()))
-    let minH = 0.2 * ppm, maxH = options.maxHeightMM * ppm
+    let minH = 0.2 * ppm, maxH = LineScoreLimits.maxHeightMM * ppm
     let tol = options.joinMM * ppm
     var live: [TextLine] = [], done: [TextLine] = []
     var k = 0, x0 = 0
@@ -154,7 +159,7 @@ func traceLines(ink: [Bool], w: Int, h: Int, mmPerPixel: Double, options: LineSc
         k += 1; x0 += step
     }
     done += live
-    let minPoints = max(4, Int(((options.minLengthMM - options.stripMM) / options.stepMM).rounded(.up)) + 1)
+    let minPoints = max(4, Int(((LineScoreLimits.minLengthMM - options.stripMM) / options.stepMM).rounded(.up)) + 1)
     // A line's two end strips are only partly filled with print, and read badly: drop them.
     return done.filter { $0.along.count >= minPoints + 2 }.map { l in
         var t = l
@@ -233,11 +238,11 @@ func marginEnds(_ p: [Vec2]) -> [Int]? {
 /// How straight and how parallel the lines of print in a picture are.
 public func scoreLines(_ image: RGB8Image, mmPerPixel: Double, options: LineScoreOptions = LineScoreOptions()) -> LineScore {
     guard mmPerPixel > 0, image.width > 16, image.height > 16 else { return LineScore() }
-    return scoreLines(ink: inkMap(image, mmPerPixel: mmPerPixel, darkShare: options.darkShare),
+    return scoreLines(ink: inkMap(image, mmPerPixel: mmPerPixel, darkShare: LineScoreLimits.darkShare),
                       w: image.width, h: image.height, mmPerPixel: mmPerPixel, options: options)
 }
 
-/// `scoreLines` on an ink map already found (`inkMap` with `options.darkShare`) for a
+/// `scoreLines` on an ink map already found (`inkMap` with `LineScoreLimits.darkShare`) for a
 /// picture `w` × `h`.
 func scoreLines(ink: [Bool], w: Int, h: Int, mmPerPixel: Double, options: LineScoreOptions = LineScoreOptions()) -> LineScore {
     var score = LineScore()
@@ -341,7 +346,7 @@ public func lineDebugPicture(_ image: RGB8Image, mmPerPixel: Double, options: Li
     let ppm = 1 / mmPerPixel
     var ink = [Bool](repeating: false, count: w * h)
     let window = max(3, Int((4 * ppm).rounded()))
-    for y in 0..<h { for x in 0..<w where light.lum[y * w + x] < options.darkShare * light.mean(x: x, y: y, radius: window) {
+    for y in 0..<h { for x in 0..<w where light.lum[y * w + x] < LineScoreLimits.darkShare * light.mean(x: x, y: y, radius: window) {
         ink[y * w + x] = true
     } }
     var turned = [Bool](repeating: false, count: w * h)

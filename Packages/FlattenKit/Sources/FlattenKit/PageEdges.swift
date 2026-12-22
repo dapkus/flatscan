@@ -35,20 +35,7 @@ import Foundation
 // too coarse. Depth also vetoes (a step up outside a side, a cliff inside the outline).
 
 public struct PageEdgeOptions {
-    // MARK: Choices: what the person asked for (2)
-    /// What lies beyond the page's edges shown in the pictures, meters.
-    public var cropMargin = 0.0
-    /// Paint what lies outside the page's outline in the flattened picture white, so no
-    /// table shows where the page's sides are not quite straight.
-    public var whiteOutside = true
-    // MARK: Switches: an on/off for a rule (8)
-    /// The search is run twice, the second time on the plane of the outline first found.
-    /// With this on, the second places the first's outline and does not choose again.
-    public var secondSearchKeepsTheFirst = true
-    /// In the unfolded sheet, a side not found close to where the first search put it is
-    /// looked for up to 16 mm off, when the outline is not a rectangle; what is found is
-    /// kept only if it makes the outline more nearly one.
-    public var wideSideSearch = true
+    // MARK: Switches: an on/off for a rule (6)
     /// A sheet carries on across a band of colour or a spine: a larger outline is taken
     /// when the smaller one's two neighbouring sides run straight on to its corners as
     /// edges, the surface does not step at the line, and no table lies between.
@@ -69,33 +56,11 @@ public struct PageEdgeOptions {
     /// each one does (`tools/ablate.py`, docs/STOCKTAKE.md). Empty, the default: all on.
     /// The names are `PageEdgeOptions.rules`.
     public var without: Set<String> = []
-    // MARK: Physics: fixed (4)
-    /// Shortest and longest side a page may have, meters.
-    public var minSide = 0.07
+    // MARK: Physics: fixed (1)
     /// Smaller sheets (a banknote, a card) are looked for too, down to this side, meters.
     /// Their outlines are kept apart from the others', so that none of those is crowded
     /// out of the search by them.
     public var smallSide = 0.05
-    public var maxSide = 0.45
-    /// A page size is named when both sides are within this of it, meters.
-    public var paperSizeTolerance = 0.004
-    // MARK: Sensor facts: measured once (2)
-    /// Depth points nearer than this to the outline found are left out of the fit, meters.
-    public var shrink = SensorFacts.outlineShrink
-    /// Depth readings within this of the page's plane lift the photo before the search
-    /// (so a folded page's outline comes out straight) and count as page inside the
-    /// outline, meters.
-    public var reliefBand = SensorFacts.reliefBand
-    // MARK: Weights: limits and terms of a score or an energy (2)
-    /// The page is accepted when its confidence (0…1) reaches this.
-    public var minConfidence = 0.5
-    /// How far a side may wander from its straight line (a folded page), meters.
-    public var kinkTolerance = 0.008
-    // MARK: Method: a step size, a count or a grid of the arithmetic (2)
-    /// Scale of the picture the edges are looked for in, pixels per millimetre of paper.
-    public var pixelsPerMM = 1.0
-    /// Line candidates kept on each of the four sides.
-    public var candidatesPerSide = 28
     /// What `without` may name. Rules of the search, then terms of the score (`t-`), then
     /// the checks made once the sheet is fitted (`check-`), then the mark of a thin margin
     /// of the one judge (`thin-margin`, which moves no outline), then the judge's own choice
@@ -106,6 +71,36 @@ public struct PageEdgeOptions {
                                "t-paper-size", "t-area", "t-angle",
                                "check-rectangle", "check-one-sheet", "check-runs-past", "thin-margin", "judge-spread"]
     public init() {}
+}
+
+/// Settled numbers beside `PageEdgeOptions`: no caller sets them.
+enum PageEdgeLimits {
+    // MARK: Choices: what the person asked for
+    /// What lies beyond the page's edges shown in the pictures, meters.
+    static let cropMargin = 0.0
+    // MARK: Physics: fixed
+    /// Shortest and longest side a page may have, meters.
+    static let minSide = 0.07
+    static let maxSide = 0.45
+    /// A page size is named when both sides are within this of it, meters.
+    static let paperSizeTolerance = 0.004
+    // MARK: Sensor facts: measured once
+    /// Depth points nearer than this to the outline found are left out of the fit, meters.
+    static let shrink = SensorFacts.outlineShrink
+    /// Depth readings within this of the page's plane lift the photo before the search
+    /// (so a folded page's outline comes out straight) and count as page inside the
+    /// outline, meters.
+    static let reliefBand = SensorFacts.reliefBand
+    // MARK: Weights: limits and terms of a score or an energy
+    /// The page is accepted when its confidence (0…1) reaches this.
+    static let minConfidence = 0.5
+    /// How far a side may wander from its straight line (a folded page), meters.
+    static let kinkTolerance = 0.008
+    // MARK: Method: a step size, a count or a grid of the arithmetic
+    /// Scale of the picture the edges are looked for in, pixels per millimetre of paper.
+    static let pixelsPerMM = 1.0
+    /// Line candidates kept on each of the four sides.
+    static let candidatesPerSide = 28
 }
 
 /// Common paper sizes, short side first, meters.
@@ -779,7 +774,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         let rho = Double(p.r - diag)
         guard abs(rho) >= minHalf else { continue }
         let g = f * 2 + (rho > 0 ? 1 : 0)
-        guard groups[g].count < options.candidatesPerSide else { continue }
+        guard groups[g].count < PageEdgeLimits.candidatesPerSide else { continue }
         let cand = LineCandidate(family: f, nx: cosT[p.q], ny: sinT[p.q], rho: rho, votes: p.v)
         let a = cand.point(t: -span), b = cand.point(t: span)
         var duplicate = false
@@ -957,8 +952,8 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             let straight = Double(l.cumStraight[b + 1] - l.cumStraight[a]), path = Double(l.cum[b + 1] - l.cum[a])
             return max(straight, kinkWeight * path) / Double(hi - lo + 1)
         }
-        let fullPx = options.minSide * rect.pixelsPerMeter, maxPx = options.maxSide * rect.pixelsPerMeter
-        let minPx = min(options.minSide, options.smallSide) * rect.pixelsPerMeter
+        let fullPx = PageEdgeLimits.minSide * rect.pixelsPerMeter, maxPx = PageEdgeLimits.maxSide * rect.pixelsPerMeter
+        let minPx = min(PageEdgeLimits.minSide, options.smallSide) * rect.pixelsPerMeter
         // The four coverages are kept as plain numbers, so that a quad holds nothing on
         // the heap: there may be hundreds of thousands of them to sort.
         struct Quad {
@@ -2001,11 +1996,11 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     // safer one. Only if that finds nothing sure are the sides allowed to kink, as a
     // folded page's do in this picture.
     let waveReach = max(1, Int((2 * scale).rounded()))
-    let kinkReach = max(waveReach, Int((options.kinkTolerance * rect.pixelsPerMeter).rounded()))
+    let kinkReach = max(waveReach, Int((PageEdgeLimits.kinkTolerance * rect.pixelsPerMeter).rounded()))
     result.log.append("straight sides:")
     var page = attempt(reach: waveReach, maxAngle: 4)
     var lines = debugLines
-    if (page?.confidence ?? 0) < options.minConfidence && kinkReach > waveReach && on("kinked") {
+    if (page?.confidence ?? 0) < PageEdgeLimits.minConfidence && kinkReach > waveReach && on("kinked") {
         result.log.append("sides that may kink (a folded page):")
         if let kinked = attempt(reach: kinkReach, maxAngle: 9), kinked.confidence > (page?.confidence ?? 0) {
             page = kinked
@@ -2015,7 +2010,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     if wantDebug { result.debug = debugPicture(rect: rect, groups: lines) }
     if let page = page {
         result.best = page
-        if page.confidence >= options.minConfidence { result.page = page }
+        if page.confidence >= PageEdgeLimits.minConfidence { result.page = page }
         if result.debug != nil {
             drawPolygon(&result.debug!, page.cornersPixel.map { Vec2($0.x * debugScale, $0.y * debugScale) },
                         colour: result.page != nil ? (40, 255, 60) : (255, 60, 60), thickness: 3)
@@ -2049,7 +2044,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             let c = result.pool.candidates[i]
             result.pool.judge(chosen: c.evidence, ring: c.ring, accepted: true)
             result.pool.judgeChose = true
-            let confidence = OutlinePool.confidence(margin: result.pool.margin, least: options.minConfidence)
+            let confidence = OutlinePool.confidence(margin: result.pool.margin, least: PageEdgeLimits.minConfidence)
             let planeCorners = c.ring.map { rect.plane(px: $0.x, py: $0.y) }
             let e = c.evidence
             let page = CoarsePage(cornersPixel: c.ring, cornersPlane: planeCorners, cornersWorld: planeCorners.map { rect.world($0) },

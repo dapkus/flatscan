@@ -34,8 +34,6 @@ enum SensorFacts {
 
     // MARK: Noise of a depth point, and what the edge does to it
 
-    /// The depth sensor's blur across the page, meters (one sigma of a Gaussian).
-    static let depthBlur = 0.006
     /// One depth point's error in the net's data term, meters.
     static let depthPointSigma = 0.0015
     /// A depth point further off than this pulls with a constant force, meters.

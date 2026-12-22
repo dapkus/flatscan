@@ -22,9 +22,6 @@ import Foundation
 // paper white is squeezed, so that it does not all end at 255 (see `softWhite`).
 
 public struct ShadingOptions {
-    // MARK: Choices: what the person asked for (1)
-    /// What bare paper is brought to, 0…255, every channel.
-    public var paperWhite = 240.0
     // MARK: Switches: an on/off for a rule (5)
     /// Paper brighter than its surroundings (a facet of a crumple turned to the light)
     /// comes out above `paperWhite`. Rather than cut everything there off at 255, which
@@ -50,94 +47,101 @@ public struct ShadingOptions {
     /// panel's light gives way to the next one's, and part the panels there rather than
     /// on the crease's straight line (see ShadingBoundary.swift).
     public var followLight = true
-    // MARK: Weights: limits and terms of a score or an energy (29)
+    public init() {}
+}
+
+/// Settled numbers beside `ShadingOptions`: no caller sets them.
+enum ShadingLimits {
+    // MARK: Choices: what the person asked for
+    /// What bare paper is brought to, 0…255, every channel.
+    static let paperWhite = 240.0
+    // MARK: Weights: limits and terms of a score or an energy
     /// The level of bare paper in a cell: this fraction of its pixels are darker.
-    public var percentile = 0.8
+    static let percentile = 0.8
     /// The most and least a pixel may be scaled by.
-    public var maxGain = 3.0
-    public var minGain = 0.6
+    static let maxGain = 3.0
+    static let minGain = 0.6
     /// Half-width of the blend across a crease, meters.
-    public var creaseBlend = 0.002
+    static let creaseBlend = 0.002
     /// Pixels nearer than this to a crease or to the page's edge are not measured, meters.
-    public var keepOff = 0.002
+    static let keepOff = 0.002
     /// A cell this far below its panel's surface, as a fraction, is print, not paper.
-    public var printDrop = 0.06
+    static let printDrop = 0.06
     /// The same for the second pass, which follows soft shadows.
-    public var shadowDrop = 0.14
+    static let shadowDrop = 0.14
     /// From one cell to the next the light changes by this fraction at most, in any
     /// channel. A greater change is the edge of print.
-    public var smoothStep = 0.07
+    static let smoothStep = 0.07
     /// A cell whose red or blue share differs from its panel's by more than this is
     /// coloured print.
-    public var tintTolerance = 0.06
+    static let tintTolerance = 0.06
     /// Bare paper must be near white: its red and its blue may differ from its
     /// brightness by this fraction at most. Coloured paper is left as it is.
-    public var paperRedTolerance = 0.15
-    public var paperBlueTolerance = 0.22
+    static let paperRedTolerance = 0.15
+    static let paperBlueTolerance = 0.22
     /// At least this fraction of a panel's cells must be bare paper. A page printed all
     /// over (a poster) is left as it is.
-    public var minPaperShare = 0.3
+    static let minPaperShare = 0.3
     /// How far from where the fold model has a crease its jump is looked for, meters.
-    public var creaseReach = 0.025
+    static let creaseReach = 0.025
     /// The least jump taken for a crease the model has (as a fraction), and for one it
     /// does not have.
-    public var creaseStep = 0.02
-    public var newCreaseStep = 0.03
+    static let creaseStep = 0.02
+    static let newCreaseStep = 0.03
     /// Across a crease the paper's tint changes little: its red and blue shares by this
     /// much at most. The edge of a band of coloured print changes it more.
-    public var creaseTint = 0.06
+    static let creaseTint = 0.06
     /// A crease the model does not have must leave panels at least this wide, meters.
-    public var minPanel = 0.025
+    static let minPanel = 0.025
     /// The least step taken for such a line (as a fraction, over and above the drift on
     /// either side), and the share of the page's strips it must show in.
-    public var seamStep = 0.03
-    public var seamShare = 0.6
+    static let seamStep = 0.03
+    static let seamShare = 0.6
     /// On a page whose depth shows no fold at all, a seam's step must be this large at
     /// least (its middle size over the strips that show it, as a fraction). A curl
     /// shades the paper smoothly, and print set in columns steps the paper's level a
     /// little at each column's edge; on three curled letters with no fold those made
     /// lines of 3.5 to 6.3 %, which were evened into bands across the print. Folds on
     /// the test sheets step 9 to 60 %.
-    public var seamStepUnfolded = 0.08
+    static let seamStepUnfolded = 0.08
     /// How far from the line the light is followed on each side, meters.
-    public var seamReach = 0.05
+    static let seamReach = 0.05
     /// From one small cell to the next on the way out the paper's level changes by this
     /// at most (log of the ratio) more than it does in the cell before or after, and by
     /// three times this at most. A greater change is the edge of print.
-    public var seamSmooth = 0.06
+    static let seamSmooth = 0.06
     /// Half-width of the mix of the two sides on the line, meters.
-    public var seamBlend = 0.001
+    static let seamBlend = 0.001
     /// The check's surroundings of a cell: the cells within this far of it, meters.
-    public var checkReach = 0.03
+    static let checkReach = 0.03
     /// The check lets paper stand out from its surroundings by this much more than it
     /// does in the photo (log of the ratio; 0.02 is 5 levels of 240) before it acts:
     /// a cell's level is read to about a hundredth.
-    public var checkMargin = 0.02
+    static let checkMargin = 0.02
     /// The check takes a cell for paper in its surroundings' light when it differs from
     /// the bare paper round it by this at most in the photo (log of the ratio, every
     /// channel); at twice this it leaves the cell alone.
-    public var checkEven = 0.03
+    static let checkEven = 0.03
     /// The light's boundary keeps this share of the way to the next crease clear at least.
-    public var boundaryRoom = 0.4
+    static let boundaryRoom = 0.4
     /// A station along a crease says where the light's boundary is when this many of its
     /// slices are witnesses for one panel or the other; and the boundary leaves the
     /// crease's line only when that many more witnesses come to lie on their own side.
-    public var boundaryWitnesses = 3
+    static let boundaryWitnesses = 3
     /// The boundary leaves a crease's line only when this share of the stations that fix
     /// its place lie near one slowly turning line.
-    public var boundaryAgree = 0.7
-    // MARK: Method: a step size, a count or a grid of the arithmetic (5)
+    static let boundaryAgree = 0.7
+    // MARK: Method: a step size, a count or a grid of the arithmetic
     /// Side of a grid cell, meters.
-    public var cell = 0.008
+    static let cell = 0.008
     /// The check runs this many times: a cell's surroundings change when they are put right.
-    public var checkRounds = 2
+    static let checkRounds = 2
     /// The least number of measured cells the check takes for a cell's surroundings.
-    public var checkLeast = 8
+    static let checkLeast = 8
     /// Width of a slice across a crease in which the paper's level is read, meters.
-    public var boundarySlice = 0.001
+    static let boundarySlice = 0.001
     /// The least number of pixels read in a slice for it to count.
-    public var boundaryLeast = 12
-    public init() {}
+    static let boundaryLeast = 12
 }
 
 public struct ShadingReport: Equatable {
@@ -230,10 +234,10 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     if let f = folds.first { seamWays = [abs(f.b) < abs(f.a)] }
     let seams = options.evenSeams
         ? evenSeams(&image, sides: sides, pixelsPerMeter: pixelsPerMeter, along: seamWays,
-                    least: folds.isEmpty ? options.seamStepUnfolded : 0, options: options).count : 0
+                    least: folds.isEmpty ? ShadingLimits.seamStepUnfolded : 0).count : 0
     if options.findCreases {
         let found = creasesFromLight(image, page: page, sides: sides, folds: folds,
-                                     pixelsPerMeter: pixelsPerMeter, options: options)
+                                     pixelsPerMeter: pixelsPerMeter)
         used = zip(found.folds, found.seen).map { f, seen in
             var c = ToneCrease(atMM: across(f), source: "added", movedMM: 0, step: seen.step)
             if let g = seen.given, g < folds.count {
@@ -256,10 +260,10 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     }
     let panels = folds.count + 1
 
-    let cell = max(8.0, options.cell * pixelsPerMeter)
+    let cell = max(8.0, ShadingLimits.cell * pixelsPerMeter)
     let gw = max(1, Int((Double(w) / cell).rounded(.up))), gh = max(1, Int((Double(h) / cell).rounded(.up)))
     let cells = gw * gh
-    let keepOff = options.keepOff * pixelsPerMeter
+    let keepOff = ShadingLimits.keepOff * pixelsPerMeter
 
     var level: [[Double]] = [], weight: [[Double]] = [], field: [[Double]] = []
     var paperLevels: [Double] = []
@@ -317,7 +321,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
             for c in 0..<cells {
                 let n = count[p * cells + c]
                 guard n >= minCount else { continue }
-                let want = Int((Double(n) * options.percentile).rounded(.down))
+                let want = Int((Double(n) * ShadingLimits.percentile).rounded(.down))
                 for ch in 0..<3 {
                     let b = paperBin(hist, base: (p * cells + c) * 3 * bins + ch * bins, bins: bins, want: want)
                     level[p][c * 3 + ch] = Double(b) * 2 + 1
@@ -344,12 +348,12 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
             var keep = have.filter {
                 let l = max(1, lum(p, $0))
                 return PaperModel.shadingCellOfPanelTint(red: level[p][$0 * 3], blue: level[p][$0 * 3 + 2], light: l,
-                                                         rMid: rMid, bMid: bMid, tolerance: options.tintTolerance)
+                                                         rMid: rMid, bMid: bMid, tolerance: ShadingLimits.tintTolerance)
             }
             guard keep.count >= 3 else { continue }
             let neutral = keep
             cellsWithData += have.count
-            if abs(rMid - 1) > options.paperRedTolerance || abs(bMid - 1) > options.paperBlueTolerance {
+            if abs(rMid - 1) > ShadingLimits.paperRedTolerance || abs(bMid - 1) > ShadingLimits.paperBlueTolerance {
                 notPaper += have.count
                 continue
             }
@@ -378,21 +382,21 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
             for _ in 0..<5 {
                 let next = neutral.filter {
                     let f = value(coef, $0), v = lum(p, $0)
-                    return v >= f * (1 - options.printDrop) && v <= f * 1.12
+                    return v >= f * (1 - ShadingLimits.printDrop) && v <= f * 1.12
                 }
                 guard next.count >= 3 else { break }
                 if next == keep { break }
                 keep = next
                 coef = fit(keep) { lum(p, $0) }
             }
-            if Double(keep.count) < options.minPaperShare * Double(have.count) {
+            if Double(keep.count) < ShadingLimits.minPaperShare * Double(have.count) {
                 notPaper += have.count
                 continue
             }
             // Every channel through the kept cells; then what is left over, smoothed.
             var follow = neutral.filter {
                 let f = value(coef, $0), v = lum(p, $0)
-                return v >= f * (1 - options.shadowDrop) && v <= f * 1.15
+                return v >= f * (1 - ShadingLimits.shadowDrop) && v <= f * 1.15
             }
             // Light may also change its tint and fall off steeply, as in the valley of a
             // fold. It does so smoothly, where print has an edge: take in, step by step, the
@@ -410,7 +414,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                         var close = true
                         for ch in 0..<3 {
                             let a = level[p][c * 3 + ch], b = max(1, level[p][n * 3 + ch])
-                            if abs(a / b - 1) > options.smoothStep { close = false; break }
+                            if abs(a / b - 1) > ShadingLimits.smoothStep { close = false; break }
                         }
                         if close { taken[c] = true; follow.append(c); grew = true; break }
                     }
@@ -468,7 +472,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     // MARK: 2a. the panels parted where the light steps (ShadingBoundary.swift)
     if options.followLight, !folds.isEmpty {
         let found = creaseShiftsFromLight(image, page: page, sides: sides, folds: folds, field: field, gw: gw, gh: gh,
-                                          cell: cell, pixelsPerMeter: pixelsPerMeter, options: options)
+                                          cell: cell, pixelsPerMeter: pixelsPerMeter)
         if found.bent.contains(true) {
             // The light again, each panel now measured on its own paper.
             let straight = (level, weight, field, paperLevels)
@@ -482,26 +486,26 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     }
 
     // MARK: 2b. the check on itself (ShadingCheck.swift)
-    let white = options.paperWhite
+    let white = ShadingLimits.paperWhite
     var check = LightCheck()
     if options.checkItself {
-        let reach = max(1, Int((options.checkReach * pixelsPerMeter / cell).rounded()))
+        let reach = max(1, Int((ShadingLimits.checkReach * pixelsPerMeter / cell).rounded()))
         check = withdrawWhereLessEven(field: &field, level: level, weight: weight, gw: gw, gh: gh,
-                                      reach: reach, white: white, options: options)
+                                      reach: reach, white: white)
     }
     var gainLow = [Double](repeating: 1, count: panels), gainHigh = gainLow
     for p in 0..<panels {
         var lo = Double.infinity, hi = 0.0
         for c in 0..<cells where weight[p][c] > 0 {
             let l = luma(field[p][c * 3], field[p][c * 3 + 1], field[p][c * 3 + 2])
-            let g = min(options.maxGain, max(options.minGain, white / max(1, l)))
+            let g = min(ShadingLimits.maxGain, max(ShadingLimits.minGain, white / max(1, l)))
             lo = min(lo, g); hi = max(hi, g)
         }
         if hi > 0 { gainLow[p] = (lo * 100).rounded() / 100; gainHigh[p] = (hi * 100).rounded() / 100 }
     }
 
     // MARK: 3. divide
-    let blend = max(1.0, options.creaseBlend * pixelsPerMeter)
+    let blend = max(1.0, ShadingLimits.creaseBlend * pixelsPerMeter)
     // Room above paper white for what is brighter than paper; none when it is not wanted.
     let room = options.softWhite ? 254.5 - white : 0
     let flat = field.flatMap { $0 }
@@ -559,7 +563,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                                 l = light(panel, c00, c10, c01, c11, ax, ay, ch)
                             }
                             l = max(l, 1)
-                            let gain = min(options.maxGain, max(options.minGain, white / l))
+                            let gain = min(ShadingLimits.maxGain, max(ShadingLimits.minGain, white / l))
                             var v = Double(px[i + ch]) * gain
                             if v > white, room > 0 { v = white + room * (1 - Maths.exp((white - v) / room)) }
                             px[i + ch] = v >= 255 ? 255 : UInt8(v + 0.5)
@@ -603,11 +607,10 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
 /// stands for (nil for one added), the size of the jump (0 when none was found and the
 /// crease is as given), and whether the jump ran right across the page.
 func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: Double, c: Double)],
-                      folds: [(a: Double, b: Double, c: Double)], pixelsPerMeter: Double,
-                      options: ShadingOptions, note: ((String) -> Void)? = nil)
+                      folds: [(a: Double, b: Double, c: Double)], pixelsPerMeter: Double, note: ((String) -> Void)? = nil)
     -> (folds: [(a: Double, b: Double, c: Double)], moved: Int, added: Int, seen: [LightSeen]) {
     let w = image.width, h = image.height
-    let keepOff = options.keepOff * pixelsPerMeter
+    let keepOff = ShadingLimits.keepOff * pixelsPerMeter
     let bin = max(3.0, 0.0015 * pixelsPerMeter)
     let strips = 8, levels = 64, gap = 1, span = 4
 
@@ -652,7 +655,7 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
             for b in 0..<nb {
                 let n = Int(count[k * nb + b])
                 guard n >= 12 else { continue }
-                let want = Int(Double(n) * options.percentile)
+                let want = Int(Double(n) * ShadingLimits.percentile)
                 var v = [0.0, 0.0, 0.0]
                 for ch in 0..<3 {
                     let l = paperBin(hist, base: (k * nb + b) * 3 * levels + ch * levels, bins: levels, want: want)
@@ -692,13 +695,13 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
             let agree = v.filter { $0 * m > 0 && abs($0) >= 0.5 * abs(m) }.count
             let tint = median((0..<strips).filter { stepOf[$0][b] != nil }.map { tintOf[$0][b] })
             // A jump in brightness right across the page, with little change of tint.
-            if Double(agree) >= 0.7 * Double(v.count), tint <= options.creaseTint {
+            if Double(agree) >= 0.7 * Double(v.count), tint <= ShadingLimits.creaseTint {
                 whole[b] = m
                 allAcross[b] = v.count >= strips - 1 && agree >= v.count - 1
             }
         }
         var list: [Jump] = []
-        for b in 0..<nb where abs(whole[b]) >= options.creaseStep {
+        for b in 0..<nb where abs(whole[b]) >= ShadingLimits.creaseStep {
             var top = true
             for o in max(0, b - 4)...min(nb - 1, b + 4) where abs(whole[o]) > abs(whole[b]) { top = false }
             guard top else { continue }
@@ -737,7 +740,7 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
         return (a / len, b / len, -j.at / len)
     }
     let cx = page.map { $0.x }.reduce(0, +) / 4, cy = page.map { $0.y }.reduce(0, +) / 4
-    let reach = options.creaseReach * pixelsPerMeter, minPanel = options.minPanel * pixelsPerMeter
+    let reach = ShadingLimits.creaseReach * pixelsPerMeter, minPanel = ShadingLimits.minPanel * pixelsPerMeter
 
     func settle(_ nx: Double, _ ny: Double, _ given: [(a: Double, b: Double, c: Double)])
         -> (folds: [(a: Double, b: Double, c: Double)], moved: Int, added: Int, weight: Double, seen: [LightSeen]) {
@@ -776,7 +779,7 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
             }
         }
         var added = 0
-        for (i, j) in found.list.enumerated() where !used.contains(i) && j.allAcross && j.size >= options.newCreaseStep {
+        for (i, j) in found.list.enumerated() where !used.contains(i) && j.allAcross && j.size >= ShadingLimits.newCreaseStep {
             let o = offset(j)
             guard o - found.lo >= minPanel, found.hi - o >= minPanel,
                   places.allSatisfy({ abs($0 - o) >= minPanel }), out.count < max(3, given.count) else { continue }

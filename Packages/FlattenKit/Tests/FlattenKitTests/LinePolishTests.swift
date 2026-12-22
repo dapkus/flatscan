@@ -68,7 +68,7 @@ final class LinePolishTests: XCTestCase {
         let bendBefore = scoreLines(im, mmPerPixel: 1 / ppm)
         let report = polishLines(&im, mmPerPixel: 1 / ppm, creases: crease)
         XCTAssertTrue(report.applied)
-        XCTAssertLessThanOrEqual(report.peakShiftMM, LinePolishOptions().maxShiftMM)
+        XCTAssertLessThanOrEqual(report.peakShiftMM, LinePolishLimits.maxShiftMM)
         let after = offTruth(im), bendAfter = scoreLines(im, mmPerPixel: 1 / ppm)
         // Straighter …
         XCTAssertLessThan(bendAfter.rms, 0.5 * bendBefore.rms, "bend \(bendBefore.rms) → \(bendAfter.rms)")
@@ -149,7 +149,7 @@ final class LinePolishTests: XCTestCase {
         // moved by no more than the limit.
         var im = picture(shift: { x, y in 6 * exp(-0.5 * ((x - 120) / 12) * ((x - 120) / 12)) })
         let report = polishLines(&im, mmPerPixel: 1 / ppm, creases: crease)
-        XCTAssertLessThanOrEqual(report.peakShiftMM, LinePolishOptions().maxShiftMM)
+        XCTAssertLessThanOrEqual(report.peakShiftMM, LinePolishLimits.maxShiftMM)
     }
 
     func testAFieldOfShiftsMovesThePictureByThatMuch() {
@@ -172,10 +172,10 @@ final class LinePolishTests: XCTestCase {
             var im = picture(shift: shift)
             let (report, kept) = polishLinesKeepingInk(&im, mmPerPixel: 1 / ppm, creases: crease)
             guard let ink = kept else { return XCTFail("no ink kept") }
-            XCTAssertEqual(ink.ink, inkMap(im, mmPerPixel: 1 / ppm, darkShare: LineScoreOptions().darkShare),
+            XCTAssertEqual(ink.ink, inkMap(im, mmPerPixel: 1 / ppm, darkShare: LineScoreLimits.darkShare),
                            "applied: \(report.applied)")
-            XCTAssertTrue(ink.fits(width: im.width, height: im.height, mmPerPixel: 1 / ppm, darkShare: LineScoreOptions().darkShare))
-            XCTAssertFalse(ink.fits(width: im.width, height: im.height, mmPerPixel: 0.5 / ppm, darkShare: LineScoreOptions().darkShare))
+            XCTAssertTrue(ink.fits(width: im.width, height: im.height, mmPerPixel: 1 / ppm, darkShare: LineScoreLimits.darkShare))
+            XCTAssertFalse(ink.fits(width: im.width, height: im.height, mmPerPixel: 0.5 / ppm, darkShare: LineScoreLimits.darkShare))
             XCTAssertEqual(scoreLines(ink: ink.ink, w: im.width, h: im.height, mmPerPixel: 1 / ppm),
                            scoreLines(im, mmPerPixel: 1 / ppm))
         }

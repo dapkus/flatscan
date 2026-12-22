@@ -28,68 +28,11 @@ public struct TrimOptions {
     /// or the paper's colour when the light is not evened), so that the picture is one
     /// clean sheet to its corners; off, it is painted white.
     public var paperFill = true
-    // MARK: Sensor facts: measured once (4)
-    /// A sample is the table's when it is within this of the table's colour (levels,
-    /// largest channel difference), or a darker shade of it (the page's own shadow).
-    public var tableTolerance = 20.0
-    /// What lies inside the edge must differ from the table by this at least.
-    public var minContrast = 30.0
-    /// Paper past the edge may be this much more coloured than the page (largest less
-    /// smallest channel, 0…255), and print on it this long across, meters.
-    public var overhangTint = 30.0
-    /// …and darker by at least this much a channel (of 255): on a dim page the share alone
-    /// is within the picture's noise.
-    public var overhangDarkerLevels = 33.0
-    // MARK: Weights: limits and terms of a score or an energy (15)
-    /// How far outside the outline's side the paper's edge may be found, meters.
-    public var reachOut = 0.008
+    // MARK: Weights: limits and terms of a score or an energy (2)
     /// How far inside.
     public var reachIn = 0.012
     /// A side with fewer stations than this share showing a clear step is left straight.
     public var minValidShare = 0.75
-    /// A side is followed only when at least this share of what lies outside it is one
-    /// plain colour (the table), give or take its shade.
-    public var minPlainShare = 0.6
-    public var overhangReach = 0.035
-    /// Paper must run this far past the trimmed edge to count as overhang, meters.
-    public var overhangMin = 0.0015
-    /// ... and over this length of the side, meters.
-    public var overhangRun = 0.005
-    /// Overhang is looked for only when some side lies this plainly on one colour (the
-    /// table is then known), and on a side of which at least `overhangTableShare`
-    /// shows that table at the end of the ordinary reach (a page lying on a larger
-    /// sheet has no table to stop at).
-    public var overhangPlainShare = 0.8
-    public var overhangTableShare = 0.3
-    public var overhangInk = 0.006
-    /// Overhang that does not reach a corner may stand out this far at most, meters.
-    public var overhangLoose = 0.008
-    public var overhangDarkerShare = 0.8
-    /// The trimmed edge is a line through stations; the paper's own edge wanders a
-    /// little about it, and its last pixels are part table. From the trimmed edge
-    /// inwards, what is still table (or part table) is given the paper's colour, as far
-    /// as the first pixel that is paper and no further than this, meters. Never done
-    /// where table and paper are too alike to tell apart. A table with no colour of its
-    /// own (grey, black) cannot be told from grey print: there the reach is `rimReachGrey`.
-    public var rimReach = 0.006
-    public var rimReachGrey = 0.0015
-    /// A pixel is part table when it lies this share of the way, at least, from the
-    /// paper's colour to the table's (or to a darker shade of the table's).
-    public var rimShare = 0.25
-    // MARK: Method: a step size, a count or a grid of the arithmetic (6)
-    /// Table shown round the outline's box in the working picture, meters.
-    public var workMargin = 0.010
-    /// Distance between stations along a side, and between samples across it, meters.
-    public var station = 0.001
-    public var sample = 0.00025
-    /// Stations over which the edge's place is smoothed (a median, so a kink stays).
-    public var smoothStations = 7
-    /// A run of stations with no clear edge this long or shorter takes the edge's place
-    /// from the stations either side, even inside the straight side.
-    public var bridgeStations = 15
-    /// The edge is taken this far inside the half-way point of the step, so that pixels
-    /// that are part table do not stay, meters.
-    public var inset = 0.0003
     // MARK: Derived: set by the driver from another stage (1)
     /// Paper that runs on past the edge looks the same just past it as just inside it.
     /// A station where the picture is under `overhangDarkerShare` as bright just past the
@@ -100,6 +43,68 @@ public struct TrimOptions {
     /// past the outline can lie in shadow.
     public var overhangEndsAtADarkerStep = true
     public init() {}
+}
+
+/// Settled numbers beside `TrimOptions`: no caller sets them.
+enum TrimLimits {
+    // MARK: Sensor facts: measured once
+    /// A sample is the table's when it is within this of the table's colour (levels,
+    /// largest channel difference), or a darker shade of it (the page's own shadow).
+    static let tableTolerance = 20.0
+    /// What lies inside the edge must differ from the table by this at least.
+    static let minContrast = 30.0
+    /// Paper past the edge may be this much more coloured than the page (largest less
+    /// smallest channel, 0…255), and print on it this long across, meters.
+    static let overhangTint = 30.0
+    /// …and darker by at least this much a channel (of 255): on a dim page the share alone
+    /// is within the picture's noise.
+    static let overhangDarkerLevels = 33.0
+    // MARK: Weights: limits and terms of a score or an energy
+    /// How far outside the outline's side the paper's edge may be found, meters.
+    static let reachOut = 0.008
+    /// A side is followed only when at least this share of what lies outside it is one
+    /// plain colour (the table), give or take its shade.
+    static let minPlainShare = 0.6
+    static let overhangReach = 0.035
+    /// Paper must run this far past the trimmed edge to count as overhang, meters.
+    static let overhangMin = 0.0015
+    /// ... and over this length of the side, meters.
+    static let overhangRun = 0.005
+    /// Overhang is looked for only when some side lies this plainly on one colour (the
+    /// table is then known), and on a side of which at least `overhangTableShare`
+    /// shows that table at the end of the ordinary reach (a page lying on a larger
+    /// sheet has no table to stop at).
+    static let overhangPlainShare = 0.8
+    static let overhangTableShare = 0.3
+    static let overhangInk = 0.006
+    /// Overhang that does not reach a corner may stand out this far at most, meters.
+    static let overhangLoose = 0.008
+    static let overhangDarkerShare = 0.8
+    /// The trimmed edge is a line through stations; the paper's own edge wanders a
+    /// little about it, and its last pixels are part table. From the trimmed edge
+    /// inwards, what is still table (or part table) is given the paper's colour, as far
+    /// as the first pixel that is paper and no further than this, meters. Never done
+    /// where table and paper are too alike to tell apart. A table with no colour of its
+    /// own (grey, black) cannot be told from grey print: there the reach is `rimReachGrey`.
+    static let rimReach = 0.006
+    static let rimReachGrey = 0.0015
+    /// A pixel is part table when it lies this share of the way, at least, from the
+    /// paper's colour to the table's (or to a darker shade of the table's).
+    static let rimShare = 0.25
+    // MARK: Method: a step size, a count or a grid of the arithmetic
+    /// Table shown round the outline's box in the working picture, meters.
+    static let workMargin = 0.010
+    /// Distance between stations along a side, and between samples across it, meters.
+    static let station = 0.001
+    static let sample = 0.00025
+    /// Stations over which the edge's place is smoothed (a median, so a kink stays).
+    static let smoothStations = 7
+    /// A run of stations with no clear edge this long or shorter takes the edge's place
+    /// from the stations either side, even inside the straight side.
+    static let bridgeStations = 15
+    /// The edge is taken this far inside the half-way point of the step, so that pixels
+    /// that are part table do not stay, meters.
+    static let inset = 0.0003
 }
 
 /// One side of the page as found in the picture: the outline's side from `a` along the
@@ -156,26 +161,6 @@ public struct PageTrim: Equatable {
         }
         return false
     }
-
-    /// The outline with each side pushed out to the farthest its edge was found: a
-    /// four-sided figure that holds all the paper.
-    func outerQuad() -> [Vec2] {
-        // Side i runs from corner i to corner i + 1; corner i is where sides i − 1 and i meet.
-        var lines: [(p: Vec2, d: Vec2)] = []
-        for s in sides {
-            let m = max(0, s.offsets.max() ?? 0)
-            lines.append((Vec2(s.a.x + s.n.x * m, s.a.y + s.n.y * m), s.d))
-        }
-        var out: [Vec2] = []
-        for i in 0..<4 {
-            let l0 = lines[(i + 3) % 4], l1 = lines[i]
-            let den = l0.d.x * l1.d.y - l0.d.y * l1.d.x
-            guard abs(den) > 1e-9 else { return sides.map { $0.a } }
-            let t = ((l1.p.x - l0.p.x) * l1.d.y - (l1.p.y - l0.p.y) * l1.d.x) / den
-            out.append(Vec2(l0.p.x + l0.d.x * t, l0.p.y + l0.d.y * t))
-        }
-        return out
-    }
 }
 
 /// Looks along each side of the outline (`page`, four corners in pixels, either winding)
@@ -191,8 +176,8 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
     guard abs(area) > 1 else { return nil }
     let sign = area > 0 ? 1.0 : -1.0
     let w = image.width, h = image.height
-    let spacing = max(1, o.station * ppm), step = max(0.5, o.sample * ppm)
-    let out = o.reachOut * ppm, inn = o.reachIn * ppm
+    let spacing = max(1, TrimLimits.station * ppm), step = max(0.5, TrimLimits.sample * ppm)
+    let out = TrimLimits.reachOut * ppm, inn = o.reachIn * ppm
     // The table is read between `out` and a millimetre beyond.
     let refSpan = max(2, Int((0.001 * ppm / step).rounded()))
     let nOut = Int((out / step).rounded()), nIn = Int((inn / step).rounded())
@@ -262,13 +247,13 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
                 var like = 0
                 for q in 0..<unsorted[0].count {
                     let c = (unsorted[0][q], unsorted[1][q], unsorted[2][q])
-                    if PaperModel.sideTableLike(c, table: t, options: o) { like += 1 }
+                    if PaperModel.sideTableLike(c, table: t) { like += 1 }
                 }
                 plain = Double(like) / Double(unsorted[0].count)
             }
             // A side that does not lie on one plain surface (a page among other papers)
             // is left straight: there is no telling table from page there.
-            guard plain >= o.minPlainShare else {
+            guard plain >= TrimLimits.minPlainShare else {
                 sides.append(TrimSide(a: a, d: d, n: n, length: len, spacing: spacing,
                                       offsets: [Double](repeating: 0, count: stations), found: 0, plainShare: plain,
                                       table: sideTable.map { [$0.0, $0.1, $0.2] } ?? []))
@@ -277,7 +262,7 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
             var seen = 0
             for j in 0..<stations {
                 guard let p = profiles[j] else { continue }
-                if let e = edgeOffset(p, sideTable: sideTable, refSpan: refSpan, innerSpan: innerSpan, step: step, v: v, options: o) {
+                if let e = edgeOffset(p, sideTable: sideTable, refSpan: refSpan, innerSpan: innerSpan, step: step, v: v) {
                     raw[j] = e.offset
                     if e.seen { seen += 1 }
                 }
@@ -287,7 +272,7 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
             var offs = [Double](repeating: 0, count: stations)
             var side: TrimSide? = nil
             if Double(found) >= o.minValidShare * Double(stations) {
-                let half = max(1, o.smoothStations / 2)
+                let half = max(1, TrimLimits.smoothStations / 2)
                 var med = [Double?](repeating: nil, count: stations)
                 for j in 0..<stations {
                     var win: [Double] = []
@@ -311,23 +296,23 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
                     // A short run with no edge takes its neighbours' word; a long one
                     // does too, but is never put inside the straight side.
                     if let l = last, j - l > 1, let ml = med[l] {
-                        let short = j - l <= o.bridgeStations
+                        let short = j - l <= TrimLimits.bridgeStations
                         for q in (l + 1)..<j {
                             let f = Double(q - l) / Double(j - l)
                             let e = ml * (1 - f) + m * f
                             offs[q] = short ? e : max(0, e)
                         }
                     } else if last == nil {
-                        for q in 0..<j { offs[q] = j <= o.bridgeStations ? m : max(0, m) }
+                        for q in 0..<j { offs[q] = j <= TrimLimits.bridgeStations ? m : max(0, m) }
                     }
                     last = j
                 }
                 if let l = last, let ml = med[l] {
                     for q in (l + 1)..<stations where q < stations {
-                        offs[q] = stations - 1 - l <= o.bridgeStations ? ml : max(0, ml)
+                        offs[q] = stations - 1 - l <= TrimLimits.bridgeStations ? ml : max(0, ml)
                     }
                 }
-                let inset = o.inset * ppm
+                let inset = TrimLimits.inset * ppm
                 func setIn(_ e: inout [Double]) {
                     let bridged = e
                     for j in 0..<stations where med[j] != nil || bridged[j] != 0 { e[j] = max(-inn, min(out, e[j] - inset)) }
@@ -353,15 +338,15 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
 /// `overhangMin` out, and neighbouring stations agree. The table must be known (one
 /// side at least lies plainly on it) and must show along the side elsewhere.
 func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm: Double, options o: TrimOptions) {
-    guard trim.sides.count == 4, o.overhangReach > 0 else { return }
+    guard trim.sides.count == 4, TrimLimits.overhangReach > 0 else { return }
     // The table: from the side that lies most plainly on one colour.
     guard let best = trim.sides.filter({ $0.table.count == 3 }).max(by: { $0.plainShare < $1.plainShare }),
-          best.plainShare >= o.overhangPlainShare else { return }
+          best.plainShare >= TrimLimits.overhangPlainShare else { return }
     let t = (best.table[0], best.table[1], best.table[2])
     let tl = t.0 + t.1 + t.2
     let w = image.width, h = image.height
-    let step = max(0.5, o.sample * ppm)
-    let out = o.reachOut * ppm, far = o.overhangReach * ppm
+    let step = max(0.5, TrimLimits.sample * ppm)
+    let out = TrimLimits.reachOut * ppm, far = TrimLimits.overhangReach * ppm
     let tableRun = max(2, Int((0.001 * ppm / step).rounded()))
     func dist(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> Double {
         max(abs(a.0 - b.0), abs(a.1 - b.1), abs(a.2 - b.2))
@@ -402,20 +387,20 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
             // and no more coloured (a second surface under the page, wood say, is not it).
             let pageTint = tints[tints.count / 2]
             func isPaper(_ c: (Double, Double, Double)) -> Bool {
-                PaperModel.overhangPaper(c, pageL: pageL, pageTint: pageTint, options: o)
+                PaperModel.overhangPaper(c, pageL: pageL, pageTint: pageTint)
             }
-            let inkRun = max(2, Int((o.overhangInk * ppm / step).rounded()))
+            let inkRun = max(2, Int((TrimLimits.overhangInk * ppm / step).rounded()))
             let seam = 0.002 * ppm
             // A darker shade of the table is its shadow, when the page is the brighter.
-            let shade = pageL > tl + 3 * o.minContrast && tl > 60
-            guard dist((pageL / 3, pageL / 3, pageL / 3), t) > o.minContrast || abs(pageL - tl) > 3 * o.minContrast else { continue }
+            let shade = pageL > tl + 3 * TrimLimits.minContrast && tl > 60
+            guard dist((pageL / 3, pageL / 3, pageL / 3), t) > TrimLimits.minContrast || abs(pageL - tl) > 3 * TrimLimits.minContrast else { continue }
             func isTable(_ c: (Double, Double, Double)) -> Bool {
-                PaperModel.overhangTable(c, table: t, tl: tl, shade: shade, options: o)
+                PaperModel.overhangTable(c, table: t, tl: tl, shade: shade)
             }
             // The table must show along this side at the end of the ordinary reach.
             var shows = 0, looked = 0
             for j in 0..<n { if let c = at(j, out + 0.0005 * ppm) { looked += 1; if isTable(c) { shows += 1 } } }
-            guard looked >= 8, Double(shows) >= o.overhangTableShare * Double(looked) else { continue }
+            guard looked >= 8, Double(shows) >= TrimLimits.overhangTableShare * Double(looked) else { continue }
             var ext = [Double?](repeating: nil, count: n)
             var cut = [Bool](repeating: false, count: n)
             // Paper that runs on looks the same just past the edge as just inside it. Where
@@ -437,7 +422,7 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
                 let a = 0.0005 * ppm, b = 0.0065 * ppm
                 for j in 0..<n {
                     if let inside = bright(j, from: edge[j] - b, to: edge[j] - a), let outside = bright(j, from: edge[j] + a, to: edge[j] + b),
-                       outside < o.overhangDarkerShare * inside, inside - outside >= 3 * o.overhangDarkerLevels { stepAtEdge[j] = true }
+                       outside < TrimLimits.overhangDarkerShare * inside, inside - outside >= 3 * TrimLimits.overhangDarkerLevels { stepAtEdge[j] = true }
                 }
             }
             for j in 0..<n where !stepAtEdge[j] {
@@ -465,11 +450,11 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
                         }
                     }
                 }
-                guard last - start >= o.overhangMin * ppm, brightAtLast * 2 >= seenAtLast else { cut[j] = false; continue }
+                guard last - start >= TrimLimits.overhangMin * ppm, brightAtLast * 2 >= seenAtLast else { cut[j] = false; continue }
                 ext[j] = last
             }
             // Neighbours must agree: most stations over `overhangRun` show it.
-            let half = max(1, Int((o.overhangRun / 2 / o.station).rounded()))
+            let half = max(1, Int((TrimLimits.overhangRun / 2 / TrimLimits.station).rounded()))
             var smooth = [Double](repeating: 0, count: n)
             var any = false, cutCount = 0
             for j in 0..<n {
@@ -486,7 +471,7 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
             // side only, with the page's own edge straight to both ends, is another
             // sheet lying beside or under the page: it is not followed.
             if any {
-                let ends = max(1, n * 2 / 25), big = o.overhangLoose * ppm
+                let ends = max(1, n * 2 / 25), big = TrimLimits.overhangLoose * ppm
                 any = false; cutCount = 0
                 var j = 0
                 while j < n {
@@ -514,7 +499,7 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
 /// from outside the page inwards; `v(k)` is sample k's offset from the outline's side,
 /// positive outwards. Nil when the table is not plain at this station or no step is seen.
 private func edgeOffset(_ p: [(Double, Double, Double)], sideTable: (Double, Double, Double)?, refSpan: Int,
-                        innerSpan: Int, step: Double, v: (Int) -> Double, options o: TrimOptions) -> (offset: Double, seen: Bool)? {
+                        innerSpan: Int, step: Double, v: (Int) -> Double) -> (offset: Double, seen: Bool)? {
     func dist(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> Double {
         max(abs(a.0 - b.0), abs(a.1 - b.1), abs(a.2 - b.2))
     }
@@ -524,7 +509,7 @@ private func edgeOffset(_ p: [(Double, Double, Double)], sideTable: (Double, Dou
     for k in 0..<refSpan { local.0 += p[k].0; local.1 += p[k].1; local.2 += p[k].2 }
     local = (local.0 / Double(refSpan), local.1 / Double(refSpan), local.2 / Double(refSpan))
     var tables: [(Double, Double, Double)] = []
-    if !(0..<refSpan).contains(where: { dist(p[$0], local) > o.tableTolerance }) { tables.append(local) }
+    if !(0..<refSpan).contains(where: { dist(p[$0], local) > TrimLimits.tableTolerance }) { tables.append(local) }
     if let t = sideTable { tables.append(t) }
     guard !tables.isEmpty else { return nil }
     // Is the page brighter than the table? Then a darker shade of the table's colour is
@@ -533,7 +518,7 @@ private func edgeOffset(_ p: [(Double, Double, Double)], sideTable: (Double, Dou
     for k in (p.count - innerSpan)..<p.count { inner.0 += p[k].0; inner.1 += p[k].1; inner.2 += p[k].2 }
     let innerL = (inner.0 + inner.1 + inner.2) / Double(innerSpan)
     func isTable(_ c: (Double, Double, Double)) -> Bool {
-        PaperModel.profileTable(c, tables: tables, innerL: innerL, options: o)
+        PaperModel.profileTable(c, tables: tables, innerL: innerL)
     }
     // The outermost samples must be table, or there is nothing to step from.
     guard isTable(p[0]), isTable(p[refSpan - 1]) else { return nil }
@@ -556,7 +541,7 @@ private func edgeOffset(_ p: [(Double, Double, Double)], sideTable: (Double, Dou
         if let t = sideTable, !tables.dropLast().isEmpty {
             let tl = t.0 + t.1 + t.2, ll = local.0 + local.1 + local.2
             let k = min(1.0, max(0.35, ll / max(1, tl)))
-            if dist(local, (t.0 * k, t.1 * k, t.2 * k)) > o.tableTolerance { return nil }
+            if dist(local, (t.0 * k, t.1 * k, t.2 * k)) > TrimLimits.tableTolerance { return nil }
         }
         return (v(limit - 1), false)
     }
@@ -565,10 +550,10 @@ private func edgeOffset(_ p: [(Double, Double, Double)], sideTable: (Double, Dou
     // again for two millimetres (its own colour, not a shade), look for the edge again
     // from there. Only as far in as a few millimetres past the outline's side, so that
     // print of the table's colour deeper in the page is never taken for table.
-    func isPlainTable(_ c: (Double, Double, Double)) -> Bool { PaperModel.profilePlainTable(c, tables: tables, options: o) }
-    let run = max(4, Int((0.002 / o.sample).rounded()))
+    func isPlainTable(_ c: (Double, Double, Double)) -> Bool { PaperModel.profilePlainTable(c, tables: tables) }
+    let run = max(4, Int((0.002 / TrimLimits.sample).rounded()))
     var q0 = f + 1
-    while q0 + run < limit, v(q0 + run) > -0.004 * (1 / o.sample) * step {
+    while q0 + run < limit, v(q0 + run) > -0.004 * (1 / TrimLimits.sample) * step {
         if (q0..<(q0 + run)).allSatisfy({ isPlainTable(p[$0]) }) {
             var again: Int? = nil
             var k2 = q0 + run
@@ -590,7 +575,7 @@ private func edgeOffset(_ p: [(Double, Double, Double)], sideTable: (Double, Dou
     c = (c.0 / m, c.1 / m, c.2 / m)
     // The table next to the edge (it may be in the page's shadow).
     let near = p[max(refSpan - 1, f - 2)]
-    guard dist(c, near) >= o.minContrast else { return nil }
+    guard dist(c, near) >= TrimLimits.minContrast else { return nil }
     // Half-way between the two, along the line from one colour to the other.
     let ax = (c.0 - near.0, c.1 - near.1, c.2 - near.2)
     let aa = ax.0 * ax.0 + ax.1 * ax.1 + ax.2 * ax.2
@@ -610,17 +595,17 @@ private func edgeOffset(_ p: [(Double, Double, Double)], sideTable: (Double, Dou
 }
 
 /// Gives the paper's colour to what is still table just inside the trimmed edge (see
-/// `TrimOptions.rimReach`). At each place along a side the picture is read from the
+/// `TrimLimits.rimReach`). At each place along a side the picture is read from the
 /// trimmed edge inwards; pixels that lie between the paper's colour there and the
 /// table's are repainted until one is paper. Print is not on that line of colours, and
 /// print that does not touch the edge is never reached.
 @discardableResult
-func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Double, options o: TrimOptions) -> [Int] {
+func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Double) -> [Int] {
     let w = image.width, h = image.height
-    let reach = o.rimReach * ppm
+    let reach = TrimLimits.rimReach * ppm
     var painted: [Int] = []
     guard reach >= 1 else { return painted }
-    for s in trim.sides where s.table.count == 3 && s.plainShare >= o.minPlainShare && s.offsets.count >= 8 {
+    for s in trim.sides where s.table.count == 3 && s.plainShare >= TrimLimits.minPlainShare && s.offsets.count >= 8 {
         let t = (s.table[0], s.table[1], s.table[2])
         let n = s.offsets.count
         // The paper at each station: what lies a millimetre past the reach, where bright.
@@ -649,23 +634,23 @@ func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Doub
         for c in 0..<3 { mids[c].sort() }
         let usual = (mids[0][mids[0].count / 2], mids[1][mids[1].count / 2], mids[2][mids[2].count / 2])
         // Table and paper must be well apart, or a shadow on the paper would pass for table.
-        guard max(abs(usual.0 - t.0), abs(usual.1 - t.1), abs(usual.2 - t.2)) >= 2 * o.minContrast else { continue }
+        guard max(abs(usual.0 - t.0), abs(usual.1 - t.1), abs(usual.2 - t.2)) >= 2 * TrimLimits.minContrast else { continue }
         for j in 0..<n {
             if let p = paper[j], p.0 + p.1 + p.2 >= 0.85 * bright { continue }
             paper[j] = usual
         }
         func chroma(_ c: (Double, Double, Double)) -> Double { max(c.0, c.1, c.2) - min(c.0, c.1, c.2) }
         let coloured = chroma(t) >= 25
-        let depth = coloured ? reach : min(reach, o.rimReachGrey * ppm)
+        let depth = coloured ? reach : min(reach, TrimLimits.rimReachGrey * ppm)
         /// Table: the table's colour or a darker shade of it, with the table's own
         /// colour in it (black print is near a dark shade of brown, but has no brown).
         func isTable(_ c: (Double, Double, Double), _ tables: [(Double, Double, Double)]) -> Bool {
-            PaperModel.rimTable(c, tables, options: o)
+            PaperModel.rimTable(c, tables)
         }
         /// Part table, part paper (the edge's own blur): on the line from the paper's
         /// colour to the table's, a fair way along it.
         func partTable(_ c: (Double, Double, Double), _ p: (Double, Double, Double), _ tables: [(Double, Double, Double)]) -> Bool {
-            PaperModel.rimPartTable(c, p, tables, options: o)
+            PaperModel.rimPartTable(c, p, tables)
         }
         // The edge's blur: this many pixels of part table are let by, once.
         let blur = max(2, Int((0.0004 * ppm / 0.7).rounded()))
@@ -690,7 +675,7 @@ func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Doub
                 var tables = [t]
                 if let i = read(u, edge + 0.0015 * ppm) {
                     let c = (Double(px[i]), Double(px[i + 1]), Double(px[i + 2]))
-                    if max(abs(c.0 - p.0), abs(c.1 - p.1), abs(c.2 - p.2)) >= 2 * o.minContrast, chroma(c) >= 25 || !coloured {
+                    if max(abs(c.0 - p.0), abs(c.1 - p.1), abs(c.2 - p.2)) >= 2 * TrimLimits.minContrast, chroma(c) >= 25 || !coloured {
                         tables.append(c)
                     }
                 }
@@ -709,7 +694,7 @@ func cleanRim(_ image: inout RGB8Image, trim: PageTrim, pixelsPerMeter ppm: Doub
                     // while it keeps the table's tint and is well off the paper's colour.
                     var goesOn = false
                     if coloured, soft == 0, let b = before {
-                        goesOn = PaperModel.rimTableGoesOn(c, before: b, table: t, paper: p, options: o)
+                        goesOn = PaperModel.rimTableGoesOn(c, before: b, table: t, paper: p)
                     }
                     if soft == 0, isTable(c, tables) || goesOn {
                         before = c
@@ -1070,8 +1055,7 @@ struct PageFinish {
 /// size. `image` and `layout` come back as the finished picture and its layout.
 /// `corners` are the outline's corners on the flat sheet (s, t); `creaseS` the creases.
 func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, corners: [Vec2], creaseS: [Double],
-                       follow: Bool, trimOptions: TrimOptions, whiteOutside: Bool,
-                       shading: ShadingOptions?, paper: (short: Double, long: Double)?, square: Bool = true,
+                       trimOptions: TrimOptions, shading: ShadingOptions?, paper: (short: Double, long: Double)?, square: Bool = true,
                        straighten: EdgeStraightenOptions? = nil,
                        background: (UInt8, UInt8, UInt8)? = nil, snapMost: Double = 0.04) -> PageFinish {
     var done = PageFinish()
@@ -1085,8 +1069,8 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
     let quad = corners.map { px($0.x, $0.y) }
     // Three steps in this order: the paper's edge found and the table's rim cleaned, the
     // light evened, then the outside painted and the picture cropped, squared and sized.
-    let found = findTrimAndCleanRim(&image, work: work, quad: quad, follow: follow, trimOptions: trimOptions,
-                                    whiteOutside: whiteOutside, straighten: straighten, background: background,
+    let found = findTrimAndCleanRim(&image, work: work, quad: quad, trimOptions: trimOptions,
+                                    straighten: straighten, background: background,
                                     done: &done)
     if let so = shading {
         var why: String?
@@ -1096,7 +1080,7 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
     }
     guard let t = found.trim else { return done }
     paintAndSquarePage(&image, layout: &layout, work: work, trim: t, found: found, trimOptions: trimOptions,
-                       whiteOutside: whiteOutside, shading: shading, paper: paper, square: square,
+                       shading: shading, paper: paper, square: square,
                        straighten: straighten, snapMost: snapMost, done: &done)
     return done
 }
@@ -1116,10 +1100,10 @@ private struct TrimFound {
 
 /// Step one of `finishPagePicture`: finds the paper's edge, notes the overhang, and cleans
 /// the last of the table along the edge. Moved whole out of it, in the same order.
-private func findTrimAndCleanRim(_ image: inout RGB8Image, work: FlattenLayout, quad: [Vec2], follow: Bool,
-                                 trimOptions: TrimOptions, whiteOutside: Bool, straighten: EdgeStraightenOptions?,
+private func findTrimAndCleanRim(_ image: inout RGB8Image, work: FlattenLayout, quad: [Vec2],
+                                 trimOptions: TrimOptions, straighten: EdgeStraightenOptions?,
                                  background: (UInt8, UInt8, UInt8)?, done: inout PageFinish) -> TrimFound {
-    var trim = follow ? findPageTrim(image, page: quad, pixelsPerMeter: work.pixelsPerMeter, options: trimOptions) : nil
+    var trim = findPageTrim(image, page: quad, pixelsPerMeter: work.pixelsPerMeter, options: trimOptions)
     if trim == nil, let straight = findPageTrim(image, page: quad, pixelsPerMeter: work.pixelsPerMeter, options: {
         var o = trimOptions; o.minValidShare = 2; return o }()) {
         trim = straight
@@ -1138,11 +1122,11 @@ private func findTrimAndCleanRim(_ image: inout RGB8Image, work: FlattenLayout, 
     // Asked before the light is evened: that step changes what lies outside the page.
     var offPhoto = false
     var tableInside: [[Bool]] = []
-    if let so = straighten, let t = trim, let b = background {
+    if straighten != nil, let t = trim, let b = background {
         offPhoto = outlineRunsOffPhoto(image, trim: t, background: b, pixelsPerMeter: work.pixelsPerMeter,
-                                       share: so.offPhotoShare)
+                                       share: EdgeStraightenLimits.offPhotoShare)
     }
-    var beyond = trimOptions.reachOut * work.pixelsPerMeter
+    var beyond = TrimLimits.reachOut * work.pixelsPerMeter
     if let t = trim {
         for s in t.sides where !s.overhang.isEmpty {
             done.overhangSides += 1
@@ -1154,11 +1138,11 @@ private func findTrimAndCleanRim(_ image: inout RGB8Image, work: FlattenLayout, 
     // It is given the paper's colour there, so that the light is evened as over paper,
     // and the fill's colour afterwards.
     var rim: [Int] = []
-    if let t = trim, whiteOutside { rim = cleanRim(&image, trim: t, pixelsPerMeter: work.pixelsPerMeter, options: trimOptions) }
+    if let t = trim { rim = cleanRim(&image, trim: t, pixelsPerMeter: work.pixelsPerMeter) }
     // What other than paper the rim's cleaning left just inside the edge, before the
     // light is evened.
-    if let so = straighten, let t = trim {
-        tableInside = notPaperInsideEdge(image, trim: t, look: so.tableLook * work.pixelsPerMeter, rim: so.rim * work.pixelsPerMeter,
+    if straighten != nil, let t = trim {
+        tableInside = notPaperInsideEdge(image, trim: t, look: EdgeStraightenLimits.tableLook * work.pixelsPerMeter, rim: EdgeStraightenLimits.rim * work.pixelsPerMeter,
                                          pixelsPerMeter: work.pixelsPerMeter)
     }
     return TrimFound(trim: trim, offPhoto: offPhoto, beyond: beyond, rim: rim, tableInside: tableInside)
@@ -1180,30 +1164,21 @@ private func shadePage(_ image: inout RGB8Image, work: FlattenLayout, quad: [Vec
 /// `layout` come back as the finished picture and its layout. Moved whole out of
 /// `finishPagePicture`.
 private func paintAndSquarePage(_ image: inout RGB8Image, layout: inout FlattenLayout, work: FlattenLayout,
-                                trim t: PageTrim, found: TrimFound, trimOptions: TrimOptions, whiteOutside: Bool,
+                                trim t: PageTrim, found: TrimFound, trimOptions: TrimOptions,
                                 shading: ShadingOptions?, paper: (short: Double, long: Double)?, square: Bool,
                                 straighten: EdgeStraightenOptions?, snapMost: Double, done: inout PageFinish) {
     let rim = found.rim, offPhoto = found.offPhoto, tableInside = found.tableInside
-    var box: (x: Int, y: Int, width: Int, height: Int)?
     // What lies outside the paper is given the paper's own white, so that the picture
     // is one clean sheet to its corners: the evened white, or the paper's as it is.
     var fill: (UInt8, UInt8, UInt8) = (255, 255, 255)
-    if whiteOutside {
-        if trimOptions.paperFill, done.shading != nil, let so = shading {
-            let v = UInt8(max(0, min(255, so.paperWhite.rounded())))
-            fill = (v, v, v)
-        } else if trimOptions.paperFill, let c = paperColour(image, trim: t) {
-            fill = c
-        }
-        for i in rim { image.pixels[i] = fill.0; image.pixels[i + 1] = fill.1; image.pixels[i + 2] = fill.2 }
-        box = paintOutside(&image, trim: t, fill: fill)
-    } else {
-        // Not painted: still crop to the outline's own box.
-        let xs = t.outerQuad().map { $0.x }, ys = t.outerQuad().map { $0.y }
-        let x0 = max(0, Int((xs.min() ?? 0).rounded(.up))), x1 = min(image.width - 1, Int((xs.max() ?? 0).rounded(.down)))
-        let y0 = max(0, Int((ys.min() ?? 0).rounded(.up))), y1 = min(image.height - 1, Int((ys.max() ?? 0).rounded(.down)))
-        if x1 > x0, y1 > y0 { box = (x0, y0, x1 - x0 + 1, y1 - y0 + 1) }
+    if trimOptions.paperFill, done.shading != nil {
+        let v = UInt8(max(0, min(255, ShadingLimits.paperWhite.rounded())))
+        fill = (v, v, v)
+    } else if trimOptions.paperFill, let c = paperColour(image, trim: t) {
+        fill = c
     }
+    for i in rim { image.pixels[i] = fill.0; image.pixels[i + 1] = fill.1; image.pixels[i + 2] = fill.2 }
+    let box = paintOutside(&image, trim: t, fill: fill)
     // A true rectangle: the four corners of the trimmed page go to the corners of the
     // picture, in one resample that also makes it the paper's size.
     if square, let q = t.fittedQuad() {

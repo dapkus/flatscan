@@ -150,8 +150,8 @@ final class TrimTests: XCTestCase {
             return (im, layout)
         }
         var (image, layout) = make()
-        let done = finishPagePicture(&image, layout: &layout, corners: q, creaseS: [], follow: true,
-                                     trimOptions: TrimOptions(), whiteOutside: true, shading: nil,
+        let done = finishPagePicture(&image, layout: &layout, corners: q, creaseS: [],
+                                     trimOptions: TrimOptions(), shading: nil,
                                      paper: (short: 0.2159, long: 0.2794))
         let sq = try XCTUnwrap(done.squared)
         XCTAssertEqual(sq.angle, 1.5, accuracy: 0.6)
@@ -183,8 +183,8 @@ final class TrimTests: XCTestCase {
 
         // Switched off, the page keeps its skew: a corner of the picture is not paper.
         var (plain, l2) = make()
-        let off = finishPagePicture(&plain, layout: &l2, corners: q, creaseS: [], follow: true,
-                                    trimOptions: TrimOptions(), whiteOutside: true, shading: nil,
+        let off = finishPagePicture(&plain, layout: &l2, corners: q, creaseS: [],
+                                    trimOptions: TrimOptions(), shading: nil,
                                     paper: (short: 0.2159, long: 0.2794), square: false)
         XCTAssertNil(off.squared)
         XCTAssertNil(l2.warp)
@@ -225,8 +225,8 @@ final class TrimTests: XCTestCase {
         var layout = FlattenLayout(bounds: FlatBounds(sMin: -margin, sMax: pw + margin, tMin: -margin, tMax: ph + margin),
                                    pixelsPerMeter: ppm, sAlongX: true, sSign: 1, tSign: 1, width: w, height: h)
         let corners = [Vec2(0, 0), Vec2(pw, 0), Vec2(pw, ph), Vec2(0, ph)]
-        let done = finishPagePicture(&image, layout: &layout, corners: corners, creaseS: [], follow: true,
-                                     trimOptions: TrimOptions(), whiteOutside: true, shading: nil,
+        let done = finishPagePicture(&image, layout: &layout, corners: corners, creaseS: [],
+                                     trimOptions: TrimOptions(), shading: nil,
                                      paper: (short: 0.2159, long: 0.2794))
         XCTAssertEqual(done.overhangSides, 1)
         XCTAssertEqual(done.overhangMost, 0.020, accuracy: 0.004)
@@ -250,8 +250,8 @@ final class TrimTests: XCTestCase {
         for y in yMid..<y1 { for x in (x0 - bulge(y))..<x0 { again.setPixel(x, y, paper) } }
         var l2 = FlattenLayout(bounds: FlatBounds(sMin: -margin, sMax: pw + margin, tMin: -margin, tMax: ph + margin),
                                pixelsPerMeter: ppm, sAlongX: true, sSign: 1, tSign: 1, width: w, height: h)
-        let off = finishPagePicture(&again, layout: &l2, corners: corners, creaseS: [], follow: true,
-                                    trimOptions: o, whiteOutside: true, shading: nil, paper: (short: 0.2159, long: 0.2794))
+        let off = finishPagePicture(&again, layout: &l2, corners: corners, creaseS: [],
+                                    trimOptions: o, shading: nil, paper: (short: 0.2159, long: 0.2794))
         XCTAssertEqual(off.overhangSides, 0)
         XCTAssertEqual(again.width, 1650)
     }
@@ -289,8 +289,8 @@ final class TrimTests: XCTestCase {
         var layout = FlattenLayout(bounds: FlatBounds(sMin: -margin, sMax: pw + margin, tMin: -margin, tMax: ph + margin),
                                    pixelsPerMeter: ppm, sAlongX: true, sSign: 1, tSign: 1, width: w, height: h)
         let corners = [Vec2(0, 0), Vec2(pw, 0), Vec2(pw, ph), Vec2(0, ph)]
-        let done = finishPagePicture(&image, layout: &layout, corners: corners, creaseS: [], follow: true,
-                                     trimOptions: TrimOptions(), whiteOutside: true, shading: nil,
+        let done = finishPagePicture(&image, layout: &layout, corners: corners, creaseS: [],
+                                     trimOptions: TrimOptions(), shading: nil,
                                      paper: (short: 0.2159, long: 0.2794))
         XCTAssertEqual(image.width, 1650)
         XCTAssertEqual(Double(image.height), 1275, accuracy: 3)
@@ -314,8 +314,8 @@ final class TrimTests: XCTestCase {
         var again = scene(width: w, height: h, box: (x0, y0, x1, y1), kinkX: w, kink: 0)
         var l2 = FlattenLayout(bounds: FlatBounds(sMin: -margin, sMax: pw + margin, tMin: -margin, tMax: ph + margin),
                                pixelsPerMeter: ppm, sAlongX: true, sSign: 1, tSign: 1, width: w, height: h)
-        let plain = finishPagePicture(&again, layout: &l2, corners: corners, creaseS: [], follow: true,
-                                      trimOptions: TrimOptions(), whiteOutside: true, shading: nil, paper: nil)
+        let plain = finishPagePicture(&again, layout: &l2, corners: corners, creaseS: [],
+                                      trimOptions: TrimOptions(), shading: nil, paper: nil)
         XCTAssertNil(plain.scale)
         XCTAssertEqual(Double(again.width), pw * ppm, accuracy: 6)
         XCTAssertEqual(Double(again.height), ph * ppm, accuracy: 6)
@@ -393,7 +393,7 @@ final class TrimRimTests: XCTestCase {
         let trim = try XCTUnwrap(findPageTrim(im, page: s.quad, pixelsPerMeter: ppm))
         var plain = im
         _ = paintOutside(&plain, trim: trim)
-        cleanRim(&im, trim: trim, pixelsPerMeter: ppm, options: TrimOptions())
+        cleanRim(&im, trim: trim, pixelsPerMeter: ppm)
         _ = paintOutside(&im, trim: trim, fill: (235, 235, 232))
         func count(_ p: RGB8Image) -> Int {
             var n = 0
@@ -418,8 +418,8 @@ final class TrimRimTests: XCTestCase {
                                                       tMin: -margin, tMax: Double(im.height) / ppm - margin),
                                    pixelsPerMeter: ppm, sAlongX: true, sSign: 1, tSign: 1, width: im.width, height: im.height)
         let corners = s.quad.map { Vec2($0.x / ppm - margin, $0.y / ppm - margin) }
-        _ = finishPagePicture(&im, layout: &layout, corners: corners, creaseS: [], follow: true, trimOptions: TrimOptions(),
-                              whiteOutside: true, shading: nil, paper: nil, square: false)
+        _ = finishPagePicture(&im, layout: &layout, corners: corners, creaseS: [], trimOptions: TrimOptions(),
+                              shading: nil, paper: nil, square: false)
         // Under the sag the picture holds no paper: it is the paper's colour, not white or wood.
         let c = im.pixel(im.width / 2, im.height - 2)
         XCTAssertEqual(Double(c.0), 235, accuracy: 6)

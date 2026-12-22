@@ -24,7 +24,7 @@ func fitNet(_ surface: inout SheetSurface, page fp: FlatPage, model: FoldModel, 
     let refRec = kept[ref].rec
     let reading = DepthReading(depth: kept[ref].depth, width: refRec.depthWidth, height: refRec.depthHeight,
                                intrinsics: refRec.depthIntrinsics(pixelCenterOffset: opt.pixelCenterOffset),
-                               cameraToWorld: toWorld, band: options.edges.reliefBand)
+                               cameraToWorld: toWorld, band: PageEdgeLimits.reliefBand)
     let singleReading = n <= 1 || options.mesh.singleReading
     var meshOptions = options.mesh
     meshOptions.singleReading = singleReading
@@ -32,7 +32,7 @@ func fitNet(_ surface: inout SheetSurface, page fp: FlatPage, model: FoldModel, 
     if options.givenOutline != nil { meshOptions.grow = false }
     let sheet = fitSheetMesh(model: model, page: fp, points: cells.points.map { l2w.transformPoint($0) },
                              weights: cells.weights, reading: reading, still: image, intrinsics: k,
-                             worldToCamera: w2c, shrink: options.edges.shrink, fallOff: fit.fallOff, options: meshOptions)
+                             worldToCamera: w2c, shrink: PageEdgeLimits.shrink, fallOff: fit.fallOff, options: meshOptions)
     surface.net = sheet
     if let m = sheet {
         surface.page = m.page

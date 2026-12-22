@@ -275,13 +275,13 @@ final class SheetMeshTests: XCTestCase {
         var raised = 0.0
         var sum = [Double](repeating: 0, count: mesh.nx * mesh.ny)
         o.iterations = o.photoRounds
-        for pass in 0..<o.reliefPasses {
+        for pass in 0..<SheetMeshLimits.reliefPasses {
             var placed = guides, none: [MeshDatum] = [], copy = mesh
             var still = o
             still.iterations = 0
             _ = relaxSheetMesh(&copy, data: &none, creaseS: [], guides: &placed, eye: eye, sideGap: nil, options: still)
             if let found = liftPrintRelief(mesh: &mesh, home: &home, data: &data, guides: placed, eye: eye,
-                                           minHeight: pass == 0 ? o.reliefMinHeight : o.reliefMoreHeight,
+                                           minHeight: pass == 0 ? SheetMeshLimits.reliefMinHeight : SheetMeshLimits.reliefMoreHeight,
                                            raisedSum: &sum, options: o) {
                 raised += found.relief.height
                 free = free.map { zip($0, found.free).map { max($0, $1) } } ?? found.free
@@ -397,7 +397,7 @@ final class SheetMeshTests: XCTestCase {
         let start = mesh.nodes
         var sum: [Double] = []
         XCTAssertNil(liftPrintRelief(mesh: &mesh, home: &home, data: &data, guides: guides, eye: eye,
-                                     minHeight: SheetMeshOptions().reliefMinHeight, raisedSum: &sum, options: SheetMeshOptions()))
+                                     minHeight: SheetMeshLimits.reliefMinHeight, raisedSum: &sum, options: SheetMeshOptions()))
         XCTAssertEqual(mesh.nodes, start)
     }
 
@@ -551,6 +551,6 @@ final class SheetMeshTests: XCTestCase {
         let o = SheetMeshOptions()
         XCTAssertLessThanOrEqual(o.depthRounds + o.photoRounds, 20)
         XCTAssertTrue(o.margins); XCTAssertTrue(o.flatGate); XCTAssertTrue(o.paperByShape)
-        XCTAssertLessThan(o.shapeReach, o.sizeReach)
+        XCTAssertLessThan(SheetMeshLimits.shapeReach, o.sizeReach)
     }
 }

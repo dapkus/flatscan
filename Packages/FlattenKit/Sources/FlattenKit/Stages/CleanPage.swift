@@ -50,8 +50,7 @@ func cleanPage(_ unrolled: FlatPicture, surface: SheetSurface, model: FoldModel,
             ? ((sheet != nil ? options.mesh.paper : nil) ?? paperSizeByShape(across, down).map { (short: $0.short, long: $0.long) }) : nil
         let done = finishPagePicture(&flattened, layout: &layout, corners: fp.corners,
                                      creaseS: (1..<max(1, model.panelCount)).map { model.arc[$0] },
-                                     follow: options.followPaperEdge, trimOptions: trimOptions,
-                                     whiteOutside: options.edges.whiteOutside,
+                                     trimOptions: trimOptions,
                                      shading: options.evenShading ? options.shading : nil, paper: paper,
                                      square: options.squarePage,
                                      straighten: options.straightenEdges ? options.edgeStraighten : nil,
@@ -106,7 +105,7 @@ func cleanPage(_ unrolled: FlatPicture, surface: SheetSurface, model: FoldModel,
                 let a = layout.pixel(s: model.vertexArc[v], t: mid - 0.05), b = layout.pixel(s: model.vertexArc[v], t: mid + 0.05)
                 return (Vec2(a.x, a.y), Vec2(b.x, b.y))
             }
-            let (report, ink) = polishLinesKeepingInk(&flattened, mmPerPixel: scale, creases: creases, options: options.linePolish)
+            let (report, ink) = polishLinesKeepingInk(&flattened, mmPerPixel: scale, creases: creases)
             linePolish = report
             polishInk = ink
             for p in report.passes {

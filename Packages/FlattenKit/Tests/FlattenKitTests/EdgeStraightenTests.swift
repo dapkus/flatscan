@@ -37,8 +37,8 @@ final class EdgeStraightenTests: XCTestCase {
         // The shift alone, and white painted outside the paper so that the gaps show.
         var to = TrimOptions()
         to.paperFill = false
-        let done = finishPagePicture(&image, layout: &layout, corners: page.2, creaseS: [], follow: true,
-                                     trimOptions: to, whiteOutside: true, shading: nil,
+        let done = finishPagePicture(&image, layout: &layout, corners: page.2, creaseS: [],
+                                     trimOptions: to, shading: nil,
                                      paper: (short: 0.2159, long: 0.2794), straighten: straighten, background: grey)
         return (image, done)
     }
@@ -119,7 +119,7 @@ final class EdgeStraightenTests: XCTestCase {
         let plan = planEdgeStraightening(trim: trim, toPicture: identity, corners: quad, pixelsPerMeter: ppm,
                                          tableInside: inside, options: EdgeStraightenOptions())
         XCTAssertTrue(plan.report.applied, plan.report.why)
-        XCTAssertEqual(plan.report.heldStations, 2 * EdgeStraightenOptions().holdAround + 1)
+        XCTAssertEqual(plan.report.heldStations, 2 * EdgeStraightenLimits.holdAround + 1)
         let field = try XCTUnwrap(plan.field)
         let mm = ppm / 1000
         // Mid-side, under the speck: moved as its neighbours are.
@@ -184,9 +184,8 @@ final class EdgeStraightenTests: XCTestCase {
                     Vec2(Double(w - m), Double(h - m)), Vec2(Double(m), Double(h - m))]
         var o = TrimOptions(); o.minValidShare = 2
         let trim = try XCTUnwrap(findPageTrim(im, page: quad, pixelsPerMeter: ppm, options: o))
-        let so = EdgeStraightenOptions()
-        let strict = notPaperInsideEdge(im, trim: trim, look: so.tableLook * ppm, pixelsPerMeter: ppm)
-        let banded = notPaperInsideEdge(im, trim: trim, look: so.tableLook * ppm, rim: so.rim * ppm, pixelsPerMeter: ppm)
+        let strict = notPaperInsideEdge(im, trim: trim, look: EdgeStraightenLimits.tableLook * ppm, pixelsPerMeter: ppm)
+        let banded = notPaperInsideEdge(im, trim: trim, look: EdgeStraightenLimits.tableLook * ppm, rim: EdgeStraightenLimits.rim * ppm, pixelsPerMeter: ppm)
         XCTAssertGreaterThan(strict[0].filter { $0 }.count, strict[0].count / 2)
         XCTAssertEqual(banded[0].filter { $0 }.count, 0)
         // The blot 3 mm deep on the bottom side is held either way.
@@ -259,7 +258,6 @@ final class EdgeStraightenTests: XCTestCase {
     }
 
     func testTheShiftIsLimitedFadesOutAndNeverFolds() {
-        let o = EdgeStraightenOptions()
         // An edge that bows 6 mm into the page over 100 mm of a 250 mm side.
         let length = 0.25 * ppm
         var wander: [(along: Double, depth: Double)] = []
@@ -268,7 +266,7 @@ final class EdgeStraightenTests: XCTestCase {
             let bow = u > 0.05 && u < 0.15 ? 0.006 * sin(Double.pi * (u - 0.05) / 0.1) : 0
             wander.append((u * ppm, bow * ppm))
         }
-        let table = makeEdgeShiftTable(wander: wander, length: length, pixelsPerMeter: ppm, options: o)
+        let table = makeEdgeShiftTable(wander: wander, length: length, pixelsPerMeter: ppm)
         XCTAssertGreaterThan(table.cols, 200)
         let mm = ppm / 1000
         // At the edge: the limit, not the whole bow; none where the edge was straight.

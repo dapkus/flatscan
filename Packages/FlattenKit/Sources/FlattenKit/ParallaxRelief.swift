@@ -33,7 +33,7 @@ public struct ParallaxOptions {
     // MARK: Sensor facts: measured once (1)
     /// The typical patch's height must be known at least this well, metres.
     public var maxHeightSigma = 0.0015
-    // MARK: Weights: limits and terms of a score or an energy (21)
+    // MARK: Weights: limits and terms of a score or an energy (10)
     /// Least texture: RMS gradient in a patch's weaker direction, grey levels per pixel.
     public var minTexture = 4.0
     /// Least correlation for a match to count.
@@ -43,9 +43,6 @@ public struct ParallaxOptions {
     public var bendScale = 0.0003
     /// The farthest photo must be at least this far from the one being flattened.
     public var minBaseline = 0.006
-    /// Other photos needed. One pair has nothing to check it: on real mail a
-    /// single extra photo moved the surface by up to 20 mm and lost the page.
-    public var minOthers = 2
     /// How far a photo's camera is expected to be from where tracking put it: metres, radians.
     public var poseShift = 0.005
     public var poseTurn = 0.02
@@ -57,23 +54,18 @@ public struct ParallaxOptions {
     /// Corrections smaller than this, metres, are dropped, and those up to three times it
     /// are taken in part: a page lying flat shows a millimetre or two by itself.
     public var floor = 0.0015
-    public var minFeatures = 150
-    /// No correction larger than this, metres.
-    public var maxChange = 0.04
     /// The corrections are multiplied by this. 1 is what the geometry says; for experiments.
     public var gain = 1.0
     /// The fold fit's charge for each extra crease or bend is multiplied by this when it is
     /// run again on the corrected surface, whose relief is print followed, not noise.
     public var fitPenalty = 0.5
-    // MARK: Method: a step size, a count or a grid of the arithmetic (8)
+    // MARK: Method: a step size, a count or a grid of the arithmetic (7)
     /// Photos are shrunk to about this width for matching.
     public var workWidth = 2016
     /// Half-size of a patch, in working pixels.
     public var patch = 10
     /// One patch per block of this many working pixels.
     public var step = 20
-    /// How far the first, sparse search looks, in working pixels.
-    public var coarseSearch = 14
     /// How far the search for every patch looks, once the photo is placed.
     public var search = 5
     /// Cell of the sheet of corrections, metres.
@@ -85,6 +77,20 @@ public struct ParallaxOptions {
     /// Use this one of the other photos alone; for experiments.
     public var only: Int? = nil
     public init() {}
+}
+
+/// Settled numbers beside `ParallaxOptions`: no caller sets them.
+enum ParallaxLimits {
+    // MARK: Weights: limits and terms of a score or an energy
+    /// Other photos needed. One pair has nothing to check it: on real mail a
+    /// single extra photo moved the surface by up to 20 mm and lost the page.
+    static let minOthers = 2
+    static let minFeatures = 150
+    /// No correction larger than this, metres.
+    static let maxChange = 0.04
+    // MARK: Method: a step size, a count or a grid of the arithmetic
+    /// How far the first, sparse search looks, in working pixels.
+    static let coarseSearch = 14
 }
 
 /// Another photo of the same capture, decoded, in sensor orientation.
@@ -345,8 +351,8 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         return (nil, report)
     }
     guard !others.isEmpty else { return giveUp("no other photos") }
-    guard others.count >= opt.minOthers else {
-        return giveUp("only \(others.count) other photo(s); \(opt.minOthers) are needed to cross-check")
+    guard others.count >= ParallaxLimits.minOthers else {
+        return giveUp("only \(others.count) other photo(s); \(ParallaxLimits.minOthers) are needed to cross-check")
     }
     guard (baselines.max() ?? 0) >= opt.minBaseline else {
         return giveUp(String(format: "the phone moved %.1f mm between photos; %.0f mm is needed",
@@ -453,7 +459,7 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
     }
     var feats: [Feature] = []
     let area = Double((2 * P + 1) * (2 * P + 1))
-    let border = P + opt.coarseSearch + 2
+    let border = P + ParallaxLimits.coarseSearch + 2
     var by = border
     while by + opt.step <= H - border {
         var bx = border
@@ -486,7 +492,7 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         by += opt.step
     }
     report.features = feats.count
-    guard feats.count >= opt.minFeatures else { return giveUp("too little print to follow (\(feats.count) patches)") }
+    guard feats.count >= ParallaxLimits.minFeatures else { return giveUp("too little print to follow (\(feats.count) patches)") }
 
     // MARK: the same patches in the other photos
     let n = feats.count
@@ -514,7 +520,7 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         var i = 0
         while i < n {
             if let q = pred[i], let m = matchPatch(ref: g, u: feats[i].u, v: feats[i].v, other: other.gray, centre: q,
-                                                   a: aff[i], search: opt.coarseSearch, patch: P, window: &window),
+                                                   a: aff[i], search: ParallaxLimits.coarseSearch, patch: P, window: &window),
                m.score >= opt.minScore {
                 src.append(q); dst.append(m.at)
             }
@@ -535,7 +541,7 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
                 src.append(q); dst.append(m.at)
             }
         }
-        guard src.count >= max(30, opt.minFeatures / 3) else {
+        guard src.count >= max(30, ParallaxLimits.minFeatures / 3) else {
             log?("parallax: photo \(si) matched too few patches (\(src.count))")
             continue
         }
@@ -548,8 +554,8 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
     guard placed >= 1 else { return giveUp("no other photo could be placed") }
     // One photo has nothing to check it against: a flat page read from a single pair showed
     // 2 mm RMS of relief that is not there.
-    guard placed >= opt.minOthers else {
-        return giveUp("only \(placed) other photo(s) could be placed; \(opt.minOthers) are needed to cross-check")
+    guard placed >= ParallaxLimits.minOthers else {
+        return giveUp("only \(placed) other photo(s) could be placed; \(ParallaxLimits.minOthers) are needed to cross-check")
     }
 
     // Where each photo was taken from and how high each patch of paper stands are settled
@@ -637,7 +643,7 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         if round == opt.rounds - 1 { break }
         var ata = [Double](repeating: 0, count: 9), atb = [Double](repeating: 0, count: 3)
         for i in 0..<n where sumGG[i] > 0 {
-            h[i] = max(-opt.maxChange, min(opt.maxChange, h[i] + sumGR[i] / sumGG[i]))
+            h[i] = max(-ParallaxLimits.maxChange, min(ParallaxLimits.maxChange, h[i] + sumGR[i] / sumGG[i]))
             let row = [1, feats[i].a, feats[i].b]
             for a in 0..<3 {
                 atb[a] += sumGG[i] * row[a] * h[i]
@@ -683,13 +689,13 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         for o in obs[i] {
             worst = max(worst, (o.r.x * o.r.x + o.r.y * o.r.y).squareRoot())
         }
-        guard worst <= 4 * noise + 0.1, abs(height[i]) <= opt.maxChange else { continue }
+        guard worst <= 4 * noise + 0.1, abs(height[i]) <= ParallaxLimits.maxChange else { continue }
         sigma[i] = noise / sumGG[i].squareRoot()
         keep.append(i)
     }
     report.kept = keep.count
     report.matchNoisePixels = (noise * pixelScale * 100).rounded() / 100
-    guard keep.count >= opt.minFeatures else { return giveUp("too few patches agree between photos (\(keep.count))") }
+    guard keep.count >= ParallaxLimits.minFeatures else { return giveUp("too few patches agree between photos (\(keep.count))") }
     let typical = median(keep.map { sigma[$0] })
     report.heightSigmaMM = (typical * 100_000).rounded() / 100
     guard typical <= opt.maxHeightSigma else {
@@ -863,7 +869,7 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         for _ in 0..<3 { num = box(num); den = box(den) }
         for k in 0..<N where den[k] > 1e-6 { x[k] -= num[k] / den[k] }
     }
-    let cap = opt.maxChange
+    let cap = ParallaxLimits.maxChange
     var delta = PlaneGrid(a0: zd.a0, b0: zd.b0, cell: cell, nx: nx, ny: ny, v: [Double](repeating: 0, count: N))
     for k in 0..<N {
         // Small corrections are as likely the lens as the paper: none under `floor`, all

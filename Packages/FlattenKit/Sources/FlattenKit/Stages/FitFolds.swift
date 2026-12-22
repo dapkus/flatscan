@@ -78,8 +78,7 @@ func fitFolds(stack: DepthStack, page: PageSetup, still: StillRecord, image: RGB
         var moved = false
         if n >= 3, let corr = corrections {
             let motion = checkPageMotion(frames: stackFrames, corrections: corr, pivot: pivot, grid: grid,
-                                         stack: opt.stack, smoothingRadius: opt.align.smoothingRadius,
-                                         options: opt.motion,
+                                         stack: opt.stack, smoothingRadius: FineAlignLimits.smoothingRadius,
                                          cameraPositions: poseFree ? nil : framePoses.map { page.frame.toLocal($0.t) })
             moved = motion.pageMoved
             runLog.edgeLog.append(String(format: "burst check: shape change %.2f mm in time order, %.2f mm interleaved (ratio %.1f); shift %.1f mm in time order, %.1f mm interleaved; %@",
@@ -93,12 +92,12 @@ func fitFolds(stack: DepthStack, page: PageSetup, still: StillRecord, image: RGB
             if moved {
                 // The numbers behind the warning, for whoever looks into it.
                 runLog.notes.append(String(format: "Burst check: the surface's shape differs by %.2f mm between the four quarters of the burst in time order, %.2f mm between quarters picked alternately (%.1f times; flagged above %.1f). Lining the readings up shifted a quarter by %.1f mm, alternate quarters by %.1f mm (flagged above %.1f mm and %.1f times).",
-                                    motion.shapeChange * 1000, motion.control * 1000, motion.ratio, opt.motion.ratioThreshold,
+                                    motion.shapeChange * 1000, motion.control * 1000, motion.ratio, MotionLimits.ratioThreshold,
                                     motion.rigidShift * 1000, motion.rigidControl * 1000,
-                                    motion.rigidFloor * 1000, opt.motion.ratioThreshold))
+                                    motion.rigidFloor * 1000, MotionLimits.ratioThreshold))
             }
         }
-        windowed: if moved, opt.motion.fallBackToWindow, n >= 12, let corr = corrections {
+        windowed: if moved, n >= 12, let corr = corrections {
             // The burst is not one consistent view. Before settling for one reading, which is off
             // by a millimetre in patches, try the readings taken nearest the photo: a quarter of
             // the burst. Use them only if they agree among themselves.
@@ -122,8 +121,7 @@ func fitFolds(stack: DepthStack, page: PageSetup, still: StillRecord, image: RGB
             let subCorr = idx.map { corr[$0] }
             let subPoses = idx.map { framePoses[$0] }
             let again = checkPageMotion(frames: sub, corrections: subCorr, pivot: pivot, grid: grid,
-                                        stack: opt.stack, smoothingRadius: opt.align.smoothingRadius,
-                                        options: opt.motion,
+                                        stack: opt.stack, smoothingRadius: FineAlignLimits.smoothingRadius,
                                         cameraPositions: poseFree ? nil : subPoses.map { page.frame.toLocal($0.t) })
             runLog.edgeLog.append(String(format: "burst check on the %d readings nearest the photo: shape change %.2f mm (ratio %.1f), shift %.1f mm; %@",
                                   m, again.shapeChange * 1000, again.ratio, again.rigidShift * 1000,

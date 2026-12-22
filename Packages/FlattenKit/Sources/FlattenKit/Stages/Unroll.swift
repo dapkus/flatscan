@@ -37,10 +37,10 @@ func unroll(model: FoldModel, fit: FoldFitResult, cells: (points: [Vec3], weight
     // With the page found the picture is the page and a little more, turned so its sides
     // run along the picture's. Otherwise it is the fitted region and a wider margin.
     var shown = page?.bounds ?? fit.bounds
-    let margin = page != nil ? options.edges.cropMargin : options.margin
+    let margin = page != nil ? PageEdgeLimits.cropMargin : FlattenLimits.margin
     // With the page found the picture is first made with some table round it, in which
     // the paper's edge is looked for; it is cropped afterwards (Trim.swift).
-    let workMargin = page != nil ? max(margin, options.trim.workMargin) : margin
+    let workMargin = page != nil ? max(margin, TrimLimits.workMargin) : margin
     var turn = page?.rotation ?? 0
     if page == nil {
         // No page outline: the fitted region's own axes follow its creases, which may lie
@@ -100,7 +100,7 @@ func unroll(model: FoldModel, fit: FoldFitResult, cells: (points: [Vec3], weight
             let mid = Vec2(turned.reduce(0) { $0 + $1.x } / 4, turned.reduce(0) { $0 + $1.y } / 4)
             var wider = shown
             var sidesCut = 0
-            let more = options.trim.overhangReach
+            let more = TrimLimits.overhangReach
             for (i, side) in probe.sides.enumerated() where side.overhangCut >= overhangCutStationsLimit {
                 let a = turned[i], b = turned[(i + 1) % 4]
                 let dx = (a.x + b.x) / 2 - mid.x, dy = (a.y + b.y) / 2 - mid.y

@@ -49,15 +49,15 @@ struct CreaseShifts {
 /// negative, panel `j + 1` where it is positive.
 func creaseShiftsFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: Double, c: Double)],
                            folds: [(a: Double, b: Double, c: Double)], field: [[Double]], gw: Int, gh: Int,
-                           cell: Double, pixelsPerMeter: Double, options: ShadingOptions) -> CreaseShifts {
+                           cell: Double, pixelsPerMeter: Double) -> CreaseShifts {
     var out = CreaseShifts()
     let w = image.width, h = image.height
     guard !folds.isEmpty, field.count == folds.count + 1 else { return out }
-    let reach = options.creaseReach * pixelsPerMeter
-    let slice = max(2.0, options.boundarySlice * pixelsPerMeter)
+    let reach = ShadingLimits.creaseReach * pixelsPerMeter
+    let slice = max(2.0, ShadingLimits.boundarySlice * pixelsPerMeter)
     let half = max(2, Int(reach / slice))
     let nb = 2 * half
-    let keepOff = options.keepOff * pixelsPerMeter
+    let keepOff = ShadingLimits.keepOff * pixelsPerMeter
     // Stations: one a cell, along the longest way any crease crosses the page.
     var lows: [Double] = [], longest = 0.0
     for f in folds {
@@ -129,7 +129,7 @@ func creaseShiftsFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double,
         var room = reach
         let here = f.a * cx + f.b * cy + f.c
         for (i, g) in folds.enumerated() where i != j {
-            room = min(room, options.boundaryRoom * abs(g.a * cx + g.b * cy + g.c - here))
+            room = min(room, ShadingLimits.boundaryRoom * abs(g.a * cx + g.b * cy + g.c - here))
         }
         // Per station: the places the paper allows for the boundary, from and to, pixels.
         var open = [(lo: Double, hi: Double)?](repeating: nil, count: stations)
@@ -140,26 +140,26 @@ func creaseShiftsFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double,
             let u = lows[j] + (Double(k) + 0.5) * cell
             for b in 0..<nb {
                 let n = Int(count[k * nb + b])
-                guard n >= options.boundaryLeast else { continue }
+                guard n >= ShadingLimits.boundaryLeast else { continue }
                 let d = (Double(b - half) + 0.5) * slice
                 // The point on the crease abreast of the station, then out along the normal.
                 let x = -f.c * f.a - u * f.b + d * f.a, y = -f.c * f.b + u * f.a + d * f.b
                 var offBefore = 0.0, offAfter = 0.0
                 for ch in 0..<3 {
                     let bin = paperBin(hist, base: (k * nb + b) * 3 * levels + ch * levels, bins: levels,
-                                       want: Int(Double(n) * options.percentile))
+                                       want: Int(Double(n) * ShadingLimits.percentile))
                     let v = Double(bin) * 4 + 2
                     offBefore = max(offBefore, abs(Maths.log(v / max(1, light(j, x, y, ch)))))
                     offAfter = max(offAfter, abs(Maths.log(v / max(1, light(j + 1, x, y, ch)))))
                 }
                 // Paper in a panel's light, or in its soft shadow, and clearly not in the other's.
-                if offBefore <= options.shadowDrop, offAfter - offBefore >= options.checkMargin {
+                if offBefore <= ShadingLimits.shadowDrop, offAfter - offBefore >= ShadingLimits.checkMargin {
                     witness[b] = 1; witnesses += 1
-                } else if offAfter <= options.shadowDrop, offBefore - offAfter >= options.checkMargin {
+                } else if offAfter <= ShadingLimits.shadowDrop, offBefore - offAfter >= ShadingLimits.checkMargin {
                     witness[b] = -1; witnesses += 1
                 }
             }
-            guard witnesses >= options.boundaryWitnesses else { continue }
+            guard witnesses >= ShadingLimits.boundaryWitnesses else { continue }
             // Where to part the slices so that most witnesses lie on their own panel's side:
             // every place that puts fewer than `boundaryWitnesses` more of them on the
             // wrong side than the best place does will do.
@@ -170,7 +170,7 @@ func creaseShiftsFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double,
                 score[m] = 2 * before - all
                 if m < nb { before += witness[m] }
             }
-            let enough = (score.max() ?? 0) - 2 * (options.boundaryWitnesses - 1)
+            let enough = (score.max() ?? 0) - 2 * (ShadingLimits.boundaryWitnesses - 1)
             var at = half
             if score[half] < enough {
                 // The crease's line will not do: the nearest place that will.
@@ -188,7 +188,7 @@ func creaseShiftsFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double,
         // boundary is. One that leaves it open (the two lights are alike there, or print
         // lies on the paper) says only how far it may go.
         var place = [Double?](repeating: nil, count: stations)
-        let tight = Double(2 * options.boundaryWitnesses) * slice
+        let tight = Double(2 * ShadingLimits.boundaryWitnesses) * slice
         for k in 0..<stations {
             if let r = open[k], r.hi - r.lo <= tight { place[k] = (r.lo + r.hi) / 2 }
         }
@@ -211,7 +211,7 @@ func creaseShiftsFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double,
         for k in 0..<stations {
             if let own = fixed[k], let line = steady[k], abs(own - line) <= tight { agree += 1 }
         }
-        guard Double(agree) >= options.boundaryAgree * Double(seen) else { continue }
+        guard Double(agree) >= ShadingLimits.boundaryAgree * Double(seen) else { continue }
         // An open station keeps to the steady place as far as its own paper allows.
         for k in 0..<stations {
             if let line = steady[k], let r = open[k], fixed[k] == nil { steady[k] = min(r.hi, max(r.lo, line)) }

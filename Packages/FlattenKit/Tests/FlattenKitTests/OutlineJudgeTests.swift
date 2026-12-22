@@ -559,7 +559,7 @@ final class OutlineJudgeTests: XCTestCase {
                 XCTAssertEqual(chosen.ring.map { $0.x }, page.cornersPixel.map { $0.x }, "trial \(trial): the choice in the pool is the outline given")
                 let margin = try XCTUnwrap(s.pool.margin)
                 XCTAssertGreaterThanOrEqual(margin, 0, "trial \(trial): the judge's first is behind no other outline")
-                let least = PageEdgeOptions().minConfidence
+                let least = PageEdgeLimits.minConfidence
                 XCTAssertEqual(page.confidence, OutlinePool.confidence(margin: margin, least: least), accuracy: 0.006, "trial \(trial)")
             } else {
                 XCTAssertFalse(s.pool.judgeChose, "trial \(trial)")

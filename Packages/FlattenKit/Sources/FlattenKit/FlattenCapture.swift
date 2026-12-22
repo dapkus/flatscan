@@ -46,12 +46,9 @@ public enum FlattenPoseMode: String, Codable {
 }
 
 public struct FlattenOptions {
-    // MARK: Choices: what the person asked for (11)
+    // MARK: Choices: what the person asked for (9)
     /// Output resolution, pixels per inch of paper.
     public var dpi = 150.0
-    /// Paper shown beyond the fitted region on every side, meters. The fit leaves out
-    /// the outer 6 mm of the region, so some margin is needed to show all of it.
-    public var margin = 0.012
     /// The DPI is lowered when the output would have more pixels than this (a region
     /// that takes in the whole desk can be very large).
     public var maxOutputPixels = 6_000_000
@@ -76,41 +73,30 @@ public struct FlattenOptions {
     /// lines (see LinePolish.swift). Only when the page's edges were found; the picture
     /// is left alone unless its lines come out measurably straighter.
     public var polishLines = true
-    /// Say in the summary whether fine wrinkles look to be left (Wrinkles.swift). It
-    /// reads the flattened picture only and changes nothing. Never likely when the
-    /// page's edges were not found: the table is then in the picture.
-    public var reportWrinkles = true
     /// The page's four corners as the person marked them: pixels of the stored photo
     /// (sensor orientation), in order round the page, either way. The page search is then
     /// not run and this outline is used as it is; `flatten.json` says so
     /// (`outlineSource`). Nil: the page is looked for.
     public var givenOutline: [Vec2]? = nil
-    // MARK: Switches: an on/off for a rule (4)
+    // MARK: Switches: an on/off for a rule (2)
     /// Look for the page's edges in the photo, fit the folds to the page only and crop
     /// the pictures to it. When no outline is found with confidence the whole depth
     /// region is used, as without this, and a warning says so. A rectangle given in
     /// `analysis.roi` turns edge finding off: the rectangle is taken as the page.
     public var findEdges = true
-    /// Follow the paper's own edge along each side of the outline when trimming the
-    /// flattened picture, so that no table is left where a side is not quite straight
-    /// (see Trim.swift). Off: the outline's straight sides are the trim.
-    public var followPaperEdge = true
     /// After the folds are fitted, settle a fine net on the depth points and flatten
     /// through that instead (see SheetMesh.swift). Only when the page's edges were found.
     /// Off in the package; the app turns it on.
     public var sheetMesh = false
-    // MARK: Derived: set by the driver from another stage (1)
     /// Set on the second pass, after an outline was found and then did not hold up: the
     /// whole depth region is used and the warning says the edges were not found.
     var edgeSearchFailed = false
-    // MARK: Nested settings of the stages (not choices) (9)
+    // MARK: Nested settings of the stages (not choices) (7)
     public var edges = PageEdgeOptions()
     public var trim = TrimOptions()
     public var edgeStraighten = EdgeStraightenOptions()
     public var shading = ShadingOptions()
-    public var linePolish = LinePolishOptions()
     public var mesh = SheetMeshOptions()
-    public var wrinkles = WrinkleOptions()
     /// Fine relief from parallax between the capture's photos (ParallaxRelief.swift). It
     /// needs the other photos handed to `flattenCapture` as `extraStills`. Off by default.
     public var parallax = ParallaxOptions()
@@ -139,6 +125,14 @@ public struct FlattenOptions {
         options.maxOutputPixels = 10_000_000
         return options
     }
+}
+
+/// Settled numbers beside `FlattenOptions`: no caller sets them.
+enum FlattenLimits {
+    // MARK: Choices: what the person asked for
+    /// Paper shown beyond the fitted region on every side, meters. The fit leaves out
+    /// the outer 6 mm of the region, so some margin is needed to show all of it.
+    static let margin = 0.012
 }
 
 /// Seconds spent in each stage.
