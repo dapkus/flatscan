@@ -167,6 +167,22 @@ enum CaptureLibrary {
         try? out.write(to: url, options: .atomic)
     }
 
+    /// Writes into capture.json that the capture has an outline drawn by hand,
+    /// or (nil) that it no longer has. Blocking; call it off the main thread.
+    /// A capture.json that cannot be read back is left as it is.
+    static func recordUserOutline(_ record: UserOutlineRecord?, in folder: URL) {
+        let url = folder.appendingPathComponent(CaptureFormat.manifestFileName)
+        guard let data = try? Data(contentsOf: url),
+              var manifest = try? CaptureFormat.manifestDecoder().decode(CaptureManifest.self, from: data) else { return }
+        manifest.userOutline = record
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted]
+        encoder.nonConformingFloatEncodingStrategy = .convertToString(
+            positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN")
+        guard let out = try? encoder.encode(manifest) else { return }
+        try? out.write(to: url, options: .atomic)
+    }
+
     /// The capture's recorded sheetCondition verdict ("flat", "bent", "crumpled"),
     /// or nil when it has none. Blocking; reads capture.json.
     static func sheetVerdict(in folder: URL) -> String? {

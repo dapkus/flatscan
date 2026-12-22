@@ -2884,3 +2884,38 @@ same numbers in another order is other bits.
   `tools/baselines/dev-kit-ce9fe6b50eee.sha1` (kit hash now 82d422acf406; no new list). With
   `--crease-witnesses`, 182509 and 233141 the same bytes as before the change. Not run:
   held-out, the Mac evaluation, the phone.
+## 2026-12-22: the person has the last word on the outline (version 0.29)
+
+A page with the wrong outline, or none, could only be scanned again. Now its corners can be
+moved, the page can be shown and saved as another picture, and a scan with no page found gives
+a picture worth keeping. How it works: STAGES.md, "An outline given by hand".
+
+- **Given outlines, tried off the phone** on 12 dev scans with the outlines marked by eye
+  (`tools/eval_loop.py --given-outline`), pictures looked at. All 12 give a page, confidence 1, no
+  warning about the outline. Of the eight dev scans where the search finds no page:
+
+  | Scan | With the marked outline |
+  |---|---|
+  | 171243, 171347 (books) | clean spreads; misread 30.8 to 1.4 % and 27.7 to 5.3 % (Tesseract) |
+  | 182443, 182806 (books), 122121 (book cover) | clean |
+  | 095100 (a sign on a cone) | readable, misread 22 to 4.6 %; sides slightly curved |
+  | 100957 (a round coaster) | usable; the rim is ragged where the trim cut it |
+  | 083800 (curled letter) | readable, misread about 48 to 33.5 %; the curled end is still wavy with some table in it |
+
+  The other four: 083612, 084054 and 114405 good; 100824 (a banknote standing off the table)
+  comes out with jagged sides, as it does without help.
+- **The trim** may look only 4 mm inside a given side. With its usual reach it took larger
+  jagged bites from 100824 and 100957; some are left.
+- **No page found.** Before, the photo warped onto the depth's plane with a grey wedge. Now the
+  straightened photo cut to a clean rectangle when that keeps 85 % of it (100957, 122121), else
+  the photo as taken (the other six).
+- **Text and the other pictures.** Lines read on the flattened page lie elsewhere on the plain
+  one and the photo. Reading each chosen picture again would double the reading and keep two
+  texts; instead a page saved as Plain or Photo has no text layer in the PDF, and the export says so.
+- **Checked.** Dev set, 121 scans: every scan that found a page is byte-identical to
+  `tools/baselines/dev-kit-ce9fe6b50eee.sha1`; only the eight above differ. New list:
+  `tools/baselines/dev-kit-12d09dfa7804.sha1`. 508 kit tests pass on Linux. The simulated
+  session drags a corner, waits for the page to be made again, and resets it. Not run: held-out,
+  the phone.
+
+Version 0.29: Adjust edges by hand; save a page as Flattened, Plain or Photo; a plain picture when no page is found.

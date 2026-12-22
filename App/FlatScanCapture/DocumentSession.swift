@@ -117,6 +117,8 @@ final class DocumentSession: ObservableObject {
                 document.pages[at].mark = nil
                 document.pages[at].markReason = nil
                 document.pages[at].timeLimit = timeLimit
+                // Which picture suits was a judgement of the old scan.
+                document.pages[at].picture = nil
                 store(document)
                 currentID = document.id
                 return CaptureDocumentRef(id: document.id, page: at, replaces: old)
@@ -198,10 +200,12 @@ final class DocumentSession: ObservableObject {
     /// Makes the page's thumbnail and, for a first page, looks for a name.
     /// The reading happens off the main thread.
     private func finishPage(documentID: String, capture: String, isFirst: Bool) {
+        let choice = document(documentID)?.pages.first { $0.capture == capture }?.choice ?? .flattened
         DispatchQueue.global(qos: .utility).async {
             let reading = TextReader.load(captureFolder: DocumentStore.captureFolder(capture))
             DocumentStore.makeThumbnail(documentID: documentID, capture: capture,
-                                        turnsClockwise: reading?.totals.turnsClockwise ?? 0)
+                                        turnsClockwise: reading?.totals.turnsClockwise ?? 0,
+                                        choice: choice)
             let title = isFirst ? reading.flatMap { DocumentSession.title(from: $0) } : nil
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -257,6 +261,16 @@ final class DocumentSession: ObservableObject {
               let at = document.pages.firstIndex(where: { $0.id == target.pageID }) else { return }
         document.pages[at].look = look == ScanLook(stored: document.look) ? nil : look.rawValue
         store(document)
+    }
+
+    /// Sets the picture a page is shown and saved as. Its thumbnail follows.
+    func setPicture(_ choice: PictureChoice, for target: PageTarget) {
+        guard var document = document(target.documentID),
+              let at = document.pages.firstIndex(where: { $0.id == target.pageID }),
+              document.pages[at].choice != choice else { return }
+        document.pages[at].picture = choice.stored
+        store(document)
+        finishPage(documentID: document.id, capture: document.pages[at].capture, isFirst: false)
     }
 
     /// Takes a page out of its document. Its capture stays on disk.

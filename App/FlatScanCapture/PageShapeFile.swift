@@ -42,6 +42,11 @@ enum PageShapeFile {
         try? shape.encoded().write(to: file, options: .atomic)
     }
 
+    /// Removes a page's shape, if it has one.
+    static func remove(in captureFolder: URL) {
+        try? FileManager.default.removeItem(at: url(in: captureFolder))
+    }
+
     /// Reads a page's shape for the picture as it stands now: the file is of the
     /// flattening's picture, and the saved picture may since have been turned.
     /// Nil when there is no shape or it cannot be read. Blocking: call it off the

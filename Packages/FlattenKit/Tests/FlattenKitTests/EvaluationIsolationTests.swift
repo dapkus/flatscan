@@ -60,7 +60,8 @@ final class EvaluationIsolationTests: XCTestCase {
                         "CaptureFormat.swift", "PixelBufferTools.swift", "Geometry.swift",
                         "SweepGuide.swift", "SheetWatch.swift", "RecorderSupport.swift",
                         "PageLooks.swift", "PageTurn.swift", "PageTurnGeometry.swift",
-                        "LineRecovery.swift", "TextStructure.swift", "FlattenQueue.swift"]
+                        "LineRecovery.swift", "TextStructure.swift", "FlattenQueue.swift",
+                        "UserOutlineStore.swift", "ShownPicture.swift"]
         if FileManager.default.fileExists(atPath: app.path) {
             files += swiftFiles(under: app).filter { pipeline.contains($0.lastPathComponent) }
             // The sheets' own code may not hold their layout: only the PDF knows it.

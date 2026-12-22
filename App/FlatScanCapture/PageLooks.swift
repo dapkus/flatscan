@@ -64,8 +64,9 @@ enum ScanLook: String, CaseIterable, Identifiable {
 
 extension ScanDocument {
     /// The look a page is shown and saved in: its own, else the document's.
+    /// A page shown as its photo has none: the photo stays as taken.
     func pageLook(_ page: DocumentPage) -> ScanLook {
-        ScanLook(stored: page.look ?? self.look)
+        page.choice == .photo ? .original : ScanLook(stored: page.look ?? self.look)
     }
 }
 
@@ -81,30 +82,33 @@ enum LookStore {
         return caches.appendingPathComponent("PageLooks", isDirectory: true)
     }
 
-    private static func prefix(capture: String, look: ScanLook) -> String {
-        capture + "-" + look.rawValue + "-"
+    private static func prefix(capture: String, look: ScanLook, file: String) -> String {
+        let which = file == FlattenFiles.plain ? "plain." : ""
+        return capture + "-" + which + look.rawValue + "-"
     }
 
-    /// The file for this look of this flattened picture: named after the
+    /// The file for this look of this picture: named after the
     /// picture's size and time, so a turned or redone page makes a new one.
-    private static func cacheURL(captureFolder: URL, look: ScanLook) -> URL? {
-        let flattened = captureFolder.appendingPathComponent(FlattenFiles.flattened)
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: flattened.path),
+    private static func cacheURL(captureFolder: URL, look: ScanLook, file: String) -> URL? {
+        let picture = captureFolder.appendingPathComponent(file)
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: picture.path),
               let size = attributes[.size] as? NSNumber,
               let date = attributes[.modificationDate] as? Date else { return nil }
         let stamp = "\(size.int64Value)-\(Int64(date.timeIntervalSince1970 * 1000))"
-        return root.appendingPathComponent(prefix(capture: captureFolder.lastPathComponent, look: look) + stamp + ".jpg")
+        let start = prefix(capture: captureFolder.lastPathComponent, look: look, file: file)
+        return root.appendingPathComponent(start + stamp + ".jpg")
     }
 
     /// The picture of the page in this look: the flattened picture itself for
     /// Original, else the look's file, made now if it is not made yet. Nil if
     /// the page has no flattened picture or the look could not be made.
+    /// `file` names another picture of the page to use instead: its plain one.
     /// Blocks; call it off the main thread.
-    static func pictureURL(captureFolder: URL, look: ScanLook) -> URL? {
-        let flattened = captureFolder.appendingPathComponent(FlattenFiles.flattened)
+    static func pictureURL(captureFolder: URL, look: ScanLook, file: String = FlattenFiles.flattened) -> URL? {
+        let flattened = captureFolder.appendingPathComponent(file)
         guard FileManager.default.fileExists(atPath: flattened.path) else { return nil }
         if look == .original { return flattened }
-        guard let target = cacheURL(captureFolder: captureFolder, look: look) else { return nil }
+        guard let target = cacheURL(captureFolder: captureFolder, look: look, file: file) else { return nil }
         lock.lock()
         defer { lock.unlock() }
         if FileManager.default.fileExists(atPath: target.path) { return target }
@@ -113,7 +117,7 @@ enum LookStore {
             let fm = FileManager.default
             try? fm.createDirectory(at: root, withIntermediateDirectories: true)
             // Older versions of this look of this page are of no more use.
-            let start = prefix(capture: captureFolder.lastPathComponent, look: look)
+            let start = prefix(capture: captureFolder.lastPathComponent, look: look, file: file)
             for name in (try? fm.contentsOfDirectory(atPath: root.path)) ?? [] where name.hasPrefix(start) {
                 try? fm.removeItem(at: root.appendingPathComponent(name))
             }
@@ -124,9 +128,11 @@ enum LookStore {
 
     /// The page's picture in this look, for the screen. `completion` runs on
     /// the main queue.
-    static func loadImage(captureFolder: URL, look: ScanLook, completion: @escaping (UIImage?) -> Void) {
+    static func loadImage(captureFolder: URL, look: ScanLook, file: String = FlattenFiles.flattened,
+                          completion: @escaping (UIImage?) -> Void) {
         queue.async {
-            let image = pictureURL(captureFolder: captureFolder, look: look).flatMap { UIImage(contentsOfFile: $0.path) }
+            let made = pictureURL(captureFolder: captureFolder, look: look, file: file)
+            let image = made.flatMap { UIImage(contentsOfFile: $0.path) }
             DispatchQueue.main.async { completion(image) }
         }
     }

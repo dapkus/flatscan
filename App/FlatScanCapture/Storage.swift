@@ -9,7 +9,8 @@
 // scan's zip has reached the test storage, its raw part can go:
 //
 //   kept      capture.json, the photo the page was made from, flattened.jpg,
-//             plain.jpg, flatten.json, ocr.json, text.txt, markers
+//             plain.jpg, flatten.json, ocr.json, text.txt,
+//             outline_user.json, markers
 //   removed   depth_*.bin, conf_*.bin, preview_*.jpg, the other photos
 //
 // The untouched photo of every page is always kept. A trimmed scan cannot

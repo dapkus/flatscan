@@ -9,7 +9,7 @@ the shape of the page, and the photo is rendered flat from it. Which clues help
 depends on the capture, and each technique must still earn its place in the
 default path under the test below.
 
-Where this stands (2026-12-16, version 0.10): much of Phases 1 and 2 is built.
+Where this stands (2026-12-22, version 0.29): much of Phases 1 and 2 is built.
 The app flattens on the phone, reads the print, and builds multi-page
 documents. Folded mail is close. Crumpled paper is still hard. Finding the
 page's edge is the top quality problem. What comes next, in order, is under
@@ -197,7 +197,8 @@ Library defaults are in `FlattenOptions` (`FlattenCapture.swift`); the app's
 overrides are in `App/FlatScanCapture/Flattener.swift`.
 
 On by default in the app: everything under Architecture above, that is:
-stacking; edge finding; fold fit; the net, at 300 dpi; edge fall-off and side
+stacking; edge finding (skipped when the person has drawn the outline,
+`outline_user.json`); fold fit; the net, at 300 dpi; edge fall-off and side
 relief; trim with paper fill and clean rim; squaring and paper snap; panel
 shading with seam evening (a page with no crease in the model needs a step of
 8% to count a seam); edge straightening with its guards (a station with
@@ -728,8 +729,10 @@ measured.
    been tried on a phone**: the after-scan checks, the page mark, the sweep arrow
    and timing, the new scan screen. Their thresholds are guesses. Use
    [EVAL_TASKS.md](EVAL_TASKS.md), and see [App validation](#app-validation).
-8. **Not built.** Dragging the corners when the outline is wrong (a page whose
-   outline is wrong can only be rescanned); HEIC and TIFF; choosing a page
+8. **Not built.** (Dragging the corners when the outline is wrong is built:
+   "Adjust edges", version 0.29. What is still wrong with an outline drawn by
+   hand: a curled end keeps some table and some wave, and the trim cuts ragged
+   sides on a sheet that hangs in the air.) HEIC and TIFF; choosing a page
    size; direct Google Drive sign-in; a quick pass that judges the capture at
    once, with the fine pass in the background (the verdict now comes with the
    finished page); lens distortion correction; a page that is not a rectangle

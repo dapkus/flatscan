@@ -1158,12 +1158,24 @@ enum TextReader {
 // MARK: Searchable PDF
 
 enum SearchablePDF {
+    /// One page to write: its picture, the turns it needs, and the text that
+    /// lies on it (none for a picture the text was not read on).
+    struct Page {
+        var number: Int
+        var picture: URL
+        var turns: Int
+        var reading: TextReading?
+        /// The file does not say its true size (a photo as taken).
+        var sizeUnknown = false
+    }
+
     /// One page: the picture, with the text that was read laid over it unseen,
     /// each line in its place, so the PDF can be searched and its text copied.
     /// The page is turned the way the text read best. Blocks. Nil if the
     /// picture cannot be read.
-    static func make(pictureAt url: URL, reading: TextReading?) -> Data? {
-        guard let prepared = prepare(pictureAt: url, reading: reading) else { return nil }
+    static func make(_ entry: Page) -> Data? {
+        guard let prepared = prepare(entry) else { return nil }
+        let reading = entry.reading
         let page = prepared.page
         let renderer = UIGraphicsPDFRenderer(bounds: page)
         return renderer.pdfData { context in
@@ -1179,8 +1191,8 @@ enum SearchablePDF {
 
     /// The picture, turned the way the text read best, and the page it fills
     /// at its true size, in points. Nil if the picture cannot be read.
-    static func prepare(pictureAt url: URL, reading: TextReading?) -> (image: UIImage, page: CGRect)? {
-        guard let data = try? Data(contentsOf: url),
+    static func prepare(_ entry: Page) -> (image: UIImage, page: CGRect)? {
+        guard let data = try? Data(contentsOf: entry.picture),
               let provider = CGDataProvider(data: data as CFData) else { return nil }
         // Made straight from the JPEG's bytes, so the PDF carries the picture
         // as it is and does not pack it again.
@@ -1191,14 +1203,14 @@ enum SearchablePDF {
         }
         guard let cgImage, cgImage.width > 0, cgImage.height > 0 else { return nil }
 
-        let turns = ((reading?.totals.turnsClockwise ?? 0) % 4 + 4) % 4
+        let turns = PageTurnGeometry.quarter(entry.turns)
         let orientations: [UIImage.Orientation] = [.up, .right, .down, .left]
         let image = UIImage(cgImage: cgImage, scale: 1, orientation: orientations[turns])
 
         // The page at its true size when the file says its resolution; else
         // 8.5 inches on the short side.
         var dpi = 0.0
-        if let source = CGImageSourceCreateWithData(data as CFData, nil),
+        if !entry.sizeUnknown, let source = CGImageSourceCreateWithData(data as CFData, nil),
            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
            let value = properties[kCGImagePropertyDPIWidth] as? NSNumber {
             dpi = value.doubleValue
@@ -1219,8 +1231,7 @@ enum SearchablePDF {
     /// Pages whose picture cannot be read are left out. Returns how many
     /// pages were written (zero if the file could not be made) and the
     /// numbers of the pages that were left out. Blocks.
-    static func writeDocument(pages: [(number: Int, picture: URL, reading: TextReading?)],
-                              to target: URL) -> (written: Int, failed: [Int]) {
+    static func writeDocument(pages: [Page], to target: URL) -> (written: Int, failed: [Int]) {
         var written = 0
         var failed: [Int] = []
         let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792))
@@ -1228,7 +1239,7 @@ enum SearchablePDF {
             try renderer.writePDF(to: target) { context in
                 for entry in pages {
                     autoreleasepool {
-                        guard let prepared = prepare(pictureAt: entry.picture, reading: entry.reading) else {
+                        guard let prepared = prepare(entry) else {
                             failed.append(entry.number)
                             return
                         }
@@ -1254,19 +1265,28 @@ enum SearchablePDF {
 
     /// Writes the PDF to the temporary directory for the share sheet.
     /// `completion` runs on the main queue.
-    /// A page of a document is drawn in its look (the text is still that
-    /// read from the flattened picture; a look does not move anything).
-    static func makeShareFile(captureFolder: URL, picture: String, look: ScanLook = .original,
+    /// A page of a document is drawn as it is shown: its chosen picture, in
+    /// its look. The text goes with the picture it was read on (a look does
+    /// not move anything).
+    static func makeShareFile(captureFolder: URL, choice: PictureChoice = .flattened, look: ScanLook = .original,
                               completion: @escaping (URL?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let reading = TextReader.load(captureFolder: captureFolder)
             var result: URL?
-            var pictureURL = captureFolder.appendingPathComponent(picture)
-            if picture == FlattenFiles.flattened, look != .original,
-               let shown = LookStore.pictureURL(captureFolder: captureFolder, look: look) {
-                pictureURL = shown
+            let page = ShownPicture.find(in: captureFolder, choice: choice,
+                                        turnsOwed: reading?.totals.turnsClockwise ?? 0)
+            var data: Data?
+            if let page {
+                var pictureURL = page.url
+                if look != .original, !page.isPhoto,
+                   let shown = LookStore.pictureURL(captureFolder: captureFolder, look: look,
+                                                    file: page.url.lastPathComponent) {
+                    pictureURL = shown
+                }
+                data = make(Page(number: 1, picture: pictureURL, turns: page.turns,
+                                 reading: page.carriesText ? reading : nil, sizeUnknown: page.isPhoto))
             }
-            if let data = make(pictureAt: pictureURL, reading: reading) {
+            if let data {
                 let folder = FileManager.default.temporaryDirectory
                     .appendingPathComponent("FlatScanPDF", isDirectory: true)
                 try? FileManager.default.removeItem(at: folder)

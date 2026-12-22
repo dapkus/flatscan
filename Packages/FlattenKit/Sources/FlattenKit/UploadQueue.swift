@@ -82,7 +82,7 @@ public enum UploadQueue {
     /// The files whose change means the capture is worth sending again: the
     /// manifest (a Retake or Keep choice is written into it), the page's
     /// numbers, its picture and its text.
-    public static let fingerprintFiles = ["capture.json", "flatten.json", "flattened.jpg", "ocr.json"]
+    public static let fingerprintFiles = ["capture.json", "flatten.json", "flattened.jpg", "ocr.json", UserOutline.fileName]
 
     /// A short text naming each file's size and modification time (whole
     /// milliseconds), absent files left out. `facts` gives a file's size and

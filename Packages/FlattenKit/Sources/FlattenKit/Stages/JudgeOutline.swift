@@ -63,6 +63,10 @@ func judgeOutline(coarse coarsePage: CoarsePage?, surface: SheetSurface, model: 
     guard let cp = coarsePage else {
         return PageJudgement(flat: nil, confidence: nil, rawConfidence: nil, holds: true, cuts: nil, edgeSeconds: edgeTime)
     }
+    if let given = options.givenOutline {
+        return judgeGiven(given, coarse: cp, model: model, worldToCamera: w2c, intrinsics: k, edgeSeconds: edgeTime,
+                          log: &runLog.edgeLog)
+    }
     var cuts: [ConfidenceCut] = []
     let t = now()
     let fp = refinePageInFlat(coarse: cp, eye: w2c.inverseRigid.t, model: model, still: image, intrinsics: k,
