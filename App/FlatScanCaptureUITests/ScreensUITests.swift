@@ -242,9 +242,17 @@ final class ScreensUITests: XCTestCase {
         let to = origin.withOffset(CGVector(dx: across, dy: window.height * 0.3))
         let bottom = rescan.frame.minY
         let last = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Picture: '")).firstMatch
+        // Asking whether something scrolled off screen can be pressed fails
+        // the test by itself ("Activation point invalid"): its place first.
+        let shown = CGRect(x: 0, y: 0, width: window.width, height: bottom + 1)
+        func inView(_ element: XCUIElement) -> Bool {
+            guard element.exists else { return false }
+            let frame = element.frame
+            return shown.contains(CGPoint(x: frame.midX, y: frame.midY)) && element.isHittable
+        }
         for _ in 1...10 {
-            if last.exists, last.isHittable, last.frame.maxY <= bottom { break }
-            let header = app.buttons.matching(labelled("Details")).allElementsBoundByIndex.last { $0.isHittable }
+            if inView(last), last.frame.maxY <= bottom { break }
+            let header = app.buttons.matching(labelled("Details")).allElementsBoundByIndex.last { inView($0) }
             if !last.exists, let header {
                 header.tap()
             } else {
@@ -253,7 +261,7 @@ final class ScreensUITests: XCTestCase {
             pause(1)
         }
         shot("page-details")
-        XCTAssertTrue(last.exists && last.isHittable, "Details' last line cannot be reached sideways (\(sizeName) text)")
+        XCTAssertTrue(inView(last), "Details' last line cannot be reached sideways (\(sizeName) text)")
         if last.exists {
             XCTAssertLessThanOrEqual(last.frame.maxY, bottom + 1,
                                      "Details' last line runs under the page's buttons (\(last.frame)) at \(sizeName) text")
