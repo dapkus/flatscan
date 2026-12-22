@@ -70,7 +70,7 @@ func judgeOutline(coarse coarsePage: CoarsePage?, surface: SheetSurface, model: 
     var cuts: [ConfidenceCut] = []
     let t = now()
     let fp = refinePageInFlat(coarse: cp, eye: w2c.inverseRigid.t, model: model, still: image, intrinsics: k,
-                              worldToCamera: w2c, wideSearch: options.edges.wideSideSearch, log: &runLog.edgeLog)
+                              worldToCamera: w2c, wideSearch: true, log: &runLog.edgeLog)
     edgeTime += now() - t
     runLog.edgeLog.append(String(format: "outline unfolded: %.0f × %.0f mm, corners off square by %.2f°, opposite sides differ by %.2f%%",
                           fp.lengthAlongS * 1000, fp.lengthAlongT * 1000, fp.worstAngleDeg, fp.sideMismatch * 100))
@@ -100,7 +100,7 @@ func judgeOutline(coarse coarsePage: CoarsePage?, surface: SheetSurface, model: 
     let reading = DepthReading(depth: kept[ref].depth, width: refRec.depthWidth, height: refRec.depthHeight,
                                intrinsics: refRec.depthIntrinsics(pixelCenterOffset: opt.pixelCenterOffset),
                                cameraToWorld: poseFree ? Mat4.identity : (refRec.pose ?? .identity),
-                               band: options.edges.reliefBand)
+                               band: PageEdgeLimits.reliefBand)
     let t2 = now()
     if !off.contains("check-runs-past"),
        let side = sideThePageRunsPast(page: fp, model: model, depth: reading, still: image, intrinsics: k,
@@ -112,7 +112,7 @@ func judgeOutline(coarse coarsePage: CoarsePage?, surface: SheetSurface, model: 
     }
     edgeTime += now() - t2
     return PageJudgement(flat: fp, confidence: (conf * 100).rounded() / 100, rawConfidence: conf,
-                         holds: !(conf < options.edges.minConfidence), cuts: cuts, edgeSeconds: edgeTime)
+                         holds: !(conf < PageEdgeLimits.minConfidence), cuts: cuts, edgeSeconds: edgeTime)
 }
 
 /// The judge's margin under which the page is marked "to check": the one score

@@ -89,8 +89,8 @@ func stackDepth(kept: [LoadedFrame], stackIdx: [Int], ref: Int, page: PageSetup,
         // A reading that still sits far from the others once lined up (a depth glitch, a
         // pose that jumped) is left out, and the rest are lined up again without it.
         let misfits = frameMisfits(frames: fa.frames, grid: grid, stack: opt.stack,
-                                   smoothingRadius: opt.align.smoothingRadius, blockCells: opt.motion.blockCells)
-        let out = misfitFrames(misfits, keep: refSlot, options: opt.motion)
+                                   smoothingRadius: FineAlignLimits.smoothingRadius, blockCells: MotionLimits.blockCells)
+        let out = misfitFrames(misfits, keep: refSlot)
         let known = misfits.compactMap { $0 }
         if !known.isEmpty {
             runLog.edgeLog.append(String(format: "readings sit %.2f mm (median) to %.2f mm (worst) from the stack once lined up; %d left out",

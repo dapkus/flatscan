@@ -34,18 +34,12 @@ enum SensorFacts {
 
     // MARK: Noise of a depth point, and what the edge does to it
 
-    /// The depth sensor's blur across the page, meters (one sigma of a Gaussian).
-    static let depthBlur = 0.006
     /// One depth point's error in the net's data term, meters.
     static let depthPointSigma = 0.0015
     /// A depth point further off than this pulls with a constant force, meters.
     static let depthPointHuber = 0.002
     /// With one depth reading only, a depth point's error is taken this many times larger.
     static let singleReadingSigma = 3.0
-    /// Only where what lies just past the outline is at least this much further from the
-    /// camera than the sheet carried on (meters): an edge that rests on the table has
-    /// nothing below it to mix with.
-    static let edgeDrop = 0.004
     /// Depth points within reach of traced print count this much (1: as elsewhere).
     static let depthNearPrint = 0.4
     /// Depth points where the net is raised by `reliefDeaf` or more count this much.

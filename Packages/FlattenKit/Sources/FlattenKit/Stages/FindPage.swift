@@ -86,9 +86,9 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
             var priorWorld: [Vec3]?
             for round in 0..<2 {
                 let reading = DepthReading(depth: kept[ref].depth, width: refRec.depthWidth, height: refRec.depthHeight,
-                                           intrinsics: k0, cameraToWorld: pose0, band: options.edges.reliefBand)
+                                           intrinsics: k0, cameraToWorld: pose0, band: PageEdgeLimits.reliefBand)
                 guard let made = rectifyPhoto(still: image, intrinsics: k, worldToCamera: stillPose0.inverseRigid,
-                                              plane: plane, pixelsPerMM: options.edges.pixelsPerMM, depth: reading,
+                                              plane: plane, pixelsPerMM: PageEdgeLimits.pixelsPerMM, depth: reading,
                                               shrunk: &shrunk), let heights = made.heights else {
                     if round == 0 { runLog.notes.append("The photo is too small to look for the page's edges in it.") }
                     break
@@ -97,7 +97,7 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                 pageLookedFor = true
                 var search = findPageOutline(rect: rect, heights: heights, options: options.edges,
                                              wantDebug: options.wantEdgeDebug,
-                                             prior: options.edges.secondSearchKeepsTheFirst ? priorWorld?.map { rect.pixel(under: $0) } : nil)
+                                             prior: priorWorld?.map { rect.pixel(under: $0) })
                 runLog.edgeLog.append(round == 0 ? "on the plane of the middle of the view:" : "again, on the plane of the outline found:")
                 runLog.edgeLog += search.log
                 search.log = []
@@ -118,7 +118,7 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                 // replace an outline the first search was as sure of as it gets with a
                 // clearly smaller one. (An unsure first outline that is too large, a page
                 // and what lies beyond its end, is still put right by the second search.)
-                if options.edges.secondSearchKeepsTheFirst, let b = best, let one = b.search.page, one.confidence >= 1,
+                if let b = best, let one = b.search.page, one.confidence >= 1,
                    let two = search.best {
                     func area(_ c: [Vec3]) -> Double {
                         0.5 * ((c[2] - c[0]).cross(c[3] - c[1])).length
@@ -139,7 +139,7 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                 guard round == 0, let found = search.best, found.confidence >= 0.3 else { break }
                 // The page's own plane.
                 let inside = depthMask(inside: found.cornersPixel, heights: heights,
-                                       shrink: options.edges.shrink * rect.pixelsPerMeter)
+                                       shrink: PageEdgeLimits.shrink * rect.pixelsPerMeter)
                 var pts: [Vec3] = []
                 let dw = refRec.depthWidth
                 for i in inside.indices where inside[i] && region0.mask[i] {
@@ -158,10 +158,10 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                 if let found = b.search.page {
                     // The depth region, cut down to the outline.
                     let inside = depthMask(inside: found.cornersPixel, heights: b.heights,
-                                           shrink: options.edges.shrink * b.rect.pixelsPerMeter)
+                                           shrink: PageEdgeLimits.shrink * b.rect.pixelsPerMeter)
                     var cut = region0
                     cut.count = 0
-                    let band = Float(options.edges.reliefBand)
+                    let band = Float(PageEdgeLimits.reliefBand)
                     for i in cut.mask.indices {
                         // Inside the outline a folded page may stand further off the plane
                         // than the depth-only region allows.

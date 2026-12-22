@@ -151,9 +151,9 @@ func setUpPage(reference: LoadedFrame, confidence: [UInt8]?, poseFree: Bool,
     // sideways as well as in height; near the edge only points pushed inward are seen,
     // which biases the rim by a good fraction of the noise. LiDAR also blends page and
     // background there.
-    for _ in 0..<Int((options.edgeMargin / cell).rounded(.up)) { occ = morph(occ, dilate: false) }
+    for _ in 0..<Int((AnalysisLimits.edgeMargin / cell).rounded(.up)) { occ = morph(occ, dilate: false) }
 
-    let refPlane = poseFree ? robustPlane(lifted0.points, band: options.region.band) : nil
+    let refPlane = poseFree ? robustPlane(lifted0.points, band: PageRegionLimits.band) : nil
     return PageSetup(first: first, region: region, k0: k0, pose0: pose0, lifted0: lifted0, frame: frame,
                      meanDepth: meanDepth, footprint: footprint, cell: cell, grid: grid, occ: occ,
                      refPlane: refPlane)
@@ -179,7 +179,7 @@ func pagePoints(of entry: LoadedFrame, isReference: Bool, page: PageSetup, confi
     let d = entry.depth
     let k = rec.depthIntrinsics(pixelCenterOffset: options.pixelCenterOffset)
     let w = rec.depthWidth, h = rec.depthHeight
-    let band = options.region.band
+    let band = PageRegionLimits.band
     // The reference frame's page pixels as this frame saw them: mean depth (no pose
     // needed) and, pose-free, the plane that registers this frame to the reference.
     let sameRaster = w == page.first.depthWidth && h == page.first.depthHeight

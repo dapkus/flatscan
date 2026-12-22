@@ -35,46 +35,52 @@ public struct FoldFitOptions {
     /// panels for the freedom it takes. See SmoothProfile.swift. Not tried when the
     /// panel count or the creases are given.
     public var smoothProfile = true
-    // MARK: Sensor facts: measured once (2)
-    /// Points further than this many robust sigmas from the first fit are dropped.
-    public var trimSigma = 3.5
-    /// Points this far before the crease are left out too: the smoothing reaches them. Meters.
-    public var fallOffReach = 0.008
-    // MARK: Weights: limits and terms of a score or an energy (9)
+    // MARK: Weights: limits and terms of a score or an energy (3)
     /// Most panels considered (1…4 for letter folds).
     public var maxPanels = 4
-    /// Narrowest panel allowed, meters.
-    public var minPanelWidth = 0.02
-    /// Folds shallower than this are treated as not there, degrees from flat.
-    public var minFoldAngleDeg = 1.5
     /// Multiplier on the BIC penalty. Above 1 is conservative (fewer creases).
     public var penalty = 2.0
-    /// An end panel no wider than this (along the profile, meters) may be fall-off.
-    public var fallOffWidth = 0.06
-    /// It turns down from the panel before it by at least this much, degrees.
-    public var fallOffAngleDeg = 20.0
-    /// The panel before it climbs toward the end by at least this slope, and the crease
-    /// between them stands at least this far above the sheet's lowest part, meters.
-    public var fallOffClimb = 0.05
-    public var fallOffLift = 0.008
     /// The curve is used when it scores better than the panels (fit error weighed
     /// against the freedom taken) and its error is under this fraction of theirs.
     /// 1: the score decides. Lower asks for a plainer win.
     public var smoothGain = 1.0
-    // MARK: Method: a step size, a count or a grid of the arithmetic (7)
+    // MARK: Method: a step size, a count or a grid of the arithmetic (1)
     /// If set, skip model selection and fit exactly this many panels.
     public var forcePanels: Int? = nil
-    /// Grid for the first placement of creases, meters.
-    public var binSize = 0.002
-    /// Step and bin width of the fold-direction scan.
-    public var scanStepDeg = 2.0
-    public var scanBinSize = 0.004
-    /// Square size used to measure spatial correlation of residuals, meters.
-    public var blockSize = 0.02
-    public var maxIterations = 20
-    /// Polishing stops when a step improves the squared error by less than this fraction.
-    public var convergence = 1e-7
     public init() {}
+}
+
+/// Settled numbers beside `FoldFitOptions`: no caller sets them.
+enum FoldFitLimits {
+    // MARK: Sensor facts: measured once
+    /// Points further than this many robust sigmas from the first fit are dropped.
+    static let trimSigma = 3.5
+    /// Points this far before the crease are left out too: the smoothing reaches them. Meters.
+    static let fallOffReach = 0.008
+    // MARK: Weights: limits and terms of a score or an energy
+    /// Narrowest panel allowed, meters.
+    static let minPanelWidth = 0.02
+    /// Folds shallower than this are treated as not there, degrees from flat.
+    static let minFoldAngleDeg = 1.5
+    /// An end panel no wider than this (along the profile, meters) may be fall-off.
+    static let fallOffWidth = 0.06
+    /// It turns down from the panel before it by at least this much, degrees.
+    static let fallOffAngleDeg = 20.0
+    /// The panel before it climbs toward the end by at least this slope, and the crease
+    /// between them stands at least this far above the sheet's lowest part, meters.
+    static let fallOffClimb = 0.05
+    static let fallOffLift = 0.008
+    // MARK: Method: a step size, a count or a grid of the arithmetic
+    /// Grid for the first placement of creases, meters.
+    static let binSize = 0.002
+    /// Step and bin width of the fold-direction scan.
+    static let scanStepDeg = 2.0
+    static let scanBinSize = 0.004
+    /// Square size used to measure spatial correlation of residuals, meters.
+    static let blockSize = 0.02
+    static let maxIterations = 20
+    /// Polishing stops when a step improves the squared error by less than this fraction.
+    static let convergence = 1e-7
 }
 
 public struct Crease {
@@ -263,10 +269,10 @@ private final class ProfileFitter {
     func knotsValid(_ p: ProfileParams, lo: Double, hi: Double) -> Bool {
         var prev = lo
         for x in p.knots {
-            if !(x - prev >= options.minPanelWidth) { return false }
+            if !(x - prev >= FoldFitLimits.minPanelWidth) { return false }
             prev = x
         }
-        return hi - prev >= options.minPanelWidth
+        return hi - prev >= FoldFitLimits.minPanelWidth
     }
 
     /// Levenberg–Marquardt polish of all parameters.
@@ -275,7 +281,7 @@ private final class ProfileFitter {
         var (a, g, sse) = accumulate(p)
         let np = p.paramCount
         var lambda = 1e-3
-        for _ in 0..<options.maxIterations {
+        for _ in 0..<FoldFitLimits.maxIterations {
             var m = a
             for i in 0..<np { m[i * np + i] += lambda * (a[i * np + i] + 1e-12) }
             guard let step = solveLinearSystem(m, g, n: np) else {
@@ -293,7 +299,7 @@ private final class ProfileFitter {
             if next.sse < sse {
                 let gain = sse - next.sse
                 p = q; a = next.a; g = next.g
-                let done = gain <= options.convergence * sse
+                let done = gain <= FoldFitLimits.convergence * sse
                 sse = next.sse
                 lambda = max(lambda * 0.2, 1e-10)
                 if done { break }
@@ -323,12 +329,12 @@ private final class ProfileFitter {
         var radius = 0.0
         var i = 0
         while i < n { radius = max(radius, (xs[i] * xs[i] + ys[i] * ys[i]).squareRoot()); i += stride }
-        let bw = options.scanBinSize
+        let bw = FoldFitLimits.scanBinSize
         let nb = max(4, Int((2 * radius / bw).rounded(.up)) + 2)
         var best = (phi: 0.0, c: 0.0, score: Double.infinity)
         var sw = [Double](repeating: 0, count: nb), sh = sw, sy = sw, shh = sw, syy = sw, shy = sw
         var cnt = [Int](repeating: 0, count: nb)
-        let steps = max(1, Int((180 / options.scanStepDeg).rounded()))
+        let steps = max(1, Int((180 / FoldFitLimits.scanStepDeg).rounded()))
         for a in 0..<steps {
             let phi = Double(a) * Double.pi / Double(steps)
             let cph = Maths.cos(phi), sph = Maths.sin(phi)
@@ -411,7 +417,7 @@ private final class ProfileFitter {
             lo = min(lo, xp); hi = max(hi, xp)
         }
         var b = Binned()
-        b.bw = options.binSize
+        b.bw = FoldFitLimits.binSize
         b.lo = lo
         b.count = max(2, Int(((hi - lo) / b.bw).rounded(.up)))
         var s0 = [Double](repeating: 0, count: b.count), s1 = s0, s2 = s0, sz = s0, sxz = s0
@@ -457,7 +463,7 @@ private final class ProfileFitter {
 
     /// Best crease placement for `k` creases, given the best placement for k−1.
     func placeCreases(_ b: Binned, k: Int, previous: [Int]) -> [Int]? {
-        let gap = max(1, Int((options.minPanelWidth / b.bw).rounded(.up)))
+        let gap = max(1, Int((FoldFitLimits.minPanelWidth / b.bw).rounded(.up)))
         guard b.count >= (k + 1) * gap else { return nil }
         var starts: [[Int]] = []
         // Evenly spaced.
@@ -486,7 +492,7 @@ private final class ProfileFitter {
     /// Measured with blocks of `blockSize` and of twice that, taking the larger: blocks
     /// smaller than the reach of the correlation underestimate it.
     func designEffect(_ p: ProfileParams) -> Double {
-        max(designEffect(p, blockSize: options.blockSize), designEffect(p, blockSize: 2 * options.blockSize))
+        max(designEffect(p, blockSize: FoldFitLimits.blockSize), designEffect(p, blockSize: 2 * FoldFitLimits.blockSize))
     }
 
     func designEffect(_ p: ProfileParams, blockSize bs: Double) -> Double {
@@ -529,7 +535,7 @@ public func fitFoldModel(points: [Vec3], weights: [Double]? = nil, toward: Vec3?
     var w = weights ?? [Double](repeating: 1, count: points.count)
     var cuts: [EdgeFallOff] = []
     for _ in 0..<3 {
-        guard let cut = edgeFallOff(fit.model, options: options) else { break }
+        guard let cut = edgeFallOff(fit.model) else { break }
         var left = 0
         for i in points.indices where w[i] > 0 {
             if cut.covers(points[i], model: fit.model) { w[i] = 0 } else { left += 1 }
@@ -552,7 +558,7 @@ public func fitFoldModel(points: [Vec3], weights: [Double]? = nil, toward: Vec3?
 
 /// The end of `model` that reads as depth falling off at a lifted free edge, if either
 /// does: a narrow last panel turned steeply down from a panel that climbs to it.
-func edgeFallOff(_ model: FoldModel, options o: FoldFitOptions) -> EdgeFallOff? {
+func edgeFallOff(_ model: FoldModel) -> EdgeFallOff? {
     guard model.creaseCount >= 1 else { return nil }
     let a = model.alphas, b = model.betas, last = a.count - 1
     let low = b.min() ?? 0
@@ -560,13 +566,13 @@ func edgeFallOff(_ model: FoldModel, options o: FoldFitOptions) -> EdgeFallOff? 
         let v = high ? model.creaseVertices.last! : model.creaseVertices.first!
         let end = high ? last : 0, before = high ? v - 1 : v + 1
         let width = abs(a[end] - a[v])
-        guard width > 1e-6, width <= o.fallOffWidth, abs(a[v] - a[before]) > 1e-9 else { return nil }
+        guard width > 1e-6, width <= FoldFitLimits.fallOffWidth, abs(a[v] - a[before]) > 1e-9 else { return nil }
         // Slopes going outward, toward the sheet's end.
         let out = (b[end] - b[v]) / width
         let climb = (b[v] - b[before]) / abs(a[v] - a[before])
         let turn = (Maths.atan(climb) - Maths.atan(out)) * 180 / Double.pi
-        guard turn >= o.fallOffAngleDeg, climb >= o.fallOffClimb, out < climb, b[v] - low >= o.fallOffLift else { return nil }
-        return EdgeFallOff(alpha: a[v] + (high ? -o.fallOffReach : o.fallOffReach), high: high, angleDeg: turn, width: width)
+        guard turn >= FoldFitLimits.fallOffAngleDeg, climb >= FoldFitLimits.fallOffClimb, out < climb, b[v] - low >= FoldFitLimits.fallOffLift else { return nil }
+        return EdgeFallOff(alpha: a[v] + (high ? -FoldFitLimits.fallOffReach : FoldFitLimits.fallOffReach), high: high, angleDeg: turn, width: width)
     }
     return test(high: true) ?? test(high: false)
 }
@@ -672,7 +678,7 @@ private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
             let f = fits[k]!
             let score = nEff * Maths.log(max(f.sse, 1e-300) / wTotal)
                 + options.penalty * Double(f.p.paramCount) * Maths.log(nEff)
-            let valid = foldAngles(f.p).allSatisfy { abs($0) >= options.minFoldAngleDeg }
+            let valid = foldAngles(f.p).allSatisfy { abs($0) >= FoldFitLimits.minFoldAngleDeg }
             candidates.append(FoldCandidate(panels: k + 1, weightedRMS: (f.sse / wTotal).squareRoot(),
                                             score: score, valid: valid || onlyCreases != nil))
             if (valid || onlyCreases != nil) && score < bestScore { bestScore = score; best = k }
@@ -685,7 +691,7 @@ private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
 
     // One round of outlier trimming against the chosen fit.
     var trimmed = 0
-    if options.trimSigma > 0 {
+    if FoldFitLimits.trimSigma > 0 {
         let p = fits[chosen]!.p
         let cph = Maths.cos(p.phi), sph = Maths.sin(p.phi)
         var e = [Double](repeating: 0, count: n)
@@ -697,7 +703,7 @@ private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
         }
         let sigma = ResidualStats(live).madSigma
         if sigma > 0 {
-            let limit = options.trimSigma * sigma
+            let limit = FoldFitLimits.trimSigma * sigma
             let med = median(live)
             for i in 0..<n where fitter.ws[i] > 0 && abs(e[i] - med) > limit {
                 fitter.ws[i] = 0; trimmed += 1
@@ -717,10 +723,10 @@ private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
         let pc = fits[chosen]!
         let startPhi = chosen > 0 ? pc.p.phi : (scanned ?? fitter.scanDirection()).phi
         var so = SmoothProfileOptions()
-        so.minPanelWidth = options.minPanelWidth
+        so.minPanelWidth = FoldFitLimits.minPanelWidth
         so.maxKinks = max(0, options.maxPanels - 1)
-        so.minFoldAngleDeg = options.minFoldAngleDeg
-        so.trimSigma = options.trimSigma
+        so.minFoldAngleDeg = FoldFitLimits.minFoldAngleDeg
+        so.trimSigma = FoldFitLimits.trimSigma
         so.penalty = options.penalty
         let sets = fits.keys.sorted().filter { $0 > 0 }.map { fits[$0]!.p.knots }
         if let sf = fitSmoothProfile(xs: xs, ys: ys, hs: hs, ws: weights0, phi: startPhi, kinkSets: sets,
@@ -730,7 +736,7 @@ private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
             let cph = Maths.cos(sf.phi), sph = Maths.sin(sf.phi)
             var used = 0
             for i in 0..<n where sf.weights[i] > 0 { used += 1 }
-            let deffS = blockDesignEffect(xs: xs, ys: ys, ws: sf.weights, blockSize: options.blockSize) { i in
+            let deffS = blockDesignEffect(xs: xs, ys: ys, ws: sf.weights, blockSize: FoldFitLimits.blockSize) { i in
                 let xp = xs[i] * cph + ys[i] * sph, yp = ys[i] * cph - xs[i] * sph
                 return hs[i] - sf.value(at: xp) - sf.c * yp
             }
@@ -777,8 +783,8 @@ private func fitFoldModelOnce(points: [Vec3], weights: [Double]?, toward: Vec3?,
             for q in 0..<p.knots.count where x > p.knots[q] { f += p.deltas[q] * (x - p.knots[q]) }
             return f / scale
         }
-        let first = min(lo, (p.knots.first ?? lo) - options.minPanelWidth * 0.5)
-        let last = max(hi, (p.knots.last ?? hi) + options.minPanelWidth * 0.5)
+        let first = min(lo, (p.knots.first ?? lo) - FoldFitLimits.minPanelWidth * 0.5)
+        let last = max(hi, (p.knots.last ?? hi) + FoldFitLimits.minPanelWidth * 0.5)
         let alphas = [first] + p.knots + [max(last, first + 1e-6)]
         model = FoldModel(origin: frame.origin, creaseDirection: d, profileAxis: a, normalAxis: b,
                           alphas: alphas, betas: alphas.map(profile))

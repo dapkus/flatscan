@@ -33,7 +33,7 @@ public struct ParallaxOptions {
     // MARK: Sensor facts: measured once (1)
     /// The typical patch's height must be known at least this well, metres.
     public var maxHeightSigma = 0.0015
-    // MARK: Weights: limits and terms of a score or an energy (21)
+    // MARK: Weights: limits and terms of a score or an energy (10)
     /// Least texture: RMS gradient in a patch's weaker direction, grey levels per pixel.
     public var minTexture = 4.0
     /// Least correlation for a match to count.
@@ -43,13 +43,6 @@ public struct ParallaxOptions {
     public var bendScale = 0.0003
     /// The farthest photo must be at least this far from the one being flattened.
     public var minBaseline = 0.006
-    /// The photos are believed about the height of a crease's cusp only when the
-    /// farthest is at least this far away, metres: at half this the heights of single
-    /// patches are known to a millimetre, which is the size of what is asked.
-    public var witnessBaseline = 0.012
-    /// Other photos needed. One pair has nothing to check it: on real mail a
-    /// single extra photo moved the surface by up to 20 mm and lost the page.
-    public var minOthers = 2
     /// How far a photo's camera is expected to be from where tracking put it: metres, radians.
     public var poseShift = 0.005
     public var poseTurn = 0.02
@@ -61,55 +54,18 @@ public struct ParallaxOptions {
     /// Corrections smaller than this, metres, are dropped, and those up to three times it
     /// are taken in part: a page lying flat shows a millimetre or two by itself.
     public var floor = 0.0015
-    /// How much longer, in percent along either axis, the relief may make the surface; when it
-    /// would make it longer, its heights are scaled down until it does not (0 or less: no limit,
-    /// the default). Relief makes the surface longer, never shorter, so the page unrolls larger:
-    /// 0.3 to 1.6 % on crumpled sheets. Much of that is true, the paper's own fine relief, and a
-    /// limit takes real shape with it (a book's gutter loses two thirds of its depth at 0.15 %);
-    /// for experiments. `ParallaxReport.lengthGainPercent` says how much longer it made it.
-    public var maxLengthGain = 0.0
-    /// The same limit where the photos run because they can measure
-    /// (`FlattenOptions.reliefWhenPhotosMeasure`), percent. Paper does not stretch: on the
-    /// crumpled sweeps the whole relief drew the page 1.4% longer than its print (scale
-    /// 0.975 to 1.014 on one, 1.003 to 1.015 on another); held to 0.5% the placement gain
-    /// stays (sim 2.02 to 1.63 and 1.40 to 1.01 mm) and so does the page's size.
-    public var measuredLengthGain = 0.5
-    /// There, the unrolled sheet refitted on the relief may change by what the relief adds
-    /// and by this share more (of its length, either way), or the relief is refused: a
-    /// fold fit that turns the page several millimetres wider went astray, not the paper.
-    public var outlineSlack = 0.005
-    /// No strip of the page, `stripWidth` wide, may be drawn longer than depth's surface draws
-    /// it by more than this share; the heights about it are scaled down (0: no limit, the
-    /// default). See `measuredStripStretch`.
-    public var maxStripStretch = 0.0
-    /// The width of those strips, metres (rounded to whole cells).
-    public var stripWidth = 0.005
-    /// The same where the photos run because they can measure. On a sweep the relief stepped
-    /// a few millimetres at a fold and drew a line of text there a third taller (a 5 mm strip
-    /// 27% longer); held to 10% it is drawn as depth alone draws it. 12% leaves it tall, and so
-    /// do 8 to 12% over 10 mm strips. The limit costs a crumpled sweep its placement gain
-    /// (sim 1.01 to 1.49 mm), though its worst strip is only 13%.
-    public var measuredStripStretch = 0.10
-    /// Relief never makes the paper shorter: a refit whose unrolled sheet shrinks by more
-    /// than this share is refused too.
-    public var shrinkSlack = 0.0025
-    public var minFeatures = 150
-    /// No correction larger than this, metres.
-    public var maxChange = 0.04
     /// The corrections are multiplied by this. 1 is what the geometry says; for experiments.
     public var gain = 1.0
     /// The fold fit's charge for each extra crease or bend is multiplied by this when it is
     /// run again on the corrected surface, whose relief is print followed, not noise.
     public var fitPenalty = 0.5
-    // MARK: Method: a step size, a count or a grid of the arithmetic (8)
+    // MARK: Method: a step size, a count or a grid of the arithmetic (7)
     /// Photos are shrunk to about this width for matching.
     public var workWidth = 2016
     /// Half-size of a patch, in working pixels.
     public var patch = 10
     /// One patch per block of this many working pixels.
     public var step = 20
-    /// How far the first, sparse search looks, in working pixels.
-    public var coarseSearch = 14
     /// How far the search for every patch looks, once the photo is placed.
     public var search = 5
     /// Cell of the sheet of corrections, metres.
@@ -121,6 +77,20 @@ public struct ParallaxOptions {
     /// Use this one of the other photos alone; for experiments.
     public var only: Int? = nil
     public init() {}
+}
+
+/// Settled numbers beside `ParallaxOptions`: no caller sets them.
+enum ParallaxLimits {
+    // MARK: Weights: limits and terms of a score or an energy
+    /// Other photos needed. One pair has nothing to check it: on real mail a
+    /// single extra photo moved the surface by up to 20 mm and lost the page.
+    static let minOthers = 2
+    static let minFeatures = 150
+    /// No correction larger than this, metres.
+    static let maxChange = 0.04
+    // MARK: Method: a step size, a count or a grid of the arithmetic
+    /// How far the first, sparse search looks, in working pixels.
+    static let coarseSearch = 14
 }
 
 /// Another photo of the same capture, decoded, in sensor orientation.
@@ -151,10 +121,8 @@ public struct ParallaxReport: Codable, Equatable {
     /// How much longer the relief would make the surface along the plane's two axes, percent,
     /// at full height.
     public var lengthGainPercent: [Double]?
-    /// What the heights were scaled by to keep within `maxLengthGain` (1: not at all).
-    public var heightScale: Double?
-    /// How much longer the relief draws the worst strip of the page, `stripWidth` wide, than
-    /// depth's surface does, percent (after `maxStripStretch`).
+    /// How much longer the relief draws the worst strip of the page, 5 mm wide, than depth's
+    /// surface does, percent.
     public var stripStretchPercent: Double?
     public var seconds: Double
 }
@@ -231,34 +199,12 @@ struct PlaneGrid {
 public struct ReliefField {
     var frame: PlaneFrame
     var grid: PlaneGrid
-    /// Depth's own heights above the plane, on the same grid.
-    var base: PlaneGrid
-    /// The patches of print the sheet was laid through, each where the photos put it.
-    /// The sheet is smooth over centimetres and drops what is small; these are not, and
-    /// a crease's cusp is read from them (CuspHeight.swift).
-    var patches: [ReliefPatch] = []
-    /// True when the photos can name a height to a fraction of a millimetre: two other
-    /// photos at least, the farthest far enough away (`ParallaxOptions.witnessBaseline`).
-    var namesHeights = false
-
     /// Correction at a world point, metres along the plane's normal (toward the camera).
     public func delta(at p: Vec3) -> Double {
         let q = frame.toLocal(p)
         return grid.at(q.x, q.y)
     }
     public func corrected(_ p: Vec3) -> Vec3 { p + frame.n * delta(at: p) }
-}
-
-/// One patch of print as the photos place it.
-struct ReliefPatch {
-    /// Where the paper is, world: on the sight line of the patch's middle in the photo
-    /// being flattened, at the height the other photos' view of it gives.
-    var at: Vec3
-    /// That height above depth's surface, and how well it is known, metres.
-    var height: Double
-    var sigma: Double
-    /// The patch's width on the paper, metres: a height is a mean over this.
-    var width: Double
 }
 
 /// A homography fitted in centred, scaled coordinates.
@@ -405,8 +351,8 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         return (nil, report)
     }
     guard !others.isEmpty else { return giveUp("no other photos") }
-    guard others.count >= opt.minOthers else {
-        return giveUp("only \(others.count) other photo(s); \(opt.minOthers) are needed to cross-check")
+    guard others.count >= ParallaxLimits.minOthers else {
+        return giveUp("only \(others.count) other photo(s); \(ParallaxLimits.minOthers) are needed to cross-check")
     }
     guard (baselines.max() ?? 0) >= opt.minBaseline else {
         return giveUp(String(format: "the phone moved %.1f mm between photos; %.0f mm is needed",
@@ -513,7 +459,7 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
     }
     var feats: [Feature] = []
     let area = Double((2 * P + 1) * (2 * P + 1))
-    let border = P + opt.coarseSearch + 2
+    let border = P + ParallaxLimits.coarseSearch + 2
     var by = border
     while by + opt.step <= H - border {
         var bx = border
@@ -546,7 +492,7 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         by += opt.step
     }
     report.features = feats.count
-    guard feats.count >= opt.minFeatures else { return giveUp("too little print to follow (\(feats.count) patches)") }
+    guard feats.count >= ParallaxLimits.minFeatures else { return giveUp("too little print to follow (\(feats.count) patches)") }
 
     // MARK: the same patches in the other photos
     let n = feats.count
@@ -574,7 +520,7 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         var i = 0
         while i < n {
             if let q = pred[i], let m = matchPatch(ref: g, u: feats[i].u, v: feats[i].v, other: other.gray, centre: q,
-                                                   a: aff[i], search: opt.coarseSearch, patch: P, window: &window),
+                                                   a: aff[i], search: ParallaxLimits.coarseSearch, patch: P, window: &window),
                m.score >= opt.minScore {
                 src.append(q); dst.append(m.at)
             }
@@ -595,7 +541,7 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
                 src.append(q); dst.append(m.at)
             }
         }
-        guard src.count >= max(30, opt.minFeatures / 3) else {
+        guard src.count >= max(30, ParallaxLimits.minFeatures / 3) else {
             log?("parallax: photo \(si) matched too few patches (\(src.count))")
             continue
         }
@@ -608,8 +554,8 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
     guard placed >= 1 else { return giveUp("no other photo could be placed") }
     // One photo has nothing to check it against: a flat page read from a single pair showed
     // 2 mm RMS of relief that is not there.
-    guard placed >= opt.minOthers else {
-        return giveUp("only \(placed) other photo(s) could be placed; \(opt.minOthers) are needed to cross-check")
+    guard placed >= ParallaxLimits.minOthers else {
+        return giveUp("only \(placed) other photo(s) could be placed; \(ParallaxLimits.minOthers) are needed to cross-check")
     }
 
     // Where each photo was taken from and how high each patch of paper stands are settled
@@ -697,7 +643,7 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         if round == opt.rounds - 1 { break }
         var ata = [Double](repeating: 0, count: 9), atb = [Double](repeating: 0, count: 3)
         for i in 0..<n where sumGG[i] > 0 {
-            h[i] = max(-opt.maxChange, min(opt.maxChange, h[i] + sumGR[i] / sumGG[i]))
+            h[i] = max(-ParallaxLimits.maxChange, min(ParallaxLimits.maxChange, h[i] + sumGR[i] / sumGG[i]))
             let row = [1, feats[i].a, feats[i].b]
             for a in 0..<3 {
                 atb[a] += sumGG[i] * row[a] * h[i]
@@ -743,13 +689,13 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         for o in obs[i] {
             worst = max(worst, (o.r.x * o.r.x + o.r.y * o.r.y).squareRoot())
         }
-        guard worst <= 4 * noise + 0.1, abs(height[i]) <= opt.maxChange else { continue }
+        guard worst <= 4 * noise + 0.1, abs(height[i]) <= ParallaxLimits.maxChange else { continue }
         sigma[i] = noise / sumGG[i].squareRoot()
         keep.append(i)
     }
     report.kept = keep.count
     report.matchNoisePixels = (noise * pixelScale * 100).rounded() / 100
-    guard keep.count >= opt.minFeatures else { return giveUp("too few patches agree between photos (\(keep.count))") }
+    guard keep.count >= ParallaxLimits.minFeatures else { return giveUp("too few patches agree between photos (\(keep.count))") }
     let typical = median(keep.map { sigma[$0] })
     report.heightSigmaMM = (typical * 100_000).rounded() / 100
     guard typical <= opt.maxHeightSigma else {
@@ -923,7 +869,7 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         for _ in 0..<3 { num = box(num); den = box(den) }
         for k in 0..<N where den[k] > 1e-6 { x[k] -= num[k] / den[k] }
     }
-    let cap = opt.maxChange
+    let cap = ParallaxLimits.maxChange
     var delta = PlaneGrid(a0: zd.a0, b0: zd.b0, cell: cell, nx: nx, ny: ny, v: [Double](repeating: 0, count: N))
     for k in 0..<N {
         // Small corrections are as likely the lens as the paper: none under `floor`, all
@@ -933,17 +879,16 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         let kept = d * u * u * (3 - 2 * u)
         delta.v[k] = max(-cap, min(cap, kept * near[k]))
     }
-    // How much longer the relief makes the surface, along each axis, where the sheet is known;
-    // the heights are scaled down until that is within budget.
+    // How much longer the relief makes the surface, along each axis, where the sheet is known.
     func grid0(_ c: Int) -> (Double, Double) { (zd.a0 + Double(c % nx) * cell, zd.b0 + Double(c / nx) * cell) }
-    func lengthGain(_ k: Double) -> (Double, Double) {
+    func lengthGain() -> (Double, Double) {
         var with = [0.0, 0.0], without = [0.0, 0.0]
         for j in 0..<ny {
             for i in 0..<nx {
                 let c = j * nx + i
                 guard near[c] >= 0.999 else { continue }
                 for (axis, cc) in [(0, i + 1 < nx ? c + 1 : -1), (1, j + 1 < ny ? c + nx : -1)] where cc >= 0 && near[cc] >= 0.999 {
-                    let dz0 = zd.v[cc] - zd.v[c], dz1 = dz0 + k * (delta.v[cc] - delta.v[c])
+                    let dz0 = zd.v[cc] - zd.v[c], dz1 = dz0 + (delta.v[cc] - delta.v[c])
                     without[axis] += (cell * cell + dz0 * dz0).squareRoot()
                     with[axis] += (cell * cell + dz1 * dz1).squareRoot()
                 }
@@ -952,27 +897,11 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         guard without[0] > 0, without[1] > 0 else { return (0, 0) }
         return ((with[0] / without[0] - 1) * 100, (with[1] / without[1] - 1) * 100)
     }
-    let full = lengthGain(1)
+    let full = lengthGain()
     report.lengthGainPercent = [(full.0 * 1000).rounded() / 1000, (full.1 * 1000).rounded() / 1000]
-    var scale = 1.0
-    if opt.maxLengthGain > 0, max(full.0, full.1) > opt.maxLengthGain {
-        var lo = 0.0, hi = 1.0
-        for _ in 0..<20 {
-            let mid = (lo + hi) / 2
-            let g = lengthGain(mid)
-            if max(g.0, g.1) > opt.maxLengthGain { hi = mid } else { lo = mid }
-        }
-        scale = lo
-        for c in 0..<delta.v.count { delta.v[c] *= scale }
-    }
-    report.heightScale = (scale * 1000).rounded() / 1000
-    // No strip of the page is drawn much wider than depth's own surface draws it. The
-    // relief's paper is spread over centimetres; a correction that steps a few
-    // millimetres between neighbouring cells draws the print over the step taller, which
-    // no photo showed (on a sweep it drew one line of text a third taller). Where a
-    // strip, `stripWidth` wide, would come out more than `maxStripStretch` longer, the
-    // heights about it are scaled down until it does not.
-    let span = max(1, Int((opt.stripWidth / cell).rounded())), wide = Double(span) * cell
+    // How much longer it draws the worst strip of the page: a correction that steps a few
+    // millimetres between neighbouring cells draws the print over the step taller.
+    let span = max(1, Int((0.005 / cell).rounded())), wide = Double(span) * cell
     func stripStretch(_ c: Int, _ cc: Int) -> Double {
         let dz0 = zd.v[cc] - zd.v[c], dz1 = dz0 + (delta.v[cc] - delta.v[c])
         return (wide * wide + dz1 * dz1).squareRoot() / (wide * wide + dz0 * dz0).squareRoot() - 1
@@ -990,71 +919,11 @@ func parallaxRelief(reference: ParallaxView, others: [ParallaxView], points: [Ve
         }
         return (worst, at)
     }
-    let most = opt.maxStripStretch
     let before = worstStrip()
     report.stripStretchPercent = (before.0 * 1000).rounded() / 10
-    if most <= 0 || before.0 <= most {
-        let wa = grid0(before.1)
-        log?(String(format: "parallax: the relief draws no strip of the page more than %.1f%% longer than depth does (at (%.0f, %.0f) mm)", before.0 * 100, wa.0 * 1000, wa.1 * 1000))
-    }
-    if most > 0, before.0 > most {
-        // Each node's share is the least its strips allow, spread to its neighbours and
-        // smoothed so that the scaling makes no step of its own; again until within.
-        let full = delta.v
-        var share = [Double](repeating: 1, count: N)
-        for _ in 0..<6 {
-            var allow = share
-            for j in 0..<ny {
-                for i in 0..<nx {
-                    let c = j * nx + i
-                    for cc in [i + span < nx ? c + span : -1, j + span < ny ? c + span * nx : -1] where cc >= 0 {
-                        guard stripStretch(c, cc) > most else { continue }
-                        // The largest k for which this strip, at k times its heights, is within.
-                        var lo = 0.0, hi = 1.0
-                        for _ in 0..<16 {
-                            let mid = (lo + hi) / 2
-                            let dz0 = zd.v[cc] - zd.v[c], dz1 = dz0 + mid * (delta.v[cc] - delta.v[c])
-                            let e = (wide * wide + dz1 * dz1).squareRoot() / (wide * wide + dz0 * dz0).squareRoot() - 1
-                            if e > most { hi = mid } else { lo = mid }
-                        }
-                        allow[c] = min(allow[c], share[c] * lo); allow[cc] = min(allow[cc], share[cc] * lo)
-                    }
-                }
-            }
-            var m = allow
-            for _ in 0..<2 {
-                var out = m
-                for j in 0..<ny {
-                    for i in 0..<nx {
-                        var v = m[j * nx + i]
-                        for dj in -1...1 { for di in -1...1 {
-                            let ii = i + di, jj = j + dj
-                            if ii >= 0, jj >= 0, ii < nx, jj < ny { v = min(v, m[jj * nx + ii]) }
-                        } }
-                        out[j * nx + i] = v
-                    }
-                }
-                m = out
-            }
-            share = spread(m, grow: false)
-            for k in 0..<N { share[k] = min(share[k], allow[k]); delta.v[k] = full[k] * share[k] }
-            if worstStrip().0 <= most * 1.01 { break }
-        }
-        let after = worstStrip()
-        let held = share.filter { $0 < 0.999 }.count
-        let wa = grid0(before.1)
-        log?(String(format: "parallax: a strip of the page at (%.0f, %.0f) mm would be drawn %.0f%% longer than depth draws it; the heights about %d of %d cells are scaled down, to %.0f%% at most",
-                    wa.0 * 1000, wa.1 * 1000, before.0 * 100, held, N, after.0 * 100))
-        report.stripStretchPercent = (after.0 * 1000).rounded() / 10
-    }
-    var field = ReliefField(frame: frame, grid: delta, base: zd)
-    // The patches themselves, for whoever needs more than the smooth sheet holds.
-    for i in keep {
-        guard let q = hit(Double(feats[i].u), Double(feats[i].v), height[i]) else { continue }
-        let wide = (feats[i].wu - feats[i].world).length * Double(2 * P + 1)
-        field.patches.append(ReliefPatch(at: frame.toWorld(Vec3(q.x, q.y, zd.at(q.x, q.y) + height[i])), height: height[i], sigma: sigma[i], width: wide))
-    }
-    field.namesHeights = others.count >= 2 && (baselines.max() ?? 0) >= opt.witnessBaseline
+    let wa = grid0(before.1)
+    log?(String(format: "parallax: the relief draws no strip of the page more than %.1f%% longer than depth does (at (%.0f, %.0f) mm)", before.0 * 100, wa.0 * 1000, wa.1 * 1000))
+    let field = ReliefField(frame: frame, grid: delta)
 
     var sq = 0.0, worst = 0.0
     for q in local {

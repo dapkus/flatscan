@@ -46,12 +46,9 @@ public enum FlattenPoseMode: String, Codable {
 }
 
 public struct FlattenOptions {
-    // MARK: Choices: what the person asked for (11)
+    // MARK: Choices: what the person asked for (9)
     /// Output resolution, pixels per inch of paper.
     public var dpi = 150.0
-    /// Paper shown beyond the fitted region on every side, meters. The fit leaves out
-    /// the outer 6 mm of the region, so some margin is needed to show all of it.
-    public var margin = 0.012
     /// The DPI is lowered when the output would have more pixels than this (a region
     /// that takes in the whole desk can be very large).
     public var maxOutputPixels = 6_000_000
@@ -76,54 +73,30 @@ public struct FlattenOptions {
     /// lines (see LinePolish.swift). Only when the page's edges were found; the picture
     /// is left alone unless its lines come out measurably straighter.
     public var polishLines = true
-    /// Say in the summary whether fine wrinkles look to be left (Wrinkles.swift). It
-    /// reads the flattened picture only and changes nothing. Never likely when the
-    /// page's edges were not found: the table is then in the picture.
-    public var reportWrinkles = true
     /// The page's four corners as the person marked them: pixels of the stored photo
     /// (sensor orientation), in order round the page, either way. The page search is then
     /// not run and this outline is used as it is; `flatten.json` says so
     /// (`outlineSource`). Nil: the page is looked for.
     public var givenOutline: [Vec2]? = nil
-    // MARK: Switches: an on/off for a rule (4)
+    // MARK: Switches: an on/off for a rule (2)
     /// Look for the page's edges in the photo, fit the folds to the page only and crop
     /// the pictures to it. When no outline is found with confidence the whole depth
     /// region is used, as without this, and a warning says so. A rectangle given in
     /// `analysis.roi` turns edge finding off: the rectangle is taken as the page.
     public var findEdges = true
-    /// Follow the paper's own edge along each side of the outline when trimming the
-    /// flattened picture, so that no table is left where a side is not quite straight
-    /// (see Trim.swift). Off: the outline's straight sides are the trim.
-    public var followPaperEdge = true
     /// After the folds are fitted, settle a fine net on the depth points and flatten
     /// through that instead (see SheetMesh.swift). Only when the page's edges were found.
     /// Off in the package; the app turns it on.
     public var sheetMesh = false
-    /// Measure from the capture's other photos when, and only when, they can measure
-    /// (`photosCanMeasure`: `parallax.minOthers` or more other photos with a tracked
-    /// place, the farthest at least `parallax.witnessBaseline` from the one flattened, as
-    /// a guided sweep or a scan taken while the phone moves gives). Then parallax relief
-    /// runs, and with the net the crease layer lays cusps whose height the photos
-    /// measured (never one the kinks alone gave). Otherwise neither runs, and the picture
-    /// is the same as with both off. The other photos must be handed in as `extraStills`;
-    /// `wantsOtherPhotos` says, before any is decoded, whether they will be used. Off: on
-    /// the dev set it changed only the captures whose photos qualify and no group's
-    /// placement got worse (crumpled sweeps 1.53 to 1.34 mm), but on a sweep of a folded
-    /// letter the relief drew one line of text about a third taller at a fold, and it
-    /// read worse (docs/HISTORY.md, 2026-12-15, "measured cusps only").
-    public var reliefWhenPhotosMeasure = false
-    // MARK: Derived: set by the driver from another stage (1)
     /// Set on the second pass, after an outline was found and then did not hold up: the
     /// whole depth region is used and the warning says the edges were not found.
     var edgeSearchFailed = false
-    // MARK: Nested settings of the stages (not choices) (9)
+    // MARK: Nested settings of the stages (not choices) (7)
     public var edges = PageEdgeOptions()
     public var trim = TrimOptions()
     public var edgeStraighten = EdgeStraightenOptions()
     public var shading = ShadingOptions()
-    public var linePolish = LinePolishOptions()
     public var mesh = SheetMeshOptions()
-    public var wrinkles = WrinkleOptions()
     /// Fine relief from parallax between the capture's photos (ParallaxRelief.swift). It
     /// needs the other photos handed to `flattenCapture` as `extraStills`. Off by default.
     public var parallax = ParallaxOptions()
@@ -152,28 +125,14 @@ public struct FlattenOptions {
         options.maxOutputPixels = 10_000_000
         return options
     }
-
-    /// Whether `flattenCapture` will use the capture's other photos with these options,
-    /// told from their tracked places alone, before any is decoded.
-    public func wantsOtherPhotos(stills: [StillRecord], stillIndex: Int) -> Bool {
-        if parallax.enabled { return true }
-        if sheetMesh, mesh.crease.enabled, mesh.crease.layer, mesh.crease.heightsFromPhotos { return true }
-        return reliefWhenPhotosMeasure && photosCanMeasure(stills: stills, stillIndex: stillIndex, options: parallax)
-    }
 }
 
-/// Whether a capture's other photos can measure the paper's height by parallax: at least
-/// `minOthers` of them with a tracked place, the farthest at least `witnessBaseline` from
-/// the photo flattened. From the phone's tracked places only (no photo's content). Photos
-/// taken at steady moments a millimetre or two apart cannot; those of a guided sweep, or
-/// of a scan taken while the phone moves, can.
-public func photosCanMeasure(stills: [StillRecord], stillIndex: Int, options: ParallaxOptions = ParallaxOptions()) -> Bool {
-    guard let me = stills.first(where: { $0.index == stillIndex })?.pose?.t else { return false }
-    let apart = stills.compactMap { s -> Double? in
-        guard s.index != stillIndex, let p = s.pose else { return nil }
-        return (p.t - me).length
-    }
-    return apart.count >= options.minOthers && (apart.max() ?? 0) >= options.witnessBaseline
+/// Settled numbers beside `FlattenOptions`: no caller sets them.
+enum FlattenLimits {
+    // MARK: Choices: what the person asked for
+    /// Paper shown beyond the fitted region on every side, meters. The fit leaves out
+    /// the outer 6 mm of the region, so some margin is needed to show all of it.
+    static let margin = 0.012
 }
 
 /// Seconds spent in each stage.
@@ -575,10 +534,6 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     let l2w = surface.localToWorld
     let w2c = surface.stillWorldToCamera
     let reliefField = surface.relief
-    // The two options the relief step turns on or off for this capture. `options` itself
-    // is not written; every later read takes these.
-    let parallaxOn = surface.parallaxOn
-    let creaseOn = surface.creaseOn
     if surface.poseMode == .poseFree && !selection.poseImplausible {
         runLog.notes.append("This capture has no motion tracking: the depth readings were lined up by their own shape.")
     }
@@ -603,8 +558,6 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
         // Not sure enough to crop to it: the driver starts again on the whole depth region.
         let spent = now() - start
         var again = options
-        again.parallax.enabled = parallaxOn
-        again.mesh.crease.enabled = creaseOn
         again.edgeSearchFailed = true
         return .outlineDidNotHold(restart: again, edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, outlinePools: runLog.outlinePools,
                                   confidence: judged.rawConfidence ?? 0, spent: spent)
@@ -798,11 +751,9 @@ let snapFlatReliefRms = 0.003
 /// and puts the outline 2 to 5 mm past the paper on each lifted side.
 ///
 /// So a sheet that lies flat (within `flat` of one plane, RMS, meters) is given 4%, and one
-/// that does not 5%. Creases laid over the net as cusps hold paper the net did not, which
-/// also reads as a larger page: 5% as well, and no more for both. `paperSnap` still asks
-/// that the two sides agree, and holds half sheets closer whatever is given here.
-func paperSnapAllowance(reliefRms: Double, cusps: Bool, flat: Double = snapFlatReliefRms) -> Double {
-    cusps || reliefRms >= flat ? 0.05 : 0.04
+/// that does not 5%. `paperSnap` still asks that the two sides agree, and holds half sheets closer whatever is given here.
+func paperSnapAllowance(reliefRms: Double, flat: Double = snapFlatReliefRms) -> Double {
+    reliefRms >= flat ? 0.05 : 0.04
 }
 
 /// The common paper size a measured page is shaped like, if exactly one fits: long side

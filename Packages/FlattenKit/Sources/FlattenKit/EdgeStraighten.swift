@@ -40,43 +40,47 @@ public struct EdgeStraightenOptions {
     /// meters, is what counts as no worse; `printCover` the share of the side the print
     /// must be read along for the check to speak.
     public var printCheck = true
-    // MARK: Weights: limits and terms of a score or an energy (12)
+    public init() {}
+}
+
+/// Settled numbers beside `EdgeStraightenOptions`: no caller sets them.
+enum EdgeStraightenLimits {
+    // MARK: Weights: limits and terms of a score or an energy
     /// No place on the edge is moved further than this, meters.
-    public var maxMove = 0.0025
+    static let maxMove = 0.0025
     /// The shift fades to nothing this far into the page, meters.
-    public var falloff = 0.012
+    static let falloff = 0.012
     /// A side on which fewer stations than this share saw the paper's edge is left.
-    public var minFoundShare = 0.75
+    static let minFoundShare = 0.75
     /// A side that wanders less than this, RMS, is left: there is nothing to gain, meters.
-    public var minWander = 0.00025
-    public var printSlack = 0.00003
-    public var printCover = 0.3
+    static let minWander = 0.00025
+    static let printSlack = 0.00003
+    static let printCover = 0.3
     /// The page is left alone when, along any side, more than this share of what lies
     /// just outside the trimmed edge is beyond the photo.
-    public var offPhotoShare = 0.2
+    static let offPhotoShare = 0.2
     /// A station is held when anything but bare paper shows this close inside its
     /// trimmed edge, at two samples or more (meters; the most the edge moves, and a
     /// little more).
-    public var tableLook = 0.003
+    static let tableLook = 0.003
     /// ... except a band along the whole side this close to the edge (the paper's own
     /// darker rim or its shadow), which moves with the edge as one, meters.
-    public var rim = 0.0015
+    static let rim = 0.0015
     /// ... nor are this many stations either side of such a one.
-    public var holdAround = 5
+    static let holdAround = 5
     /// A side with more than this share of its stations in doubt is not moved at all,
     /// nor one with less than `keepShare` of them left once those and their neighbours
     /// are set aside: too little of its edge is left to say where it lies.
-    public var holdShare = 0.3
-    public var keepShare = 0.4
-    // MARK: Method: a step size, a count or a grid of the arithmetic (3)
+    static let holdShare = 0.3
+    static let keepShare = 0.4
+    // MARK: Method: a step size, a count or a grid of the arithmetic
     /// The edge's wander is smoothed over this before use, meters: a nick or a torn
     /// notch is not chased.
-    public var smooth = 0.002
+    static let smooth = 0.002
     /// The smoothing grows by this much per meter of depth into the page.
-    public var spread = 0.5
+    static let spread = 0.5
     /// The shifts are kept on a grid this fine, meters.
-    public var cell = 0.001
-    public init() {}
+    static let cell = 0.001
 }
 
 /// What the step did.
@@ -188,16 +192,15 @@ func smoothedRow(_ v: [Double], sigma: Double) -> [Double] {
 /// The table for one side. `wander` is the trimmed edge as it would lie in the finished
 /// picture: places along the side and how deep inside the side the edge is there
 /// (negative: outside), pixels. `length` is the side's length in pixels.
-func makeEdgeShiftTable(wander: [(along: Double, depth: Double)], length: Double, pixelsPerMeter ppm: Double,
-                        options o: EdgeStraightenOptions) -> EdgeShiftTable {
+func makeEdgeShiftTable(wander: [(along: Double, depth: Double)], length: Double, pixelsPerMeter ppm: Double) -> EdgeShiftTable {
     var table = EdgeShiftTable()
     let pairs = wander.sorted { $0.along < $1.along }
     guard pairs.count >= 2, length > 1, ppm > 0 else { return table }
-    let cell = max(1, o.cell * ppm)
+    let cell = max(1, EdgeStraightenLimits.cell * ppm)
     let cols = Int((length / cell).rounded(.up)) + 1
-    let reach = max(cell, o.falloff * ppm)
+    let reach = max(cell, EdgeStraightenLimits.falloff * ppm)
     let rows = Int((reach / cell).rounded(.up)) + 2
-    let most = max(0, o.maxMove * ppm)
+    let most = max(0, EdgeStraightenLimits.maxMove * ppm)
     // The edge's place at each column, between the stations either side; the ends hold.
     var profile = [Double](repeating: 0, count: cols)
     var k = 0
@@ -220,7 +223,7 @@ func makeEdgeShiftTable(wander: [(along: Double, depth: Double)], length: Double
         let t = max(0, 1 - depth / reach)
         let weight = t * t * (3 - 2 * t)
         if weight > 0 {
-            let sigma = (o.smooth * ppm * o.smooth * ppm + o.spread * depth * o.spread * depth).squareRoot() / cell
+            let sigma = (EdgeStraightenLimits.smooth * ppm * EdgeStraightenLimits.smooth * ppm + EdgeStraightenLimits.spread * depth * EdgeStraightenLimits.spread * depth).squareRoot() / cell
             let row = smoothedRow(fine, sigma: sigma)
             for c in 0..<cols { values[r * cols + c] = row[c] * weight }
         }
@@ -455,8 +458,8 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
     field.right = corners.map { $0.x }.max() ?? 0
     field.top = corners.map { $0.y }.min() ?? 0
     field.bottom = corners.map { $0.y }.max() ?? 0
-    let cell = max(1, o.cell * ppm)
-    field.reach = (Double(Int((max(cell, o.falloff * ppm) / cell).rounded(.up))) + 1) * cell
+    let cell = max(1, EdgeStraightenLimits.cell * ppm)
+    field.reach = (Double(Int((max(cell, EdgeStraightenLimits.falloff * ppm) / cell).rounded(.up))) + 1) * cell
     let width = field.right - field.left, height = field.bottom - field.top
     guard width > 4 * field.reach, height > 4 * field.reach else {
         report.why = "the page is too small"
@@ -468,7 +471,7 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
     for (i, s) in trim.sides.enumerated() {
         let n = s.offsets.count
         guard n >= 12 else { unseen += 1; continue }
-        if Double(s.found) < o.minFoundShare * Double(n) { unseen += 1; continue }
+        if Double(s.found) < EdgeStraightenLimits.minFoundShare * Double(n) { unseen += 1; continue }
         if !s.overhang.isEmpty { kept += 1; continue }
         let a = corners[i], b = corners[(i + 1) % 4]
         let across = abs(b.x - a.x) >= abs(b.y - a.y)
@@ -487,7 +490,7 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         var hold = [Bool](repeating: false, count: n)
         if i < tableInside.count, tableInside[i].count == n {
             for j in 0..<n where tableInside[i][j] {
-                for q in max(0, j - o.holdAround)...min(n - 1, j + o.holdAround) { hold[q] = true }
+                for q in max(0, j - EdgeStraightenLimits.holdAround)...min(n - 1, j + EdgeStraightenLimits.holdAround) { hold[q] = true }
             }
         }
         var held: [Int] = []
@@ -521,17 +524,17 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
             let drop = Set(held)
             wander = wander.enumerated().filter { !drop.contains($0.offset) }.map { $0.element }
         }
-        let heldHere = Double(flagged) > o.holdShare * Double(total) || Double(wander.count) < o.keepShare * Double(total)
+        let heldHere = Double(flagged) > EdgeStraightenLimits.holdShare * Double(total) || Double(wander.count) < EdgeStraightenLimits.keepShare * Double(total)
         let sq = seen.reduce(0) { $0 + $1.depth * $1.depth }
         func still() { allBefore += sq; allAfter += sq; allCount += seen.count }
         if heldHere || wander.count < 8 { heldSides += 1; still(); continue }
         let rms = (wander.reduce(0) { $0 + $1.depth * $1.depth } / Double(wander.count)).squareRoot()
-        if rms < o.minWander * ppm { still(); continue }
-        let table = makeEdgeShiftTable(wander: wander, length: across ? width : height, pixelsPerMeter: ppm, options: o)
+        if rms < EdgeStraightenLimits.minWander * ppm { still(); continue }
+        let table = makeEdgeShiftTable(wander: wander, length: across ? width : height, pixelsPerMeter: ppm)
         guard table.cols > 0 else { still(); continue }
         // Print running along the side a little way in must come out as straight as it
         // was, or straighter: the shift is carried in only as far as the print agrees.
-        let reachIn = o.falloff + 0.002
+        let reachIn = EdgeStraightenLimits.falloff + 0.002
         if o.printCheck, let im = image,
            let pr = printAlongSide(im, side: s, pixelsPerMeter: ppm, near: 0.003, far: min(0.04, reachIn)) {
             var pa: [Double] = [], pd: [Double] = []
@@ -545,12 +548,12 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
                 default: pa.append(p.y - field.top); pd.append(field.right - p.x)
                 }
             }
-            if Double(pa.count) >= o.printCover * Double(pr.windows) {
+            if Double(pa.count) >= EdgeStraightenLimits.printCover * Double(pr.windows) {
                 let before = wanderAboutLine(pa, pd)
                 func after(_ t: EdgeShiftTable) -> (rms: Double, most: Double) {
                     wanderAboutLine(pa, pa.indices.map { pd[$0] - t.shift(along: pa[$0], depth: pd[$0]) })
                 }
-                let rmsSlack = o.printSlack * ppm, mostSlack = 2 * o.printSlack * ppm
+                let rmsSlack = EdgeStraightenLimits.printSlack * ppm, mostSlack = 2 * EdgeStraightenLimits.printSlack * ppm
                 let shifted = after(table)
                 report.printSides += 1
                 report.printMM += before.rms * before.rms

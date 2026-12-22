@@ -38,19 +38,10 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         everything near the page's depth, as before edge finding
       --without A,B     with --lean: switch off rules of the page search by name, to measure what each
                         does (tools/ablate.py; the names are PageEdgeOptions.rules)
-      --one-grow-rule   with --lean: one rule in place of the seven that take a larger outline around the
-                        first choice (a measurement, see docs/STOCKTAKE.md)
       --no-shading      with --lean: leave the light on the flattened picture as the photo has it
       --no-smooth       with --lean: flat panels only; do not try a smooth curve for the profile
       --no-fall-off     with --lean: fit depth that falls away at a lifted edge as it stands
       --no-side-relief  with --mesh: do not raise the net where the paper's sides bend
-      --ends-and-folds  with --mesh: lifted ends and folds together (off by default): depth beside an edge
-                        that stands off the table is a floor only, the paper's sides are read against
-                        the whole side, and a fold may cross the sheet at a lean
-      --crease-witnesses  with --mesh: place each crease by witnesses (kinks in the paper's sides and in
-                        print, the shading step, the crease's own line, depth) and fit it as a crease
-                        with bent flanks (see CreaseWitness.swift); --no-crease-witnesses turns it off.
-                        --crease-opt band=MM,window=MM,gain=X,min=MM,most=MM,blur=MM,move=MM,agree=MM,sides=0|1
       --smooth-gain X   with --lean: use the curve when its fit error is under X times the panels' (default 1: the score decides)
       --no-square       with --lean: do not warp the page to a true rectangle
       --no-polish       with --lean: do not straighten the print by its own lines
@@ -64,12 +55,8 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --parallax        with --lean, best with --mesh: a prototype; use the capture's other
                         photos to find the fine relief depth blurs away (a book's gutter, a
                         sharp crease) from how the print shifts between them. Needs the
-                        phone to have moved 6 mm or more. (--parallax-opt floor=MM, default 1.5: drop corrections smaller; length=PCT: most the relief may lengthen the surface (default 0, no limit); strip=SHARE: most the relief may lengthen any strip (default 0, no limit; 0.1 with --photo-relief); stripwidth=MM, default 5; detail=MM, default
-                        40: keep only relief finer than this)
-      --photo-relief    with --lean: when the capture's other photos can measure the paper's
-                        height (two or more, the farthest 12 mm or more away), run --parallax and, with --mesh,
-                        the crease layer with measured cusps only; otherwise neither (--no-photo-relief turns it off).
-                        --crease-opt kink=1 also lays cusps whose height the kinks alone gave (experiments).
+                        phone to have moved 6 mm or more. (--parallax-opt floor=MM, default 1.5: drop corrections smaller;
+                        detail=MM, default 40: keep only relief finer than this)
       --wrinkles        with --lean or --score-image: say whether fine wrinkles look to be
                         left in the flattened picture, from its shading and its print (a report only)
       --no-straighten-edges  with --lean: leave the trimmed sides as found (the sides are
@@ -133,7 +120,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--one-grow-rule", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--ends-and-folds", "--crease-witnesses", "--no-crease-witnesses", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--no-seams", "--photo-relief", "--no-photo-relief", "--uses-other-photos", "--edge-no-print-check", "--outline-pool", "--sheet-condition", "--outline-log", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--no-seams", "--edge-no-print-check", "--outline-pool", "--sheet-condition", "--outline-log", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -158,12 +145,6 @@ func int(_ name: String) -> Int? {
     return v
 }
 
-if flags["--uses-other-photos"] != nil, positional.isEmpty {
-    // For tools/eval_loop.py: whether this build's default flattening may use a capture's
-    // other photos, so that they are unpacked for it.
-    print(FlattenOptions().reliefWhenPhotosMeasure || FlattenOptions.app.reliefWhenPhotosMeasure ? "yes" : "no")
-    exit(0)
-}
 if flags["--help"] != nil || flags["-h"] != nil || (positional.isEmpty && flags.isEmpty) {
     print(usage)
     exit(0)
@@ -391,53 +372,10 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 fo.edges.without.insert(name)
             }
         }
-        if flags["--one-grow-rule"] != nil { fo.edges.oneGrowRule = true }
         if flags["--no-shading"] != nil { fo.evenShading = false }
         if flags["--no-smooth"] != nil { fo.analysis.fold.smoothProfile = false }
         if flags["--no-fall-off"] != nil { fo.analysis.fold.edgeFallOff = false }
         if flags["--no-side-relief"] != nil { fo.mesh.sideRelief = false }
-        if flags["--ends-and-folds"] != nil { fo.mesh.endsAndFolds = true }
-        if flags["--crease-witnesses"] != nil { fo.mesh.crease.enabled = true }
-        if flags["--no-crease-witnesses"] != nil { fo.mesh.crease.enabled = false }
-        if let list = flags["--crease-opt"] {
-            for part in list.split(separator: ",") {
-                let kv = part.split(separator: "=", maxSplits: 1)
-                guard kv.count == 2, let v = Double(kv[1]) else { fail("--crease-opt: bad entry \(part)") }
-                switch kv[0] {
-                case "band": fo.mesh.crease.band = v / 1000
-                case "window": fo.mesh.crease.window = v / 1000
-                case "gain": fo.mesh.crease.kinkGain = v
-                case "min": fo.mesh.crease.minHeight = v / 1000
-                case "most": fo.mesh.crease.mostHeight = v / 1000
-                case "blur": fo.mesh.crease.depthBlur = v / 1000
-                case "move": fo.mesh.crease.moveCrease = v / 1000
-                case "sides": fo.mesh.crease.thenSides = v != 0
-                case "agree": fo.mesh.crease.agree = v / 1000
-                case "layer": fo.mesh.crease.layer = v != 0
-                case "even": fo.mesh.crease.evenHeight = v
-                case "z": fo.mesh.crease.cuspZ = v
-                case "each": fo.mesh.crease.cuspEachSide = v
-                case "cuspmin": fo.mesh.crease.cuspMinHeight = v / 1000
-                case "every": fo.mesh.crease.cuspEvery = v / 1000
-                case "explain": fo.mesh.crease.explain = v != 0
-                case "mean": fo.mesh.crease.keepMean = v != 0
-                case "turn": fo.mesh.crease.netTurn = v
-                case "judge": fo.mesh.crease.printJudges = v != 0
-                case "stretch": fo.mesh.crease.mostStretch = v
-                case "square": fo.mesh.crease.squareTilt = v
-                case "bow": fo.mesh.crease.overBow = v
-                case "prior": fo.mesh.crease.kinkShapePrior = v != 0
-                case "perheight": fo.mesh.crease.reachPerHeight = v
-                case "mostkink": fo.mesh.crease.mostKinkHeight = v / 1000
-                case "photos": fo.mesh.crease.heightsFromPhotos = v != 0
-                case "kink": fo.mesh.crease.kinkCusps = v != 0
-                case "photoonly": fo.mesh.crease.photoOnlyCusps = v != 0
-                case "pz": fo.mesh.crease.cuspParallaxZ = v
-                case "pleast": fo.mesh.crease.cuspParallaxLeast = v / 1000
-                default: fail("--crease-opt: unknown \(kv[0])")
-                }
-            }
-        }
         if let g = double("--smooth-gain") { fo.analysis.fold.smoothGain = g }
         if flags["--no-square"] != nil { fo.squarePage = false }
         if flags["--no-polish"] != nil { fo.polishLines = false }
@@ -447,11 +385,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--edge-no-print-check"] != nil { fo.edgeStraighten.printCheck = false }
         var extraStills: [ExtraStill] = []
         if flags["--parallax"] != nil { fo.parallax.enabled = true }
-        // The other photos: for parallax relief, and with the crease layer on for the
-        // height of creases (which needs them further apart).
-        if flags["--photo-relief"] != nil { fo.reliefWhenPhotosMeasure = true }
-        if flags["--no-photo-relief"] != nil { fo.reliefWhenPhotosMeasure = false }
-        if fo.wantsOtherPhotos(stills: capture.manifest.stills, stillIndex: index) {
+        if fo.parallax.enabled {
             for other in capture.manifest.stills where other.index != index {
                 if let im = ImageFiles.load(folder.appendingPathComponent(other.imageFile)) {
                     extraStills.append(ExtraStill(record: other, image: im))
@@ -477,9 +411,6 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "gain": fo.parallax.gain = v
                 case "detail": fo.parallax.detail = v / 1000
                 case "only": fo.parallax.only = Int(v)
-                case "length": fo.parallax.maxLengthGain = v
-                case "strip": fo.parallax.maxStripStretch = v; fo.parallax.measuredStripStretch = v
-                case "stripwidth": fo.parallax.stripWidth = v / 1000
                 case "floor": fo.parallax.floor = v / 1000
                 case "tilt": fo.parallax.keepTilt = v != 0
                 case "shift": fo.parallax.poseShift = v / 1000
@@ -523,16 +454,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "margin": fo.mesh.growMargin = v / 1000
                 case "reach": fo.mesh.roundReach = v / 1000
                 case "rim": fo.mesh.rim = Int(v)
-                case "edgeband": fo.mesh.edgeBand = v / 1000
-                case "edgelow": fo.mesh.edgeLow = v
-                case "edgedrop": fo.mesh.edgeDrop = v / 1000
-                case "ends": fo.mesh.liftedEnds = v != 0
-                case "endlow": fo.mesh.endLow = v
-                case "endreach": fo.mesh.endReach = v / 1000
-                case "sidewhole": fo.mesh.sideReliefWhole = v != 0
                 case "sidemin": fo.mesh.sideReliefMinHeight = v / 1000; fo.mesh.sideReliefMoreHeight = v / 2000
-                case "sideslant": fo.mesh.sideSlantMost = v
-                case "sideslantcost": fo.mesh.sideSlantCost = v
                 case "sideagree": fo.mesh.sideReliefAgree = v
                 case "verbose": fo.mesh.verbose = v != 0
                 case "sidehuber": fo.mesh.sideHuber = v / 1000

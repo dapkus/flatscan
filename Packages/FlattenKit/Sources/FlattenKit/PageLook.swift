@@ -44,56 +44,55 @@ public enum PageLook: String, CaseIterable, Codable, Sendable {
     case blackAndWhite
 }
 
-public struct PageLookOptions {
+enum PageLookLimits {
     /// Side of a paper cell, meters.
-    public var cell = 0.0015
+    static let cell = 0.0015
     /// The level of bare paper in a cell: this fraction of its pixels are darker.
-    public var percentile = 0.9
+    static let percentile = 0.9
     /// Print narrower than this is filled over when the paper is found, meters.
-    public var kernel = 0.003
+    static let kernel = 0.003
     /// How far round a cell the paper is looked for when the cell is a picture, meters.
-    public var wide = 0.04
+    static let wide = 0.04
     /// A cell whose paper is darker than this share of the paper round it is a picture
     /// or a block of colour, not shadow, and is not divided away.
-    public var contentShare = 0.85
+    static let contentShare = 0.85
     /// A shadow darkens by at most this share from one cell to the next ...
-    public var shadowStep = 0.08
+    static let shadowStep = 0.08
     /// ... never below this share of the paper round it ...
-    public var deepestShadow = 0.5
+    static let deepestShadow = 0.5
     /// ... and changes the red or blue share of the light by at most this much a cell.
-    public var shadowTint = 0.03
+    static let shadowTint = 0.03
     /// The steepness of the curve below paper white (1: a plain stretch).
-    public var gamma = 1.4
+    static let gamma = 1.4
     /// White is set at the paper's middle level, but never lower than this share of
     /// its bright level.
-    public var lowestWhite = 0.92
+    static let lowestWhite = 0.92
     /// The most a pixel is scaled up by.
-    public var maxGain = 2.5
+    static let maxGain = 2.5
     /// Paper whose channels differ from its brightness by more than this is coloured
     /// paper and keeps its colour. So is paper whose green does not lie between its red
     /// and its blue: a lamp tints along warm to cool, pink or green paper does not.
-    public var neutralPaper = 0.15
+    static let neutralPaper = 0.15
     /// Greyscale: how much darker a pixel is made for its colour (share of max − min).
-    public var greyChroma = 0.25
+    static let greyChroma = 0.25
     /// Black & white: the threshold lies this many noise widths under the paper ...
-    public var noiseWidths = 3.0
+    static let noiseWidths = 3.0
     /// ... and at least this share of the paper's level under it.
-    public var minDrop = 0.05
+    static let minDrop = 0.05
     /// Black & white: under the threshold a pixel darkens in proportion to its depth
     /// under the paper, reaching black at this share of the paper's level. Print is
     /// deeper than that and comes out black, with smooth edges no wider than they were;
     /// a faint mark comes out grey, at least as plain against the white as it was. Making
     /// faint marks black too was tried: it blackens show-through from the back of the
     /// sheet and the paper's grain as well, which cannot be told from pencil.
-    public var ramp = 0.55
+    static let ramp = 0.55
     /// Black & white: a stroke is narrower than this; darker-than-paper areas wider than
     /// it are pictures or colour and are left in grey, meters.
-    public var strokeWidth = 0.002
+    static let strokeWidth = 0.002
     /// Black & white: areas whose brightness is under this share of the paper's are
     /// solid ink (a dark colour, such as a teal banner, is brighter than this and stays
     /// grey, so dark print on it is kept).
-    public var solidInk = 0.2
-    public init() {}
+    static let solidInk = 0.2
 }
 
 public struct PageLookReport: Codable, Equatable {
@@ -122,8 +121,7 @@ public struct PageLookReport: Codable, Equatable {
 
 /// The page in the look asked for. `pixelsPerMeter` is the picture's resolution (300 DPI
 /// is about 11 811). Original returns the picture unchanged.
-public func applyPageLook(_ look: PageLook, to image: RGB8Image, pixelsPerMeter: Double,
-                          options: PageLookOptions = PageLookOptions()) -> (image: RGB8Image, report: PageLookReport) {
+public func applyPageLook(_ look: PageLook, to image: RGB8Image, pixelsPerMeter: Double) -> (image: RGB8Image, report: PageLookReport) {
     let start = ProcessInfo.processInfo.systemUptime
     var report = PageLookReport(look: look.rawValue)
     func done(_ out: RGB8Image) -> (image: RGB8Image, report: PageLookReport) {
@@ -134,15 +132,15 @@ public func applyPageLook(_ look: PageLook, to image: RGB8Image, pixelsPerMeter:
     let ppm = pixelsPerMeter > 0 ? pixelsPerMeter : 300 / 0.0254
 
     var out = image
-    let clean = cleanColour(&out, pixelsPerMeter: ppm, options: options)
+    let clean = cleanColour(&out, pixelsPerMeter: ppm)
     report.paperFound = clean.paperFound
     report.castRemoved = clean.castRemoved
     if look == .clean { return done(out) }
 
-    let grey = greyLevels(out, chroma: options.greyChroma)
+    let grey = greyLevels(out, chroma: PageLookLimits.greyChroma)
     if look == .greyscale { return done(greyImage(grey, width: out.width, height: out.height)) }
 
-    let bw = blackAndWhite(grey, brightness: greyLevels(out, chroma: 0), width: out.width, height: out.height, pixelsPerMeter: ppm, options: options)
+    let bw = blackAndWhite(grey, brightness: greyLevels(out, chroma: 0), width: out.width, height: out.height, pixelsPerMeter: ppm)
     report.greyShare = bw.greyShare
     report.specksRemoved = bw.specks
     return done(greyImage(bw.levels, width: out.width, height: out.height))
@@ -237,15 +235,14 @@ private func gridPlace(_ p: Int, cell: Int, count: Int) -> (Int, Int, Double) {
     return (a, b, max(0, min(1, f - Double(a))))
 }
 
-private func cleanColour(_ image: inout RGB8Image, pixelsPerMeter ppm: Double,
-                         options: PageLookOptions) -> (paperFound: Bool, castRemoved: Bool) {
+private func cleanColour(_ image: inout RGB8Image, pixelsPerMeter ppm: Double) -> (paperFound: Bool, castRemoved: Bool) {
     let w = image.width, h = image.height
-    let cell = max(2, Int((options.cell * ppm).rounded()))
-    let grid = lookPaperGrid(image, cell: cell, percentile: options.percentile)
+    let cell = max(2, Int((PageLookLimits.cell * ppm).rounded()))
+    let grid = lookPaperGrid(image, cell: cell, percentile: PageLookLimits.percentile)
     let gw = grid.gw, gh = grid.gh, count = gw * gh
 
     // Close: print narrower than the kernel is filled from the paper beside it.
-    let r = max(1, Int((options.kernel / 2 * ppm / Double(cell)).rounded(.up)))
+    let r = max(1, Int((PageLookLimits.kernel / 2 * ppm / Double(cell)).rounded(.up)))
     var back = (0..<3).map { c in
         lookRunningExtreme(lookRunningExtreme(grid.v[c], gw, gh, radius: r, maximum: true),
                            gw, gh, radius: r, maximum: false)
@@ -254,7 +251,7 @@ private func cleanColour(_ image: inout RGB8Image, pixelsPerMeter ppm: Double,
 
     // Pictures and blocks of colour: far darker than the paper round them. Their paper
     // is taken from round them, so they are not divided away.
-    let rw = max(r + 1, Int((options.wide / 2 * ppm / Double(cell)).rounded(.up)))
+    let rw = max(r + 1, Int((PageLookLimits.wide / 2 * ppm / Double(cell)).rounded(.up)))
     let around = (0..<3).map { c in
         lookRunningMean(lookRunningExtreme(back[c], gw, gh, radius: rw, maximum: true), gw, gh, radius: rw)
     }
@@ -271,9 +268,9 @@ private func cleanColour(_ image: inout RGB8Image, pixelsPerMeter ppm: Double,
         let l = lumOf(around, i)
         return l > 1 ? around[c][i] / l : 1
     }
-    for i in 0..<count where lumBack[i] >= options.contentShare * lumOf(around, i)
-        && abs(share(i, 0) - aroundShare(i, 0)) <= 2 * options.shadowTint
-        && abs(share(i, 2) - aroundShare(i, 2)) <= 2 * options.shadowTint {
+    for i in 0..<count where lumBack[i] >= PageLookLimits.contentShare * lumOf(around, i)
+        && abs(share(i, 0) - aroundShare(i, 0)) <= 2 * PageLookLimits.shadowTint
+        && abs(share(i, 2) - aroundShare(i, 2)) <= 2 * PageLookLimits.shadowTint {
         isPaper[i] = true
         queue.append(i)
     }
@@ -286,10 +283,10 @@ private func cleanColour(_ image: inout RGB8Image, pixelsPerMeter ppm: Double,
             let xx = x + dx, yy = y + dy
             guard xx >= 0, yy >= 0, xx < gw, yy < gh else { continue }
             let j = yy * gw + xx
-            guard !isPaper[j], lumBack[j] >= lumBack[i] * (1 - options.shadowStep),
-                  lumBack[j] >= options.deepestShadow * lumOf(around, j),
-                  abs(share(j, 0) - share(i, 0)) <= options.shadowTint,
-                  abs(share(j, 2) - share(i, 2)) <= options.shadowTint else { continue }
+            guard !isPaper[j], lumBack[j] >= lumBack[i] * (1 - PageLookLimits.shadowStep),
+                  lumBack[j] >= PageLookLimits.deepestShadow * lumOf(around, j),
+                  abs(share(j, 0) - share(i, 0)) <= PageLookLimits.shadowTint,
+                  abs(share(j, 2) - share(i, 2)) <= PageLookLimits.shadowTint else { continue }
             isPaper[j] = true
             queue.append(j)
         }
@@ -321,7 +318,7 @@ private func cleanColour(_ image: inout RGB8Image, pixelsPerMeter ppm: Double,
     let greenBetween = (sheet[1] - min(sheet[0], sheet[2])) >= -0.02 * sheetLum
         && (max(sheet[0], sheet[2]) - sheet[1]) >= -0.02 * sheetLum
     let neutral = sheetLum > 0 && greenBetween
-        && sheet.allSatisfy { abs($0 / sheetLum - 1) <= options.neutralPaper }
+        && sheet.allSatisfy { abs($0 / sheetLum - 1) <= PageLookLimits.neutralPaper }
 
     // The tone curve over paper-relative level t, by table.
     // White is set at the paper's middle level, not its bright end, so that the
@@ -357,12 +354,12 @@ private func cleanColour(_ image: inout RGB8Image, pixelsPerMeter ppm: Double,
             if seen * 2 >= nearCount { knee = 0.85 + Double(k) / 1000; break }
         }
     }
-    knee = max(options.lowestWhite, min(1, knee))
+    knee = max(PageLookLimits.lowestWhite, min(1, knee))
     for c in 0..<3 { back[c] = back[c].map { $0 * knee } }
 
     let steps = 2048
-    let curve = (0...steps).map { k -> Double in 255 * Maths.pow(Double(k) / Double(steps), options.gamma) }
-    let floorLevel = 255 / options.maxGain
+    let curve = (0...steps).map { k -> Double in 255 * Maths.pow(Double(k) / Double(steps), PageLookLimits.gamma) }
+    let floorLevel = 255 / PageLookLimits.maxGain
 
     image.pixels.withUnsafeMutableBufferPointer { px in
         for y in 0..<h {
@@ -426,13 +423,12 @@ private func greyImage(_ g: [UInt8], width: Int, height: Int) -> RGB8Image {
 
 // MARK: Black & white
 
-private func blackAndWhite(_ g: [UInt8], brightness lum: [UInt8], width w: Int, height h: Int, pixelsPerMeter ppm: Double,
-                           options: PageLookOptions) -> (levels: [UInt8], greyShare: Double, specks: Int) {
+private func blackAndWhite(_ g: [UInt8], brightness lum: [UInt8], width w: Int, height h: Int, pixelsPerMeter ppm: Double) -> (levels: [UInt8], greyShare: Double, specks: Int) {
     let n = w * h
     // The paper round each place: a high percentile per 2 mm cell, closed. After Clean
     // colour it is near 255 almost everywhere; where the light could not be evened it
     // follows the light.
-    let cell = max(2, Int((options.cell * ppm).rounded()))
+    let cell = max(2, Int((PageLookLimits.cell * ppm).rounded()))
     let gw = (w + cell - 1) / cell, gh = (h + cell - 1) / cell
     var paper = [Double](repeating: 255, count: gw * gh)
     var hist = [Int](repeating: 0, count: 256)
@@ -443,18 +439,18 @@ private func blackAndWhite(_ g: [UInt8], brightness lum: [UInt8], width w: Int, 
             for y in (gy * cell)..<min(h, gy * cell + cell) {
                 for x in (gx * cell)..<min(w, gx * cell + cell) { hist[Int(p[y * w + x])] += 1; cnt += 1 }
             }
-            let want = max(1, Int((Double(cnt) * (1 - options.percentile)).rounded(.up)))
+            let want = max(1, Int((Double(cnt) * (1 - PageLookLimits.percentile)).rounded(.up)))
             var seen = 0, k = 255
             while k > 0 { seen += hist[k]; if seen >= want { break }; k -= 1 }
             paper[gy * gw + gx] = Double(k)
         } }
     }
-    let r = max(1, Int((options.kernel / 2 * ppm / Double(cell)).rounded(.up)))
+    let r = max(1, Int((PageLookLimits.kernel / 2 * ppm / Double(cell)).rounded(.up)))
     paper = lookRunningExtreme(lookRunningExtreme(paper, gw, gh, radius: r, maximum: true), gw, gh, radius: r, maximum: false)
     // A photo or a grey block is not paper: its paper is that round it, as in Clean colour.
-    let rw = max(r + 1, Int((options.wide / 2 * ppm / Double(cell)).rounded(.up)))
+    let rw = max(r + 1, Int((PageLookLimits.wide / 2 * ppm / Double(cell)).rounded(.up)))
     let around = lookRunningMean(lookRunningExtreme(paper, gw, gh, radius: rw, maximum: true), gw, gh, radius: rw)
-    for i in 0..<paper.count where paper[i] < options.contentShare * around[i] { paper[i] = around[i] }
+    for i in 0..<paper.count where paper[i] < PageLookLimits.contentShare * around[i] { paper[i] = around[i] }
     paper = lookRunningMean(paper, gw, gh, radius: 1)
     for i in 0..<paper.count { paper[i] = max(paper[i], 60) }
 
@@ -486,12 +482,12 @@ private func blackAndWhite(_ g: [UInt8], brightness lum: [UInt8], width w: Int, 
     var spread = [Int](repeating: 0, count: 64)
     for k in 0..<64 { spread[min(63, Int(abs(Double(k) - medianDrop)))] += drops[k] }
     let sigma = dropCount > 0 ? 1.4826 * quantile(spread, dropCount, 0.5) : 2
-    let noiseDrop = medianDrop + options.noiseWidths * max(1, sigma)
+    let noiseDrop = medianDrop + PageLookLimits.noiseWidths * max(1, sigma)
 
     // Areas, not strokes: a fine grid of cell maxima, then a running maximum over a
     // stroke's half-width. Where even that stays under the threshold, the place is in
     // something wider than a stroke.
-    let fine = max(1, Int((options.strokeWidth / 4 * ppm).rounded()))
+    let fine = max(1, Int((PageLookLimits.strokeWidth / 4 * ppm).rounded()))
     let fw = (w + fine - 1) / fine, fh = (h + fine - 1) / fine
     var fineMax = [Double](repeating: 0, count: fw * fh), lumMax = fineMax
     for y in 0..<h { for x in 0..<w {
@@ -507,10 +503,10 @@ private func blackAndWhite(_ g: [UInt8], brightness lum: [UInt8], width w: Int, 
     for fy in 0..<fh { for fx in 0..<fw {
         let x = min(w - 1, fx * fine + fine / 2), y = min(h - 1, fy * fine + fine / 2)
         let b = paperAt(x, y)
-        let threshold = b - max(options.minDrop * b, noiseDrop)
+        let threshold = b - max(PageLookLimits.minDrop * b, noiseDrop)
         let m = fineMax[fy * fw + fx]
         // In an area, and not solid ink: left in grey.
-        if m < threshold && lumMax[fy * fw + fx] >= options.solidInk * b { area[fy * fw + fx] = 1 }
+        if m < threshold && lumMax[fy * fw + fx] >= PageLookLimits.solidInk * b { area[fy * fw + fx] = 1 }
     } }
     let smooth = max(1, Int((0.002 * ppm / Double(fine)).rounded()))
     // Grown back by the reach of the maximum (which ate into each area's edge), then
@@ -527,13 +523,13 @@ private func blackAndWhite(_ g: [UInt8], brightness lum: [UInt8], width w: Int, 
         for x in 0..<w {
             let k = y * w + x
             let b = paperAt(x, y)
-            let drop = max(options.minDrop * b, noiseDrop)
+            let drop = max(PageLookLimits.minDrop * b, noiseDrop)
             let threshold = b - drop
             let v = Double(g[k])
             let (fx0, fx1, ftx) = gridPlace(x, cell: fine, count: fw)
             if v < threshold {
                 ink[k] = true
-                let ramp = max(3 * drop, options.ramp * b)
+                let ramp = max(3 * drop, PageLookLimits.ramp * b)
                 out[k] = UInt8(max(0, min(255, (255 * (1 - (b - v) / ramp)).rounded())))
             }
             let s = (share[fy0 * fw + fx0] * (1 - ftx) + share[fy0 * fw + fx1] * ftx) * (1 - fty)

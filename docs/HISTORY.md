@@ -2923,3 +2923,26 @@ Version 0.29: Adjust edges by hand; save a page as Flattened, Plain or Photo; a 
 Version 0.30: three faults with the phone held sideways. The picture choice takes two rows there
 ("Flattened" was cut to "Flatt…"); Adjust edges puts its buttons beside the photo, which gets the
 height; Details scrolls with the page's column (its own scroll view there never scrolled).
+
+## 2026-12-22: code that outran its evidence is deleted
+
+An outside review found code that was off by default, unproven, or a copy kept to prove an old
+move. The rule from now on: an option that is off by default and unproven does not live in main;
+git history keeps it (all of this is in 4ef298b).
+
+- **Modules gone:** `CreaseWitness`, `CreaseLayer`, `CuspHeight`, with `--crease-witnesses` and
+  `--crease-opt`. With them the off switches `--ends-and-folds`, `--photo-relief`
+  (`reliefWhenPhotosMeasure`) and `--one-grow-rule`, the net's lifted ends and slanting sides,
+  and `--uses-other-photos`. What each was measured to do is in the entries above and in PLAN_DIARY.md.
+- **Kept, because a person can reach them:** `ParallaxRelief` (the "Sharpen creases from all
+  photos" switch), `GuidedSweep` (the slow slide a rescan may ask for) and `SheetCondition` (its
+  verdict decides whether the rescan asks).
+- **Frozen copies gone:** the five `*BandsTests.swift` that held old code to prove "same bytes".
+  Two checks of behaviour in them moved to `ConcurrentBandsTests.swift`.
+- **Options nobody set:** folded into constants beside their struct (`TrimLimits` and the like;
+  STAGES.md, section 2). Options a caller can set: 432 before, 144 after.
+- **Lines of Swift:** the kit's sources 33,526 to 30,537, its tests 15,804 to 12,712.
+- **Checked.** Dev, default options: all 121 pictures the same bytes as
+  `tools/baselines/dev-kit-12d09dfa7804.sha1` (new list
+  `dev-kit-b2a24e9ad7bc.sha1`). With `--parallax`, 233141 and 233435 the same bytes as before the
+  change. 471 kit tests pass on Linux. Not run: held-out, the Mac evaluation, the phone.

@@ -675,8 +675,7 @@ public struct OutlinePool: Codable {
     /// that builds a pool by hand.
     var photoMap: PhotoMap?
     /// The rules of the search that took another outline than the first choice, in the order
-    /// they did (their names as `PageEdgeOptions.rules` has them; `one-grow-rule` for the
-    /// measurement that stands in for seven of them), for the record.
+    /// they did (their names as `PageEdgeOptions.rules` has them), for the record.
     var rulesTaken: [String] = []
     /// True when the search's outline is the judge's own first choice, taken in place of the
     /// rules' because it is a spread (`chosen` is then that outline, and `margin` its lead).

@@ -39,7 +39,7 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
         let down = layout.sAlongX ? fp.lengthAlongT : fp.lengthAlongS
         pageWidthMM = (across * 1e4).rounded() / 10
         pageHeightMM = (down * 1e4).rounded() / 10
-        paperSize = nearestPaperSize(across, down, tolerance: options.edges.paperSizeTolerance)
+        paperSize = nearestPaperSize(across, down, tolerance: PageEdgeLimits.paperSizeTolerance)
         if let shape = paperSizeByShape(across, down) {
             paperShape = shape.name
             paperShapeMM = [(shape.short * 1e4).rounded() / 10, (shape.long * 1e4).rounded() / 10]
@@ -147,10 +147,8 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
         quality.glareSpotShare = glareSpot(of: image, corners: corners).map { ($0 * 1000).rounded() / 1000 }
     }
     summary.capture = quality
-    if options.reportWrinkles {
-        summary.wrinkles = wrinkleSignal(flattened, mmPerPixel: 1000 / layout.pixelsPerMeter,
-                                         background: options.background, ink: polishInk, options: options.wrinkles)
-        if summary.pageFound == false { summary.wrinkles?.likely = false }
-    }
+    summary.wrinkles = wrinkleSignal(flattened, mmPerPixel: 1000 / layout.pixelsPerMeter,
+                                     background: options.background, ink: polishInk)
+    if summary.pageFound == false { summary.wrinkles?.likely = false }
     return summary
 }

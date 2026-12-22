@@ -29,20 +29,23 @@ public struct AnalysisOptions {
     /// Open question for real captures, see `Intrinsics.scaled`. 0 follows the format
     /// doc literally; 0.5 assumes pixel centres at integer indices in the reference image.
     public var pixelCenterOffset = 0.0
-    // MARK: Weights: limits and terms of a score or an energy (1)
-    /// Width of the rim of the page region left out of every fit, meters.
-    public var edgeMargin = 0.006
     // MARK: Method: a step size, a count or a grid of the arithmetic (2)
     /// Height-field cell, meters; nil = the footprint of one depth pixel on the page.
     public var cellSize: Double? = nil
     public var seed: UInt64 = 1
-    // MARK: Nested settings of the stages (not choices) (5)
+    // MARK: Nested settings of the stages (not choices) (4)
     public var region = PageRegionOptions()
     public var stack = StackOptions()
     public var align = FineAlignOptions()
     public var fold = FoldFitOptions()
-    public var motion = MotionOptions()
     public init() {}
+}
+
+/// Settled numbers beside `AnalysisOptions`: no caller sets them.
+enum AnalysisLimits {
+    // MARK: Weights: limits and terms of a score or an energy
+    /// Width of the rim of the page region left out of every fit, meters.
+    static let edgeMargin = 0.006
 }
 
 // MARK: Sanity limits for real captures
@@ -589,8 +592,7 @@ public func analyze(manifest: CaptureManifest, options: AnalysisOptions = Analys
         let cells = hf.points(minCount: max(1, n / 4))
         aligned = fitFoldModel(points: cells.points, weights: cells.weights, toward: toward, options: options.fold)
         motion = checkPageMotion(frames: fa.frames, corrections: fa.corrections, pivot: pivot, grid: grid,
-                                 stack: options.stack, smoothingRadius: options.align.smoothingRadius,
-                                 options: options.motion,
+                                 stack: options.stack, smoothingRadius: FineAlignLimits.smoothingRadius,
                                  cameraPositions: poseFree ? nil : stackIdx.map { frame.toLocal(usedPoses[$0].t) })
     }
     let final = aligned ?? tracked ?? single

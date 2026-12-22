@@ -244,6 +244,17 @@ time.
   `tools/ablate.py` gained one column (pictures whose bytes changed) and a line saying how
   many scans each cut of the outline's confidence fired on in the default run.
 
+- *Settled numbers left the options (2026-12-22).* The rule since then: an option that is off by
+  default and unproven does not live in main, and a number nobody sets is not an option. The
+  options no caller set to anything but the default are now constants in an `enum …Limits` beside
+  their struct (`TrimLimits`, `ShadingLimits`, `SheetMeshLimits` ...), values and order of
+  arithmetic unchanged; the switches among them are folded in as on. `LinePolishOptions`,
+  `PageLookOptions`, `MotionOptions` and `WrinkleOptions` are gone. So are `CreaseWitness`,
+  `CreaseLayer` and `CuspHeight` with their options, and the switches `reliefWhenPhotosMeasure`,
+  `oneGrowRule`, `liftedEnds`, `endsAndFolds`, `sideReliefWhole` and the fields that served them.
+  Options a caller can set: 432 before, 144 after. The tables of section 3 are the count
+  taken before all this, and name some fields that no longer exist.
+
 ## 3. The parameters
 
 ### Judgements with more than one owner
@@ -549,8 +560,8 @@ Reading it:
   `--no-edges` loses the page on all 97 scans that had one. The net's own switches move the
   most outlines: `--mesh-opt grow=0` 70, `sides=0` 63, `lines=0` 39, then `--no-square` 61 and
   `--no-smooth` 37.
-- Not run: the switches that need other photos or are off in the app (`--parallax`,
-  `--photo-relief`, `--crease-witnesses`, `--ends-and-folds`): the nine-scan runs of the check
+- Not run: the switches that need other photos or are off in the app (`--parallax`, and three
+  since deleted: `--photo-relief`, `--crease-witnesses`, `--ends-and-folds`): the nine-scan runs of the check
   cover them for byte identity but are no ablation. The rule switches of the net and the trim that
   have no flag (`printRelief`, `sideReliefWhole`, `followPaperEdge`, `paperFill`, `findCreases`,
   `softWhite`) have no switch on the analyser; a flag for each is the first step to reach them.

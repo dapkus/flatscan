@@ -66,7 +66,7 @@ final class SeamLightTests: XCTestCase {
         var im = page()
         let before = stepAcrossFold(im, atX: im.width / 3)
         XCTAssertGreaterThan(before, 60)
-        let seams = evenSeams(&im, sides: sides(im), pixelsPerMeter: ppm, options: ShadingOptions())
+        let seams = evenSeams(&im, sides: sides(im), pixelsPerMeter: ppm)
         XCTAssertEqual(seams.count, 1)
         XCTAssertTrue(seams[0].alongX)
         XCTAssertEqual(seams[0].at, Double(im.height) / 2, accuracy: Double(mm(4)))
@@ -76,7 +76,7 @@ final class SeamLightTests: XCTestCase {
 
     func testAStepThatChangesSignAlongTheFoldIsEvenedToo() {
         var im = page(flip: true)
-        let seams = evenSeams(&im, sides: sides(im), pixelsPerMeter: ppm, options: ShadingOptions())
+        let seams = evenSeams(&im, sides: sides(im), pixelsPerMeter: ppm)
         XCTAssertEqual(seams.count, 1)
         XCTAssertLessThan(stepAcrossFold(im, atX: im.width / 4), 8)
         XCTAssertLessThan(stepAcrossFold(im, atX: im.width * 3 / 4), 8)
@@ -85,7 +85,7 @@ final class SeamLightTests: XCTestCase {
     func testPrintKeepsItsContrastInTheShadow() {
         let raw = page()
         var im = raw
-        evenSeams(&im, sides: sides(im), pixelsPerMeter: ppm, options: ShadingOptions())
+        evenSeams(&im, sides: sides(im), pixelsPerMeter: ppm)
         // A line of print 6 mm above the fold, in the deepest shadow: ink over paper.
         let f = im.height / 2
         let row = (f - mm(5)) / mm(6) * mm(6) + mm(1) / 2
@@ -103,14 +103,14 @@ final class SeamLightTests: XCTestCase {
     func testAPageWithNoFoldIsLeftAlone() {
         let raw = page(ridge: false)
         var im = raw
-        XCTAssertTrue(evenSeams(&im, sides: sides(im), pixelsPerMeter: ppm, options: ShadingOptions()).isEmpty)
+        XCTAssertTrue(evenSeams(&im, sides: sides(im), pixelsPerMeter: ppm).isEmpty)
         XCTAssertEqual(im.pixels, raw.pixels)
     }
 
     func testAPrintedBandIsNotTakenForLight() {
         let raw = page(ridge: false, band: true)
         var im = raw
-        evenSeams(&im, sides: sides(im), pixelsPerMeter: ppm, options: ShadingOptions())
+        evenSeams(&im, sides: sides(im), pixelsPerMeter: ppm)
         // The band's own colour stays: sharp edges are print.
         let f = im.height / 2
         let a = paper(raw, x0: mm(60), y0: f + mm(23), x1: mm(140), y1: f + mm(29))
@@ -139,10 +139,10 @@ final class SeamLightTests: XCTestCase {
     func testAWeakSeamOnAPageWithNoFoldIsLeftAlone() throws {
         let raw = page(strength: 0.2)
         var probe = raw
-        let found = evenSeams(&probe, sides: sides(probe), pixelsPerMeter: ppm, options: ShadingOptions())
+        let found = evenSeams(&probe, sides: sides(probe), pixelsPerMeter: ppm)
         XCTAssertEqual(found.count, 1, "the weak step is not seen at all, so this tests nothing")
         let step = try XCTUnwrap(found.first).step
-        XCTAssertLessThan(step, ShadingOptions().seamStepUnfolded)
+        XCTAssertLessThan(step, ShadingLimits.seamStepUnfolded)
         let w = Double(raw.width - 1), h = Double(raw.height - 1)
         let corners = [Vec2(0, 0), Vec2(w, 0), Vec2(w, h), Vec2(0, h)]
         var im = raw

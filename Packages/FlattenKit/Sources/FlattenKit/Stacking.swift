@@ -60,11 +60,15 @@ public enum CellCombine {
 }
 
 public struct StackOptions {
-    // MARK: Weights: limits and terms of a score or an energy (1)
-    public var clipSigma = 2.5
     // MARK: Method: a step size, a count or a grid of the arithmetic (1)
     public var combine = CellCombine.sigmaClippedMean
     public init() {}
+}
+
+/// Settled numbers beside `StackOptions`: no caller sets them.
+enum StackLimits {
+    // MARK: Weights: limits and terms of a score or an energy
+    static let clipSigma = 2.5
 }
 
 public struct HeightField {
@@ -158,8 +162,8 @@ public func buildHeightField(frames: [[Vec3]], grid: GridSpec,
                                             if k < 3 { break }
                                             let mean = s / Double(k)
                                             let sd = max(0, ss / Double(k) - mean * mean).squareRoot()
-                                            lo = Float(mean - options.clipSigma * sd)
-                                            hi = Float(mean + options.clipSigma * sd)
+                                            lo = Float(mean - StackLimits.clipSigma * sd)
+                                            hi = Float(mean + StackLimits.clipSigma * sd)
                                         }
                                     }
                                 }
@@ -288,25 +292,31 @@ public struct RigidCorrection: Equatable {
 }
 
 public struct FineAlignOptions {
-    // MARK: Weights: limits and terms of a score or an energy (4)
+    // MARK: Weights: limits and terms of a score or an energy (2)
     /// Prior on how wrong tracked pose can be. It mainly pins the directions depth
     /// cannot see (sliding along a flat panel or along a crease).
     public var priorTranslationSigma = 0.005
     public var priorRotationSigmaDeg = 0.5
+    // MARK: Method: a step size, a count or a grid of the arithmetic (1)
+    /// Rounds of "rebuild merged surface, re-fit every frame to it".
+    public var iterations = 4
+    public init() {}
+}
+
+/// Settled numbers beside `FineAlignOptions`: no caller sets them.
+enum FineAlignLimits {
+    // MARK: Weights: limits and terms of a score or an energy
     /// Huber threshold, in robust sigmas of the frame's residuals.
-    public var huberK = 2.5
+    static let huberK = 2.5
     /// A direction of motion is corrected only if the depth data constrains it at least
     /// this fraction as well as it would a fully visible shift. 0.01 corresponds to a
     /// surface tilted about 6° to that direction.
-    public var minObservability = 0.01
-    // MARK: Method: a step size, a count or a grid of the arithmetic (3)
-    /// Rounds of "rebuild merged surface, re-fit every frame to it".
-    public var iterations = 4
+    static let minObservability = 0.01
+    // MARK: Method: a step size, a count or a grid of the arithmetic
     /// Window radius, in cells, of the smoothing applied to the merged surface.
-    public var smoothingRadius = 2
+    static let smoothingRadius = 2
     /// Use every `stride`-th point of each frame when solving (speed).
-    public var stride = 1
-    public init() {}
+    static let stride = 1
 }
 
 public struct FineAlignResult {
@@ -325,11 +335,11 @@ public func fineAlign(frames: [[Vec3]], grid: GridSpec, stack: StackOptions = St
     let pt = 1 / (options.priorTranslationSigma * options.priorTranslationSigma)
     let prs = options.priorRotationSigmaDeg * Double.pi / 180
     let pr = 1 / (prs * prs)
-    let step = max(1, options.stride)
+    let step = max(1, FineAlignLimits.stride)
     let reach = max(grid.cell, 0.5 * (Double(grid.nx * grid.nx + grid.ny * grid.ny)).squareRoot() * grid.cell)
     for _ in 0..<options.iterations {
         let surf = SmoothSurface(buildHeightField(frames: cur, grid: grid, options: stack),
-                                 radius: options.smoothingRadius)
+                                 radius: FineAlignLimits.smoothingRadius)
         /// One frame's correction, worked out alone from the same surface.
         func correct(_ pts: [Vec3], _ c: inout RigidCorrection) {
             // Robust scale of this frame's residuals.
@@ -345,7 +355,7 @@ public func fineAlign(frames: [[Vec3]], grid: GridSpec, stack: StackOptions = St
             }
             guard absr.count >= 50 else { return }
             let sigma = max(1e-6, 1.4826 * median(absr))
-            let clip = options.huberK * sigma
+            let clip = FineAlignLimits.huberK * sigma
             var a = [Double](repeating: 0, count: 36)
             var g = [Double](repeating: 0, count: 6)
             var used = 0
@@ -389,7 +399,7 @@ public func fineAlign(frames: [[Vec3]], grid: GridSpec, stack: StackOptions = St
             // the directions that at least `minObservability` of a fully seen
             // translation's information supports; leave the rest alone.
             let eig = symmetricEigen(a, n: 6)
-            let floor = options.minObservability * Double(used) * s2
+            let floor = FineAlignLimits.minObservability * Double(used) * s2
             let basis = (0..<6).filter { eig.values[$0] >= floor }.map { eig.vectors[$0] }
             let kdim = basis.count
             if kdim == 0 { return }
@@ -435,54 +445,49 @@ public func fineAlign(frames: [[Vec3]], grid: GridSpec, stack: StackOptions = St
 
 // MARK: - Did the page move?
 
-public struct MotionOptions {
-    // MARK: Switches: an on/off for a rule (1)
-    /// When the burst as a whole is flagged, try the quarter of it taken nearest the photo
-    /// before falling back to a single reading.
-    public var fallBackToWindow = true
-    // MARK: Sensor facts: measured once (3)
+enum MotionLimits {
+    // MARK: Sensor facts: measured once
     /// Tracked pose drifts as the phone travels, and alignment takes the drift out. For
     /// each meter the camera spreads past `stillCameraSpread`, a consecutive chunk may be
     /// shifted this much further before the shift counts as the page's.
-    public var driftPerMeter = 0.15
+    static let driftPerMeter = 0.15
     /// Depth read from another spot differs a little (fill-in between the projected
     /// dots, light bouncing in a fold). The part of each reading's misfit that follows the
     /// camera's position is taken out before the shape test. Camera offsets under about
     /// this size, meters, are not trusted to explain anything.
-    public var viewRidge = 0.003
+    static let viewRidge = 0.003
     /// What is left after that still differs between viewpoints, on a page with deep
     /// folds by up to 0.5 mm in the bursts measured, and depth cannot tell it from a page
     /// that crept. So with the phone moving the shape test's floor is this, meters. It is
     /// set by what the other choice costs: one reading alone is off by 0.7 mm and more
     /// (RMS over 10 mm patches) on such pages, so a stack blurred by less is still the
     /// better picture of the page.
-    public var movingShapeFloor = 0.0008
-    // MARK: Weights: limits and terms of a score or an energy (6)
+    static let movingShapeFloor = 0.0008
+    // MARK: Weights: limits and terms of a score or an energy
     /// Flag a shape change when time-ordered chunks disagree this many times more than
     /// interleaved chunks do…
-    public var ratioThreshold = 2.0
+    static let ratioThreshold = 2.0
     /// …and by at least this much, meters.
-    public var minShapeChange = 0.0003
+    static let minShapeChange = 0.0003
     /// Flag a rigid move when the alignment had to shift one consecutive chunk of the
     /// burst this far from the burst average, meters, and `ratioThreshold` times further
     /// than it shifted interleaved chunks (frame-to-frame jitter moves both alike; a move
     /// in time moves only the first). Depth cannot tell a moved page from a tracking jump
     /// or drift of the same size; either way the burst is not one consistent view.
-    public var rigidShiftThreshold = 0.0025
+    static let rigidShiftThreshold = 0.0025
     /// The phone counts as held still while no camera position lies further than this from
     /// their mean, meters. Hand-held bursts stay within a few millimetres; a burst taken
     /// while circling the phone on purpose spreads 15 mm and more.
-    public var stillCameraSpread = 0.012
+    static let stillCameraSpread = 0.012
     /// A reading is left out of the stack when it sits this many times further from the
     /// merged surface than the median reading does, and at least `misfitFloor` further.
-    public var misfitRatio = 3.0
-    public var misfitFloor = 0.0005
-    // MARK: Method: a step size, a count or a grid of the arithmetic (2)
+    static let misfitRatio = 3.0
+    static let misfitFloor = 0.0005
+    // MARK: Method: a step size, a count or a grid of the arithmetic
     /// Residuals are averaged over blocks of this many cells a side.
-    public var blockCells = 8
+    static let blockCells = 8
     /// The burst is cut into this many consecutive chunks.
-    public var chunks = 4
-    public init() {}
+    static let chunks = 4
 }
 
 public struct MotionCheck {
@@ -546,11 +551,11 @@ public func frameMisfits(frames: [[Vec3]], grid: GridSpec, stack: StackOptions =
 
 /// Readings that do not fit the rest: indices of those to leave out. `keep` is never
 /// left out (the reading the photo goes with).
-public func misfitFrames(_ misfits: [Double?], keep: Int, options: MotionOptions = MotionOptions()) -> [Int] {
+public func misfitFrames(_ misfits: [Double?], keep: Int) -> [Int] {
     let known = misfits.compactMap { $0 }
     guard known.count >= 5 else { return [] }
     let med = median(known)
-    let limit = max(options.misfitRatio * med, med + options.misfitFloor)
+    let limit = max(MotionLimits.misfitRatio * med, med + MotionLimits.misfitFloor)
     return misfits.indices.filter { $0 != keep && (misfits[$0] ?? 0) > limit }
 }
 
@@ -566,11 +571,10 @@ public func misfitFrames(_ misfits: [Double?], keep: Int, options: MotionOptions
 public func checkPageMotion(frames: [[Vec3]], corrections: [RigidCorrection], pivot: Vec3,
                             grid: GridSpec, stack: StackOptions = StackOptions(),
                             smoothingRadius: Int = 2,
-                            options: MotionOptions = MotionOptions(),
                             cameraPositions: [Vec3]? = nil) -> MotionCheck {
     var out = MotionCheck()
     let nf = frames.count
-    let chunks = options.chunks
+    let chunks = MotionLimits.chunks
     guard nf >= 2 * chunks else { return out }
     out.evaluated = true
     var camera: [Vec3]?
@@ -580,15 +584,15 @@ public func checkPageMotion(frames: [[Vec3]], corrections: [RigidCorrection], pi
         mean = mean / Double(nf)
         let off = cp.map { $0 - mean }
         out.cameraSpread = off.map { $0.length }.max() ?? 0
-        if out.cameraSpread > options.stillCameraSpread { camera = off; out.phoneMoved = true }
+        if out.cameraSpread > MotionLimits.stillCameraSpread { camera = off; out.phoneMoved = true }
     }
-    let excess = max(0, out.cameraSpread - options.stillCameraSpread)
-    out.shapeFloor = out.phoneMoved ? max(options.minShapeChange, options.movingShapeFloor) : options.minShapeChange
-    out.rigidFloor = options.rigidShiftThreshold + (out.phoneMoved ? options.driftPerMeter * excess : 0)
+    let excess = max(0, out.cameraSpread - MotionLimits.stillCameraSpread)
+    out.shapeFloor = out.phoneMoved ? max(MotionLimits.minShapeChange, MotionLimits.movingShapeFloor) : MotionLimits.minShapeChange
+    out.rigidFloor = MotionLimits.rigidShiftThreshold + (out.phoneMoved ? MotionLimits.driftPerMeter * excess : 0)
 
     // Shape: block-averaged residuals per frame against the merged surface.
     let surf = SmoothSurface(buildHeightField(frames: frames, grid: grid, options: stack), radius: smoothingRadius)
-    let bc = max(1, options.blockCells)
+    let bc = max(1, MotionLimits.blockCells)
     let bnx = (grid.nx + bc - 1) / bc, bny = (grid.ny + bc - 1) / bc
     let nb = bnx * bny
     var sum = [Double](repeating: 0, count: nf * nb)
@@ -632,7 +636,7 @@ public func checkPageMotion(frames: [[Vec3]], corrections: [RigidCorrection], pi
         // residual and camera vary together inside each quarter of the burst, about that
         // quarter's own means: a page that jumps between quarters then cannot pass for a
         // change that follows the camera, however the camera happened to move meanwhile.
-        let ridge = options.viewRidge * options.viewRidge
+        let ridge = MotionLimits.viewRidge * MotionLimits.viewRidge
         let chunkOf = { (f: Int) in min(chunks - 1, f * chunks / nf) }
         for b in 0..<nb {
             var cw = [Double](repeating: 0, count: chunks), cr = cw
@@ -668,7 +672,7 @@ public func checkPageMotion(frames: [[Vec3]], corrections: [RigidCorrection], pi
     }
     out.control = disagreement { $0 % chunks }
     out.ratio = out.control > 0 ? out.shapeChange / out.control : 1
-    out.shapeMoved = out.ratio > options.ratioThreshold && out.shapeChange > out.shapeFloor
+    out.shapeMoved = out.ratio > MotionLimits.ratioThreshold && out.shapeChange > out.shapeFloor
 
     // Rigid: how far alignment moved each chunk's corner points, relative to the mean.
     if corrections.count == nf {
@@ -702,7 +706,7 @@ public func checkPageMotion(frames: [[Vec3]], corrections: [RigidCorrection], pi
         out.rigidShift = worstChunkShift { min(chunks - 1, $0 * chunks / nf) }
         out.rigidControl = worstChunkShift { $0 % chunks }
         out.rigidMoved = out.rigidShift > out.rigidFloor
-            && out.rigidShift > options.ratioThreshold * out.rigidControl
+            && out.rigidShift > MotionLimits.ratioThreshold * out.rigidControl
     }
     return out
 }

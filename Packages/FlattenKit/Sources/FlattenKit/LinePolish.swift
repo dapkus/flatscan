@@ -15,37 +15,34 @@ import Foundation
 // near creases more than shifts elsewhere. It does nothing unless the shift found is
 // worth making, and it undoes itself when the lines, traced again, are not straighter.
 
-public struct LinePolishOptions {
-    // MARK: Weights: limits and terms of a score or an energy (12)
+enum LinePolishLimits {
+    // MARK: Weights: limits and terms of a score or an energy
     /// Shortest line of print that counts as evidence, mm.
-    public var minLengthMM = 60.0
+    static let minLengthMM = 60.0
     /// No pixel is moved further than this, mm. A line that departs from straight by
     /// more than `maxDepartureMM` is not taken for straight print at all.
-    public var maxShiftMM = 3.0
-    public var maxDepartureMM = 4.0
+    static let maxShiftMM = 3.0
+    static let maxDepartureMM = 4.0
     /// … nor is one whose departure is more than this over its whole length, RMS, mm.
-    public var maxDepartureRmsMM = 1.2
+    static let maxDepartureRmsMM = 1.2
     /// How far one reading's say reaches: along the line and across it, mm.
-    public var reachAlongMM = 6.0
-    public var reachAcrossMM = 10.0
+    static let reachAlongMM = 6.0
+    static let reachAcrossMM = 10.0
     /// Within this distance of a crease the shifts are believed readily; further off,
     /// only where many lines agree.
-    public var nearCreaseMM = 25.0
-    public var doubtNear = 2.0
-    public var doubtFar = 12.0
+    static let nearCreaseMM = 25.0
+    static let doubtNear = 2.0
+    static let doubtFar = 12.0
     /// The step is skipped when the largest shift is smaller than this, mm, …
-    public var minPeakMM = 0.35
+    static let minPeakMM = 0.35
     /// … or the lines it rests on would not come out at least this much straighter, …
-    public var minPredictedGain = 0.8
+    static let minPredictedGain = 0.8
     /// … and undone when the bend measured afterwards is not below this share of before.
-    public var keepBelow = 0.92
-    // MARK: Method: a step size, a count or a grid of the arithmetic (1)
+    static let keepBelow = 0.92
+    // MARK: Method: a step size, a count or a grid of the arithmetic
     /// A sharp wrinkle is not taken out in one go, the field being smooth: the step is
     /// repeated on its own result up to this many times, each time on the same terms.
-    public var rounds = 3
-    // MARK: Nested settings of the stages (not choices) (1)
-    public var lines = LineScoreOptions()
-    public init() {}
+    static let rounds = 3
 }
 
 /// What the step did, for one direction of print.
@@ -152,7 +149,7 @@ struct FoundInk {
 
 /// Lines of print of one direction in a picture.
 func tracePrint(_ image: RGB8Image, mmPerPixel: Double, alongX: Bool, options: LineScoreOptions) -> [TextLine] {
-    tracePrint(ink: inkMap(image, mmPerPixel: mmPerPixel, darkShare: options.darkShare), w: image.width, h: image.height,
+    tracePrint(ink: inkMap(image, mmPerPixel: mmPerPixel, darkShare: LineScoreLimits.darkShare), w: image.width, h: image.height,
                mmPerPixel: mmPerPixel, alongX: alongX, options: options)
 }
 
@@ -184,9 +181,9 @@ func bendRMS(_ lines: [TextLine]) -> Double {
 /// `creaseDistance` gives the distance in mm from a place (along, across) to the nearest
 /// crease; nil when the page has none.
 func fitShiftField(lines: [TextLine], alongX: Bool, alongSize: Double, acrossSize: Double,
-                   creaseDistance: ((Double, Double) -> Double)?, options o: LinePolishOptions)
+                   creaseDistance: ((Double, Double) -> Double)?)
     -> (field: ShiftField?, used: Int, why: String) {
-    let long = lines.filter { $0.along.last! - $0.along.first! >= o.minLengthMM - o.lines.stripMM }
+    let long = lines.filter { $0.along.last! - $0.along.first! >= LinePolishLimits.minLengthMM - LineScoreOptions().stripMM }
     guard long.count >= 3 else { return (nil, long.count, "too few long lines (\(long.count))") }
 
     // The slope the lines share: the middle one, by length.
@@ -203,7 +200,7 @@ func fitShiftField(lines: [TextLine], alongX: Bool, alongSize: Double, acrossSiz
     for s in slopes { run += s.w; if run >= half { common = s.s; break } }
 
     // A short line's own slope is tied to the common one; a long line's is its own.
-    let step = o.lines.stepMM
+    let step = LineScoreOptions().stepMM
     let tie = (100 / step) * 100 * 100 / 12
     struct Fit { var mx = 0.0, a = 0.0, b = 0.0 }
     /// A straight line through the points, less the shifts already found; points near a
@@ -213,7 +210,7 @@ func fitShiftField(lines: [TextLine], alongX: Bool, alongSize: Double, acrossSiz
         let y = (0..<n).map { l.across[$0] - (field?.at(along: l.along[$0], across: l.across[$0]) ?? 0) }
         var w = (0..<n).map { i -> Double in
             guard let d = creaseDistance?(l.along[i], l.across[i]) else { return 1 }
-            return d < o.nearCreaseMM ? 0.15 : 1
+            return d < LinePolishLimits.nearCreaseMM ? 0.15 : 1
         }
         let base = w
         var f = Fit()
@@ -239,16 +236,16 @@ func fitShiftField(lines: [TextLine], alongX: Bool, alongSize: Double, acrossSiz
             worst = Swift.max(worst, abs(Swift.max(Swift.min(a, r[i]), Swift.min(Swift.max(a, r[i]), c))))
             sq += r[i] * r[i]
         }
-        return worst <= o.maxDepartureMM && (sq / Double(r.count)).squareRoot() <= o.maxDepartureRmsMM
+        return worst <= LinePolishLimits.maxDepartureMM && (sq / Double(r.count)).squareRoot() <= LinePolishLimits.maxDepartureRmsMM
     }
 
     var field = ShiftField(alongX: alongX)
     field.nAlong = Swift.max(2, Int((alongSize / field.cell).rounded(.up)) + 1)
     field.nAcross = Swift.max(2, Int((acrossSize / field.cell).rounded(.up)) + 1)
     let doubt = (0..<(field.nAlong * field.nAcross)).map { i -> Double in
-        guard let d = creaseDistance?(Double(i % field.nAlong) * field.cell, Double(i / field.nAlong) * field.cell) else { return o.doubtFar }
-        let t = Swift.min(1, Swift.max(0, (d - o.nearCreaseMM) / o.nearCreaseMM))
-        return o.doubtNear + (o.doubtFar - o.doubtNear) * t * t * (3 - 2 * t)
+        guard let d = creaseDistance?(Double(i % field.nAlong) * field.cell, Double(i / field.nAlong) * field.cell) else { return LinePolishLimits.doubtFar }
+        let t = Swift.min(1, Swift.max(0, (d - LinePolishLimits.nearCreaseMM) / LinePolishLimits.nearCreaseMM))
+        return LinePolishLimits.doubtNear + (LinePolishLimits.doubtFar - LinePolishLimits.doubtNear) * t * t * (3 - 2 * t)
     }
 
     var current: ShiftField? = nil
@@ -266,7 +263,7 @@ func fitShiftField(lines: [TextLine], alongX: Bool, alongSize: Double, acrossSiz
             kept.append((l, f, r)); used += 1
         }
         guard used >= 3 else { return (nil, used, "too few lines straight enough (\(used))") }
-        let ra = 3 * o.reachAlongMM, rc = 3 * o.reachAcrossMM
+        let ra = 3 * LinePolishLimits.reachAlongMM, rc = 3 * LinePolishLimits.reachAcrossMM
         for k in kept {
             var touched: [Int] = []
             for i in 0..<k.r.count {
@@ -275,9 +272,9 @@ func fitShiftField(lines: [TextLine], alongX: Bool, alongSize: Double, acrossSiz
                 let c0 = Swift.max(0, Int(((y - rc) / field.cell).rounded(.up))), c1 = Swift.min(field.nAcross - 1, Int((y + rc) / field.cell))
                 guard a0 <= a1, c0 <= c1 else { continue }
                 for c in c0...c1 {
-                    let dc = (Double(c) * field.cell - y) / o.reachAcrossMM
+                    let dc = (Double(c) * field.cell - y) / LinePolishLimits.reachAcrossMM
                     for a in a0...a1 {
-                        let da = (Double(a) * field.cell - x) / o.reachAlongMM
+                        let da = (Double(a) * field.cell - x) / LinePolishLimits.reachAlongMM
                         let wgt = Maths.exp(-0.5 * (da * da + dc * dc))
                         let j = c * field.nAlong + a
                         if one[j] == 0 { touched.append(j) }
@@ -296,7 +293,7 @@ func fitShiftField(lines: [TextLine], alongX: Bool, alongSize: Double, acrossSiz
             // round about tell the same tale.
             let mean = sum[j] / weight[j], spread = Swift.max(0, squares[j] / weight[j] - mean * mean)
             let agree = mean * mean / (mean * mean + spread + 1e-9)
-            return Swift.min(o.maxShiftMM, Swift.max(-o.maxShiftMM, others * agree * sum[j] / (weight[j] + doubt[j])))
+            return Swift.min(LinePolishLimits.maxShiftMM, Swift.max(-LinePolishLimits.maxShiftMM, others * agree * sum[j] / (weight[j] + doubt[j])))
         }
         current = next
         for k in kept {
@@ -308,10 +305,10 @@ func fitShiftField(lines: [TextLine], alongX: Bool, alongSize: Double, acrossSiz
         before = (sq / count).squareRoot(); after = (sqAfter / count).squareRoot()
     }
     guard let found = current else { return (nil, used, "no field") }
-    guard found.peak >= o.minPeakMM else {
+    guard found.peak >= LinePolishLimits.minPeakMM else {
         return (nil, used, String(format: "largest shift %.2f mm, too small to be worth making", found.peak))
     }
-    guard after <= o.minPredictedGain * before else {
+    guard after <= LinePolishLimits.minPredictedGain * before else {
         return (nil, used, String(format: "the lines would be no straighter (%.2f mm to %.2f mm)", before, after))
     }
     return (found, used, "")
@@ -350,18 +347,16 @@ func shifted(_ image: RGB8Image, by field: ShiftField, mmPerPixel: Double) -> RG
 /// picture is left exactly as it was unless the lines come out measurably straighter.
 /// `creases`: each crease as two points on it, pixels; empty for a page with none.
 @discardableResult
-public func polishLines(_ image: inout RGB8Image, mmPerPixel: Double, creases: [(Vec2, Vec2)] = [],
-                        options: LinePolishOptions = LinePolishOptions()) -> LinePolishReport {
-    polishLinesKeepingInk(&image, mmPerPixel: mmPerPixel, creases: creases, options: options).report
+public func polishLines(_ image: inout RGB8Image, mmPerPixel: Double, creases: [(Vec2, Vec2)] = []) -> LinePolishReport {
+    polishLinesKeepingInk(&image, mmPerPixel: mmPerPixel, creases: creases).report
 }
 
 /// `polishLines`, also giving the ink map of the picture as it is left (nil when none was
 /// found), for the wrinkle check that reads the same picture afterwards.
-func polishLinesKeepingInk(_ image: inout RGB8Image, mmPerPixel: Double, creases: [(Vec2, Vec2)] = [],
-                           options: LinePolishOptions = LinePolishOptions()) -> (report: LinePolishReport, ink: FoundInk?) {
+func polishLinesKeepingInk(_ image: inout RGB8Image, mmPerPixel: Double, creases: [(Vec2, Vec2)] = []) -> (report: LinePolishReport, ink: FoundInk?) {
     var report = LinePolishReport()
     guard mmPerPixel > 0, image.width > 16, image.height > 16 else { return (report, nil) }
-    let lineOptions = options.lines
+    let lineOptions = LineScoreOptions()
     let segs = creases.map { (a: Vec2($0.0.x * mmPerPixel, $0.0.y * mmPerPixel), b: Vec2($0.1.x * mmPerPixel, $0.1.y * mmPerPixel)) }
     func distance(_ x: Double, _ y: Double) -> Double {
         var best = Double.infinity
@@ -378,11 +373,11 @@ func polishLinesKeepingInk(_ image: inout RGB8Image, mmPerPixel: Double, creases
 
     // The ink is found once for both directions, and the two are traced at once: each
     // reads the ink and nothing else.
-    let ink = inkMap(image, mmPerPixel: mmPerPixel, darkShare: lineOptions.darkShare)
+    let ink = inkMap(image, mmPerPixel: mmPerPixel, darkShare: LineScoreLimits.darkShare)
     let w = image.width, h = image.height
     let windows = inkWindows(mmPerPixel: mmPerPixel)
     var left = FoundInk(ink: ink, width: w, height: h, window: windows.window, cell: windows.cell,
-                        darkShare: lineOptions.darkShare)
+                        darkShare: LineScoreLimits.darkShare)
     var both: [[TextLine]] = [[], []]
     both.withUnsafeMutableBufferPointer { out in
         DispatchQueue.concurrentPerform(iterations: 2) { k in
@@ -392,7 +387,7 @@ func polishLinesKeepingInk(_ image: inout RGB8Image, mmPerPixel: Double, creases
     var traced: [Bool: [TextLine]] = [true: both[0], false: both[1]]
     // The direction with more print first.
     let order = length(traced[true]!) >= length(traced[false]!) ? [true, false] : [false, true]
-    for alongX in order { for round in 0..<Swift.max(1, options.rounds) {
+    for alongX in order { for round in 0..<Swift.max(1, LinePolishLimits.rounds) {
         let lines = traced[alongX]!
         var pass = LinePolishPass(linesRunAlongX: alongX)
         pass.bendBefore = bendRMS(lines); pass.bendAfter = pass.bendBefore
@@ -400,7 +395,7 @@ func polishLinesKeepingInk(_ image: inout RGB8Image, mmPerPixel: Double, creases
             alongX ? distance(along, across) : distance(across, along)
         }
         let found = fitShiftField(lines: lines, alongX: alongX, alongSize: alongX ? widthMM : heightMM,
-                                  acrossSize: alongX ? heightMM : widthMM, creaseDistance: near, options: options)
+                                  acrossSize: alongX ? heightMM : widthMM, creaseDistance: near)
         pass.linesUsed = found.used
         guard let field = found.field else {
             if round == 0 { pass.why = found.why; report.passes.append(pass) }
@@ -410,11 +405,11 @@ func polishLinesKeepingInk(_ image: inout RGB8Image, mmPerPixel: Double, creases
         let moved = shifted(image, by: field, mmPerPixel: mmPerPixel)
         // The moved picture's ink, found once: if it is kept, the other direction is
         // traced again from the same ink.
-        let movedInk = inkMap(moved, mmPerPixel: mmPerPixel, darkShare: lineOptions.darkShare)
+        let movedInk = inkMap(moved, mmPerPixel: mmPerPixel, darkShare: LineScoreLimits.darkShare)
         let again = tracePrint(ink: movedInk, w: w, h: h, mmPerPixel: mmPerPixel, alongX: alongX, options: lineOptions)
         let bend = bendRMS(again)
         // Fewer lines found afterwards means print was torn, whatever the bend says.
-        if bend <= options.keepBelow * pass.bendBefore, length(again) >= 0.95 * length(lines) {
+        if bend <= LinePolishLimits.keepBelow * pass.bendBefore, length(again) >= 0.95 * length(lines) {
             image = moved
             left.ink = movedInk
             pass.bendAfter = bend; pass.applied = true

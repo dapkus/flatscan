@@ -115,13 +115,13 @@ func pageInside(given corners: [Vec2], reading: LoadedFrame, confidence: [UInt8]
     var inside: [(pixel: Int, point: Vec3)] = []
     for i in 0..<(width * height) {
         let d = reading.depth[i]
-        guard isValidDepth(d), Double(d) >= near.minDepth, Double(d) <= near.maxDepth else { continue }
+        guard isValidDepth(d), Double(d) >= PageRegionLimits.minDepth, Double(d) <= PageRegionLimits.maxDepth else { continue }
         if let c = confidence, c.count == width * height, c[i] < near.minConfidence { continue }
         let p = k0.lift(u: Double(i % width), v: Double(i / width), depth: Double(d))
         let q = toStill.transformPoint(p)
         guard let uv = k.project(q) else { continue }
         // Clear of the sides, where the sensor mixes the page with what lies beside it.
-        let clear = options.edges.shrink * k.fx / q.z
+        let clear = PageEdgeLimits.shrink * k.fx / q.z
         if sides.allSatisfy({ $0.nx * uv.x + $0.ny * uv.y - $0.d >= clear }) { inside.append((i, p)) }
     }
 
@@ -129,15 +129,15 @@ func pageInside(given corners: [Vec2], reading: LoadedFrame, confidence: [UInt8]
     if inside.count >= givenLeastReadings {
         var rng = SeededRNG(seed: options.analysis.seed)
         let points = inside.map(\.point)
-        if var plane = fitPlaneRANSAC(points, threshold: near.ransacThreshold, iterations: near.ransacIterations, rng: &rng)?.plane {
+        if var plane = fitPlaneRANSAC(points, threshold: PageRegionLimits.ransacThreshold, iterations: PageRegionLimits.ransacIterations, rng: &rng)?.plane {
             for _ in 0..<2 {
-                guard let p = fitPlane(points.filter { abs(plane.signedDistance($0)) <= near.band }) else { break }
+                guard let p = fitPlane(points.filter { abs(plane.signedDistance($0)) <= PageRegionLimits.band }) else { break }
                 plane = p
             }
             if plane.normal.z > 0 { plane = plane.flipped }   // face the camera
             var mask = [Bool](repeating: false, count: width * height)
             var count = 0
-            for one in inside where abs(plane.signedDistance(one.point)) <= options.edges.reliefBand {
+            for one in inside where abs(plane.signedDistance(one.point)) <= PageEdgeLimits.reliefBand {
                 mask[one.pixel] = true
                 count += 1
             }

@@ -31,7 +31,7 @@ How big it is (main, 16 December):
 | `SheetMesh.swift` | 2,655 | 237 | about 150 | 95 |
 | `Trim.swift` | 1,540 | about 190 | about 100 | 32 |
 | `FlattenCapture.swift` | 1,550 | about 175 | about 60 | 25 |
-| `CreaseWitness`, `CreaseLayer`, `CuspHeight` (off) | 2,150 | 216 | about 130 | 55 |
+| `CreaseWitness`, `CreaseLayer`, `CuspHeight` (off; since deleted) | 2,150 | 216 | about 130 | 55 |
 | `ParallaxRelief.swift` (off) | 1,080 | 73 | about 75 | 34 |
 | `FoldFit`, `SmoothProfile` | 1,490 | 126 | about 80 | 23 |
 | `Shading`, `SeamLight` | 1,190 | 98 | about 100 | 28 |
@@ -123,7 +123,8 @@ stopped to save tokens. A dash: no switch.
 | 51 | Net: print and sides together raise at most 12 mm | X | "a larger figure is the print being odd" | – |
 | 52 | Net: a string across a crease is the fold's chord (off) | P | paper lost at creases | – |
 
-**Creases and photos, all off** (`CreaseWitness`, `CreaseLayer`, `CuspHeight`, `ParallaxRelief`)
+**Creases and photos, all off** (`CreaseWitness`, `CreaseLayer`, `CuspHeight`, `ParallaxRelief`; the
+first three deleted 2026-12-22, see HISTORY)
 
 | # | Rule cluster | Class | Came from |
 |---|---|---|---|
@@ -628,6 +629,8 @@ How we would know it generalises better, in numbers kept from now on:
 | Branches and bare numbers in `findPageOutline` | about 240 and 200 | halved after stage 1 |
 
 ## 5. A small proof
+
+*Deleted 2026-12-22 without having been run; git keeps it (see HISTORY).*
 
 Built, not run. `--one-grow-rule` (`PageEdgeOptions.oneGrowRule`, off) switches
 off the seven "take the larger" rules (rows 15 to 21) and puts in their place
