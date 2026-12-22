@@ -24,6 +24,17 @@ smearing detail: a step that can make things up is judged by measurement
 like any other, and counts what it made up against itself. The untouched
 photo is always kept beside the scan.
 
+## What the scanner is for
+
+The owner, 2026-12-22. Two uses:
+
+1. Recovering the text of a document.
+2. A good archival image of a document that will then be thrown away.
+
+So flattening a wholly blank sheet is not a use case and is not worth effort;
+the blank margins of a printed page matter only as part of a good image. The
+evaluation should weigh results by these two uses.
+
 ## Standing rules
 
 Kept word for word from where they were set.
@@ -165,10 +176,11 @@ protected, so the Auto-merge workflow does nothing. Merge by hand.
 check or retake. Score the app's mark against those marks. Change its rules
 until they agree.
 
-**(b) Repair the test set and what the evaluation scores.** Books are 48 of the
-121 dev cases. Report by group and by document, so that no one kind or document
-carries the mean. Refresh the Mac baselines. Score what the person gets: the
-app's own reader, the pictures by eye, the outline against its marks.
+**(b) Repair the test set and what the evaluation scores.** Weigh results by
+the two uses above. Books are 48 of the 121 dev cases. Report by group and by
+document, so that no one kind or document carries the mean. Refresh the Mac
+baselines. Score what the person gets: the app's own reader, the pictures by
+eye, the outline against its marks.
 
 **(c) One paper mask, and finish the outline by one score.** Replace the many
 readings of "is this paper" with one. Then let the judge choose for more
