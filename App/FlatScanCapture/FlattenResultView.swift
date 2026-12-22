@@ -185,6 +185,11 @@ struct FlattenResultView: View {
                             }
                             .padding(.vertical, 8)
                         }
+                        // One point of padding keeps the column out of the bar's
+                        // space: its lines stop under the bar and are cut off
+                        // there, and do not pass beneath the floating rotate
+                        // and Done buttons, which sit over this column.
+                        .padding(.top, 1)
                         .frame(width: typeSize.isAccessibilitySize ? 320 : 280)
                     }
                 } else {

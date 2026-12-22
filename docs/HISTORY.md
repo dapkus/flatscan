@@ -2946,3 +2946,35 @@ git history keeps it (all of this is in 4ef298b).
   `tools/baselines/dev-kit-12d09dfa7804.sha1` (new list
   `dev-kit-b2a24e9ad7bc.sha1`). With `--parallax`, 233141 and 233435 the same bytes as before the
   change. 471 kit tests pass on Linux. Not run: held-out, the Mac evaluation, the phone.
+
+## 2026-12-22: the page's mark is made from evidence (version 0.31)
+
+Every dev scan was marked by eye (good, look, poor; 126 marks, five books added to the dev list to
+match). Against them the 0.30 verdict had 32 hits, 41 false alarms and 15 misses: any warning made
+"check", and the warnings about depth and about the unfolded rectangle were shown on most open books
+whether or not the picture was good (depth readings disagree: eye doubts 20, eye good 16; not a clean
+rectangle: 11 and 18; readings did not fit: 1 and 7).
+
+- **The rule** (`PageEvidence.swift`; STAGES.md section 7). Terms with a role: retake, check or told.
+  Kept as they were: page not found, page off the photo, blurred, too close (retake); soft photo,
+  glare (check). Demoted to told: every other warning, and an outline confidence under 0.7.
+- **New: `edgePaint`**, how much of the finished picture the trim painted where the page falls short
+  of a straight side. 0.035 or more: the eye doubts 15 of 16 dev pages. It catches the ragged, slanted
+  and cut-short pages that had no warning at all.
+- **Narrowed: few readings.** "Depth readings disagree" marks only when fewer than six readings were
+  left round the photo (12 doubted, 5 good, pages not found among them).
+- **Result, dev:** 32 hits, 13 false alarms, 15 misses, 66 good by both. Books: false alarms 23 to 4,
+  misses 7 to 9. Mail and other real paper: misses 6 to 2. Test sheets: false alarms 15 to 6, misses
+  2 to 4. Leaving each document out in turn: with only the paint limit chosen again, 32, 15, 15, 64;
+  with the choice of terms made again too, 24, 16, 23, 63 (soft photo and few readings fall out when
+  their own documents are held back). The fall in false alarms holds; hits beyond "no page" and
+  the paint are not proven.
+- **Not fixed:** upside-down pages (the flattener does not know which way up print is), cast shadows
+  in books, slightly ragged sides, smear on crumpled sheets, one page soft at one end. No measure tried
+  told these from good pages; sharpness by region and stretch of the net were not built.
+- **Also:** with the phone sideways, the Details column no longer scrolls under the rotate and Done
+  buttons (one point of padding keeps it out of the bar's space; not seen on a phone).
+- **Checked.** The 121 dev pictures of `tools/baselines/dev-kit-b2a24e9ad7bc.sha1` are the same bytes,
+  and the five added books the same as main's kit makes them (new list of 126,
+  `dev-kit-ed7dd63b93e6.sha1`). Only `flatten.json` gained a key, `edgePaint`. 485 kit tests pass
+  on Linux. Not run: held-out (no marks by eye), the Mac evaluation, the phone.

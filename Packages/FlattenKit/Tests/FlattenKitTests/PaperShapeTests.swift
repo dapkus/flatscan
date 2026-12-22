@@ -42,11 +42,14 @@ final class PaperShapeTests: XCTestCase {
                                timings: FlattenTimings(), warnings: [], notes: [])
         s.pageFound = true; s.pageConfidence = 1; s.medianPageDistanceM = 0.33
         XCTAssertEqual(s.verdict.grade, .good)
+        // Since 0.31 the mark is made from evidence terms (PageEvidence.swift). A low
+        // outline confidence and a warning are told in Details and do not mark the page:
+        // on the dev scans they did not go with the marks made by eye.
         s.pageConfidence = 0.6
-        XCTAssertEqual(s.verdict.grade, .check)
+        XCTAssertEqual(s.verdict.grade, .good)
         s.pageConfidence = 1; s.warnings = ["The page seems to go on beyond the outline found. More."]
-        XCTAssertEqual(s.verdict.grade, .check)
-        XCTAssertEqual(s.verdict.reason, "the page seems to go on beyond the outline found")
+        XCTAssertEqual(s.verdict.grade, .good)
+        XCTAssertEqual(s.doubts, ["The page seems to go on beyond the outline found. More."])
         s.warnings = []; s.framesUsed = 1
         XCTAssertEqual(s.verdict.grade, .check)
         s.framesUsed = 31; s.pageFound = false

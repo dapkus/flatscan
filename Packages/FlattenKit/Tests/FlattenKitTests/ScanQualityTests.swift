@@ -231,9 +231,10 @@ final class ScanQualityTests: XCTestCase {
         s.capture?.photoEdgeWidthPixels = 2.7
         XCTAssertEqual(s.pageMark.mark, .look)
         XCTAssertEqual(s.pageMark.reason, "The photo is a little soft; small print may not read.")
+        // A doubtful outline alone no longer marks the page (0.31): its cuts are told.
         s.capture = nil
         s.pageConfidence = 0.5
-        XCTAssertEqual(s.pageMark.mark, .look)
+        XCTAssertEqual(s.pageMark.mark, .fine)
         s.pageConfidence = 1
         s.pageFound = false
         XCTAssertEqual(s.verdict.grade, .retake)
@@ -243,12 +244,15 @@ final class ScanQualityTests: XCTestCase {
         XCTAssertEqual(s.pageMark.mark, .fine)
     }
 
-    func testAnOlderDoubtStillComesBeforeACheckOfTheLight() {
+    /// Before 0.31 a doubtful outline came before glare in the verdict. It is no longer a
+    /// term of the mark, so glare decides.
+    func testADoubtfulOutlineDoesNotHideGlare() {
         var s = summary()
         s.capture = CaptureQualityReport()
         s.capture?.glareSpotShare = 0.05
         s.pageConfidence = 0.6
-        XCTAssertEqual(s.verdict.reason, "the page's outline is doubtful")
+        XCTAssertEqual(s.verdict.grade, .check)
+        XCTAssertTrue(s.verdict.reason.hasPrefix("glare"), s.verdict.reason)
     }
 
     func testAStillsOwnNotesAreReadFromTheCapture() throws {

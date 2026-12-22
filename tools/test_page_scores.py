@@ -91,6 +91,20 @@ class Verdict(unittest.TestCase):
         self.assertEqual(w["Corners off by #°. See."], {"shown": 3, "decided": 2, "eye doubts": 2, "eye good": 1})
         self.assertEqual(w["(outline doubtful)"]["decided"], 1)
 
+    def test_terms(self):
+        term = lambda name, role: {"name": name, "role": role}
+        rows = [{"app": "check", "eye": "look", "app_terms": [term("edge-paint", "check"), term("wrinkles", "told")]},
+                {"app": "check", "eye": "good", "app_terms": [term("edge-paint", "check")]},
+                {"app": "retake", "eye": "poor", "app_terms": [term("no-page", "retake")]},
+                {"app": "good", "eye": "good", "app_terms": []},
+                {"app": "good", "eye": "good"}]                      # a row written before the terms existed
+        t = ps.term_counts(rows)
+        self.assertEqual(list(t), [("no-page", "retake"), ("edge-paint", "check"), ("wrinkles", "told")])
+        self.assertEqual(t[("edge-paint", "check")], {"found": 2, "eye doubts": 1, "eye good": 1})
+        text = "\n".join(ps.report([dict(r, case="x-1", group="flat") for r in rows], ["flat"]))
+        self.assertIn("by evidence term", text)
+        self.assertIn("edge-paint", text)
+
     def test_marks_absent(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertIsNone(ps.eye_mark(d))

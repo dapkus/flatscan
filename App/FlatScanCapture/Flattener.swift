@@ -439,28 +439,17 @@ enum Flattener {
                               summary.widthPixels, summary.heightPixels))
         let verdict = summary.verdict
         let judged = summary.pageMark
-        // The warning the heading says (see FlattenSummary.verdict): a capture
-        // concern with the heading's reason, else the first flattening warning
-        // when the heading was made from it.
-        var headingWarning: String?
-        if verdict.grade != .good {
-            if let concern = summary.captureConcerns.first(where: { $0.reason == verdict.reason }) {
-                headingWarning = concern.sentence
-            } else if let first = summary.warnings.first {
-                let short = first.split(separator: ".").first.map(String.init) ?? first
-                if short.prefix(1).lowercased() + short.dropFirst() == verdict.reason {
-                    headingWarning = first
-                }
-            }
-        }
+        // The sentence the heading says: that of the evidence term the verdict was
+        // made from (FlattenKit's PageEvidence.swift). Nil when the page is good.
+        let headingWarning = summary.decidingTerm?.sentence
         return FlattenReport(headline: summary.plainWords,
                              verdict: verdict.grade.rawValue,
                              verdictReason: verdict.reason,
                              mark: judged.mark.rawValue,
                              markReason: judged.reason,
                              details: details,
-                             // How it was shot first: those are the ones a new scan mends.
-                             warnings: summary.captureConcerns.map(\.sentence) + summary.warnings,
+                             // What marks the page first, then what is only told.
+                             warnings: summary.doubts,
                              headingWarning: headingWarning,
                              notes: summary.notes,
                              stillFile: summary.stillFile)
