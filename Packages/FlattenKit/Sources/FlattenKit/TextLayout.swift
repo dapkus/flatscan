@@ -518,8 +518,10 @@ public enum TextLayout {
         var facts: [ColumnFacts] = []
         for column in columns.indices {
             var pieces: [Item] = []
-            for (row, rowCells) in cells {
-                for (cell, piece) in zip(rowCells, rows[row]) where cell.column == column {
+            // In order of row: a dictionary's own order changes from run to run, and
+            // the sums below would change with it in their last bits.
+            for row in cells.keys.sorted() {
+                for (cell, piece) in zip(cells[row] ?? [], rows[row]) where cell.column == column {
                     pieces.append(piece)
                 }
             }
