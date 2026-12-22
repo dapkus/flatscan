@@ -1,6 +1,6 @@
 // Runs FlattenKit on a capture folder and saves what it makes there.
 //
-// This is the only file in the app that imports FlattenKit. FlattenKit has its own
+// FlattenKit has its own
 // `CaptureManifest`, `DepthFrameRecord` and `StillRecord`; inside the app those
 // plain names mean the app's types (CaptureFormat.swift), so every FlattenKit
 // name used here is written `FlattenKit.Name`.
@@ -55,6 +55,15 @@ struct FlattenDisplay {
     var text: TextReading?
     /// The page's shape in space, when one was saved with it.
     var shape: ShapeGeometry?
+    /// The page's edges were looked for and not found.
+    var pageMissing = false
+    /// What the flattened picture is when no page was found: "plain" (the whole
+    /// photo straightened) or "photo" (as taken). Nil when a page was found.
+    var noPagePicture: String?
+    /// The page can be made again, so its edges can be adjusted.
+    var canAdjust = false
+    /// Its frames were removed to save space: it cannot be made again.
+    var trimmed = false
     /// Quarter turns clockwise the saved flattened and plain pictures have been
     /// turned since the flattening (automatically or by hand).
     var savedTurns = 0
@@ -142,6 +151,28 @@ enum Flattener {
         return (judged.mark.rawValue, judged.reason)
     }
 
+    /// What a capture's saved numbers say of its pictures.
+    struct SavedFacts {
+        /// The photo the page was made from.
+        var stillFile: String
+        /// Quarter turns clockwise from the stored photo to the saved pictures.
+        var turns: Int
+        /// See `FlattenDisplay.noPagePicture`.
+        var noPagePicture: String?
+        /// The page's corners in the photo, when a page was found.
+        var pageCorners: [[Double]]?
+    }
+
+    /// Nil when the capture has no flattened page. Reads one small file.
+    static func savedFacts(in captureFolder: URL) -> SavedFacts? {
+        guard let data = try? Data(contentsOf: captureFolder.appendingPathComponent(FlattenFiles.summary)),
+              let summary = try? JSONDecoder().decode(FlattenKit.FlattenSummary.self, from: data) else { return nil }
+        return SavedFacts(stillFile: summary.stillFile,
+                          turns: PageTurnGeometry.quarter(summary.quarterTurnsClockwise),
+                          noPagePicture: summary.noPagePicture,
+                          pageCorners: summary.pageFound == false ? nil : summary.pageCorners)
+    }
+
     /// What a page is told when its flattening failed.
     static let failedReason = FlattenKit.pageMarkFailedReason
 
@@ -198,6 +229,11 @@ enum Flattener {
                let marked = capture.manifest.stills.first(where: { $0.index == best }) {
                 still = marked
             }
+            // An outline drawn by hand was drawn on one photo: that one is used.
+            let drawn = FlattenKit.UserOutline.load(from: captureFolder)
+            if let drawn, let named = capture.manifest.stills.first(where: { $0.imageFile == drawn.photo }) {
+                still = named
+            }
             progress("reading the photo")
             guard let photo = decodeRGB(captureFolder.appendingPathComponent(still.imageFile)) else {
                 throw FlattenerError.cannotDecode(still.imageFile)
@@ -207,6 +243,9 @@ enum Flattener {
             // on 28 of 61 pages and harmed one), 300 dpi and 10 million pixels at most.
             // A paper picked on the capture screen holds the net's sides to that size.
             var options = FlattenKit.FlattenOptions.app
+            if let drawn, drawn.photo == still.imageFile {
+                options.givenOutline = drawn.outline(width: photo.image.width, height: photo.image.height)
+            }
             var extraStills: [FlattenKit.ExtraStill] = []
             switch capture.manifest.paper {
             case "Letter": options.mesh.paper = (0.2159, 0.2794)
@@ -278,7 +317,12 @@ enum Flattener {
                                               options: .atomic)
             // The page's shape in space, for the Shape view. Read from the result; it
             // never fails the flattening.
-            PageShapeFile.save(result, in: captureFolder)
+            // With no page found there is no sheet to show.
+            if summary.pageFound == false {
+                PageShapeFile.remove(in: captureFolder)
+            } else {
+                PageShapeFile.save(result, in: captureFolder)
+            }
             var report = makeReport(summary)
 
             // Last: read the print. It is skipped when time is short, and never
@@ -286,9 +330,11 @@ enum Flattener {
             let spent = ProcessInfo.processInfo.systemUptime - began
             if spent < timeoutSeconds - 15, !state.isFinished {
                 progress("reading the text")
+                // With no page found the plain picture is the same picture.
+                let hasPlain = result.plain != nil && summary.noPagePicture == nil
                 let reading = TextReader.readAndSave(captureFolder: captureFolder,
                                                      flattened: FlattenFiles.flattened,
-                                                     plain: result.plain == nil ? nil : FlattenFiles.plain,
+                                                     plain: hasPlain ? FlattenFiles.plain : nil,
                                                      secondsLeft: {
                                                          // Keep 15 s of the limit in hand for the caller.
                                                          timeoutSeconds - 15 - (ProcessInfo.processInfo.systemUptime - began)
@@ -430,10 +476,14 @@ enum Flattener {
             display.flattened = UIImage(contentsOfFile: captureFolder.appendingPathComponent(FlattenFiles.flattened).path)
             display.plain = UIImage(contentsOfFile: captureFolder.appendingPathComponent(FlattenFiles.plain).path)
             display.shape = PageShapeFile.load(captureFolder: captureFolder)
+            display.canAdjust = UserOutlineStore.canAdjust(captureFolder)
+            display.trimmed = Storage.isTrimmed(captureFolder)
             var stillFile: String?
             if let data = try? Data(contentsOf: captureFolder.appendingPathComponent(FlattenFiles.summary)),
                let summary = try? JSONDecoder().decode(FlattenKit.FlattenSummary.self, from: data) {
                 var report = makeReport(summary)
+                display.pageMissing = summary.pageFound == false
+                display.noPagePicture = summary.noPagePicture
                 display.savedTurns = ((summary.quarterTurnsClockwise % 4) + 4) % 4
                 display.text = TextReader.load(captureFolder: captureFolder)
                 if let text = display.text {
@@ -457,6 +507,33 @@ enum Flattener {
         }
     }
 
+    /// The photo with this name, or the capture's first when it is not there.
+    static func photoFile(in captureFolder: URL, named name: String?) -> URL? {
+        if let name {
+            let url = captureFolder.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+        }
+        return firstPhotoFile(in: captureFolder)
+    }
+
+    /// The file name of the photo a flattening would use. Reads capture.json.
+    static func chosenPhoto(in captureFolder: URL) -> String? {
+        guard let capture = try? FlattenKit.Capture(folder: captureFolder) else { return nil }
+        let stills = capture.manifest.stills
+        let best = bestStillIndex(in: captureFolder)
+        return (stills.first { $0.index == best } ?? stills.first)?.imageFile
+    }
+
+    /// A photo's size in pixels as stored. Does not decode it.
+    static func pixelSize(of url: URL) -> (width: Int, height: Int)? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? NSNumber,
+              let height = properties[kCGImagePropertyPixelHeight] as? NSNumber,
+              width.intValue > 0, height.intValue > 0 else { return nil }
+        return (width.intValue, height.intValue)
+    }
+
     /// The capture's first photo file by name (`image_0000.jpg`, …), or nil.
     private static func firstPhotoFile(in captureFolder: URL) -> URL? {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: captureFolder.path)) ?? []
@@ -465,8 +542,9 @@ enum Flattener {
     }
 
     /// The photo scaled down for the screen and marked as needing a quarter turn
-    /// clockwise to stand upright, as the saved results already are.
-    private static func photoForDisplay(_ url: URL) -> UIImage? {
+    /// clockwise (or `turns` of them) to stand upright, as the saved results
+    /// already are.
+    static func photoForDisplay(_ url: URL, turns: Int = 1) -> UIImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -476,7 +554,8 @@ enum Flattener {
         guard let scaled = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
             return nil
         }
-        return UIImage(cgImage: scaled, scale: 1, orientation: .right)
+        let orientations: [UIImage.Orientation] = [.up, .right, .down, .left]
+        return UIImage(cgImage: scaled, scale: 1, orientation: orientations[PageTurnGeometry.quarter(turns)])
     }
 
     // MARK: Pixels

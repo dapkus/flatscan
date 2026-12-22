@@ -462,7 +462,8 @@ public enum SweepAsk {
         if flattenFailed { return true }
         switch mark {
         case "poor", "look":
-            return !PageMarkReason.photoFaults.contains(markReason ?? "")
+            // Pages scanned before 0.29 have the older sentence saved.
+            return !PageMarkReason.photoFaults.contains(markReason ?? "") && markReason != PageMarkReason.edgesNotFoundBefore
         case "fine":
             return false
         default:

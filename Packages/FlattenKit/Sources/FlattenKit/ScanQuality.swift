@@ -328,7 +328,9 @@ public enum PageMarkReason {
     public static let outsidePhoto = "Part of the page is outside the photo."
     public static let blurred = "The photo is blurred."
     public static let tooClose = "The phone was too close to the page."
-    public static let edgesNotFound = "The page's edges were not found, so the picture may show what lay round it."
+    public static let edgesNotFound = "The page's edges were not found, so this is the whole photo."
+    /// The same as pages scanned before 0.29 have it saved.
+    static let edgesNotFoundBefore = "The page's edges were not found, so the picture may show what lay round it."
     public static let edgesUncertain = "The page's edges are uncertain; see that nothing is cut off."
     public static let glare = "Glare has washed out part of the page."
     public static let soft = "The photo is a little soft; small print may not read."

@@ -20,6 +20,8 @@ public enum FlattenError: Error, CustomStringConvertible {
     case noFrames
     case noPage(String)
     case noFit
+    /// The outline given with the options cannot be used (GivenOutline.swift).
+    case badOutline(GivenOutline.Problem)
 
     public var description: String {
         switch self {
@@ -28,6 +30,7 @@ public enum FlattenError: Error, CustomStringConvertible {
         case .noFrames: return "the capture has no depth readings"
         case .noPage(let s): return "could not find the page in the depth data: \(s)"
         case .noFit: return "could not fit a surface to the page"
+        case .badOutline(let p): return "the outline given cannot be used: \(p.sentence)"
         }
     }
 }
@@ -43,7 +46,7 @@ public enum FlattenPoseMode: String, Codable {
 }
 
 public struct FlattenOptions {
-    // MARK: Choices: what the person asked for (10)
+    // MARK: Choices: what the person asked for (11)
     /// Output resolution, pixels per inch of paper.
     public var dpi = 150.0
     /// Paper shown beyond the fitted region on every side, meters. The fit leaves out
@@ -77,6 +80,11 @@ public struct FlattenOptions {
     /// reads the flattened picture only and changes nothing. Never likely when the
     /// page's edges were not found: the table is then in the picture.
     public var reportWrinkles = true
+    /// The page's four corners as the person marked them: pixels of the stored photo
+    /// (sensor orientation), in order round the page, either way. The page search is then
+    /// not run and this outline is used as it is; `flatten.json` says so
+    /// (`outlineSource`). Nil: the page is looked for.
+    public var givenOutline: [Vec2]? = nil
     // MARK: Switches: an on/off for a rule (4)
     /// Look for the page's edges in the photo, fit the folds to the page only and crop
     /// the pictures to it. When no outline is found with confidence the whole depth
@@ -316,6 +324,12 @@ public struct FlattenSummary: Codable, Equatable {
     /// The folds the depth fit found, along the sheet's axis (the same ones `creases` counts
     /// from the page's edge), each with the name of what found it.
     public var folds: [SheetFold]? = nil
+    /// "given" when the outline was the person's own (`FlattenOptions.givenOutline`). Nil
+    /// when the page was looked for.
+    public var outlineSource: String? = nil
+    /// What the picture is when the page's edges were not found: "plain", the photo
+    /// straightened as a whole; "photo", the photo as it was taken. Nil otherwise.
+    public var noPagePicture: String? = nil
 
     /// The summary of the same pictures after `RGB8Image.rotatedClockwise()`: widths and
     /// heights change places.
@@ -359,7 +373,8 @@ public struct FlattenSummary: Codable, Equatable {
         parts.append(framesUsed == 1 ? "1 reading, not stacked" : "\(framesUsed) readings stacked")
         parts.append(String(format: "fit error %.1f mm", residualRmsMM))
         if pageFound == true, let w = pageWidthMM, let h = pageHeightMM {
-            var size = String(format: "page edges found, %.0f × %.0f mm", w, h)
+            var size = String(format: outlineSource == "given" ? "page edges set by hand, %.0f × %.0f mm"
+                                                               : "page edges found, %.0f × %.0f mm", w, h)
             if let name = paperSize {
                 size += " (\(name))"
             } else if let name = paperShape, let mm = paperShapeMM, mm.count == 2 {
@@ -534,6 +549,10 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     // MARK: region
     runLog.stage("finding the page")
     let k = still.intrinsics(forWidth: image.width, height: image.height, pixelCenterOffset: opt.pixelCenterOffset)
+    if let given = options.givenOutline,
+       let problem = GivenOutline.problem(corners: given, photoWidth: image.width, photoHeight: image.height) {
+        throw FlattenError.badOutline(problem)
+    }
     let outline = try findPage(options: options, still: still, image: image, k: k, kept: kept, ref: ref,
                                poseFree: poseFree, borrowStillPose: borrowStillPose,
                                confidence: confidence, runLog: &runLog)
@@ -590,7 +609,9 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
         return .outlineDidNotHold(restart: again, edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, outlinePools: runLog.outlinePools,
                                   confidence: judged.rawConfidence ?? 0, spent: spent)
     }
-    surface.plane = options.makePlain
+    // Looked for and not found: the whole photo is shown, and nothing is unrolled.
+    let noPage = outline.lookedFor && judged.flat == nil
+    surface.plane = options.makePlain || noPage
         ? singlePlaneModel(points: cells.points, weights: cells.weights, like: fit.model, toward: toward) : nil
     runLog.timings.fit = runLog.lap()
 
@@ -603,12 +624,20 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     let sheet = surface.net
     let flatPage = surface.page
 
+    if noPage {
+        return .done(resultWithNoPage(manifest: manifest, still: still, image: image, k: k, model: model, stack: stack,
+                                      outline: outline, judged: judged, surface: surface, options: options,
+                                      start: start, runLog: &runLog))
+    }
+
     // Paper bows out past its straight outline only where the sheet is curled or folded.
     // On a sheet found lying flat (one panel, bulging under 5 mm), something darker past the outline is not the page in
     // shadow (see `overhangEndsAtADarkerStep`); on a bent one it may be.
     let darkerStepEnds = options.trim.overhangEndsAtADarkerStep && model.isFlat
     var trimOptions = options.trim
     trimOptions.overhangEndsAtADarkerStep = darkerStepEnds
+    // A given side is off by a finger's breadth at most: no edge further in is taken for it.
+    if options.givenOutline != nil { trimOptions.reachIn = min(trimOptions.reachIn, givenReachIn) }
     let flatPicture = unroll(model: model, fit: fit, cells: cells, page: flatPage, net: sheet, worldToCamera: w2c,
                              intrinsics: k, image: image, trimOptions: trimOptions, options: options, runLog: &runLog)
     let cleaned = cleanPage(flatPicture, surface: surface, model: model, toward: toward,
@@ -630,6 +659,38 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
                                relief: reliefField)
     result.outlinePools = runLog.outlinePools
     return .done(result)
+}
+
+/// The result when the page's edges were looked for and not found: the photo as a whole
+/// (`noPagePicture`), as the flattened picture and as the plain one alike.
+private func resultWithNoPage(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, k: Intrinsics, model: FoldModel,
+                              stack: DepthStack, outline: PageOutline, judged: PageJudgement, surface: SheetSurface,
+                              options: FlattenOptions, start: Double, runLog: inout RunLog) -> FlattenResult {
+    runLog.stage("straightening the photo")
+    let w2c = surface.stillWorldToCamera
+    let plane = surface.plane?.model.transformed(by: surface.localToWorld) ?? model
+    let shown = noPagePicture(plane: plane, photo: image, intrinsics: k, worldToCamera: w2c, options: options, runLog: &runLog)
+    let flat = FlatPicture(image: shown.image, layout: shown.layout, dpi: shown.dpi, turn: shown.turn, shown: shown.shown,
+                           margin: 0, trimOptions: options.trim)
+    var tone: ToneReport?
+    if options.evenShading {
+        tone = ToneReport()
+        tone?.why = "no page outline was found"
+    }
+    let cleaned = CleanPicture(picture: flat, tone: tone)
+    var plain = PlainPicture()
+    if options.makePlain { plain = PlainPicture(image: shown.image, layout: shown.layout, model: shown.model) }
+    runLog.timings.flatten = runLog.lap()
+    runLog.timings.total = ProcessInfo.processInfo.systemUptime - start
+    var summary = summarise(manifest: manifest, still: still, image: image, k: k, model: model, stack: stack,
+                            outline: outline, judgement: judged, surface: surface, picture: cleaned, plain: plain,
+                            options: options, runLog: &runLog)
+    summary.noPagePicture = shown.kind
+    var result = FlattenResult(flattened: shown.image, layout: shown.layout, plain: plain.image, plainLayout: plain.layout,
+                               summary: summary, model: shown.model, plainModel: plain.model, worldToCamera: w2c,
+                               edgeDebug: outline.debug, edgeLog: runLog.edgeLog, mesh: nil, relief: surface.relief)
+    result.outlinePools = runLog.outlinePools
+    return result
 }
 
 /// True when a good part of the frame's border belongs to the region: the surface found

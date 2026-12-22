@@ -24,7 +24,7 @@ depth joined with clues from the photos, such as parallax and shadows, gives the
 shape of the paper, and the photo is then rendered flat. Much of Phases 1 and 2
 is already built. Folded mail is close; crumpled paper is still hard.
 [docs/PLAN.md](docs/PLAN.md) says what is on, what is off, what is open and what
-comes next. The app is at version 0.10.
+comes next. The app is at version 0.29.
 
 What works today:
 

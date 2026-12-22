@@ -60,6 +60,11 @@ struct FlattenResultView: View {
     /// amber one otherwise. The verdict line is then not shown, and the
     /// warning the note carries is not told again under Details.
     var note: (reason: String, poor: Bool)? = nil
+    /// The picture this page is shown and saved as, and what to do when the
+    /// person chooses another. Without the second (a capture that is no page of
+    /// a document) the choice is only a view.
+    var choice: PictureChoice = .flattened
+    var onChoose: ((PictureChoice) -> Void)? = nil
     private var flagged: Bool { note != nil }
 
     @EnvironmentObject private var model: AppModel
@@ -92,6 +97,12 @@ struct FlattenResultView: View {
     @State private var pdfFailed = false
     /// The Details under the picture are open. Closed each time a page opens.
     @State private var showingDetails = false
+    /// The page's own choice has been put on screen: once, not at every load.
+    @State private var choiceShown = false
+    /// The Adjust edges screen, when it is open.
+    @State private var adjusting: EdgesToAdjust?
+    /// A plain sentence when the edges could not be opened or saved.
+    @State private var edgesProblem: String?
 
     private var name: String { captureFolder.lastPathComponent }
 
@@ -103,9 +114,51 @@ struct FlattenResultView: View {
     private var redoing: Bool { model.flatteningName == name }
 
     /// The picture choices: Shape only for a page that has a saved shape (pages
-    /// made before it was kept have none).
+    /// made before it was kept have none). Where no page was found the picture
+    /// made is already the plain one, or the photo: it is not offered twice.
     private var choices: [FlattenPicture] {
-        FlattenPicture.allCases.filter { $0 != .shape || display.shape != nil }
+        FlattenPicture.allCases.filter { one in
+            switch one {
+            case .shape: return display.shape != nil
+            case .plain: return display.noPagePicture == nil
+            case .photo: return display.noPagePicture != "photo"
+            case .flattened, .text: return true
+            }
+        }
+    }
+
+    /// A choice's name: what the picture is, where no page was found.
+    private func words(for one: FlattenPicture) -> String {
+        guard one == .flattened, let instead = display.noPagePicture else { return one.title }
+        return instead == "photo" ? FlattenPicture.photo.title : FlattenPicture.plain.title
+    }
+
+    /// The page has no outline of its own yet: adjusting its edges is the next
+    /// thing to do.
+    private var needsEdges: Bool {
+        display.pageMissing || (display.flattened == nil && display.photo != nil && !redoing)
+    }
+
+    /// The choice made by hand. Text and Shape are views of the flattened page
+    /// and choose nothing.
+    private func choose(_ one: FlattenPicture) {
+        picture = one
+        switch one {
+        case .flattened: onChoose?(.flattened)
+        case .plain: onChoose?(.plain)
+        case .photo: onChoose?(.photo)
+        case .text, .shape: break
+        }
+    }
+
+    /// Puts the page's own choice on screen when it first loads, and leaves a
+    /// picture the page no longer has.
+    private func settlePicture() {
+        if !choiceShown {
+            choiceShown = true
+            picture = FlattenPicture(rawValue: choice.rawValue) ?? .flattened
+        }
+        if !choices.contains(picture) { picture = .flattened }
     }
 
     var body: some View {
@@ -120,8 +173,11 @@ struct FlattenResultView: View {
                         ScrollView {
                             VStack(spacing: 8) {
                                 markNote
+                                mainAdjustButton
                                 picturePicker
                                 shapeHint
+                                choiceNote
+                                quietAdjustButton
                                 status
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal)
@@ -134,9 +190,12 @@ struct FlattenResultView: View {
                 } else {
                     VStack(spacing: 8) {
                         markNote
+                        mainAdjustButton
                         picturePicker
                         pictureArea
                         shapeHint
+                        choiceNote
+                        quietAdjustButton
                         status
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal)
@@ -215,14 +274,17 @@ struct FlattenResultView: View {
                 loading = true
             }
             .onChange(of: model.flattenGeneration) { _, _ in reload() }
-            .onChange(of: display.shape == nil) { _, none in
-                // A page made again may have no shape.
-                if none, picture == .shape, !loading { picture = .flattened }
-            }
             .onReceive(NotificationCenter.default.publisher(for: PageTurn.didChange)) { note in
                 // The page was turned, or its text read again the new way up.
                 if (note.object as? String) == name { reload() }
             }
+        }
+        // Outside the stack: what is inside changes when the phone is turned,
+        // and that must not close the edges screen.
+        .fullScreenCover(item: $adjusting) { edges in
+            AdjustEdgesView(edges: edges,
+                            use: { useOutline($0, edges: edges) },
+                            useAutomatic: { useAutomaticOutline() })
         }
     }
 
@@ -255,14 +317,64 @@ struct FlattenResultView: View {
     }
 
     private var picturePicker: some View {
-        Picker("Picture", selection: $picture) {
-            ForEach(choices) { choice in
-                Text(choice.title).tag(choice)
+        Picker("Picture", selection: Binding(get: { picture }, set: { choose($0) })) {
+            ForEach(choices) { one in
+                Text(words(for: one)).tag(one)
             }
         }
         .choicePickerStyle()
         .accessibilityIdentifier("pictureChoice")
         .padding(.horizontal)
+    }
+
+    /// A page shown as Plain or Photo is saved so too: said in one line.
+    @ViewBuilder
+    private var choiceNote: some View {
+        if onChoose != nil, picture == .plain || picture == .photo {
+            Text(picture == .plain ? "This page is saved and shared as Plain, without searchable text."
+                                   : "This page is saved and shared as the photo, without searchable text.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                // As the note at the top: at the accessibility text sizes the
+                // picture must keep its room.
+                .lineLimit(typeSize.isAccessibilitySize ? 2 : nil)
+                .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.6 : 1)
+                .fixedSize(horizontal: false, vertical: !typeSize.isAccessibilitySize)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal)
+                .accessibilityIdentifier("pictureChoiceNote")
+        }
+    }
+
+    /// No page was found, or none could be made: the way to mend it, at the top.
+    @ViewBuilder
+    private var mainAdjustButton: some View {
+        if display.canAdjust, needsEdges {
+            Button { openEdges() } label: {
+                Label("Adjust edges", systemImage: "crop")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .padding(.horizontal)
+            .accessibilityHint("Mark the page's corners on the photo, and the page is made from them")
+            .accessibilityIdentifier("adjustEdges")
+        }
+    }
+
+    /// The same, small, under a page that has its outline.
+    @ViewBuilder
+    private var quietAdjustButton: some View {
+        if display.canAdjust, !needsEdges, picture != .text, picture != .shape {
+            Button { openEdges() } label: {
+                Label("Adjust edges", systemImage: "crop")
+                    .font(.footnote)
+            }
+            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal)
+            .accessibilityHint("Move the page's corners on the photo, and the page is made again")
+            .accessibilityIdentifier("adjustEdges")
+        }
     }
 
     /// The picture, the text or the shape: whichever is chosen.
@@ -454,11 +566,19 @@ struct FlattenResultView: View {
         formatted = (key, text)
     }
 
+    /// The picture the page is saved as.
+    private var savedAs: PictureChoice {
+        guard onChoose != nil, let one = FlattenPicture(rawValue: choice.rawValue), choices.contains(one) else {
+            return .flattened
+        }
+        return choice
+    }
+
     private func sharePDF() {
         guard !makingPDF else { return }
         makingPDF = true
         pdfFailed = false
-        SearchablePDF.makeShareFile(captureFolder: captureFolder, picture: FlattenFiles.flattened, look: look) { url in
+        SearchablePDF.makeShareFile(captureFolder: captureFolder, choice: savedAs, look: look) { url in
             makingPDF = false
             if let url {
                 sharedPDF = SharedPDF(url: url)
@@ -474,6 +594,11 @@ struct FlattenResultView: View {
         if redoing {
             Text(model.flattenStatus ?? "Flattening…")
                 .font(.callout)
+        } else if let edgesProblem {
+            Text(edgesProblem)
+                .font(.callout)
+                .foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
         } else if model.flattenStatusIsError, let status = model.flattenStatus {
             // A failure can name a long path: a few lines, not the picture.
             Text(status)
@@ -524,6 +649,11 @@ struct FlattenResultView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                if display.trimmed {
+                    Text("This page's scan data was removed to save space, so its edges cannot be adjusted.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             } else if !loading, !redoing {
                 Text("No numbers were saved for this capture.")
                     .font(.callout)
@@ -543,22 +673,38 @@ struct FlattenResultView: View {
     private var caption: String {
         switch picture {
         case .flattened:
+            if display.noPagePicture == "photo" { return "Photo: as taken. The page's edges were not found in it." }
+            if display.noPagePicture != nil {
+                return "Plain: the whole photo, straightened. The page's edges were not found in it."
+            }
             if look != .original {
                 return "Flattened, in the \(look.title) look. The flattened picture itself is kept as it was."
             }
             return "Flattened: the photo with the folds found in the depth data unrolled."
-        case .plain: return "Plain: the same photo corrected as one flat plane, as an ordinary scanner would."
+        case .plain:
+            if look != .original {
+                return "Plain, in the \(look.title) look: the same photo corrected as one flat plane."
+            }
+            return "Plain: the same photo corrected as one flat plane, as an ordinary scanner would."
         case .photo:
             return display.photoTurns == 0 ? "Photo: as taken."
                 : "Photo: as taken, turned to match the page."
-        case .text: return "Text: what the phone read on the flattened picture. The PDF shows the picture and can be searched."
+        case .text:
+            switch savedAs {
+            case .flattened:
+                return "Text: what the phone read on the flattened picture. The PDF shows the picture and can be searched."
+            case .plain: return "Text: what the phone read on the flattened picture. The PDF shows Plain, without this text."
+            case .photo: return "Text: what the phone read on the flattened picture. The PDF shows the photo, without this text."
+            }
         case .shape: return "Shape: the paper's fitted surface in space, at its real size and height. Drag to turn it, pinch to zoom, double-tap to reset."
         }
     }
 
     private var missingText: String {
         switch picture {
-        case .flattened: return "No flattened picture. Tap More, then Process again, to try again."
+        case .flattened:
+            return display.canAdjust ? "No flattened picture. Adjust the edges, or tap More, then Process again."
+                : "No flattened picture. Tap More, then Process again, to try again."
         case .plain: return "No plain picture."
         case .photo: return "The photo could not be read."
         case .text, .shape: return ""
@@ -574,7 +720,12 @@ struct FlattenResultView: View {
             } else {
                 base = display.flattened
             }
-        case .plain: base = display.plain
+        case .plain:
+            if look != .original, let made = lookImage, made.key == lookKey {
+                base = made.image
+            } else {
+                base = display.plain
+            }
         case .photo:
             // The photo file stays as taken; the view turns it to match the page.
             base = display.photo.map { FlattenResultView.turned($0, quarterTurns: display.photoTurns) }
@@ -596,7 +747,10 @@ struct FlattenResultView: View {
     }
 
     /// Which look of which loaded picture is wanted.
-    private var lookKey: String { "\(look.rawValue) \(flattenedStamp)" }
+    private var lookKey: String { "\(look.rawValue) \(lookFile) \(flattenedStamp)" }
+
+    /// The picture a look is made of: the plain one while it is shown.
+    private var lookFile: String { picture == .plain ? FlattenFiles.plain : FlattenFiles.flattened }
 
     /// The flattened picture's size and modification time, or "" if there is none.
     private static func stamp(of captureFolder: URL) -> String {
@@ -609,14 +763,15 @@ struct FlattenResultView: View {
 
     /// The look is wanted and not shown yet.
     private var makingLook: Bool {
-        picture == .flattened && look != .original && display.flattened != nil && lookImage?.key != lookKey
+        guard look != .original, lookImage?.key != lookKey else { return false }
+        return picture == .flattened ? display.flattened != nil : (picture == .plain && display.plain != nil)
     }
 
     /// Makes (or reads back) the flattened page in its look, off the main thread.
     private func loadLook() {
         guard look != .original, loadCount > 0 else { return }
         let key = lookKey
-        LookStore.loadImage(captureFolder: captureFolder, look: look) { image in
+        LookStore.loadImage(captureFolder: captureFolder, look: look, file: lookFile) { image in
             guard key == lookKey, let image else { return }
             lookImage = (key, image)
         }
@@ -627,6 +782,7 @@ struct FlattenResultView: View {
         Flattener.loadDisplay(captureFolder: captureFolder) { loaded in
             display = loaded
             loading = false
+            settlePicture()
             flattenedStamp = Self.stamp(of: captureFolder)
             loadCount += 1
         }
@@ -645,8 +801,46 @@ struct FlattenResultView: View {
         }
     }
 
+    // MARK: Edges
+
+    private func openEdges() {
+        edgesProblem = nil
+        UserOutlineStore.load(captureFolder: captureFolder) { edges in
+            if let edges {
+                adjusting = edges
+            } else {
+                edgesProblem = "The photo could not be read, so its edges cannot be adjusted."
+            }
+        }
+    }
+
+    /// The page is made again inside the person's outline, in the background.
+    private func useOutline(_ corners: [CGPoint], edges: EdgesToAdjust) {
+        UserOutlineStore.save(corners, for: edges, in: captureFolder) { saved in
+            guard saved else {
+                edgesProblem = "The edges could not be saved. The phone may be out of space."
+                return
+            }
+            // The page being made is what the person asked to see.
+            choose(.flattened)
+            model.flatten(captureFolder: captureFolder, copyAfter: false)
+        }
+    }
+
+    private func useAutomaticOutline() {
+        UserOutlineStore.remove(from: captureFolder) { gone in
+            guard gone else {
+                edgesProblem = "The automatic edges could not be put back."
+                return
+            }
+            choose(.flattened)
+            model.flatten(captureFolder: captureFolder, copyAfter: false)
+        }
+    }
+
     private func redo() {
         guard !redoing else { return }
+        edgesProblem = nil
         model.flatten(captureFolder: captureFolder, copyAfter: false)
     }
 }

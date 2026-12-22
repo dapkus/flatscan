@@ -1309,6 +1309,33 @@ terms, the choice and why, the outline shown, the hint and the auto-start state.
 ignores it; `flatscan-analyze --outline-log` summarises it, for studying the finder on open
 books before it is changed again.
 
+### An outline given by hand, and the picture when there is no page (version 0.29; only the no-page pictures change)
+
+`FlattenOptions.givenOutline` holds four corners in pixels of the stored photo. It enters at
+stage 1 and has the last word:
+
+- **Stage 1, `findPage`.** The proposers and the judge are not run. `pageInside`
+  (GivenOutline.swift) takes the depth readings that lie inside the four lines, fits their
+  plane, and hands on a `CoarsePage` with those corners and confidence 1. With under 200
+  readings inside, the surface is that of the middle of the view, as when nothing is found.
+- **Stage 1b, `judgeOutline`.** `judgeGiven` follows each corner's ray to the unfolded sheet.
+  No side is looked for again, no confidence rule is asked, `confidenceCuts` is empty.
+- **The net** does not move the sides or look for paper beyond them; the trim looks at most
+  4 mm inside a given side, where it looks further inside one it found. Everything else runs as usual.
+- **`flatten.json`** says `outlineSource: "given"`. The key is absent when the page was looked for.
+- **Bad outlines are refused** before any work (`FlattenError.badOutline`): not four corners,
+  outside the photo, crossed, tiny, nearly in line. The app's screen asks the same rules
+  (`GivenOutline.problem`).
+
+The kit reads no file for this: the app reads `outline_user.json`, `flatscan-analyze` takes
+`--outline`, and `tools/eval_loop.py --given-outline` passes the marked outlines to it.
+
+**No page found** (stage 5b, `noPagePicture`). The whole photo used to be warped onto the depth's
+plane, with grey round it. Now the picture is the photo straightened through that plane and cut
+to the largest clean rectangle, where that keeps at least 85 % of the photo; else the photo as
+taken. `noPagePicture` in `flatten.json` says "plain" or "photo", and `plain.jpg` is the same
+picture. No trim, tone step, polish or wrinkle report runs on it. The mark stays "to check".
+
 ### The tone step: light at the folds, and a check on itself (version 0.28; pictures change)
 
 `evenShading` (Shading.swift) divides each panel of the page by a model of the light on it.

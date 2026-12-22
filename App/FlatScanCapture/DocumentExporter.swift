@@ -69,13 +69,15 @@ enum DocumentExporter {
         }
         let base = fileName(document.name)
 
-        // The pages that have a flattened picture, with their place.
-        var ready: [(number: Int, folder: URL, look: ScanLook)] = []
+        // The pages that have a picture to save, with their place: the one
+        // each is shown as (ShownPicture.swift).
+        var ready: [Entry] = []
         var leftOut: [Int] = []
         for (index, page) in document.pages.enumerated() {
             let capture = DocumentStore.captureFolder(page.capture)
-            if fm.fileExists(atPath: capture.appendingPathComponent(FlattenFiles.flattened).path) {
-                ready.append((index + 1, capture, document.pageLook(page)))
+            let owed = TextReader.load(captureFolder: capture)?.totals.turnsClockwise ?? 0
+            if let shown = ShownPicture.find(in: capture, choice: page.choice, turnsOwed: owed) {
+                ready.append(Entry(number: index + 1, folder: capture, look: document.pageLook(page), shown: shown))
             } else {
                 leftOut.append(index + 1)
             }
@@ -97,25 +99,33 @@ enum DocumentExporter {
         var withoutLook: [Int] = []
         // Pages whose picture could not be read, when others were made.
         var missing: [Int] = []
-        func picture(_ entry: (number: Int, folder: URL, look: ScanLook)) -> URL {
-            let flattened = entry.folder.appendingPathComponent(FlattenFiles.flattened)
-            guard entry.look != .original else { return flattened }
-            if let shown = LookStore.pictureURL(captureFolder: entry.folder, look: entry.look) { return shown }
+        func picture(_ entry: Entry) -> URL {
+            guard entry.look != .original, !entry.shown.isPhoto else { return entry.shown.url }
+            if let made = LookStore.pictureURL(captureFolder: entry.folder, look: entry.look,
+                                               file: entry.shown.url.lastPathComponent) { return made }
             withoutLook.append(entry.number)
-            return flattened
+            return entry.shown.url
         }
         switch kind {
         case .pdf:
             let target = folder.appendingPathComponent(base + ".pdf")
             let pages = ready.map { entry in
-                (number: entry.number,
-                 picture: picture(entry),
-                 reading: TextReader.load(captureFolder: entry.folder))
+                SearchablePDF.Page(number: entry.number, picture: picture(entry), turns: entry.shown.turns,
+                                   reading: entry.shown.carriesText ? TextReader.load(captureFolder: entry.folder) : nil,
+                                   sizeUnknown: entry.shown.isPhoto)
             }
             let written = SearchablePDF.writeDocument(pages: pages, to: target)
             if written.written > 0 {
                 result.urls = [target]
                 missing = written.failed
+                let bare = ready.filter { !$0.shown.carriesText }.map { String($0.number) }
+                if !bare.isEmpty {
+                    let list = bare.joined(separator: ", ")
+                    let words = bare.count == 1
+                        ? "Page \(list) is saved as Plain or Photo, so its text cannot be searched."
+                        : "Pages \(list) are saved as Plain or Photo, so their text cannot be searched."
+                    result.note = [result.note, words].compactMap { $0 }.joined(separator: " ")
+                }
             } else {
                 result.note = "The PDF could not be made."
             }
@@ -125,9 +135,11 @@ enum DocumentExporter {
                 let name = ready.count == 1 && document.pages.count == 1
                     ? base + ".jpg" : String(format: "%@-%02d.jpg", base, entry.number)
                 let target = folder.appendingPathComponent(name)
-                let turns = TextReader.load(captureFolder: entry.folder)?.totals.turnsClockwise ?? 0
                 let source = picture(entry)
-                let done = autoreleasepool { writeJPEG(from: source, turnsClockwise: turns, to: target) }
+                let done = autoreleasepool { () -> Bool in
+                    if entry.shown.isPhoto, copyPhoto(source, turnsClockwise: entry.shown.turns, to: target) { return true }
+                    return writeJPEG(from: source, turnsClockwise: entry.shown.turns, to: target)
+                }
                 if done { result.urls.append(target) } else { failed.append(entry.number) }
             }
             if result.urls.isEmpty { result.note = "The pictures could not be made." } else { missing = failed }
@@ -137,10 +149,9 @@ enum DocumentExporter {
                 let name = ready.count == 1 && document.pages.count == 1
                     ? base + ".png" : String(format: "%@-%02d.png", base, entry.number)
                 let target = folder.appendingPathComponent(name)
-                let turns = TextReader.load(captureFolder: entry.folder)?.totals.turnsClockwise ?? 0
                 let source = picture(entry)
                 // One page decoded and encoded at a time.
-                let done = autoreleasepool { writePNG(from: source, turnsClockwise: turns, to: target) }
+                let done = autoreleasepool { writePNG(from: source, turnsClockwise: entry.shown.turns, to: target) }
                 if done { result.urls.append(target) } else { failed.append(entry.number) }
             }
             if result.urls.isEmpty { result.note = "The pictures could not be made." } else { missing = failed }
@@ -194,6 +205,26 @@ enum DocumentExporter {
             result.note = [result.note, words].compactMap { $0 }.joined(separator: " ")
         }
         return result
+    }
+
+    /// A page to save.
+    private struct Entry {
+        var number: Int
+        var folder: URL
+        var look: ScanLook
+        var shown: ShownPicture
+    }
+
+    /// The photo as taken, its picture data copied as it is, with the way up
+    /// marked beside it. False if the system cannot do that.
+    private static func copyPhoto(_ source: URL, turnsClockwise: Int, to target: URL) -> Bool {
+        guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),
+              let destination = CGImageDestinationCreateWithURL(target as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+        else { return false }
+        let orientations: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
+        let way = orientations[PageTurnGeometry.quarter(turnsClockwise)].rawValue
+        let options: [CFString: Any] = [kCGImageDestinationOrientation: NSNumber(value: way)]
+        return CGImageDestinationCopyImageSource(destination, imageSource, options as CFDictionary, nil)
     }
 
     /// The page's picture, standing the way its text read. An upright page is

@@ -18,6 +18,7 @@ One capture is one folder. One capture is one burst of one page.
   preview_0000.jpg    optional small video-frame image per depth frame
   motion.bin          optional, the phone's raw motion readings (see below)
   liveoutline.json    optional, what the live outline did before and during the scan (see below)
+  outline_user.json   optional, the page's outline as the person drew it afterwards (see below)
 ```
 
 ## Binary files
@@ -345,6 +346,17 @@ The app also writes these. Readers may use them but must not need them.
   (`auto`: off, armed, waiting, fired) and the end (`end`, with the outline held). Geometry and
   numbers only: no pixels, nothing read from the page. Recorded only; the flattener does not
   read it. Old captures, the simulator's first frames and scans with the outline off lack it.
+- Top level (0.29 on): `userOutline`, naming `outline_user.json` beside the capture: `file`,
+  `photo` (the photo it was drawn on) and `time`. Unlike the rest it is written after the
+  capture, when the person moves the page's corners in Adjust edges, and both it and the file are
+  removed by Reset. The file (FlattenKit's `UserOutline`) holds `version` (1), `photo`, `width` and
+  `height` (that photo's size in pixels as stored), `corners` (four `[x, y]` in those pixels,
+  sensor orientation, never turned; clockwise from the top left as the page was shown),
+  `replaced` (the automatic outline it took the place of, in the same units; absent when none was
+  found), `app` (version and build) and `time` (ISO 8601). `photo`, `width`, `height` and
+  `corners` are named as in the test set's marked outlines, so each correction can be read as one.
+  While the file is there the app flattens that photo inside that outline, "Process again"
+  included. It is in the capture's zip, and a change to it sends the capture to S3 again.
 - Still: `exposureOffset` is now written (it was measured but left out before).
 - Top level: `appBuild` (the app's build number, from build 29) and `thermalState`, the phone's
   thermal state when the capture began: "nominal", "fair", "serious" or "critical". Recorded only: the
