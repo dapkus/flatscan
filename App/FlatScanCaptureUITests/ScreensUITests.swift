@@ -244,7 +244,8 @@ final class ScreensUITests: XCTestCase {
         let last = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Picture: '")).firstMatch
         // Asking whether something scrolled off screen can be pressed fails
         // the test by itself ("Activation point invalid"): its place first.
-        let shown = CGRect(x: 0, y: 0, width: window.width, height: bottom + 1)
+        let top = app.buttons["rotateButton"].firstMatch.frame.maxY
+        let shown = CGRect(x: 0, y: top, width: window.width, height: bottom + 1 - top)
         func inView(_ element: XCUIElement) -> Bool {
             guard element.exists else { return false }
             let frame = element.frame
@@ -252,8 +253,9 @@ final class ScreensUITests: XCTestCase {
         }
         for _ in 1...10 {
             if inView(last), last.frame.maxY <= bottom { break }
-            let header = app.buttons.matching(labelled("Details")).allElementsBoundByIndex.last { inView($0) }
-            if !last.exists, let header {
+            // The header is looked for only while the Details are shut: open,
+            // it scrolls away under the bar.
+            if !last.exists, let header = app.buttons.matching(labelled("Details")).allElementsBoundByIndex.last(where: inView) {
                 header.tap()
             } else {
                 from.press(forDuration: 0.05, thenDragTo: to)
