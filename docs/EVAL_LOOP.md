@@ -20,7 +20,9 @@ tools/eval_loop.py --captures ~/flatscan-captures
    rebuilt and an edited one always is, committed or not.
 3. **Runs** it on each capture as the app does: best photo, net flattening, 300 dpi, 10 megapixel
    cap, default shading (`--lean --mesh --dpi 300 --max-pixels 10000000`).
-4. **Scores** the flattened page and prints a table by page condition.
+4. **Scores** the flattened page and prints two lines, one for each use of the scanner (below), a
+   table by page condition, and under it the app's verdict, outline and edges, time, and the means
+   by document.
 
 Four cases run at once (`--jobs`). Runs of a build are cached: a second run of the same build and
 flags is nearly free; `--fresh` forces a rerun.
@@ -46,6 +48,7 @@ tools/eval_loop.py --captures DIR --against db5f558           # compare with a k
 
 ```bash
 tools/eval_loop.py --captures DIR --variant "--no-polish" --against db5f558
+tools/eval_loop.py --captures DIR --propose-documents    # which scans are one document: a first guess
 tools/eval_loop.py --captures DIR --given-outline        # each case gets its marked outline as the person's own
 ```
 
@@ -88,7 +91,14 @@ text.
 | `cer` | Share of the reference's characters Tesseract misread, %, mean of five readings; `±` is their spread. | low |
 | `key` | Share of the number-bearing words (amounts, dates, IDs) read exactly, %. | high |
 | `bend` | RMS distance, mm, of text lines from straight, by the analyser's own line scorer. | low |
-| `sec` | The analyser's own time for the case, seconds. Four run at once, so it is rough. | low |
+| `ovl` | The outline taken against the page marked by eye, in the photo: area shared over area covered by either, %. 95 or more is right. | high |
+| `bg` | Background kept: share of the outline's area that is not page, %. | low |
+| `cut` | Content cut: share of the page's area outside the outline, %. | low |
+| `rag` | How far the finished picture's worst side strays from a straight line, mm RMS. | low |
+| `sec` | The analyser's own time for the case, seconds. Several run at once, so it is rough. | low |
+| `phone` | The phone's own time for that scan, seconds, from the `flatten.json` it sent. | low |
+| `app` | The app's verdict: `good`, `check` or `retake`. | |
+| `eye` | The mark made by eye: `good`, `look`, `poor` or `unsure`. | |
 | `page` | The outline found, mm, and the paper size it was snapped to, if any. | |
 
 Flags, in capitals at the end of a row:
@@ -105,6 +115,67 @@ A case that is not scored is left out of its group's mean, so read the mean with
 Sheet D has no reference, so it shows `bend` only. Its reading proxies (`good`, `conf`) are in
 the JSON.
 
+## The two lines at the top
+
+The scanner has two uses: recovering a document's text, and keeping a good picture of a document that
+is then thrown away. The summary starts with one line for each, and they are never added up:
+
+- `text`: the reading measures (`cer`, `key`, `ocer`, and on a Mac `vcer`, `vkey`, `vocer`), as means
+  over the pages that have a reference.
+- `image`: on how many marked pages the outline is right, background kept, content cut, raggedness
+  (median and worst: a mean hides the one page that lost its edge), and the marks made by eye.
+
+The flatness of the test sheets (`sim` and the rest) stays in the table. Flattening a wholly blank
+sheet is not a use, and nothing scores it.
+
+## The app's verdict
+
+The verdict is not a field of `flatten.json`: the app works it out each time it reads the file
+(`FlattenSummary.verdict`). `tools/app_verdict` is a small program that links the kit being scored and
+asks it the same question, so the column is the app's own answer and not a copy of its rule. The table
+gives its counts by kind.
+
+Where a case has a mark made by eye (`cases/<case>/eye_mark.json`: `mark`, `tags`), the two are set
+against each other: a **hit** is a page both doubt, a **false alarm** one the app doubts and the eye calls
+good, a **miss** one the app calls good and the eye does not, **quiet** good by both. `unsure` and pages
+with no mark are not scored. A second table counts each warning the app shows, how often it decided the
+verdict, and how the eye judged those pages. The marks belong to the pictures of the kit named in them:
+after a change that moves pictures, mark those pages again before trusting this table.
+
+## Outline and edges
+
+`ovl`, `bg` and `cut` compare two four-cornered shapes **in the photo**: `pageCorners` of `flatten.json`
+and the page marked in `outline_truth.json`, by the overlap of `tools/outline_judge.py`. They are not
+measured in the finished picture, because `flatten.json` does not record how the photo's points map to
+it. So they do not see what happens after the outline: the trim, which moves each side by up to about a
+centimetre and paints what it takes for table white, or a curled corner kept past the outline. Nor do
+they see the bend of a curled page's side, since the mark is four corners. The photo's area
+is not quite the paper's: a far edge counts for a little less than a near one. A page not found has no
+outline to compare; it is listed apart and is in no median (it counts as wrong in the `image` line).
+
+`rag` is measured in the finished picture. At every millimetre along each side, find where paper starts:
+past the flat colour painted outside the page, and past anything more than 45 levels darker than the
+page's paper, up to 15 mm in. Fit a straight line through those places; `rag` is the RMS distance from it,
+on the worst of the four sides. A side where paper is met on fewer than three quarters of the stations
+(a photo or a cover printed to its edge) is not measured. It counts a smooth bow and a jagged tear alike,
+takes deep shadow in a crumple at the border for table, and does not see a straight but wrong cut.
+On the dev set of 22 December the pages tagged `ragged-edge` by eye had a median of 1.9 mm and the others 1.2:
+it goes the eye's way, but one page's number does not settle it.
+
+## By document
+
+Several captures are one sheet scanned again. Five scans of one letter should not count five times, so the
+summary gives each mean twice: over captures, and over documents (a document counts once, by the mean of its
+captures). A test sheet in one condition is one document.
+
+Which scans belong together is in a private file, `documents.json`: `{"documents": {case: id}}`. The loop
+looks for `--documents FILE`, then `cases/documents.json` in the captures repository, then `documents.json`
+in `--out`. A case it does not name is a document of its own.
+`tools/eval_loop.py --captures DIR --propose-documents` writes a first proposal to `--out`, for dev, from
+capture times and kinds only: loose paper of one kind scanned again within 90 seconds is taken for the same
+sheet. Those are guesses, and the ids under `check` want a person's eye. Books, booklets, cards and objects
+are left one scan each.
+
 ## Comparing
 
 `--against NAME` adds a `vs base` line under each case that changed, and under each group mean:
@@ -116,6 +187,8 @@ What counts as a change:
   each run, so these have no noise of their own.
 - `cer`, `key`: more than twice the standard error of the two five-reading means, and at least
   0.3 points of `cer` or 1.5 of `key`. One reading of a receipt is worth ±5 points; five tame it.
+- `ovl`, `bg`, `cut`: more than 0.5 points. `rag`: more than 0.1 mm.
+- `phone` is never judged: it is the time of whatever build made the scan.
 - `sec`: shown when it moves by more than a quarter and a second, but never judged: the
   machine's load moves it. Time a build on a quiet machine if time is the point.
 - A new flag makes a case worse whatever the numbers say.
@@ -133,6 +206,40 @@ A run without a baseline picks as before. A cached run is reused only for the sa
 Check it with `tools/eval_loop.py --captures DIR --selfcheck`: three cases are flattened and read twice
 from scratch and must give the same turn and reading numbers (needs Docker and tesseract). The Mac
 reader (`vcer`, `vkey`) picks its own turn and is unchanged.
+
+## Ink lost by each look (a proposal, not built)
+
+The loop scores the flattened page as it comes out. What a person keeps may be one of the looks (Clean,
+Greyscale, Black & white: `PageLook.swift`), and a look is where faint ink would be lost. Sheet D is
+printed to show it: a ladder of text from black down to faint ink, a wedge of eleven grey steps, and a
+continuous ramp, at places known from `layout-sheetD.json`.
+
+**Score.** Per look, on the same flattened picture, with the untouched page beside it:
+
+- *Ink kept*: for each wedge step, its contrast with the bare paper next to it, over the same contrast
+  before the look. The score is the faintest printed step that still stands clear of the paper (by 2 L* and by
+  twice the paper's own noise, so that amplified grain does not count as ink).
+- *Ramp*: the ink level at which the ramp first leaves paper white, and the share of it that still falls.
+  Black & white is meant to end the ramp early at its dark end; only the faint end counts against it.
+- *Faint text*: the faintest line of the ladder still read, before and after.
+- *Ink made up*: the share of bare paper darker than 2 L* after the look (grain, show-through).
+
+A look fails if it loses a step or a line that the page before it shows. The numbers are given per look
+and never averaged over them. Large grey patches are not strokes, and Black & white leaves wide areas in
+grey by design, so the text ladder decides for that look and the wedge only informs.
+
+**What would need to exist.**
+
+1. A way to run a look from the command line: the kit has the code, the analyser has no flag for it (say
+   `--look clean|greyscale|blackAndWhite`, writing one more picture). It must be the call the app makes,
+   at the same size.
+2. The sheet placed without the Mac's reader. `score_d.py` finds its place from the lines the app's
+   reader reads; on Linux the same fit could use Tesseract's line boxes. Place it once on the untouched page
+   and use that place for every look, so that a look cannot move its own yardstick.
+3. A thin-stroke target. The wedge and the ramp are wide patches; the only faint strokes are the text ladder.
+   Hairlines at known ink levels on the next printed sheet would measure pencil-like marks directly.
+4. A ceiling: what the photo itself still shows of each step, so that ink the camera never saw is not
+   charged to the look.
 
 ## Shade the tone step adds
 
@@ -154,6 +261,9 @@ Under `--out` (outside this repository; the default is a scratch folder):
 - `baselines/NAME.json`
 
 Results name private captures and the pictures show them. Keep them out of this repository.
+
+`python3 tools/test_page_scores.py` tests the outline, raggedness, verdict and document measures on
+made-up input.
 
 ## Rules
 
