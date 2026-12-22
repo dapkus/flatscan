@@ -46,7 +46,20 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
     var edgeTime = 0.0
     var outlineScore: Double?, outlineMargin: Double?
     if options.edgeSearchFailed { pageLookedFor = true }
-    if options.findEdges && !options.edgeSearchFailed && opt.roi == nil {
+    if let corners = options.givenOutline {
+        // The person's own outline: the search is not run (GivenOutline.swift).
+        let refRec = kept[ref].rec
+        let pose0 = poseFree ? Mat4.identity : (refRec.pose ?? .identity)
+        let stillPose0 = borrowStillPose ? pose0 : (still.pose ?? pose0)
+        pageLookedFor = true
+        guard let own = pageInside(given: corners, reading: kept[ref], confidence: confidence(refRec), options: options,
+                                   intrinsics: k, cameraToWorld: pose0, stillToWorld: stillPose0, log: &runLog.edgeLog) else {
+            throw FlattenError.noPage("no surface inside the outline given")
+        }
+        coarsePage = own.coarse
+        cutRegion = own.region
+        edgeTime = runLog.sinceLap()
+    } else if options.findEdges && !options.edgeSearchFailed && opt.roi == nil {
         // The photo's place for now: its own pose, or the reference reading's. Fine
         // alignment moves it by a millimetre or two later, which the outline can stand.
         let refRec = kept[ref].rec
@@ -181,7 +194,7 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
     }
     if coarsePage == nil && !page.region.usedROI {
         if pageLookedFor {
-            runLog.warnings.append("The page's edges were not found in the photo. The picture shows everything near the page, not the page alone, and folds may be found where the page ends.")
+            runLog.warnings.append("The page's edges were not found in the photo. The picture is the whole photo, not the page alone, and no folds are unrolled in it.")
         } else {
             runLog.notes.append("The page region comes from depth alone, with no edge finding. A page lying on a desk cannot be told from the desk, so the picture may take in the desk around it.")
         }

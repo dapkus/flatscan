@@ -43,6 +43,9 @@ struct DocumentPage: Codable, Identifiable, Equatable {
     /// The page's own look ("clean", "greyscale", "blackAndWhite", "original"),
     /// or nil to take the document's. See PageLooks.swift.
     var look: String? = nil
+    /// The picture the page is shown and saved as ("plain" or "photo"), or nil
+    /// for the flattened one. See ShownPicture.swift.
+    var picture: String? = nil
 
     /// The mark to show, and why.
     var flag: (level: PageFlag, reason: String) {

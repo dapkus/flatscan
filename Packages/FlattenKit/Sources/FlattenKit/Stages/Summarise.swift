@@ -80,7 +80,9 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
     }
     if pageLookedFor { runLog.timings.edges = edgeTime }
 
-    if sheet != nil {
+    if pageLookedFor, flatPage == nil {
+        // Nothing was unrolled: the notes on how a page is modelled do not apply.
+    } else if sheet != nil {
         runLog.notes.append("The page was flattened through a fine net settled on the depth readings (a prototype). It follows curl in two directions and a lifted corner as far as the depth sensor sees them; wrinkles finer than a centimetre are not unrolled, and lens distortion is not corrected.")
     } else {
     runLog.notes.append("The page is modelled as bent along one direction only: straight, parallel folds (four panels at most) or a smooth curve with straight rulings. Curl in two directions, a single lifted corner and wrinkles are not unrolled, and lens distortion is not corrected.")
@@ -134,6 +136,7 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
     summary.outlineScore = outline.score.map { r3($0) }
     summary.outlineMargin = outline.margin.map { r3($0) }
     summary.folds = surface.folds
+    if options.givenOutline != nil { summary.outlineSource = "given" }
     // How the page was captured, for the verdict (ScanQuality.swift).
     var quality = CaptureQualityReport()
     quality.photoEdgeWidthPixels = still.sharpness?.edgeWidthPixels

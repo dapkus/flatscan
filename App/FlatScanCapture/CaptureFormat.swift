@@ -526,6 +526,17 @@ struct LiveOutlineRecord: Codable {
     var bytes: Int
 }
 
+/// Extra, non-core block: the page's outline as the person drew it, in a file
+/// beside the capture (`outline_user.json`, FlattenKit's UserOutline). Written
+/// after the capture, by Adjust edges; gone again after Reset.
+struct UserOutlineRecord: Codable {
+    var file: String
+    /// The photo it was drawn on.
+    var photo: String
+    /// When, ISO 8601.
+    var time: String
+}
+
 /// Extra, non-core block: the raw motion file beside the capture. Recorded
 /// only; nothing reads it yet. Absent when the phone gave no motion.
 struct MotionRecord: Codable {
@@ -644,6 +655,10 @@ struct CaptureManifest: Codable {
     /// ARKit captures: the live outline's log beside the capture (see
     /// LiveOutlineRecord). Recorded only; the flattener does not read it.
     var liveOutline: LiveOutlineRecord? = nil
+
+    /// The page's outline drawn by hand, if any (see UserOutlineRecord). The
+    /// flattener reads the file itself, not this entry.
+    var userOutline: UserOutlineRecord? = nil
 }
 
 /// Which document a capture belonged to when it was scanned, and where.

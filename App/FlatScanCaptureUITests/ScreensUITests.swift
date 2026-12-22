@@ -327,6 +327,7 @@ final class ScreensUITests: XCTestCase {
             } else {
                 XCTFail("No look menu on the page")
             }
+            checkPictureChoice(pages: pages, documentBar: documentBar)
             // At accessibility sizes the tabs are a menu (segments do not
             // grow with the text): open it, then choose Text.
             let pictureQuery = NSPredicate(format: "identifier == 'pictureChoice' OR label == 'Picture'")
@@ -432,6 +433,48 @@ final class ScreensUITests: XCTestCase {
             XCTFail("Save PDF… is not on screen")
         }
         app.terminate()
+    }
+
+    /// Which picture the page is saved as: choosing Plain says so in a line,
+    /// the choice is still there when the page is opened again, and choosing
+    /// Flattened takes the line away.
+    private func checkPictureChoice(pages: XCUIElementQuery, documentBar: XCUIElement) {
+        let note = app.descendants(matching: .any).matching(identifier: "pictureChoiceNote").firstMatch
+        XCTAssertFalse(note.exists, "A flattened page says it is saved as another picture (\(sizeName) text)")
+        choosePicture("Plain")
+        XCTAssertTrue(note.waitForExistence(timeout: 10),
+                      "Choosing Plain does not say the page is saved so (\(sizeName) text)")
+        if note.exists {
+            XCTAssertTrue(note.label.contains("saved and shared as Plain"), "The line reads \"\(note.label)\"")
+            assertOnScreen(note, "The line on the picture choice")
+        }
+        shot("page-plain")
+        // Closed and opened again.
+        tapFirstHittable(app.navigationBars.buttons.matching(labelled("Done")), what: "the page's Done")
+        pause(1.5)
+        XCTAssertTrue(documentBar.waitForExistence(timeout: 5),
+                      "The page's Done did not go back to the Document screen (\(sizeName) text)")
+        tapFirstHittable(pages, what: "the document's Page 1")
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "The page forgot it is saved as Plain (\(sizeName) text)")
+        choosePicture("Flattened")
+        let end = Date().addingTimeInterval(10)
+        while note.exists, Date() < end { pause(0.5) }
+        XCTAssertFalse(note.exists, "Choosing Flattened again did not take (\(sizeName) text)")
+    }
+
+    /// Chooses a picture: a segment, or at accessibility sizes a menu's item.
+    private func choosePicture(_ word: String) {
+        if largeText {
+            let menu = app.buttons.matching(NSPredicate(format: "identifier == 'pictureChoice' OR label == 'Picture'")).firstMatch
+            guard menu.waitForExistence(timeout: 5) else {
+                XCTFail("No picture menu to choose \(word) from (\(sizeName) text)")
+                return
+            }
+            menu.tap()
+            pause(1)
+        }
+        tapFirstHittable(app.buttons.matching(labelled(word)), what: word)
+        pause(1)
     }
 
     /// The checks that would have caught "Don" / "e": the key controls are

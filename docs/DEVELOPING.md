@@ -414,10 +414,29 @@ before: one capture, its result sheet, and it joins no document.
   channel. Nothing about looks is asked while scanning; a new
   page takes the document's look.
 
+- **Picture.** Flattened, Plain or Photo on an open page is also how that page
+  is saved: thumbnails, the PDF, the JPEGs and the PNGs follow, and a line under
+  the picture says so when it is not Flattened. The document keeps the choice
+  (`picture` in `document.json`); a rescan or new edges go back to Flattened. The
+  text was read on the flattened picture and its lines lie where they are there,
+  so a page saved as Plain or Photo goes into the PDF without text (the export
+  says which); the text files still hold its text. Looks apply to Flattened and
+  Plain; the photo stays as taken. A capture opened from Captures is no page of
+  a document: there the choice is only a view.
+- **Adjust edges**, under an open page: the photo with the page's outline, four
+  corners to drag, and a magnified view of the spot. Done makes the page again
+  inside that outline, in the background; Reset, then Done, goes back to the
+  automatic one. Where no page was found, or none could be made, it is the main
+  button at the top. It is not offered once the scan's raw data has been removed
+  to save space (Details says so).
+
 How it is built:
 
 | File | Job |
 | --- | --- |
+| `AdjustEdgesView.swift` | The Adjust edges screen |
+| `UserOutlineStore.swift` | The person's outline on disk (`outline_user.json`), and what the screen starts from |
+| `ShownPicture.swift` | Which file a page is shown and saved from |
 | `DocumentModel.swift` | `ScanDocument`, `DocumentPage`: plain Codable values |
 | `DocumentStore.swift` | Disk: `Application Support/Documents/<id>/document.json` and `thumb-<capture>.jpg` |
 | `DocumentSession.swift` | What the screens observe; every change is saved at once |

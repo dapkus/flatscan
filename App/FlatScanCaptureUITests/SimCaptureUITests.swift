@@ -377,6 +377,7 @@ final class SimCaptureUITests: XCTestCase {
         // A page the app flattened itself offers its 3D shape (the screen tour
         // sees only the sample page, whose shape is written for it).
         checkShapeTab(when: "after flattening")
+        checkAdjustEdges()
         for _ in 1...3 {
             if app.buttons["Save PDF…"].firstMatch.isHittable { break }
             app.swipeUp()
@@ -461,18 +462,8 @@ final class SimCaptureUITests: XCTestCase {
     /// tab and that the tab shows the shape, and goes back. Each tap is
     /// repeated until its screen shows, for a slow runner.
     private func checkShapeTab(when: String) {
-        let pages = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page 1,'"))
         let shapeTab = app.buttons.matching(NSPredicate(format: "label == 'Shape'")).firstMatch
-        let pageDone = app.buttons["resultDoneButton"].firstMatch
-        let openEnd = Date().addingTimeInterval(40)
-        while !pageDone.exists, Date() < openEnd {
-            pages.allElementsBoundByIndex.first { $0.isHittable }?.tap()
-            _ = pageDone.waitForExistence(timeout: 5)
-        }
-        guard pageDone.exists else {
-            XCTFail("Page 1 did not open (\(when))")
-            return
-        }
+        guard openPageOne(when: when) else { return }
         // The page's pictures and shape load after it opens.
         XCTAssertTrue(shapeTab.waitForExistence(timeout: 30),
                       "A page the app flattened itself has no Shape tab (\(when))")
@@ -487,12 +478,130 @@ final class SimCaptureUITests: XCTestCase {
             pause(1)
             shot("page-shape-" + when.replacingOccurrences(of: " ", with: "-"))
         }
+        closePageOne(when: when)
+    }
+
+    private func openPageOne(when: String) -> Bool {
+        let pages = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page 1,'"))
+        let pageDone = app.buttons["resultDoneButton"].firstMatch
+        let openEnd = Date().addingTimeInterval(40)
+        while !pageDone.exists, Date() < openEnd {
+            pages.allElementsBoundByIndex.first { $0.isHittable }?.tap()
+            _ = pageDone.waitForExistence(timeout: 5)
+        }
+        if !pageDone.exists { XCTFail("Page 1 did not open (\(when))") }
+        return pageDone.exists
+    }
+
+    private func closePageOne(when: String) {
+        let pageDone = app.buttons["resultDoneButton"].firstMatch
         let closeEnd = Date().addingTimeInterval(30)
         while pageDone.exists, Date() < closeEnd {
             if pageDone.isHittable { pageDone.tap() }
             pause(2)
         }
         XCTAssertFalse(pageDone.exists, "Page 1 did not close (\(when))")
+    }
+
+    // MARK: Adjust edges
+
+    /// Page 1's outline moved by hand: the screen opens with four corners, a
+    /// dragged corner moves, Done makes the page again inside the new outline
+    /// (its details then say the edges were set by hand), and Reset goes back
+    /// to the automatic one.
+    private func checkAdjustEdges() {
+        guard openPageOne(when: "to adjust its edges") else { return }
+        // What the page says of itself is under Details.
+        let details = app.descendants(matching: .any).matching(identifier: "detailsDisclosure").firstMatch
+        let byHand = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'page edges set by hand'")).firstMatch
+        let anyWords = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'fit error'")).firstMatch
+        let detailsEnd = Date().addingTimeInterval(40)
+        while !anyWords.exists, Date() < detailsEnd {
+            let word = app.buttons.matching(NSPredicate(format: "label == 'Details'")).allElementsBoundByIndex.last { $0.isHittable }
+            if let word { word.tap() } else if details.exists { details.tap() }
+            _ = anyWords.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(anyWords.exists, "The page's Details did not open")
+        XCTAssertFalse(byHand.exists, "The page says its edges were set by hand before they were")
+
+        guard openEdges() else {
+            closePageOne(when: "after its edges did not open")
+            return
+        }
+        let corner = app.descendants(matching: .any).matching(identifier: "edgeCorner0").firstMatch
+        let reset = app.buttons["edgesReset"].firstMatch
+        for index in 0...3 {
+            let one = app.descendants(matching: .any).matching(identifier: "edgeCorner\(index)").firstMatch
+            XCTAssertTrue(one.exists, "No corner \(index) on Adjust edges")
+        }
+        XCTAssertFalse(reset.exists, "Reset is offered with nothing to go back from")
+        shot("adjust-edges")
+
+        // Sideways too: the corners and the buttons are all there.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        pause(2)
+        XCTAssertTrue(corner.exists, "No corner sideways")
+        XCTAssertTrue(app.buttons["edgesDone"].firstMatch.isHittable, "Done cannot be pressed sideways")
+        shot("adjust-edges-sideways")
+        XCUIDevice.shared.orientation = .portrait
+        pause(2)
+
+        // The first corner, a little way toward the middle of the page.
+        let before = corner.value as? String ?? ""
+        let from = corner.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let to = from.withOffset(CGVector(dx: 24, dy: 24))
+        from.press(forDuration: 0.3, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
+        pause(1)
+        let after = corner.value as? String ?? ""
+        note("Corner 1 from \(before) to \(after)")
+        XCTAssertNotEqual(before, after, "Dragging a corner did not move it")
+        XCTAssertTrue(reset.exists, "No Reset after a corner was moved")
+        shot("adjust-edges-moved")
+        leaveEdges()
+        XCTAssertTrue(waitFor(byHand, toExist: true, seconds: 300),
+                      "The page was not made again inside the outline drawn")
+        shot("page-edges-by-hand")
+
+        // Back to the automatic outline.
+        if openEdges() {
+            XCTAssertTrue(reset.waitForExistence(timeout: 5), "No Reset for an outline drawn before")
+            if reset.exists { reset.tap() }
+            pause(1)
+            XCTAssertFalse(reset.exists, "Reset did not put the automatic outline back")
+            leaveEdges()
+            XCTAssertTrue(waitFor(byHand, toExist: false, seconds: 300),
+                          "The page was not made again with the automatic outline")
+        }
+        shot("page-edges-automatic")
+        closePageOne(when: "after its edges were adjusted")
+    }
+
+    private func openEdges() -> Bool {
+        let adjust = app.buttons["adjustEdges"].firstMatch
+        let done = app.buttons["edgesDone"].firstMatch
+        let end = Date().addingTimeInterval(60)
+        while !done.exists, Date() < end {
+            if adjust.exists, adjust.isHittable { adjust.tap() }
+            _ = done.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(done.exists, "Adjust edges did not open")
+        return done.exists
+    }
+
+    private func leaveEdges() {
+        let done = app.buttons["edgesDone"].firstMatch
+        let end = Date().addingTimeInterval(30)
+        while done.exists, Date() < end {
+            if done.isHittable { done.tap() }
+            pause(2)
+        }
+        XCTAssertFalse(done.exists, "Adjust edges did not close")
+    }
+
+    private func waitFor(_ element: XCUIElement, toExist wanted: Bool, seconds: TimeInterval) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while element.exists != wanted, Date() < end { pause(1) }
+        return element.exists == wanted
     }
 
     // MARK: Helpers

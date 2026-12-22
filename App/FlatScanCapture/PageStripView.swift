@@ -223,7 +223,12 @@ struct PageSheet: View {
                               look: documents.document(target.documentID)?.pageLook(page) ?? .original,
                               title: title,
                               note: page.flag.level == .none ? nil
-                                  : (page.flag.reason, page.flag.level == .poor))
+                                  : (page.flag.reason, page.flag.level == .poor),
+                              choice: page.choice,
+                              onChoose: { choice in
+                                  let shown = PageTarget(documentID: target.documentID, pageID: page.id)
+                                  documents.setPicture(choice, for: shown)
+                              })
                 .id(page.capture)
         } else {
             NavigationStack {
@@ -262,7 +267,8 @@ struct PageSheet: View {
         // The one way to scan the page again: tinted like the note above when
         // the page is flagged, so the two read as one.
         let warningTint: Color? = flag.level == .none ? nil : (flag.level == .poor ? Color.red : Color.orange)
-        // This page's look; the document's is set on the document's screen.
+        // This page's look; the document's is set on the document's screen. A
+        // page shown as its photo has none.
         let lookMenu = Menu {
             Picker("Look of this page", selection: Binding(
                 get: { look },
@@ -302,14 +308,14 @@ struct PageSheet: View {
                 HStack {
                     if let status { status }
                     Spacer()
-                    lookMenu
+                    if page.choice != .photo { lookMenu }
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     if let status {
                         status
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    lookMenu
+                    if page.choice != .photo { lookMenu }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -347,8 +353,10 @@ struct PageSheet: View {
                             status
                                 .font(.footnote)
                         }
-                        lookMenu
-                            .font(.footnote)
+                        if page.choice != .photo {
+                            lookMenu
+                                .font(.footnote)
+                        }
                         Spacer()
                         rescanButton
                         previous

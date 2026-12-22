@@ -46,6 +46,7 @@ tools/eval_loop.py --captures DIR --against db5f558           # compare with a k
 
 ```bash
 tools/eval_loop.py --captures DIR --variant "--no-polish" --against db5f558
+tools/eval_loop.py --captures DIR --given-outline        # each case gets its marked outline as the person's own
 ```
 
 ```bash

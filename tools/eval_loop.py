@@ -299,6 +299,18 @@ def build_app_reader(repo, out):
 
 # ---------------------------------------------------------------- one case: run, then score
 
+def marked_outline(captures, case):
+    """The analyser's --outline flag with a case's marked outline; [] when it has none. Only this
+    tool reads the marks: FlattenKit and the app never do."""
+    path = os.path.join(captures, "cases", case, "outline_truth.json")
+    if not os.path.exists(path):
+        return []
+    corners = json.load(open(path)).get("corners") or []
+    if len(corners) != 4:
+        return []
+    return ["--outline", ",".join(f"{v:g}" for c in corners for v in c)]
+
+
 def turn_hint(base, case, info):
     """The rotation the baseline read this case at (Tesseract reading cases only), so a candidate is read
     the same way up unless another rotation is clearly better. None without a baseline."""
@@ -788,6 +800,9 @@ def main():
     ap.add_argument("--set", default="dev", choices=("dev", "heldout", "quick", "all"))
     ap.add_argument("--cases", help="comma-separated case names or endings; overrides --set")
     ap.add_argument("--variant", default="", help='extra analyser flags, such as "--no-polish"')
+    ap.add_argument("--given-outline", action="store_true",
+                    help="hand each case its marked outline (cases/<case>/outline_truth.json) as the person's own; "
+                         "cases without one are left out")
     ap.add_argument("--save-baseline", metavar="NAME")
     ap.add_argument("--against", metavar="NAME")
     ap.add_argument("--jobs", type=int, default=4)
@@ -815,14 +830,20 @@ def main():
     if a.selfcheck and not a.cases:
         a.cases = SELFCHECK_CASES
     cases = pick(manifest(captures), a.set, a.cases)
+    given = {}
+    if a.given_outline:
+        given = {c: marked_outline(captures, c) for c in cases}
+        cases = {c: v for c, v in cases.items() if given[c]}
     if not cases:
         sys.exit("no cases")
     binary, key, build_s = build(os.path.abspath(a.repo), out, a.rebuild)
     # The reader is part of the yardstick: always this checkout's, whatever --repo builds the analyser from.
     reader, reader_key = build_app_reader(REPO, out) if MAC and not a.no_app_reader else (None, "-")
     variant = shlex.split(a.variant)
+    if a.given_outline:
+        a.variant = (a.variant + " --given-outline").strip()     # names the run; each case gets its own corners below
     slug = re.sub(r"[^A-Za-z0-9]+", "_", a.variant).strip("_")
-    run = key + ("-mac" if MAC else "") + ("-" + slug[:60] + "-" + hashlib.sha1(a.variant.encode()).hexdigest()[:6] if variant else "")
+    run = key + ("-mac" if MAC else "") + ("-" + slug[:60] + "-" + hashlib.sha1(a.variant.encode()).hexdigest()[:6] if a.variant else "")
     stamp = f"{SCORER}:{key}:{a.variant}:{reader_key}:{'mac' if MAC else 'linux'}-stb-jpeg:" + sha(os.path.join(captures, "tools", "eval_v2.py"),
                                                  os.path.join(HERE, "sheets", "score_d.py"),
                                                  os.path.join(HERE, "read_score.py"))[:10]
@@ -836,7 +857,7 @@ def main():
         folders = dict(zip(cases, ex.map(lambda c: prepare(captures, c, os.path.join(out, "cache-jpeg" if MAC or every else "cache-jpeg-best"), every), cases)))
     prep_s = time.time() - t1
     jobs = [dict(case=c, info=cases[c], folder=folders[c], binary=binary,
-                 rundir=os.path.join(out, "runs", run, c), variant=variant, captures=captures,
+                 rundir=os.path.join(out, "runs", run, c), variant=variant + given.get(c, []), captures=captures,
                  fresh=a.fresh, stamp=stamp, reader=reader,
                  turn_hint=turn_hint(base, c, cases[c])) for c in cases]
     if a.selfcheck:
@@ -861,7 +882,7 @@ def main():
             "seconds": {"build": round(build_s, 1), "prepare": round(prep_s, 1), "run": round(run_s, 1),
                         "total": round(time.time() - t0, 1)}, "from_cache": cached,
             "against": a.against, "scorer": SCORER, "pictures": os.path.join(out, "runs", run)}
-    print(f"FlattenKit {meta['head']} (kit {key})" + (f", variant {a.variant!r}" if variant else "")
+    print(f"FlattenKit {meta['head']} (kit {key})" + (f", variant {a.variant!r}" if a.variant else "")
           + f", set {meta['set']}, {len(results)} cases" + (f", against {a.against} ({base['meta']['head']})" if base else ""))
     print(LEGEND)
     print(text)

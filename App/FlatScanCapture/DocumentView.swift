@@ -274,6 +274,12 @@ struct DocumentView: View {
         } else if own.count > 1 {
             text += " Pages \(own.joined(separator: ", ")) have looks of their own; choosing here changes them too."
         }
+        let photos = document.pages.indices.filter { document.pages[$0].choice == .photo }.map { String($0 + 1) }
+        if photos.count == 1 {
+            text += " Page \(photos[0]) is shown as its photo, which no look changes."
+        } else if photos.count > 1 {
+            text += " Pages \(photos.joined(separator: ", ")) are shown as their photos, which no look changes."
+        }
         return text
     }
 

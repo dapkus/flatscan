@@ -31,6 +31,9 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         time per stage. --still-index n picks the photo (default: the first).
                         Where the photo cannot be decoded (HEIC on Linux) a blank gradient
                         of its size stands in, which is enough for timing.
+      --outline x,y,x,y,x,y,x,y
+                        with --lean: the page's four corners in pixels of the photo, in
+                        order round the page. Used as given; the edges are not looked for.
       --no-edges        with --lean: do not look for the page's edges in the photo; use
                         everything near the page's depth, as before edge finding
       --without A,B     with --lean: switch off rules of the page search by name, to measure what each
@@ -375,6 +378,11 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if let m = double("--max-pixels"), m > 0 { fo.maxOutputPixels = Int(m) }
         fo.analysis = options
         if flags["--no-edges"] != nil { fo.findEdges = false }
+        if let list = flags["--outline"] {
+            let v = list.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+            guard v.count == 8 else { fail("--outline wants eight numbers: x,y of four corners, in pixels of the photo") }
+            fo.givenOutline = stride(from: 0, to: 8, by: 2).map { Vec2(v[$0], v[$0 + 1]) }
+        }
         if let list = flags["--without"] {
             for name in list.split(separator: ",").map(String.init) {
                 guard PageEdgeOptions.rules.contains(name) else {

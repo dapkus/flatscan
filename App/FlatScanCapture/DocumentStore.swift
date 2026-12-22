@@ -123,17 +123,18 @@ enum DocumentStore {
         folder(for: documentID).appendingPathComponent("thumb-" + capture + ".jpg")
     }
 
-    /// Makes a small picture of a page from its flattened picture (or, failing
+    /// Makes a small picture of a page from the picture it is shown as (or, failing
     /// that, its first preview or photo) and saves it. `turnsClockwise` stands
     /// the page the way its text read. Blocking; call it off the main thread.
     @discardableResult
-    static func makeThumbnail(documentID: String, capture: String, turnsClockwise: Int) -> Bool {
+    static func makeThumbnail(documentID: String, capture: String, turnsClockwise: Int,
+                              choice: PictureChoice = .flattened) -> Bool {
         let captureURL = captureFolder(capture)
         var source: CGImageSource?
         var turns = turnsClockwise
-        let flattened = captureURL.appendingPathComponent(FlattenFiles.flattened)
-        if FileManager.default.fileExists(atPath: flattened.path) {
-            source = CGImageSourceCreateWithURL(flattened as CFURL, nil)
+        if let shown = ShownPicture.find(in: captureURL, choice: choice, turnsOwed: turnsClockwise) {
+            source = CGImageSourceCreateWithURL(shown.url as CFURL, nil)
+            turns = shown.turns
         } else {
             // No flattened page: the photo as taken, which needs a quarter turn.
             let fm = FileManager.default
