@@ -321,8 +321,13 @@ final class ScreensUITests: XCTestCase {
                 lookMenu.tap()
                 pause(1)
                 shot("page-look-menu")
-                // Close the menu without choosing.
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+                // Close the menu without choosing: a tap in the bar, on the
+                // empty stretch before Rotate. The tap can reach what lies
+                // under it, and lower down that is the picture choice.
+                let rotateFrame = app.buttons["rotateButton"].firstMatch.frame
+                let middle = app.windows.firstMatch.frame.midX
+                app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: middle, dy: rotateFrame.midY)).tap()
                 pause(1)
             } else {
                 XCTFail("No look menu on the page")
