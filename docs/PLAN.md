@@ -206,6 +206,10 @@ pixels on each page.
 - **Fix the live outline from logged scans.**
 - **Real cast shadows:** tell a shadow from grey print by colour, grain or
   depth.
+- **Small or non-paper objects** (the owner; say a round coaster, dev case
+  100957): box the object and correct perspective when depth shows the camera
+  tilted, never at the cost of rectangular documents. Manual capture is
+  acceptable. Not a core use.
 
 ## Stop doing
 
