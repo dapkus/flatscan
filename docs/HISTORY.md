@@ -2941,3 +2941,6 @@ git history keeps it (all of this is in 4ef298b).
 - **Checked.** Dev, default options: all 121 pictures the same bytes as
   `tools/baselines/dev-kit-12d09dfa7804.sha1` (new list `dev-kit-b2a24e9ad7bc.sha1`). 471 kit tests pass on Linux. Not run: held-out,
   the Mac evaluation, the phone.
+Version 0.30: three faults with the phone held sideways. The picture choice takes two rows there
+("Flattened" was cut to "Flatt…"); Adjust edges puts its buttons beside the photo, which gets the
+height; Details scrolls with the page's column (its own scroll view there never scrolled).

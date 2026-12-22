@@ -167,12 +167,107 @@ final class ScreensUITests: XCTestCase {
         } else {
             XCTFail("No picture choice on the page (\(sizeName) text)")
         }
+        checkSidewaysChoices()
+        checkSidewaysDetails()
         tapFirstHittable(app.navigationBars.buttons.matching(labelled("Done")), what: "the page's Done")
         pause(1.5)
         XCTAssertTrue(documentBar.waitForExistence(timeout: 5),
                       "The page's Done did not go back to the Document screen (\(sizeName) text)")
         shot("document-again")
         app.terminate()
+    }
+
+    /// Sideways, each picture's name can be read in full and pressed. At the
+    /// accessibility sizes they are a menu's items.
+    private func checkSidewaysChoices() {
+        let words = ["Flattened", "Plain", "Photo"]
+        if largeText {
+            let menu = app.buttons.matching(NSPredicate(format: "identifier == 'pictureChoice' OR label == 'Picture'")).firstMatch
+            guard menu.waitForExistence(timeout: 5) else {
+                XCTFail("No picture menu sideways (\(sizeName) text)")
+                return
+            }
+            menu.tap()
+            pause(1)
+            shot("page-picture-menu")
+        }
+        // The segments' own font, which does not grow with the text size.
+        let font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+        for word in words {
+            let found = app.buttons.matching(labelled(word)).allElementsBoundByIndex.first { $0.isHittable }
+            guard let found else {
+                XCTFail("\(word) cannot be pressed sideways (\(sizeName) text)")
+                continue
+            }
+            if !largeText {
+                let needed = (word as NSString).size(withAttributes: [.font: font]).width
+                XCTAssertGreaterThanOrEqual(found.frame.width, needed + 4,
+                                            "\(word) has \(found.frame.width) pt, needs \(needed): cut to \"…\"?")
+            }
+        }
+        if largeText {
+            // Out of the menu, the page left as it was.
+            tapFirstHittable(app.buttons.matching(labelled("Flattened")), what: "Flattened")
+            pause(1)
+            return
+        }
+        // Text is in the second row: only it is marked, then only Flattened.
+        let text = app.buttons.matching(labelled("Text")).firstMatch
+        let flattened = app.buttons.matching(labelled("Flattened")).firstMatch
+        tapFirstHittable(app.buttons.matching(labelled("Text")), what: "the Text tab")
+        pause(1)
+        XCTAssertTrue(text.isSelected, "Text is not marked sideways")
+        XCTAssertFalse(flattened.isSelected, "Flattened stays marked beside Text")
+        shot("page-text")
+        tapFirstHittable(app.buttons.matching(labelled("Flattened")), what: "Flattened")
+        pause(1)
+        XCTAssertTrue(flattened.isSelected, "Flattened is not marked again")
+        XCTAssertFalse(text.isSelected, "Text stays marked beside Flattened")
+    }
+
+    /// Sideways, the opened Details scroll to their last line, clear of the
+    /// buttons under the page.
+    private func checkSidewaysDetails() {
+        let choice = app.descendants(matching: .any).matching(identifier: "pictureChoice").firstMatch
+        let rescan = app.buttons.matching(labelled("Rescan")).allElementsBoundByIndex.first { $0.isHittable }
+        guard choice.exists, let rescan else {
+            XCTFail("No picture choice or Rescan to find Details by (\(sizeName) text)")
+            return
+        }
+        let window = app.windows.firstMatch.frame
+        // A drag in the column's margin, clear of the controls in it.
+        let across = choice.frame.minX - 8
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let from = origin.withOffset(CGVector(dx: across, dy: window.height * 0.7))
+        let to = origin.withOffset(CGVector(dx: across, dy: window.height * 0.3))
+        let bottom = rescan.frame.minY
+        let last = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Picture: '")).firstMatch
+        // Asking whether something scrolled off screen can be pressed fails
+        // the test by itself ("Activation point invalid"): its place first.
+        let top = app.buttons["rotateButton"].firstMatch.frame.maxY
+        let shown = CGRect(x: 0, y: top, width: window.width, height: bottom + 1 - top)
+        func inView(_ element: XCUIElement) -> Bool {
+            guard element.exists else { return false }
+            let frame = element.frame
+            return shown.contains(CGPoint(x: frame.midX, y: frame.midY)) && element.isHittable
+        }
+        for _ in 1...10 {
+            if inView(last), last.frame.maxY <= bottom { break }
+            // The header is looked for only while the Details are shut: open,
+            // it scrolls away under the bar.
+            if !last.exists, let header = app.buttons.matching(labelled("Details")).allElementsBoundByIndex.last(where: inView) {
+                header.tap()
+            } else {
+                from.press(forDuration: 0.05, thenDragTo: to)
+            }
+            pause(1)
+        }
+        shot("page-details")
+        XCTAssertTrue(inView(last), "Details' last line cannot be reached sideways (\(sizeName) text)")
+        if last.exists {
+            XCTAssertLessThanOrEqual(last.frame.maxY, bottom + 1,
+                                     "Details' last line runs under the page's buttons (\(last.frame)) at \(sizeName) text")
+        }
     }
 
     /// Sideways, the controls stand in a column on the trailing side, the
