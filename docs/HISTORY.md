@@ -2859,6 +2859,31 @@ none. Three scans were named: a trifold (233141), a book spread (161909) and a f
 
 Version 0.28: the flattened page no longer gets a band of shade beside a fold where the photo has none.
 
+## 2026-12-22: two dictionaries read in order of key
+
+Swift seeds its hash anew in each process, so a dictionary's order of iteration changes from
+run to run. Two loops let that order into sums of floating-point numbers, and a sum of the
+same numbers in another order is other bits.
+
+- **Where.** `CreaseWitness`: the depth profile's millimetre bins filled the points that
+  `fitBlurredCrease` sums; its choice of place is a strict `<` between such sums. Off by
+  default (`--crease-witnesses`). `TextLayout.columnFacts`: the order of a column's pieces fed
+  the sum of their stray from the usual edge, which decides alignment and whether rows are a
+  table. The app uses it for the reading's structure, not the picture.
+- **Shown.** In three processes the bins' keys came in three orders; with
+  `SWIFT_DETERMINISTIC_HASHING=1`, in one. The same 140 points in two orders gave fits whose
+  `sse` and turn differ in the last bits (`…aa79` and `…aa7c`). The stray sums printed over the
+  `TextLayoutTests` differed between processes and not with the seed fixed. No decision was
+  seen to flip: with `--crease-witnesses`, seven runs of main gave the same 121 dev pictures
+  (two runs of all; five more of 182509 and 233141, the only two the witnesses change). A flip
+  needs a near tie.
+- **The change.** Both loops go in sorted order of key; the depth loop is now `depthPoints`.
+  Test: the same bins in two dictionaries filled in different orders give the same points and
+  the same fit to the last bit (it failed before). 501 tests pass.
+- **Checked.** Dev, default options: all 121 pictures the same bytes as
+  `tools/baselines/dev-kit-ce9fe6b50eee.sha1` (kit hash now 82d422acf406; no new list). With
+  `--crease-witnesses`, 182509 and 233141 the same bytes as before the change. Not run:
+  held-out, the Mac evaluation, the phone.
 ## 2026-12-22: the person has the last word on the outline (version 0.29)
 
 A page with the wrong outline, or none, could only be scanned again. Now its corners can be
