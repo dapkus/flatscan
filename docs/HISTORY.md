@@ -2919,3 +2919,7 @@ a picture worth keeping. How it works: STAGES.md, "An outline given by hand".
   the phone.
 
 Version 0.29: Adjust edges by hand; save a page as Flattened, Plain or Photo; a plain picture when no page is found.
+
+Version 0.30: three faults with the phone held sideways. The picture choice takes two rows there
+("Flattened" was cut to "Flatt…"); Adjust edges puts its buttons beside the photo, which gets the
+height; Details scrolls with the page's column (its own scroll view there never scrolled).

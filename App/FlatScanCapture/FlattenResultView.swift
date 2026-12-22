@@ -316,15 +316,33 @@ struct FlattenResultView: View {
         }
     }
 
+    /// Sideways the column is too narrow for all the segments in one row
+    /// ("Flatt…"): the pictures get one row, Text and Shape another. The
+    /// menu of the accessibility text sizes needs no such thing.
+    @ViewBuilder
     private var picturePicker: some View {
+        if landscape, !typeSize.isAccessibilitySize {
+            VStack(spacing: 6) {
+                pickerRow(choices.filter { $0 != .text && $0 != .shape })
+                pickerRow(choices.filter { $0 == .text || $0 == .shape })
+            }
+            .padding(.horizontal)
+        } else {
+            pickerRow(choices)
+                .padding(.horizontal)
+        }
+    }
+
+    /// One control over some of the choices. When the choice is in the other
+    /// row, none of its segments is marked.
+    private func pickerRow(_ row: [FlattenPicture]) -> some View {
         Picker("Picture", selection: Binding(get: { picture }, set: { choose($0) })) {
-            ForEach(choices) { one in
+            ForEach(row) { one in
                 Text(words(for: one)).tag(one)
             }
         }
         .choicePickerStyle()
         .accessibilityIdentifier("pictureChoice")
-        .padding(.horizontal)
     }
 
     /// A page shown as Plain or Photo is saved so too: said in one line.
@@ -438,21 +456,30 @@ struct FlattenResultView: View {
 
     private var detailsGroup: some View {
         DisclosureGroup("Details", isExpanded: $showingDetails) {
-            ScrollView {
-                words
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            // Open, the notes must not take the picture: at the
-            // accessibility text sizes, with a note above the page
-            // and a status line, the picture was squeezed to nothing.
-            .frame(maxHeight: typeSize.isAccessibilitySize ? 100 : 220)
-            // Scrolled lines stop at the top of the notes: unclipped,
-            // they were drawn half under the "Details" line.
-            .clipped()
+            detailsBody
         }
         .padding(.horizontal)
         .padding(.bottom, 4)
         .accessibilityIdentifier("detailsDisclosure")
+    }
+
+    @ViewBuilder
+    private var detailsBody: some View {
+        let lines = words.frame(maxWidth: .infinity, alignment: .leading)
+        if landscape {
+            // Sideways the whole column scrolls. A scroll view of its own
+            // here took its full height, and its end was cut off unreachable.
+            lines
+        } else {
+            ScrollView { lines }
+                // Open, the notes must not take the picture: at the
+                // accessibility text sizes, with a note above the page
+                // and a status line, the picture was squeezed to nothing.
+                .frame(maxHeight: typeSize.isAccessibilitySize ? 100 : 220)
+                // Scrolled lines stop at the top of the notes: unclipped,
+                // they were drawn half under the "Details" line.
+                .clipped()
+        }
     }
 
     /// The text read from the flattened picture, to select, copy or share, and
