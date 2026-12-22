@@ -283,6 +283,10 @@ public struct FlattenSummary: Codable, Equatable {
     /// The folds the depth fit found, along the sheet's axis (the same ones `creases` counts
     /// from the page's edge), each with the name of what found it.
     public var folds: [SheetFold]? = nil
+    /// How much of the finished picture the trim painted where the page falls short of a
+    /// straight side (PageEvidence.swift). Nil when the page was not found, and in files
+    /// written before this existed.
+    public var edgePaint: EdgePaintReport? = nil
     /// "given" when the outline was the person's own (`FlattenOptions.givenOutline`). Nil
     /// when the page was looked for.
     public var outlineSource: String? = nil
@@ -817,24 +821,12 @@ public enum ScanVerdict: String, Codable {
 }
 
 extension FlattenSummary {
-    /// The verdict and its reason in a few words. Made from numbers the first quick
-    /// pass already has, so it can be shown at once; finer work can follow later.
+    /// The verdict and its reason in a few words, from the page's evidence
+    /// (PageEvidence.swift): a term that asks for a new scan, else a term that marks the
+    /// page, else good. A warning does not change the verdict by being there.
     public var verdict: (grade: ScanVerdict, reason: String) {
-        if let d = medianPageDistanceM, d < 0.25 {
-            return (.retake, String(format: "too close (%.0f in); hold the phone 12–16 in away", d / 0.0254))
-        }
-        if pageFound == false { return (.retake, "the page's edges were not found") }
-        // How it was shot (ScanQuality.swift): a blurred photo or a page that runs off
-        // the photo cannot be mended by flattening, so they come before its own doubts.
-        let concerns = captureConcerns
-        if let worst = concerns.first, worst.grade == .retake { return (.retake, worst.reason) }
-        if frameCount > 1, framesUsed == 1 { return (.check, "the phone or the page moved, so one depth reading was used") }
-        if let c = pageConfidence, c < 0.7 { return (.check, "the page's outline is doubtful") }
-        // Advisory concerns are told among the warnings only.
-        if let first = concerns.first(where: { !$0.advisory }) { return (first.grade, first.reason) }
-        if let first = warnings.first {
-            let short = first.split(separator: ".").first.map(String.init) ?? first
-            return (.check, short.prefix(1).lowercased() + short.dropFirst())
+        if let term = decidingTerm {
+            return (term.role == .retake ? .retake : .check, term.reason)
         }
         return (.good, pageFound == true ? "page found and flattened" : "flattened")
     }

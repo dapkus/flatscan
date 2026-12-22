@@ -335,47 +335,25 @@ public enum PageMarkReason {
     public static let glare = "Glare has washed out part of the page."
     public static let soft = "The photo is a little soft; small print may not read."
     public static let moving = "The phone was moving, so the photo may be blurred."
+    public static let edgeRagged = "The page's edge is ragged or cut short; see that nothing is missing."
+    /// A fault of the flattening, not of the photo: a slow sweep may help.
+    public static let moved = "The phone or the page moved, so the page may not be quite flat."
 
     public static let photoFaults: Set<String> = [outsidePhoto, blurred, tooClose, edgesNotFound,
-                                                 edgesUncertain, glare, soft, moving]
+                                                 edgesUncertain, glare, soft, moving, edgeRagged]
 }
 
 /// What the person is told, at the top of the page, when a flattening failed.
 public let pageMarkFailedReason = "Could not flatten this page; showing the photo."
 
 extension FlattenSummary {
-    /// The page's mark and why, in one plain sentence (empty when fine).
+    /// The page's mark and why, in one plain sentence (empty when fine). Red only for a
+    /// page that runs off the photo and for a blurred photo; any other term that decides
+    /// the verdict is worth a look.
     public var pageMark: (mark: PageMark, reason: String) {
-        if let off = capture?.cornersOffPhoto, off > 0 {
-            return (.poor, PageMarkReason.outsidePhoto)
-        }
-        if let c = sharpnessConcern(edgeWidthPixels: capture?.photoEdgeWidthPixels,
-                                    motionBlurPixels: capture?.photoMotionBlurPixels), c.grade == .retake {
-            return (.poor, PageMarkReason.blurred)
-        }
-        if verdict.grade == .good { return (.fine, "") }
-        // Worth a look: say which doubt, in the verdict's own order.
-        if let d = medianPageDistanceM, d < 0.25 {
-            return (.look, PageMarkReason.tooClose)
-        }
-        if pageFound == false {
-            return (.look, PageMarkReason.edgesNotFound)
-        }
-        if frameCount > 1, framesUsed == 1 {
-            return (.look, "The phone or the page moved, so the page may not be quite flat.")
-        }
-        if let c = pageConfidence, c < 0.7 {
-            return (.look, PageMarkReason.edgesUncertain)
-        }
-        if let first = captureConcerns.first(where: { !$0.advisory }) {
-            if first.reason.hasPrefix("glare") { return (.look, PageMarkReason.glare) }
-            if first.reason.contains("soft") { return (.look, PageMarkReason.soft) }
-            if first.reason.contains("moving") { return (.look, PageMarkReason.moving) }
-        }
-        if let first = warnings.first {
-            let sentence = first.split(separator: ".").first.map(String.init) ?? first
-            return (.look, sentence.trimmingCharacters(in: .whitespaces) + ".")
-        }
-        return (.look, "This page may need a second look.")
+        let clear = evidence.first { $0.role == .retake && ($0.name == "outside-photo" || $0.name == "blurred") }
+        if let fault = clear { return (.poor, fault.markReason) }
+        guard let term = decidingTerm else { return (.fine, "") }
+        return (.look, term.markReason)
     }
 }

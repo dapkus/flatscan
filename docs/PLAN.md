@@ -93,9 +93,12 @@ pull request after CI. A change that could harm a page lands switched off.
 
 The owner agreed these at the pause of 15 December:
 
-> How to work from here (the owner agreed): one helper at a time; a strong
-> model for diagnosis and design only; full runs on all scans before a merge,
-> not during the work. `docs/STOCKTAKE.md`, section 6 (PR 91) says more.
+> How to work from here (the owner agreed): helpers in parallel as the token
+> budget allows, each on its own branch; a strong model for diagnosis and
+> design only; full runs on all scans before a merge, not during the work.
+> `docs/STOCKTAKE.md`, section 6 (PR 91) says more.
+
+(Until 22 December the first clause read "one helper at a time".)
 
 - **Reply to every message from the Mac session, even if only to acknowledge
   it** (the owner, 2026-12-22).
@@ -140,8 +143,7 @@ found on eight (0.29). Steps 1 to 3 of six are built, with parts of 4 and 5
 ([STAGES.md](STAGES.md) section 6).
 
 **Off, behind switches:** parallax from the other photos (app "Sharpen
-creases", CLI `--parallax`), `--photo-relief`, `--ends-and-folds`,
-`--crease-witnesses`, `--mesh-opt` settings. "Start by itself" is off unless
+creases", CLI `--parallax`), `--mesh-opt` settings. "Start by itself" is off unless
 switched on. The guided sweep records photos that flattening does not use by
 default.
 
@@ -174,9 +176,15 @@ protected, so the Auto-merge workflow does nothing. Merge by hand.
 
 ## Next, in order
 
-**(a) Make the good / check / retake mark true.** Mark pages by eye as good,
-check or retake. Score the app's mark against those marks. Change its rules
-until they agree.
+**(a) Make the good / check / retake mark true.** Begun in 0.31: the mark is
+made from evidence terms, not from any warning ([STAGES.md](STAGES.md), "The
+mark from evidence"). On the 126 dev scans marked by eye, false alarms fell
+from 41 to 13 and misses stayed at 15. Still to do: the 15 pages the eye doubts
+and the mark passes. They are pages the right way round only after a half turn
+(the flattener does not know which way up the print is; the reader does), cast
+shadows in books, slightly ragged sides, smeared print on crumpled sheets. Each
+needs a measure that does not exist yet. Then check on held-out, once it has
+marks by eye.
 
 **(b) Repair the test set and what the evaluation scores.** Weigh results by
 the two uses above. Books are 48 of the 121 dev cases. Report by group and by

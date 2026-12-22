@@ -59,7 +59,7 @@ Other flags: `--repo DIR` builds another checkout's kit; `--summary` prints grou
 
 ## The sets
 
-- `dev` (default, 121 cases): every printed test sheet not held out (including the build-50
+- `dev` (default, 126 cases): every printed test sheet not held out (including the build-50
   sweep scans, groups `thirds-sweep` and `crumpled-sweep`), and the real scans listed in `MAIL`:
   flat, curled and zigzag mail, receipts, handwriting, and the groups `on-object` (paper on a 3D
   object), `booklet`, `book` (open books, thick and thin) and `small` (cards, notes, a coaster).
@@ -133,11 +133,22 @@ The verdict is not a field of `flatten.json`: the app works it out each time it 
 asks it the same question, so the column is the app's own answer and not a copy of its rule. The table
 gives its counts by kind.
 
+Since 0.31 the verdict is made from evidence terms (`PageEvidence.swift`; [STAGES.md](STAGES.md)
+section 7): each term is found or not, and is `retake`, `check` or `told`. The tool prints them too
+(`terms`: name and role), and a table "by evidence term" counts, for each, the pages it was found on
+and how the eye judged those. That table is the place to see whether a term earns its role. A term
+found on eye-good pages as often as on doubted ones should be `told`.
+
 Where a case has a mark made by eye (`cases/<case>/eye_mark.json`: `mark`, `tags`), the two are set
 against each other: a **hit** is a page both doubt, a **false alarm** one the app doubts and the eye calls
 good, a **miss** one the app calls good and the eye does not, **quiet** good by both. `unsure` and pages
-with no mark are not scored. A second table counts each warning the app shows, how often it decided the
-verdict, and how the eye judged those pages. The marks belong to the pictures of the kit named in them:
+with no mark are not scored. A last table counts each sentence the app lists in Details, how often it
+was the one the verdict was made from, and how the eye judged those pages.
+
+Dev, 126 marked scans: 0.30 gave 32 hits, 41 false alarms, 15 misses, 38 good by both; 0.31 gives
+32, 13, 15 and 66. Do not tune a limit to move single pages: score a change of rule leaving each
+document out in turn (`cases/documents.json`), as STAGES.md section 7 does, and never against
+held-out, which has no marks by eye. The marks belong to the pictures of the kit named in them:
 after a change that moves pictures, mark those pages again before trusting this table.
 
 ## Outline and edges
@@ -260,7 +271,7 @@ Under `--out` (outside this repository; the default is a scratch folder):
 
 Results name private captures and the pictures show them. Keep them out of this repository.
 
-`python3 tools/test_page_scores.py` tests the outline, raggedness, verdict and document measures on
+`python3 tools/test_page_scores.py` tests the outline, raggedness, verdict, term and document measures on
 made-up input.
 
 ## Rules
@@ -318,4 +329,4 @@ Mac results are cached apart from Linux ones (the build key ends in `-mac`), and
 
 The last recorded Mac baselines are `mac-main-c0057a9` (dev, 71 cases) and
 `mac-main-7bf0a13-heldout` (held-out, 33 cases). Both are old: the sets now hold
-121 and 84, and a run against them lists the rest as new.
+126 and 84, and a run against them lists the rest as new.

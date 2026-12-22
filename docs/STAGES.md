@@ -1410,3 +1410,110 @@ on 91, and the outline chosen on 90.
 | 4 | **The judge chooses within a search** | `pool.best` is the search's outline; its confidence comes from the score and the margin. On by default only when it is better or equal to the rules on every measure of the dev table (sheets A, B, C and real documents apart), then held-out once. | `eval_loop` against main: none worse by case. Then the eight take-the-other rules are switched off one at a time; a rule goes when `ablate.py` shows it moves nothing with the judge on. The jitter count (`ablate.py --jitter`) must not rise. |
 | 5 | **More proposers** | The two Vision masks: the Mac session writes them for the existing captures and the app records them with each scan; each mask's best quad enters the pool from `findPage` and is measured by `OutlineScene`. A proposer for sheets with no four clean lines: built (above) as the region of the paper model about the pool's best outlines. | The five dev scans with no outline chosen today get a candidate. Agreement of two proposers is right where the stock-take found it (four scans). The cost of the Vision requests on the phone is measured. |
 | 6 | **One pool for the whole page search** | The two searches, the kinked attempt and the other directions put their candidates into one pool on one plane; the judge replaces the two-search rule, the fallbacks and the three checks after the fit (they become terms: the fit's residual, the unfolded rectangle). "No candidate above a floor" is "no page", in place of the restart. Then the rule code and its frozen tests are deleted. | `ablate.py`: the rules of the page search fall from 27 to the judge's terms. Lines and bare limits of `findPageOutline` halve (`count_limits.py`). Held-out by group no worse than dev. |
+
+## 7. The mark from evidence (version 0.31; no picture changes)
+
+Until 0.30 any warning at all made the verdict "check". Every dev scan now has a mark made by
+eye (`cases/<case>/eye_mark.json`: good, look or poor, with tags), 126 in all, so the verdict
+could be scored. At 0.30 it doubted 73 pages: the eye doubted 32 of them and called 41 good; 15
+pages the eye doubted it passed. A mark that cries wolf that often is ignored.
+
+**What the old warnings were worth** (dev, pages on which the warning was shown; eye doubts / eye
+good):
+
+| Warning or limit | Eye doubts | Eye good | Kept as |
+|---|---|---|---|
+| the page's edges were not found | 8 | 0 | retake |
+| part of the page outside the photo | 2 | 1 | retake |
+| too close for the depth sensor | 1 | 1 | retake (the doubted one is also a page not found; too few to judge) |
+| a blurred photo | 0 | 0 | retake (no dev scan has it) |
+| the photo a little soft | 5 | 4 | check |
+| glare | 0 | 1 | check (one page; too few to judge) |
+| the depth readings disagree, any number left | 20 | 16 | told, but see "few readings" |
+| not a clean rectangle once unfolded | 11 | 18 | told |
+| N depth readings did not fit | 1 | 7 | told |
+| the distance jumped between readings | 5 | 5 | told |
+| outline confidence under 0.7 (a thin margin among them) | 1 | 3 | told |
+
+"Told" means the sentence is still listed in Details; it no longer marks the page. The warnings
+about depth and about the rectangle were shown on most open books whatever the picture looked
+like, which is why books had 23 false alarms.
+
+**The rule now** (`PageEvidence.swift`). The mark is made from *terms*. A term is one measured
+thing with a stated meaning and one of three roles: `retake` (a person would scan again), `check`
+(the page is marked) or `told` (listed in Details only). The verdict is retake if any retake term
+is found, else check if any check term is, else good. `flatten.json` keeps the numbers; the app
+and `tools/app_verdict` ask the kit for the terms each time (`FlattenSummary.evidence`,
+`decidingTerm`, `doubts`), so a change of rule re-marks old pages.
+
+| Term | Role | Found when | Meaning |
+|---|---|---|---|
+| `no-page` | retake | `pageFound` is false | the picture is the photo, not the page |
+| `outside-photo` | retake | a corner of the page on or past the photo's border | part of the page is not in the photo |
+| `blurred` | retake | photo edge width over 3.0 pixels | the photo is blurred |
+| `too-close` | retake | under 25 cm | the depth sensor is not to be trusted |
+| `edge-paint` | check | `edgePaint.share` 0.035 or more | the page's edge is ragged, slanted or cut short |
+| `few-readings` | check | a burst of 12 readings or more, fewer than 6 used | the page or phone was moving at the moment of the photo |
+| `soft`, `phone-moving`, `glare` | check | as before (`ScanQuality.swift`) | small print or faint print may be lost |
+| `hard-light`, `wrinkles` | told | as before | advice |
+
+**The new measure: `edgePaint`.** The trim paints what lies outside the page with one flat
+colour. A page with four straight sides leaves an even strip of it along each side of the
+picture, or none. Where a side is ragged, slants or stops short, the paint reaches further in
+there. From each side, at each pixel along it, the paint's depth is counted; the side's even strip
+is the depth a quarter of its places do not reach; what goes deeper is summed over the four sides
+as a share of the picture. A place where the paint runs right across belongs to the next side's
+strip. When more than a tenth of the picture's middle is the paint's exact colour (a drawn page),
+paper cannot be told from paint and nothing is said. On dev, of the 118 pages found: 0.035 or
+more on 16, of which the eye doubts 15 (tags: ragged-edge, skew-left, not-paper-kept, smear,
+wrong-object) and calls one good (083624, a curled letter, at 0.063); under it the eye doubts 24
+of 102. From 0.07 up there are ten pages, all doubted; between 0.035 and 0.045 five, all doubted;
+from 0.023 to 0.034 five doubted and seven good, so the limit has little room below it.
+
+**`few-readings`** narrows "the depth readings disagree" to its strong form with a number that is
+the code's own: a burst that moved is cut down to the readings round the photo that agree, six at
+least when it can be (`Stages/FitFolds.swift`). Fewer than six in use: 12 doubted, 5 good on dev
+(9 and 5 where a page was found; 5 and 5 among pages no other term marks). Six to thirty in use: 5 doubted, 11 good; those are
+told only.
+
+**Against the eye, dev, 126 scans** (hit: both doubt; false alarm: the app doubts, the eye says
+good; miss: the eye doubts, the app says good):
+
+| | hits | false alarms | misses | good by both |
+|---|---|---|---|---|
+| 0.30, all | 32 | 41 | 15 | 38 |
+| 0.31, all | 32 | 13 | 15 | 66 |
+| 0.30, books (53) | 16 | 23 | 7 | 7 |
+| 0.31, books | 14 | 4 | 9 | 26 |
+| 0.30, mail and other real paper (39) | 8 | 3 | 6 | 22 |
+| 0.31, mail and other real paper | 12 | 3 | 2 | 22 |
+| 0.30, test sheets (34) | 8 | 15 | 2 | 9 |
+| 0.31, test sheets | 6 | 6 | 4 | 18 |
+
+Retake is said of 12 pages: the eye calls 8 poor, 2 worth a look and 2 good (182405, a book with
+a corner on the photo's border; 083208, a receipt shot from 23 cm).
+
+**Leaving one document out.** 126 marks are few, and several scans show one sheet (82 documents,
+`cases/documents.json`). Two checks, each scoring every document with what was chosen without it:
+
+- *The one fitted number.* The paint limit chosen again on the other documents (the value from a
+  fixed list that gives most hits less false alarms), the terms as shipped: 32 hits, 15 false
+  alarms, 15 misses, 64 good by both. The limit came out 0.035 for 80 documents and 0.03 for two.
+- *The whole choice.* The limit and which of the candidate terms mark, chosen again by rule (a
+  term marks when, on the pages the paint does not, the eye doubts at least as many as it calls
+  good): 24 hits, 16 false alarms, 23 misses, 63 good by both. `soft` and `few-readings` stand on
+  an even count there (4 and 4, 5 and 5), so each falls out when one of its own doubted documents
+  is held back, and its pages are then missed. That is how weak those two are; `no-page` and
+  `edge-paint` hold in every fold. The false alarms hold either way; the hits beyond those two
+  terms are not proven.
+
+**What is still wrong, and why.** The 15 misses: four books that are upside down (the flattener
+does not know which way up print is; the app's reader does, later, and that is where this
+belongs); four with a cast shadow across an open book (a first measure of shaded paper did not
+tell them from the gutter's own shade: 0.49 by rank); three with a slightly ragged side under the
+limit; two crumpled sheets with smeared print and one folded sheet whose squares are a little wavy
+(no measure of stretch or of bent print tells them from good pages: the net's worst stretch is
+higher on some good pages); one mailer with a soft far end (sharpness by region was not built: it
+is the only such page on dev, so it could not be shown to help). The 13 false alarms: four soft photos of test sheets the eye calls good, five scans with few
+readings, and one each of paint, glare, too close and a corner on the border. Not checked: held-out
+(it has no marks by eye), the Mac, the phone.

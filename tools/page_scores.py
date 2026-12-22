@@ -166,6 +166,26 @@ def warning_counts(rows):
     return dict(sorted(out.items(), key=lambda kv: (-kv[1]["shown"], kv[0])))
 
 
+ROLES = ("retake", "check", "told")
+
+
+def term_counts(rows):
+    """For each evidence term the verdict is made from (FlattenKit's PageEvidence.swift): what it does
+    to the mark, on how many cases it was found, and how the eye judged those. Terms that mark first.
+    Rows written before the terms existed have none."""
+    out = {}
+    for r in rows:
+        for t in r.get("app_terms") or []:
+            c = out.setdefault((t["name"], t["role"]), {"found": 0, "eye doubts": 0, "eye good": 0})
+            c["found"] += 1
+            if r.get("eye") in ("look", "poor"):
+                c["eye doubts"] += 1
+            elif r.get("eye") == "good":
+                c["eye good"] += 1
+    order = lambda kv: (ROLES.index(kv[0][1]) if kv[0][1] in ROLES else len(ROLES), -kv[1]["found"], kv[0][0])
+    return dict(sorted(out.items(), key=order))
+
+
 # ---------------------------------------------------------------- by document
 
 SAME_SHEET_GAP_S = 90                  # two scans of loose paper of one kind this close in time are proposed as one sheet
@@ -271,9 +291,15 @@ def report(rows, groups):
         none = sum(1 for r in rows if r.get("app") and r.get("eye") is None)
         if seen and (left or none):
             lines.append(f"  not scored: {left} the eye was unsure of, {none} with no mark")
+        t = term_counts(rows)
+        if t:
+            lines += ["", "  by evidence term (retake and check mark the page; told is listed in Details only):",
+                      f"  {'does':>7}{'found':>7}" + (f"{'eye doubts':>12}{'eye good':>10}" if seen else "") + "  term"]
+            lines += [f"  {role:>7}{c['found']:>7}" + (f"{c['eye doubts']:>12}{c['eye good']:>10}" if seen else "") + f"  {name}"
+                      for (name, role), c in t.items()]
         w = warning_counts(rows)
         if w:
-            lines += ["", "  by warning (numbers as #; in brackets, a reason with no warning of its own):",
+            lines += ["", "  by sentence shown in Details (numbers as #; in brackets, a reason with no sentence of its own):",
                       f"  {'shown':>7}{'decided':>9}" + (f"{'eye doubts':>12}{'eye good':>10}" if seen else "") + "  warning"]
             lines += [f"  {c['shown']:>7}{c['decided']:>9}" + (f"{c['eye doubts']:>12}{c['eye good']:>10}" if seen else "") + f"  {t}"
                       for t, c in w.items()]

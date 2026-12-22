@@ -619,7 +619,9 @@ final class OutlineJudgeTests: XCTestCase {
                                timings: FlattenTimings(), warnings: [], notes: [])
         s.pageFound = true
         s.pageConfidence = thin.confidence
-        XCTAssertEqual(s.verdict.grade, .check)
+        // The cut is on record and its warning is told; since 0.31 it does not mark the page
+        // (on the dev scans the pages it marked were good by eye three times in four).
+        XCTAssertEqual(s.verdict.grade, .good)
         for (margin, confidence) in [(thinMarginLimit, 1.0), (0.3, 1.0), (nil, 1.0)] as [(Double?, Double?)] {
             let r = confidenceAfterTheJudge(confidence: confidence, cuts: before, margin: margin, without: [])
             XCTAssertFalse(r.thin)
