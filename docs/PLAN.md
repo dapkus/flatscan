@@ -97,6 +97,8 @@ The owner agreed these at the pause of 15 December:
 > model for diagnosis and design only; full runs on all scans before a merge,
 > not during the work. `docs/STOCKTAKE.md`, section 6 (PR 91) says more.
 
+- **Reply to every message from the Mac session, even if only to acknowledge
+  it** (the owner, 2026-12-22).
 - **New scans are scored once, before any work on them** (the batch rule,
   [STOCKTAKE.md](STOCKTAKE.md)).
 - **The version-bump rule** (DEVELOPING.md): "The version (`MARKETING_VERSION`
