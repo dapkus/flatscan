@@ -6,7 +6,8 @@ import Foundation
 // four-sided outlines whose sides are best covered by edge pixels: every direction, always, where the page
 // search looks along another direction only when the commonest gives it no page. It ranks by edge cover alone
 // and chooses nothing: the judge (OutlineJudge.swift) weighs every outline it puts up beside the others.
-// (The sensing is the page search's own, read a second time: the two are to be made one.)
+// The sensing is the page search's own: `readEdges` is the one reading of the picture's edges, made once for a
+// search, and the page search, its looks along other directions, this proposer and the judge's scene all use it.
 //
 // A side follows the edge pixels a little to either side of its line (a folded page's sides are not quite
 // straight in the picture), and is then laid along the pixels it followed.
@@ -46,9 +47,11 @@ private struct LineCandidate {
 /// The picture's edges, read once: what every direction's search and the judge's scene look at.
 struct EdgePicture {
     var scene: OutlineScene
-    fileprivate var edges: [(x: Int, y: Int, a: Double)]
+    var edges: [(x: Int, y: Int, a: Double)]
     /// The directions the edges run in (radians, modulo a quarter turn), the commonest first, three others at most.
     var directions: [Double]
+    /// What was read, for the log.
+    var note: String
 }
 
 /// Reads the edges of the rectified photo. Nil, with the reason in `log`, when there is too little to look at.
@@ -153,8 +156,8 @@ func readEdges(rect: RectifiedPhoto, heights: HeightMap?, log: inout [String]) -
             edges.append((x, y, Double(a)))
         }
     }
-    log.append("rectified \(w)x\(h) at \(scale) px/mm; \(edges.count) edge pixels; gradient threshold \(threshold)")
-    guard edges.count >= 100 else { log.append("hardly any edges in the photo"); return nil }
+    let note = "rectified \(w)x\(h) at \(scale) px/mm; \(edges.count) edge pixels; gradient threshold \(threshold)"
+    guard edges.count >= 100 else { log += [note, "hardly any edges in the photo"]; return nil }
 
     // The page's direction: the commonest edge direction, taken modulo a quarter turn
     // and counted more near the centre.
@@ -202,7 +205,7 @@ func readEdges(rect: RectifiedPhoto, heights: HeightMap?, log: inout [String]) -
     var scene = OutlineScene(width: w, height: h, pixelsPerMM: scale, usable: ok, colour: blur,
                              edgeAngle: edgeAngle, heights: heights)
     scene.regions = RegionGrid(scene: scene)
-    return EdgePicture(scene: scene, edges: edges, directions: directions)
+    return EdgePicture(scene: scene, edges: edges, directions: directions, note: note)
 }
 
 /// The outlines whose sides run along `theta0` and a quarter turn on from it, best covered by edge pixels first:

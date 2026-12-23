@@ -302,6 +302,56 @@ final class SheetMeshTests: XCTestCase {
         XCTAssertLessThan(stretch, 0.02)
     }
 
+    // MARK: a side the net would move, and the outline judge's say on it
+
+    /// A flat sheet seen from straight above, whose paper runs on 40 mm past one side of the outline given (the
+    /// outline stops short there). The net moves that side out to the paper's edge. Asked, the outline judge's
+    /// side terms decide whether the move stands: it does when they say as much for the outline moved, or less
+    /// by under `OutlinePool.sureMargin`, and does not when they say plainly less.
+    func testASideTheNetWouldMoveStandsOnlyIfTheJudgeDoesNotSayPlainlyLess() {
+        let k = Intrinsics(fx: 2000, fy: 2000, cx: 800, cy: 650)
+        let depth = 0.4
+        // The net: flat, s and t from 0, the camera at the world's origin looking along z.
+        let h = 0.006, nx = 51, ny = 41
+        var nodes: [Vec3] = []
+        for j in 0..<ny { for i in 0..<nx { nodes.append(Vec3(Double(i) * h - 0.15, Double(j) * h - 0.12, depth)) } }
+        let mesh = SheetMesh(s0: 0, t0: 0, spacing: h, nx: nx, ny: ny, rotation: 0, nodes: nodes)
+        // The photo: paper from s = 20 to 260 mm and t = 20 to 200 mm, on a dark table.
+        var still = RGB8Image(width: 1600, height: 1300, fill: (70, 50, 40))
+        for y in 0..<still.height {
+            for x in 0..<still.width {
+                let s = (Double(x) - k.cx) / k.fx * depth + 0.15, t = (Double(y) - k.cy) / k.fy * depth + 0.12
+                if s >= 0.02, s <= 0.26, t >= 0.02, t <= 0.20 { still.setPixel(x, y, (236, 234, 228)) }
+            }
+        }
+        var look = PaperLook(still: still, mmPerPixel: depth / k.fx * 1000)
+        XCTAssertTrue(look.learn([(Double, Double, Double)](repeating: (236, 234, 228), count: 60)))
+        // The outline: the sheet cut 40 mm short at its high-s side.
+        let page = flatPage(corners: [Vec2(0.02, 0.02), Vec2(0.22, 0.02), Vec2(0.22, 0.20), Vec2(0.02, 0.20)], refinedSides: 4)
+        func width(_ corners: [Vec3]) -> Double { (corners.map { $0.x }.max() ?? 0) - (corners.map { $0.x }.min() ?? 0) }
+        func refit(_ sideScore: (([Vec3]) -> Double)?) -> (moved: [Double], log: [String]) {
+            var log: [String] = []
+            let r = refitPageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: .identity,
+                                   sideScore: sideScore, log: &log)
+            return (r.moved, log)
+        }
+        // Not asked: the side moves out to the paper's edge, the others stay.
+        let alone = refit(nil)
+        XCTAssertEqual(alone.moved[1], 0.04, accuracy: 0.003, "\(alone.log)")
+        XCTAssertEqual([alone.moved[0], alone.moved[2], alone.moved[3]], [0, 0, 0])
+        // The judge says the same for the outline wherever that side is, or a little less: the move stands.
+        XCTAssertEqual(refit { _ in 1.2 }.moved[1], alone.moved[1], accuracy: 1e-9)
+        let little = 0.5 * OutlinePool.sureMargin
+        XCTAssertEqual(refit { 1.2 - little * (width($0) - 0.2) / 0.04 }.moved[1], alone.moved[1], accuracy: 1e-9)
+        // It says plainly less for the outline with the side moved: the side is left as it was, and the log says why.
+        let plain = 2 * OutlinePool.sureMargin
+        let held = refit { 1.2 - plain * (width($0) - 0.2) / 0.04 }
+        XCTAssertEqual(held.moved, [0, 0, 0, 0], "\(held.log)")
+        XCTAssertTrue(held.log.contains { $0.contains("judge") }, "\(held.log)")
+        // And more for it: the move stands.
+        XCTAssertEqual(refit { 1.2 + plain * (width($0) - 0.2) / 0.04 }.moved[1], alone.moved[1], accuracy: 1e-9)
+    }
+
     // MARK: relief from the paper's own sides
 
     /// A flat net under a sheet that truly has a gutter across it (a valley with a hump
