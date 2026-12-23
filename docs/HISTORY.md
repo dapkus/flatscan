@@ -3207,5 +3207,6 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
   looser "on the page" test: moves over 12 % 47 → 42.
 - **Rests on little.** Nine scans, six documents. The 0.8 overlap for "on the page" is
   needed by one book (121134: its pages lie 0.84 to 0.90 inside the spread; 0.9 loses it).
-- **Checked.** 521 kit tests pass on Linux, 12 new.
+- **Checked.** 521 kit tests pass on Linux, 12 new. The dev pictures are main's bytes: all 246
+  files of the 136 scans, the 224 of `tools/baselines/dev-kit-56973b8a42fd.sha1` among them.
 - **Not run:** the phone, held-out. Version 0.36.
