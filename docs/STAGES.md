@@ -1391,6 +1391,84 @@ neither keyed to a kind of document.
 photo lit evenly that came out more than 4 % darker than its surroundings; "left" is shadow
 of more than 4 % that is still there.
 
+### Where the rules are not sure, the judge weighs everything (version 0.33; 26 dev pictures change)
+
+A trial first (draft PR 154, not merged): the old search and its rules deleted, three proposers and the
+judge alone. Its outline was right on 92 of the 126 dev scans against 84, but four scans went from right
+to wrong, new wrong pages were marked good, and four kit tests failed. What it showed about the old
+search: a rule decides 20 of the 126 scans and the line score alone 98, and on 33 scans with a wrong or
+missing outline a right one was among the outlines the search had formed and never weighed against the
+one it took, because the search returns at the first failure with its best guess or with nothing.
+
+This change mends that and keeps the rules.
+
+- **When the judge chooses.** Where the rules find no page, or the confidence of their outline is under 1
+  (`PageEdgeLimits.rulesSure`; their line score under 0.8), the judge's first outline is the search's.
+  Where the rules are sure, theirs stands as before. A spread stays the judge's (0.21).
+- **What it weighs.** Each attempt's outlines as before, the paper's four corners, the first search's
+  outline, and two more sources: the rules' own choice (`pool-rules`), so that what cut-short, carry,
+  whole-sheet and the rest arrive at is a candidate and not an override, and the outlines of every edge
+  direction (`pool-edges`, `EdgeOutlines.swift`; the old search looks along another direction only when
+  the commonest gives it no page). Where the judge's first is the rules' outline placed again (0.98 of
+  their area shared), the rules' placing is taken: its sides are fitted to the edge pixels.
+- **What it does not take.** An outline the rules turned down for a step in height inside it (more than
+  one thing), or the same outline again.
+- **No page** only when a side of the judge's first is an edge along under 40 % of it, or the checks after
+  the fit bring the confidence under 0.5. Its confidence is 0.65 with no lead over the best different
+  outline and 1 with a lead of 0.10.
+- **The mark.** A new term of the verdict, `outline-close` ("to check"): the judge's first leads the best
+  different outline by under 0.06 (`EvidenceLimits.outlineLead`). On the dev scans (fast pass) a lead
+  under 0.06 has 14 of the 35 wrong outlines and 3 of the 89 right ones. In the full run it newly marks
+  eight scans: four with a wrong outline that were marked good, four with a right one.
+- **The judge's terms and weights** are unchanged (twelve). Tried and withdrawn, each because it cost dev
+  scans end to end: the rules as a witness with a weight of their own (0.3: two books lost), a heavier
+  weight on steps inside (-0.5: a flat sheet whose depth shows steps that are not there, and a spread).
+
+Each part was admitted by what it does with documents left out. Dev set, Linux, outline right (overlap
+0.95 or more), scans (documents):
+
+| | all 126 (82) | books 53 (45) | mail 26 (10) | the rest 47 (27) | right to wrong |
+|---|---|---|---|---|---|
+| main (0.32) | 84 (52.4) | 28 (22.9) | 19 (7.4) | 37 (22.1) | |
+| the judge everywhere, no gate | 90 (55.2) | 30 (24.1) | 21 (8.5) | 39 (22.7) | 4 |
+| the judge where the rules are not sure | 89 (56.6) | 33 (27.1) | 19 (7.4) | 37 (22.1) | 0 |
+| and not what the rules turned down (**this change**) | 91 (58.6) | 35 (29.1) | 19 (7.4) | 37 (22.1) | 0 |
+| this change without the rules' outline | 89 (57.5) | 33 (27.9) | 18 (7.2) | 38 (22.4) | 1 |
+| this change without the edge outlines | 87 (55.4) | 31 (25.9) | 19 (7.4) | 37 (22.1) | 1 |
+
+Choosing among these six with each document left out in turn takes this change in all 82 folds: left
+out, 91 of 126 (58.6 of 82 documents). The gate's value alone (0.5, 0.6, 0.7, 0.8, 0.9, 1 or no gate),
+chosen the same way from main's outlines and the ungated judge's: 1 in 79 of 82 folds, 87 of 126 left out.
+
+The full run against main:
+
+| | main | this change |
+|---|---|---|
+| no page given | 8 | 2 |
+| characters misread, %, by scan (by document) | 11.1 (10.8) | 10.2 (9.9) |
+| books / mail / the rest | 9.7 / 8.5 / 16.6 | 8.3 / 7.4 / 16.6 |
+| the same with the halves read too (one reading of the JPEG) | 9.1 | 8.5 |
+| books / mail / the rest | 8.0 / 6.3 / 14.9 | 7.0 / 5.4 / 14.9 |
+| numbers read, % | 65.8 | 66.6 |
+| out of order, % | 12.7 | 11.2 |
+| wrong outline and marked good | 16 | 9, none new |
+| verdict against the eye: hit, false alarm, miss, good by both | 32, 13, 15, 66 | 30, 21, 17, 58 |
+
+Seven outlines go from wrong to right (all books, three of them scans that had no page); none goes from
+right to wrong. Of the six scans that had no page and now have one, three are right, one letter is at
+0.91 and marked to check, and two are poor pages (a book cut by 35 %, marked to check; a small note
+cut by 16 %, still "too close"). One small note that was wrong is worse (cut by 53 %, was 32 %; marked
+to check both times). The eye's marks are of main's pictures: the three found pages count as misses
+because the eye marked the bare photo poor, and six of the eight new false alarms are the new term.
+Time: the analyser took 8.7 s a scan in this run and 12.8 in main's baseline run, under different loads,
+so the cost is not measured; the edge sensing is done twice, and the two are to be made one.
+
+**The reading score and spreads.** The trial's reading on books looked worse (9.7 to 13.5 % misread) on
+two spreads. Read with the halves too (`pcer`, EVAL_LOOP.md) the 20 book pages are 8.0 % on main and
+9.0 % in the trial: on one spread the Linux reader's layout of the whole page dropped a page that the
+half read alone has (30 % to 8 %; the scorer), on the other the picture itself came out greyer and reads
+worse in halves too (34 %; the picture, by the tone step with a tighter outline, not the outline).
+
 ### Steps 2 to 6
 
 Steps 2 and 3 are built (above), of step 5 the proposer for sheets with no four clean lines,

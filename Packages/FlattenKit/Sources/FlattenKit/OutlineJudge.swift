@@ -18,6 +18,13 @@ import Foundation
 // other page is a fan of page edges the colour of paper, and the gutter's depth is to them a
 // step between two things. On the dev scans the judge's choice is no worse than the rules' on
 // every scan of this kind (docs/STAGES.md, section 6).
+//
+// And where the rules are not sure. Where they find no page, or their outline's confidence is under
+// `PageEdgeLimits.rulesSure`, the judge weighs everything the search formed (each attempt's outlines, the
+// rules' own choice, the outlines of every edge direction, the paper's four corners, the first search's
+// outline) and its first is the search's outline (the switch `weigh-pool`). It does not take an outline the
+// rules turned down for a step in height inside it. The rules used to return at the first of these with
+// their best guess or with nothing, and a better outline they had formed was never weighed against it.
 
 // MARK: - What is measured
 
@@ -690,6 +697,10 @@ public struct OutlinePool: Codable {
     static let mostSmallFromLines = 100
     /// Two outlines that overlap by this share or more are the same outline, placed twice.
     static let sameOutlineOverlap = 0.9
+    /// The judge's first outline and the rules' are one outline with its sides placed twice when they share
+    /// this much of their area. The rules' is then the one taken: its sides are fitted to the edge pixels they
+    /// follow, the pool's are the lines as found.
+    static let samePlacingOverlap = 0.98
 
     /// One paper inside: a candidate lies wholly inside another by this much, mm, and covers
     /// between these shares of its area.

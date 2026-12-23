@@ -105,6 +105,10 @@ enum PageEdgeLimits {
     /// The judge's first outline is the page only when each of its sides is supported as an edge, by the
     /// photo or by a step down in the depth, along this share of it or more.
     static let leastSideSupport = 0.4
+    /// The rules' outline stands, unweighed, when its confidence reaches this: its line score is 0.8 or more.
+    /// Under it the judge chooses. Of 0.5 (only where the rules find no page), 0.6, 0.7, 0.8, 0.9, 1 and
+    /// "never", chosen leaving each document of the dev set out (docs/STAGES.md section 6).
+    static let rulesSure = 1.0
     /// How far a side may wander from its straight line (a folded page), meters.
     static let kinkTolerance = 0.008
     // MARK: Method: a step size, a count or a grid of the arithmetic
@@ -805,6 +809,9 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     var debugLines: [[(Double, Double, Double, Int, [Int8])]] = []
     /// One search over the line candidates. `reach` is how far, in pixels, a side may
     /// wander from its line; `maxAngle` how far a corner may be from square, degrees.
+    // The outlines the rules turned down as more than one thing (a step in height inside): the judge does
+    // not weigh them, or others that are the same outline.
+    var turnedDown: [[Vec2]] = []
     func attempt(reach: Int, maxAngle: Double) -> CoarsePage? {
         var groups = candidates
         // Trace each candidate: follow the edge pixels near the line, and note the colours
@@ -1431,6 +1438,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             if cliffCells(s) < 10 { at = i; break }
             if skipped == 0 { result.log.append("  the best outline has a step in height inside it: more than one thing. Trying the next.") }
             skipped += 1
+            turnedDown.append(s.corners.map { Vec2($0.x + cx, $0.y + cy) })
             if verbose {
                 result.log.append("     DBG skipped: " + describe(s))
                 _ = cliffCells(corners: s.corners, paper: s.paperColour, tell: true)
@@ -2080,12 +2088,27 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         result.pool.proposeRegions(scene: scene)
         result.pool.judge(chosen: result.best.map { scene.evidence(ring: $0.cornersPixel) }, ring: result.best?.cornersPixel,
                           accepted: result.page != nil)
-        // The judge weighs everything the search formed: its first outline is the page, whatever the rules
-        // chose and whether or not they found a page; how far it leads the next different outline is how sure
-        // the search is. No page only when a side of it is no edge.
-        if weigh, let i = result.pool.best {
-            let c = result.pool.candidates[i]
+        // Where the rules found no page, or are not sure of theirs, the judge weighs everything the search
+        // formed: its first outline is the page, and how far it leads the next different outline is how sure
+        // the search is. No page only when a side of it is no edge. Where the rules are sure, theirs stands.
+        let rulesSure = (result.page?.confidence ?? 0) >= PageEdgeLimits.rulesSure
+        var judged = result.pool.best
+        if weigh, !rulesSure, !turnedDown.isEmpty {
+            let pool = result.pool
+            let down = turnedDown
+            let allowed = pool.candidates.indices.filter { i in
+                !down.contains { outlineOverlap($0, pool.candidates[i].ring) >= OutlinePool.sameOutlineOverlap }
+            }
+            judged = allowed.max { pool.candidates[$0].score < pool.candidates[$1].score }
+            if judged == nil { result.log.append("  every outline the judge has is one the rules turned down for a step in height inside it: no page") }
+        }
+        if weigh, !rulesSure, var i = judged {
             let rules = result.best?.cornersPixel
+            if let r = result.pool.candidates.firstIndex(where: { $0.proposer == OutlinePool.rulesProposer }),
+               outlineOverlap(result.pool.candidates[r].ring, result.pool.candidates[i].ring) >= OutlinePool.samePlacingOverlap {
+                i = r
+            }
+            let c = result.pool.candidates[i]
             result.pool.judge(chosen: c.evidence, ring: c.ring, accepted: true)
             result.pool.judgeChose = rules.map { outlineOverlap($0, c.ring) < OutlinePool.sameOutlineOverlap } ?? true
             let e = c.evidence

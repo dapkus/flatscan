@@ -1,10 +1,12 @@
 import Foundation
 
-// The straight-edge proposer: one of the closed set of proposers of the outline search (OutlineSearch.swift).
-// Its one source of evidence is the photo's edges. It reads the edge pixels of the picture once, finds the
-// directions they run in, and for each direction puts up the four-sided outlines whose sides are best covered
-// by edge pixels. It ranks by edge cover alone and chooses nothing: the judge (OutlineJudge.swift) weighs
-// every outline it puts up beside the other proposers'.
+// The straight-edge proposer: a source of outlines for the judge beside the page search's own
+// (`findPageOutline`, the switch `pool-edges`). Its one source of evidence is the photo's edges. It reads the
+// edge pixels of the picture once, finds the directions they run in, and for each direction puts up the
+// four-sided outlines whose sides are best covered by edge pixels: every direction, always, where the page
+// search looks along another direction only when the commonest gives it no page. It ranks by edge cover alone
+// and chooses nothing: the judge (OutlineJudge.swift) weighs every outline it puts up beside the others.
+// (The sensing is the page search's own, read a second time: the two are to be made one.)
 //
 // A side follows the edge pixels a little to either side of its line (a folded page's sides are not quite
 // straight in the picture), and is then laid along the pixels it followed.
