@@ -69,21 +69,47 @@ jobs:
           PY
       - name: Boot the simulator
         run: xcrun simctl boot "${{ steps.sim.outputs.udid }}" || true
+      - name: Build the app and its tests
+        working-directory: App
+        run: |
+          set -o pipefail
+          if command -v xcbeautify >/dev/null 2>&1; then FORMATTER=xcbeautify; else FORMATTER=cat; fi
+          # Still the Debug app (DEBUG is set, so -uiScreens and -simCapture work),
+          # but optimised, as the phone's is. Unoptimised, flattening page 1 took
+          # near a minute, while page 2 was being scanned, and that scan then ran
+          # past its limits. The test step must be given the same settings.
+          # Simulator builds are signed to run locally; no team or profile.
+          cat > "$RUNNER_TEMP/screens.xcconfig" <<'CONFIG'
+          SWIFT_OPTIMIZATION_LEVEL = -O
+          SWIFT_COMPILATION_MODE = wholemodule
+          GCC_OPTIMIZATION_LEVEL = s
+          CODE_SIGN_STYLE = Manual
+          CODE_SIGN_IDENTITY = -
+          DEVELOPMENT_TEAM =
+          CONFIG
+          xcodebuild build-for-testing \
+            -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -xcconfig "$RUNNER_TEMP/screens.xcconfig" \
+            | "$FORMATTER"
+      - name: Wait for the simulator
+        timeout-minutes: 10
+        run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
       - name: Run the screen tour
         working-directory: App
         run: |
           set -o pipefail
           if command -v xcbeautify >/dev/null 2>&1; then FORMATTER=xcbeautify; else FORMATTER=cat; fi
-          # Simulator builds are signed to run locally; no team or profile.
+          sysctl -n hw.ncpu hw.memsize; uptime
           # A failed test is run once more: the hosted runner sometimes starves the
           # simulator for tens of seconds (seen 16 Dec on the two-page scan test, whose
           # timings are real limits). A real fault fails both tries.
-          xcodebuild test \
+          xcodebuild test-without-building \
             -retry-tests-on-failure -test-iterations 2 \
             -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -xcconfig "$RUNNER_TEMP/screens.xcconfig" \
             -resultBundlePath "$RUNNER_TEMP/screens.xcresult" \
-            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
             | "$FORMATTER"
       - name: Export the screenshots
         if: always()

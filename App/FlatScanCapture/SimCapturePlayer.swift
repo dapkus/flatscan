@@ -144,7 +144,10 @@ final class SimCapturePlayer: StillSource {
         let moment = timeline.moment
         inFlight = true
         lock.unlock()
-        if moment.name != before { NSLog("SimCapture: %@", moment.name) }
+        if moment.name != before {
+            NSLog("SimCapture: %@", moment.name)
+            SimSignal.post(.moment, moment.name)
+        }
 
         drawIfMoved(moment)
         guard let image else {
@@ -344,6 +347,20 @@ final class SimCapturePlayer: StillSource {
     }
 }
 
+/// Tells the UI test, from outside the app's screen, what the session has come
+/// to: a Darwin notification named "com.dapkus.flatscan.sim.pages.2". A test
+/// that asks the app what is on screen makes the app's main thread answer; one
+/// that waits for these leaves the session alone while it runs.
+enum SimSignal {
+    static func post(_ field: SimField, _ value: String) {
+        let words = value.lowercased().split { !($0.isLetter || $0.isNumber) }.joined(separator: "-")
+        guard !words.isEmpty else { return }
+        let name = "com.dapkus.flatscan.sim.\(field).\(words)" as CFString
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFNotificationName(name), nil, nil, true)
+    }
+}
+
 /// What the camera view shows while a simulated session plays.
 final class SimCaptureFeed: ObservableObject {
     static let shared = SimCaptureFeed()
@@ -375,6 +392,8 @@ final class SimCaptureFeed: ObservableObject {
     static func note(_ field: SimField, _ value: String) {
         guard SimCapturePlayer.isAsked, fields[field, default: ""] != value else { return }
         fields[field] = value
+        // The moment is told by the player itself, as it changes.
+        if field == .cue || field == .pages { SimSignal.post(field, value) }
         let now = ProcessInfo.processInfo.systemUptime
         let start = recordStart ?? now
         recordStart = start
