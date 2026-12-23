@@ -39,6 +39,9 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --without A,B     with --lean: switch off rules of the page search by name, to measure what each
                         does (tools/ablate.py; the names are PageEdgeOptions.rules)
       --no-shading      with --lean: leave the light on the flattened picture as the photo has it
+      --look NAME       with --lean: write the pictures in that look, as the app shows and saves
+                        them (original, clean, greyscale or blackAndWhite; PageLook.swift).
+                        flatten.json is still that of the flattened picture
       --no-smooth       with --lean: flat panels only; do not try a smooth curve for the profile
       --no-fall-off     with --lean: fit depth that falls away at a lifted edge as it stands
       --no-side-relief  with --mesh: do not raise the net where the paper's sides bend
@@ -86,6 +89,9 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
 
   flatscan-analyze --score-image file --dpi n [--score-target] [--print-scale f] [--score-lines] [--out dir]
       score one picture (PPM or JPEG, or PNG on macOS) that shows the page and no more
+
+  flatscan-analyze --look NAME --picture file --dpi n --out file.ppm
+      one picture (PPM or JPEG, or PNG on macOS) in that look, by the call the app makes
 
   flatscan-analyze --synthetic --out dir [options]
       --target          print the dot target on the sheet (on a desk unless --scene says otherwise)
@@ -246,6 +252,26 @@ if flags["--sweep"] != nil {
 let wantTarget = flags["--score-target"] != nil, wantLines = flags["--score-lines"] != nil
 let printScale = double("--print-scale") ?? 1
 guard printScale > 0.5, printScale < 2 else { fail("--print-scale wants the printed size over the true size, such as 0.954") }
+
+/// The look named by `--look`, or nil when the flag is not given.
+func lookAskedFor() -> PageLook? {
+    guard let name = flags["--look"] else { return nil }
+    guard let look = PageLook(rawValue: name) else {
+        fail("--look: no look '\(name)'. Looks: " + PageLook.allCases.map(\.rawValue).joined(separator: ", "))
+    }
+    return look
+}
+
+if let path = flags["--picture"] {
+    guard let look = lookAskedFor() else { fail("--picture needs --look") }
+    guard let dpi = double("--dpi"), dpi > 0 else { fail("--picture needs --dpi") }
+    guard let out = flags["--out"] else { fail("--picture needs --out") }
+    guard let image = ImageFiles.load(URL(fileURLWithPath: path)) else { fail("cannot read \(path)") }
+    let made = applyPageLook(look, to: image, pixelsPerMeter: dpi / 0.0254)
+    print(made.report.plainWords)
+    do { try made.image.ppmData().write(to: URL(fileURLWithPath: out)) } catch { fail("\(error)") }
+    exit(0)
+}
 
 if let path = flags["--score-image"] {
     guard let dpi = double("--dpi"), dpi > 0 else { fail("--score-image needs --dpi") }
@@ -509,8 +535,16 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         for line in r.edgeLog where line.hasPrefix("parallax") { print("  \(line)") }
         if let pt = r.summary.timings.parallax { print(String(format: "  parallax took %.2f s", pt)) }
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
-        try ImageFiles.save(r.flattened, to: outDir.appendingPathComponent("flattened." + ImageFiles.outputExtension))
-        if let p = r.plain { try ImageFiles.save(p, to: outDir.appendingPathComponent("plain." + ImageFiles.outputExtension)) }
+        var flattenedShown = r.flattened, plainShown = r.plain
+        if let look = lookAskedFor() {
+            let perMeter = r.summary.dpi / 0.0254
+            let made = applyPageLook(look, to: r.flattened, pixelsPerMeter: perMeter)
+            flattenedShown = made.image
+            print("  " + made.report.plainWords)
+            plainShown = r.plain.map { applyPageLook(look, to: $0, pixelsPerMeter: perMeter).image }
+        }
+        try ImageFiles.save(flattenedShown, to: outDir.appendingPathComponent("flattened." + ImageFiles.outputExtension))
+        if let p = plainShown { try ImageFiles.save(p, to: outDir.appendingPathComponent("plain." + ImageFiles.outputExtension)) }
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         try enc.encode(r.summary).write(to: outDir.appendingPathComponent("flatten.json"))

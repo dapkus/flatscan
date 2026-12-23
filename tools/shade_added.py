@@ -108,6 +108,7 @@ def measure(on_picture, off_picture, dpi, maps=None, name=""):
     pct = lambda m: round(100.0 * float(m.sum()) / n, 2)
     row = {"paper_cells": n, "added": pct(added), "lit": pct(lit), "removed": pct(removed),
            "worse": pct(worse), "left": pct(left), "left8": pct(left8),
+           "shaded": pct(paper & (g_off < -SHADE)), "shaded8": pct(paper & (g_off < -DEEP)),
            "uneven_before": round(100 * float(np.sqrt(np.mean(d_off[ok] ** 2))), 2),
            "uneven_after": round(100 * float(np.sqrt(np.mean(d_on[ok] ** 2))), 2),
            "page_paper_photo": round(float(page_off), 1), "page_paper_evened": round(float(page_on), 1)}
