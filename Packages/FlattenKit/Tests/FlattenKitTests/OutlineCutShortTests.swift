@@ -50,7 +50,7 @@ final class OutlineCutShortTests: XCTestCase {
             x >= 240 && x < 243 && y >= 66 && y < 270              // the rule
         })
         let hm = heights(inside: inside, bump: { x, y in x >= 290 && x < 320 && y >= 130 && y < 170 ? 0.015 : 0 })
-        let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
+        let s = searchForOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.best, "no outline: \(s.log)")
         let whole = [Vec2(60, 60), Vec2(340, 60), Vec2(340, 276), Vec2(60, 276)]
         XCTAssertLessThan(miss(page.cornersPixel, whole), 4, "the outline stops at the rule: \(s.log)")
@@ -69,7 +69,7 @@ final class OutlineCutShortTests: XCTestCase {
             // A board of squares over most of the sheet, its columns square to the picture.
             x >= 110 && x < 320 && y >= 80 && y < 256 && ((x - 110) / 15 + (y - 80) / 15) % 2 == 0
         })
-        let s = findPageOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false)
+        let s = searchForOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.best, "no outline: \(s.log)")
         let whole = [Vec2(60, 60), Vec2(340, 60), Vec2(340, 276), Vec2(78, 276)]
         XCTAssertLessThan(miss(page.cornersPixel, whole), 6, "part of the sheet was cut off: \(s.log)")
@@ -86,7 +86,7 @@ final class OutlineCutShortTests: XCTestCase {
             h = (h ^ (h >> 13)) &* 1274126177
             return (h >> 7) % 2 == 0
         })
-        let s = findPageOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false)
+        let s = searchForOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.best, "no outline: \(s.log)")
         let whole = [Vec2(60, 60), Vec2(340, 60), Vec2(340, 276), Vec2(60, 276)]
         XCTAssertLessThan(miss(page.cornersPixel, whole), 4, "the block of print was taken for the page: \(s.log)")
@@ -111,7 +111,7 @@ final class OutlineCutShortTests: XCTestCase {
                                   origin: Vec3(0, 0, 0), ex: Vec3(1, 0, 0), ey: Vec3(0, 1, 0), normal: Vec3(0, 0, -1),
                                   eye: Vec3(0, 0, -0.4), rgb: rgb, valid: [Bool](repeating: true, count: w * h))
         let inside = { (x: Int, y: Int) in x >= 60 && x < 340 && y >= 60 && y < 276 }
-        let s = findPageOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false)
+        let s = searchForOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false)
         XCTAssertFalse(s.log.contains { $0.contains("goes on past") }, "\(s.log)")
     }
 }

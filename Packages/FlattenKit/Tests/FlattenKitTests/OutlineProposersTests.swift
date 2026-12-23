@@ -63,12 +63,12 @@ final class OutlineProposersTests: XCTestCase {
             }
             let paper = self.paper, table = self.table
             let rect = painted(seed: UInt64(100 + trial)) { x, y in inside(x, y) ? paper : table }
-            let found = findPageOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false)
+            let found = searchForOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false)
             let corners = ring(Double(x0), Double(y0), Double(x1), Double(y1))
             let regions = found.pool.candidates.filter { $0.proposer == OutlinePool.paperRegionProposer }
             let best = regions.map { outlineOverlap($0.ring, corners) }.max() ?? 0
             XCTAssertGreaterThanOrEqual(best, 0.95, "trial \(trial): the paper's four corners are in the pool")
-            let again = findPageOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false)
+            let again = searchForOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false)
             XCTAssertEqual(again.pool.candidates.map { $0.corners }, found.pool.candidates.map { $0.corners }, "trial \(trial)")
         }
     }
@@ -81,9 +81,11 @@ final class OutlineProposersTests: XCTestCase {
             let onFrame = (x == 80 || x == 320) && (80...260).contains(y) || (y == 80 || y == 260) && (80...320).contains(x)
             return onFrame ? (40, 40, 40) : paper
         }
-        let found = findPageOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false)
-        let grid = try XCTUnwrap(try XCTUnwrap(found.scene).regions)
-        XCTAssertNil(grid.paperHull(about: ring(80, 80, 320, 260)))
+        let found = searchForOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false)
+        let scene = try XCTUnwrap(found.scene)
+        let grid = try XCTUnwrap(scene.regions)
+        let frame = ring(80, 80, 320, 260)
+        XCTAssertNil(grid.paperHull(about: frame, paper: try XCTUnwrap(scene.paper(of: frame))))
         XCTAssertTrue(found.pool.candidates.allSatisfy { $0.proposer != OutlinePool.paperRegionProposer })
     }
 
@@ -91,9 +93,14 @@ final class OutlineProposersTests: XCTestCase {
     func testTheRegionGrowsFromAnOutlineInsideTheSheet() throws {
         let paper = self.paper, table = self.table
         let rect = painted(seed: 12) { x, y in (60...330).contains(x) && (50...280).contains(y) ? paper : table }
-        let found = findPageOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false)
-        let grid = try XCTUnwrap(try XCTUnwrap(found.scene).regions)
-        let hull = try XCTUnwrap(grid.paperHull(about: ring(100, 90, 250, 200)))
+        let found = searchForOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false)
+        let scene = try XCTUnwrap(found.scene)
+        let grid = try XCTUnwrap(scene.regions)
+        let part = ring(100, 90, 250, 200)
+        // The one reading of the outline's paper: the judge measures the outline against the same colour.
+        let read = try XCTUnwrap(scene.paper(of: part))
+        XCTAssertEqual(Double(PaperModel.light(read)), scene.evidence(ring: part).paperLight, accuracy: 1e-6)
+        let hull = try XCTUnwrap(grid.paperHull(about: part, paper: read))
         let four = try XCTUnwrap(fourCorners(of: hull))
         XCTAssertGreaterThanOrEqual(outlineOverlap(four, ring(60, 50, 330, 280)), 0.95)
     }
@@ -103,16 +110,16 @@ final class OutlineProposersTests: XCTestCase {
     func testThePaperRegionIsNoWitness() throws {
         let paper = self.paper, table = self.table
         let rect = painted(seed: 15) { x, y in (60...330).contains(x) && (50...280).contains(y) ? paper : table }
-        let scene = try XCTUnwrap(findPageOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false).scene)
+        let scene = try XCTUnwrap(searchForOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false).scene)
         let a = ring(60, 50, 330, 280), b = ring(60, 50, 300, 280), c = ring(60, 50, 330, 250)
         var pool = OutlinePool()
         pool.pixelsPerMM = 1
-        pool.candidates.append(OutlineCandidate(proposer: "lines-straight", ring: a, evidence: scene.evidence(ring: a)))
+        pool.candidates.append(OutlineCandidate(proposer: OutlinePool.edgeProposer, ring: a, evidence: scene.evidence(ring: a)))
         pool.candidates.append(OutlineCandidate(proposer: "first-search", ring: c, evidence: scene.evidence(ring: c)))
         var region = OutlineCandidate(proposer: OutlinePool.paperRegionProposer, ring: b, evidence: scene.evidence(ring: b))
-        region.madeFrom = "lines-straight"
+        region.madeFrom = OutlinePool.edgeProposer
         pool.candidates.append(region)
-        pool.judge(chosen: nil, ring: nil, accepted: false)
+        pool.judge()
         XCTAssertEqual(pool.candidates[0].evidence.agreement.count, 1, "the region is no witness for the outline it was made from")
         XCTAssertEqual(pool.candidates[0].evidence.agreement[0], outlineOverlap(a, c), accuracy: 1e-9)
         XCTAssertEqual(pool.candidates[1].evidence.agreement.count, 1, "nor for any other")

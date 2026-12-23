@@ -21,8 +21,8 @@ private let regionSeedCount = 4
 /// covers no more than this share of the picture (more is the table, not a sheet).
 private let regionLeastSideMM = 50.0
 private let regionMostOfThePictureShare = 0.7
-/// The paper's colour is read in a band this far inside the outline's sides, mm.
-private let rimBand = 2.0...12.0
+/// The cells of an outline are those this far inside its sides, mm.
+private let insideMarginMM = 2.0
 /// The paper's colour is rounded to this many grey levels.
 private let paperColourStep = 8.0
 /// Two regions that overlap by this share or more are one region, found from two seeds.
@@ -145,20 +145,17 @@ final class RegionGrid {
     }
 
     /// The hull, going round in pixels, of the one paper that the outline `ring` lies on: the
-    /// cells inside the outline that are the colour of its rim's paper, in some light, and
+    /// cells inside the outline that are the colour of its paper (`paper`: the scene's one reading
+    /// of the outline's paper, `OutlineScene.paper(of:)`), in some light, and
     /// every region they belong to. Nil when there is no such paper of a page's size (or it
     /// is most of the picture: the table, not a sheet).
-    func paperHull(about ring: [Vec2]) -> [Vec2]? {
+    func paperHull(about ring: [Vec2], paper rim: (Float, Float, Float)) -> [Vec2]? {
         let mm = pixelsPerMM
-        let within = cells(inside: ring, margin: rimBand.lowerBound * mm).filter { seen[$0] }
-        // The paper's colour is read in a band along the inside of the rim, where a page has its margins.
-        let deep = Set(cells(inside: ring, margin: rimBand.upperBound * mm))
-        let band = within.filter { !deep.contains($0) }
-        guard band.count >= 8 else { return nil }
-        let r = band.map { colour[$0 * 3] }.sorted(), g = band.map { colour[$0 * 3 + 1] }.sorted(), b = band.map { colour[$0 * 3 + 2] }.sorted()
-        // Its middle colour, rounded, so that outlines of one sheet share one colour and its regions are joined once.
+        let within = cells(inside: ring, margin: insideMarginMM * mm).filter { seen[$0] }
+        guard within.count >= 8 else { return nil }
+        // The paper's colour, rounded, so that outlines of one sheet share one colour and its regions are joined once.
         let step = Float(paperColourStep)
-        let paper = ((r[r.count / 2] / step).rounded() * step, (g[g.count / 2] / step).rounded() * step, (b[b.count / 2] / step).rounded() * step)
+        let paper = ((rim.0 / step).rounded() * step, (rim.1 / step).rounded() * step, (rim.2 / step).rounded() * step)
         let key = (Int(paper.0) << 20) | (Int(paper.1) << 10) | Int(paper.2)
         if joined[key] == nil { joined[key] = join(paper: paper) }
         guard let all = joined[key] else { return nil }
@@ -239,12 +236,13 @@ extension OutlinePool {
         var seeds: [(ring: [Vec2], proposer: String)] = []
         for i in order {
             let ring = candidates[i].ring
-            if seeds.allSatisfy({ outlineOverlap($0.ring, ring) < OutlinePool.sameOutlineOverlap }) { seeds.append((ring, candidates[i].proposer)) }
+            if seeds.allSatisfy({ outlineOverlap($0.ring, ring) < OutlinePool.sameOutlineOverlap }) { seeds.append((ring, candidates[i].madeFrom ?? candidates[i].proposer)) }
             if seeds.count == regionSeedCount { break }
         }
         var made: [[Vec2]] = []
         for seed in seeds {
-            guard let hull = grid.paperHull(about: seed.ring), let ring = fourCorners(of: hull),
+            guard let paper = scene.paper(of: seed.ring), let hull = grid.paperHull(about: seed.ring, paper: paper),
+                  let ring = fourCorners(of: hull),
                   made.allSatisfy({ outlineOverlap($0, ring) < sameRegionOverlap }) else { continue }
             made.append(ring)
             var candidate = OutlineCandidate(proposer: OutlinePool.paperRegionProposer, ring: ring, evidence: scene.evidence(ring: ring))

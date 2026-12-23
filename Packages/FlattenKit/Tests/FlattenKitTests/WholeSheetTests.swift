@@ -44,7 +44,7 @@ final class WholeSheetTests: XCTestCase {
     }
 
     func testASheetFoldedInTwoIsOnePage() throws {
-        let s = findPageOutline(rect: picture(), heights: heights(slope: 0.3), options: PageEdgeOptions(), wantDebug: false)
+        let s = searchForOutline(rect: picture(), heights: heights(slope: 0.3), options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.page, "no page found: \(s.log)")
         XCTAssertLessThan(miss(page.cornersPixel, whole), 4, "one panel was taken for the page: \(s.log)")
     }
@@ -52,7 +52,7 @@ final class WholeSheetTests: XCTestCase {
     /// Without a bend where the bright part stops there is no fold: the rule that joins
     /// panels must stay out of it (two sheets lying flat side by side are two pages).
     func testNoBendNoFold() throws {
-        let s = findPageOutline(rect: picture(), heights: heights(slope: 0), options: PageEdgeOptions(), wantDebug: false)
+        let s = searchForOutline(rect: picture(), heights: heights(slope: 0), options: PageEdgeOptions(), wantDebug: false)
         XCTAssertFalse(s.log.contains { $0.contains("stops at a fold") }, "\(s.log)")
     }
 

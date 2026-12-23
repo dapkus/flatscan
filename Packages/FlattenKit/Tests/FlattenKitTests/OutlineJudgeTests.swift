@@ -3,8 +3,8 @@ import XCTest
 @testable import FlattenKit
 
 /// The outline by one score (OutlineJudge.swift): every candidate from every proposer is
-/// measured with the same evidence and given one number, and the margin of the outline
-/// chosen over the best different candidate is written to the summary. Properties, over a
+/// measured with the same evidence and given one number; the first is the outline, and its
+/// margin over the best different candidate is written to the summary. Properties, over a
 /// random family of sheets, not cases: none of this knows a kind of document.
 final class OutlineJudgeTests: XCTestCase {
     /// A sheet on a table at one pixel a millimetre: `inside(x, y)` says where the sheet
@@ -52,17 +52,16 @@ final class OutlineJudgeTests: XCTestCase {
     }
 
     /// A plain sheet on a table: the search's pool holds its candidates, the judge's best
-    /// is the sheet, it is the outline the rules chose, and it is well ahead.
-    func testTheJudgeAndTheRulesAgreeOnAPlainSheet() throws {
+    /// is the sheet, it is the outline given, and it is well ahead.
+    func testTheJudgesFirstIsAPlainSheet() throws {
         let inside = { (x: Int, y: Int) in x >= 60 && x < 340 && y >= 60 && y < 276 }
         let rect = picture(inside: inside, ink: { x, y in y >= 90 && y < 240 && x >= 90 && x < 310 && y % 12 < 2 })
-        let s = findPageOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false)
+        let s = searchForOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false)
         let whole = ring(60, 60, 340, 276)
         let page = try XCTUnwrap(s.page, "no outline: \(s.log)")
         XCTAssertGreaterThan(outlineOverlap(page.cornersPixel, whole), 0.95)
         XCTAssertFalse(s.pool.candidates.isEmpty)
         let chosen = try XCTUnwrap(s.pool.chosen)
-        XCTAssertTrue(s.pool.accepted)
         XCTAssertEqual(chosen.ring.map { $0.x }, page.cornersPixel.map { $0.x }, "the choice in the pool is the outline given")
         let best = s.pool.candidates[try XCTUnwrap(s.pool.best)]
         XCTAssertGreaterThan(outlineOverlap(best.ring, whole), 0.9, "the judge's best is not the sheet")
@@ -72,7 +71,7 @@ final class OutlineJudgeTests: XCTestCase {
         XCTAssertEqual(margin, chosen.score - other.score, accuracy: 1e-12)
         XCTAssertGreaterThan(margin, 0.1, "a plain sheet on a plain table should be well ahead of any other outline")
         // The same search again gives the same numbers.
-        let again = findPageOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false)
+        let again = searchForOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false)
         XCTAssertEqual(again.pool.margin, s.pool.margin)
         XCTAssertEqual(again.pool.candidates.map { $0.score }, s.pool.candidates.map { $0.score })
     }
@@ -97,7 +96,7 @@ final class OutlineJudgeTests: XCTestCase {
             let inside = { (x: Int, y: Int) in x >= x0 && x < x1 && y >= y0 && y < y1 }
             let rect = picture(paper: paper, table: table, seed: UInt64(100 + trial), inside: inside,
                                ink: { x, y in x >= ruleX && x < ruleX + 3 })
-            let s = findPageOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false)
+            let s = searchForOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false)
             let scene = try XCTUnwrap(s.scene)
             let whole = scene.evidence(ring: ring(Double(x0), Double(y0), Double(x1), Double(y1))).score
             let cut = scene.evidence(ring: ring(Double(x0), Double(y0), Double(ruleX) + 1.5, Double(y1))).score
@@ -117,7 +116,7 @@ final class OutlineJudgeTests: XCTestCase {
         var scores: [Double] = []
         for table in [(120, 82, 50), (40, 40, 44), (70, 110, 150), (150, 60, 60)] as [(Float, Float, Float)] {
             let rect = picture(table: table, inside: inside, ink: { _, _ in false })
-            let s = findPageOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false)
+            let s = searchForOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false)
             scores.append(try XCTUnwrap(s.scene).evidence(ring: ring(70, 70, 330, 270)).score)
         }
         XCTAssertLessThan(scores.max()! - scores.min()!, 0.05, "scores \(scores)")
@@ -186,7 +185,7 @@ final class OutlineJudgeTests: XCTestCase {
 
     /// The scene a search measures with, for a painted picture.
     private func scene(_ rect: RectifiedPhoto, inside: @escaping (Int, Int) -> Bool) throws -> OutlineScene {
-        try XCTUnwrap(findPageOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false).scene)
+        try XCTUnwrap(searchForOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false).scene)
     }
 
     /// Random sheets with a band of another colour along one end (a coloured margin, the
@@ -237,7 +236,7 @@ final class OutlineJudgeTests: XCTestCase {
             for (name, r) in [("a", ring(Double(e0), Double(f0), Double(e1), Double(f1))), ("b", ring(Double(n0), Double(m0), Double(n1), Double(m1)))] {
                 pool.candidates.append(OutlineCandidate(proposer: name, ring: r, evidence: sc.evidence(ring: r)))
             }
-            pool.judge(chosen: nil, ring: nil, accepted: false)
+            pool.judge()
             XCTAssertGreaterThan(pool.candidates[0].evidence.holdsASheet, 0.6, "trial \(trial): the envelope")
             XCTAssertEqual(pool.candidates[1].evidence.holdsASheet, 0, "trial \(trial): the note")
 
@@ -249,7 +248,7 @@ final class OutlineJudgeTests: XCTestCase {
             for (name, r) in [("a", ring(Double(e0), Double(f0), Double(e1), Double(f1))), ("b", ring(Double(n0), Double(m0), Double(n1), Double(m1)))] {
                 pagePool.candidates.append(OutlineCandidate(proposer: name, ring: r, evidence: sp.evidence(ring: r)))
             }
-            pagePool.judge(chosen: nil, ring: nil, accepted: false)
+            pagePool.judge()
             XCTAssertEqual(pagePool.candidates[0].evidence.holdsASheet, 0, "trial \(trial): the page with a block of print")
         }
     }
@@ -299,8 +298,8 @@ final class OutlineJudgeTests: XCTestCase {
                 let arch: Double = sin(Double.pi * down)
                 return 0.016 * across * arch
             })
-            let flatScene = try XCTUnwrap(findPageOutline(rect: rect, heights: heights(by: { (_: Int, _: Int) -> Double in 0 }), options: PageEdgeOptions(), wantDebug: false).scene)
-            let liftedScene = try XCTUnwrap(findPageOutline(rect: rect, heights: lifted, options: PageEdgeOptions(), wantDebug: false).scene)
+            let flatScene = try XCTUnwrap(searchForOutline(rect: rect, heights: heights(by: { (_: Int, _: Int) -> Double in 0 }), options: PageEdgeOptions(), wantDebug: false).scene)
+            let liftedScene = try XCTUnwrap(searchForOutline(rect: rect, heights: lifted, options: PageEdgeOptions(), wantDebug: false).scene)
             let corners = ring(left, top, right, bottom)
             let flat = flatScene.evidence(ring: corners), bows = liftedScene.evidence(ring: corners)
             // Side 1 runs from (x1, y0) to (x1, y1).
@@ -321,7 +320,7 @@ final class OutlineJudgeTests: XCTestCase {
                 let up: Double = Self.clampedToUnit((top + 60 - Double(y)) / 50)
                 return 0.016 * arch * up
             })
-            let topScene = try XCTUnwrap(findPageOutline(rect: rect, heights: liftedTop, options: PageEdgeOptions(), wantDebug: false).scene)
+            let topScene = try XCTUnwrap(searchForOutline(rect: rect, heights: liftedTop, options: PageEdgeOptions(), wantDebug: false).scene)
             let out = topScene.evidence(ring: ring(left, top - 16, right, bottom))
             let on = topScene.evidence(ring: corners)
             XCTAssertGreaterThan(out.sideBowMM[0], 16, "trial \(trial): \(out.sideBowMM)")
@@ -347,14 +346,14 @@ final class OutlineJudgeTests: XCTestCase {
                 let onSheet: Bool = px >= x0 && px < x1 && py >= y0 && py < y1
                 return onSheet ? paper : table
             }
-            let flatScene = try XCTUnwrap(findPageOutline(rect: rect, heights: heights(by: { (_: Int, _: Int) -> Double in 0 }), options: PageEdgeOptions(), wantDebug: false).scene)
+            let flatScene = try XCTUnwrap(searchForOutline(rect: rect, heights: heights(by: { (_: Int, _: Int) -> Double in 0 }), options: PageEdgeOptions(), wantDebug: false).scene)
             let lifted = heights(by: { (x: Int, y: Int) -> Double in
                 let down: Double = Self.clampedToUnit((Double(y) - y0) / (y1 - y0))
                 let arch: Double = sin(Double.pi * down)
                 let across: Double = Self.clampedToUnit((Double(x) - (x1 - 80)) / 50)
                 return 0.012 * arch * across
             })
-            let liftedScene = try XCTUnwrap(findPageOutline(rect: rect, heights: lifted, options: PageEdgeOptions(), wantDebug: false).scene)
+            let liftedScene = try XCTUnwrap(searchForOutline(rect: rect, heights: lifted, options: PageEdgeOptions(), wantDebug: false).scene)
             let flat = flatScene.evidence(ring: leaning), bows = liftedScene.evidence(ring: leaning)
             XCTAssertGreaterThan(flat.offSquareDeg, 2, "trial \(trial)")
             XCTAssertEqual(flat.offSquareBeyondBowDeg, flat.offSquareDeg, accuracy: 1e-9, "trial \(trial): a flat sheet's corners are held square in full")
@@ -410,7 +409,7 @@ final class OutlineJudgeTests: XCTestCase {
                 if abs(fromGutter) < 3 { return 0.001 }             // the bottom of the valley
                 return fromGutter < 0 ? firstHigh : secondHigh
             })
-            let sc = try XCTUnwrap(findPageOutline(rect: rect, heights: spreadHeights, options: PageEdgeOptions(), wantDebug: false).scene)
+            let sc = try XCTUnwrap(searchForOutline(rect: rect, heights: spreadHeights, options: PageEdgeOptions(), wantDebug: false).scene)
             func outline(_ fromA: Int, _ toA: Int) -> [Vec2] {
                 turned ? ring(Double(b0), Double(fromA), Double(b1), Double(toA)) : ring(Double(fromA), Double(b0), Double(toA), Double(b1))
             }
@@ -468,7 +467,7 @@ final class OutlineJudgeTests: XCTestCase {
                 turned ? ring(Double(b0), Double(fromA), Double(b1), Double(toA)) : ring(Double(fromA), Double(b0), Double(toA), Double(b1))
             }
             func measured(_ hm: HeightMap, _ ring: [Vec2]) throws -> OutlineEvidence {
-                try XCTUnwrap(findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false).scene).evidence(ring: ring)
+                try XCTUnwrap(searchForOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false).scene).evidence(ring: ring)
             }
             let book = bookHeights(turned: turned, across: a0..<a1, along: b0..<b1, gutter: gutter, stacks: stacks, bottom: bottom)
             let spread = try measured(book, outline(a0, a1))
@@ -499,14 +498,9 @@ final class OutlineJudgeTests: XCTestCase {
         }
     }
 
-    /// Random thick books, tight and loose in the binding. The judge's first outline is the spread
-    /// and is a spread, so it is the judge's to choose: had the rules taken one page, or nothing,
-    /// it is taken in their outline's place (`spreadToTake`), and where they took the spread
-    /// theirs stands. (The rules find these made-up books; the scans on which they take one page
-    /// or none are in STAGES.md.) Where the judge chose, its lead is the margin and gives the
-    /// confidence. With the switch `judge-spread` off the search gives what the rules chose. A
-    /// flat sheet is no spread, and the switch moves nothing there.
-    func testASpreadIsTheJudgesToChoose() throws {
+    /// Random thick books, tight and loose in the binding. The judge's first outline is the spread and is a
+    /// spread; it is the outline the search gives, and its lead over the best different outline gives the confidence.
+    func testASpreadIsTheJudgesFirst() throws {
         var rng = SeededRNG(seed: 733)
         for trial in 0..<8 {
             let turned: Bool = trial % 2 == 1
@@ -535,56 +529,72 @@ final class OutlineJudgeTests: XCTestCase {
             }
             let book = bookHeights(turned: turned, across: a0..<a1, along: b0..<b1, gutter: gutter, stacks: stacks, bottom: 0.004, rise: rise)
             let whole: [Vec2] = turned ? ring(Double(b0), Double(a0), Double(b1), Double(a1)) : ring(Double(a0), Double(b0), Double(a1), Double(b1))
-            var rulesOnly = PageEdgeOptions()
-            rulesOnly.without = ["judge-spread"]
-            let byRules = findPageOutline(rect: rect, heights: book, options: rulesOnly, wantDebug: false)
-            let s = findPageOutline(rect: rect, heights: book, options: PageEdgeOptions(), wantDebug: false)
-            XCTAssertFalse(byRules.pool.judgeChose, "trial \(trial)")
+            let s = searchForOutline(rect: rect, heights: book, options: PageEdgeOptions(), wantDebug: false)
             let page = try XCTUnwrap(s.page, "trial \(trial): no outline: \(s.log)")
             XCTAssertGreaterThan(outlineOverlap(page.cornersPixel, whole), 0.93, "trial \(trial): \(s.log)")
-            // The judge's first outline is the spread and is a spread, whoever chose.
-            let first = try XCTUnwrap(byRules.pool.best, "trial \(trial)")
-            let firstRing: [Vec2] = byRules.pool.candidates[first].ring
-            XCTAssertTrue(byRules.pool.candidates[first].evidence.isASpread, "trial \(trial)")
-            XCTAssertGreaterThan(outlineOverlap(firstRing, whole), 0.93, "trial \(trial)")
-            // Had the rules taken one page, or nothing, the spread is taken in its place; not where they took the spread.
-            let onePage: [Vec2] = turned ? ring(Double(b0), Double(a0), Double(b1), Double(gutter)) : ring(Double(a0), Double(b0), Double(gutter), Double(b1))
-            XCTAssertEqual(byRules.pool.spreadToTake(inPlaceOf: onePage), first, "trial \(trial)")
-            XCTAssertEqual(byRules.pool.spreadToTake(inPlaceOf: nil), first, "trial \(trial)")
-            XCTAssertNil(byRules.pool.spreadToTake(inPlaceOf: whole), "trial \(trial)")
-            let rulesOverlap: Double = byRules.page.map { outlineOverlap($0.cornersPixel, firstRing) } ?? 0
-            if rulesOverlap < OutlinePool.sameOutlineOverlap {
-                XCTAssertTrue(s.pool.judgeChose, "trial \(trial)")
-                let chosen = try XCTUnwrap(s.pool.chosen)
-                XCTAssertEqual(chosen.ring.map { $0.x }, page.cornersPixel.map { $0.x }, "trial \(trial): the choice in the pool is the outline given")
-                let margin = try XCTUnwrap(s.pool.margin)
-                XCTAssertGreaterThanOrEqual(margin, 0, "trial \(trial): the judge's first is behind no other outline")
-                let least = PageEdgeLimits.minConfidence
-                XCTAssertEqual(page.confidence, OutlinePool.confidence(margin: margin, least: least), accuracy: 0.006, "trial \(trial)")
-            } else {
-                XCTAssertFalse(s.pool.judgeChose, "trial \(trial)")
-                XCTAssertEqual(page.cornersPixel.map { $0.x }, byRules.page?.cornersPixel.map { $0.x }, "trial \(trial): the rules' outline stands where it is the judge's")
-            }
+            // The judge's first outline is the spread, is a spread, and is the outline given.
+            let first = try XCTUnwrap(s.pool.best, "trial \(trial)")
+            XCTAssertTrue(s.pool.candidates[first].evidence.isASpread, "trial \(trial)")
+            let chosen = try XCTUnwrap(s.pool.chosen)
+            XCTAssertEqual(chosen.ring.map { $0.x }, page.cornersPixel.map { $0.x }, "trial \(trial): the choice in the pool is the outline given")
+            let margin = try XCTUnwrap(s.pool.margin)
+            XCTAssertGreaterThanOrEqual(margin, 0, "trial \(trial): the judge's first is behind no other outline")
+            let least = PageEdgeLimits.leastJudgedConfidence
+            XCTAssertEqual(page.confidence, OutlinePool.confidence(margin: margin, least: least), accuracy: 0.006, "trial \(trial)")
         }
 
-        // The confidence of a choice of the judge's: the least a search accepts with no lead, full from `sureMargin` on.
+        // The confidence of the judge's choice: `least` with no lead, full from `sureMargin` on.
         XCTAssertEqual(OutlinePool.confidence(margin: 0, least: 0.5), 0.5)
         XCTAssertEqual(OutlinePool.confidence(margin: nil, least: 0.5), 0.5)
         XCTAssertEqual(OutlinePool.confidence(margin: OutlinePool.sureMargin, least: 0.5), 1)
         XCTAssertEqual(OutlinePool.confidence(margin: 1, least: 0.5), 1)
         XCTAssertEqual(OutlinePool.confidence(margin: OutlinePool.sureMargin / 2, least: 0.5), 0.75, accuracy: 1e-12)
+        // With no lead, one doubt of the checks after the fit (a cut to 0.8) does not take the page away.
+        XCTAssertGreaterThanOrEqual(0.8 * PageEdgeLimits.leastJudgedConfidence, PageEdgeLimits.minConfidence)
+    }
 
-        // A flat sheet is no spread: the switch moves nothing.
-        let sheet = { (x: Int, y: Int) in x >= 60 && x < 340 && y >= 60 && y < 276 }
-        let plain = picture(inside: sheet, ink: { x, y in y >= 90 && y < 240 && x >= 90 && x < 310 && y % 12 < 2 })
-        var rulesOnly = PageEdgeOptions()
-        rulesOnly.without = ["judge-spread"]
-        let a = findPageOutline(rect: plain, heights: heights(inside: sheet), options: PageEdgeOptions(), wantDebug: false)
-        let b = findPageOutline(rect: plain, heights: heights(inside: sheet), options: rulesOnly, wantDebug: false)
-        XCTAssertFalse(a.pool.judgeChose)
-        XCTAssertNil(a.pool.spreadToTake(inPlaceOf: nil), "a flat sheet is not the judge's to choose, whatever the rules took")
-        XCTAssertEqual(a.page?.cornersPixel.map { $0.x }, b.page?.cornersPixel.map { $0.x })
-        XCTAssertEqual(a.page?.confidence, b.page?.confidence)
+    /// The pool's choice, on a pool made by hand: the first outline, the best that is a different outline, and
+    /// the lead of the one over the other. A nudged copy of the first is the same outline and gives no lead.
+    func testTheLeadIsOverTheBestDifferentOutline() throws {
+        let inside = { (x: Int, y: Int) in x >= 60 && x < 340 && y >= 60 && y < 276 }
+        let rect = picture(inside: inside, ink: { _, _ in false })
+        let sc = try scene(rect, inside: inside)
+        let whole = ring(60, 60, 340, 276), part = ring(60, 60, 200, 276), nudged = ring(61, 60, 340, 277)
+        var pool = OutlinePool()
+        for (name, r) in [("a", nudged), ("b", part), ("c", whole)] {
+            pool.candidates.append(OutlineCandidate(proposer: name, ring: r, evidence: sc.evidence(ring: r)))
+        }
+        pool.judge()
+        let first = try XCTUnwrap(pool.best)
+        XCTAssertNotEqual(first, 1, "the whole sheet, placed either way, is the judge's first")
+        XCTAssertEqual(pool.bestOther, 1, "the best different outline is the part, not the other placing of the whole")
+        XCTAssertEqual(try XCTUnwrap(pool.margin), pool.candidates[first].score - pool.candidates[1].score, accuracy: 1e-12)
+        XCTAssertEqual(pool.chosen?.ring.map { $0.x }, pool.candidates[first].ring.map { $0.x })
+        var empty = OutlinePool()
+        empty.judge()
+        XCTAssertNil(empty.best); XCTAssertNil(empty.chosen); XCTAssertNil(empty.margin)
+    }
+
+    /// One paper inside, on a thing that is dark: beside the light sheet the photo reads the dark thing a
+    /// little lighter than its rim, by an amount that is no share of its own brightness. The thing still holds
+    /// the sheet while the two readings are within `sameThingLightShare` of `sameThingLightFloor`, and not beyond.
+    func testADarkThingHoldsASheet() throws {
+        let inside = { (x: Int, y: Int) in x >= 40 && x < 360 && y >= 40 && y < 300 }
+        let rect = picture(inside: inside, ink: { _, _ in false })
+        let sc = try scene(rect, inside: inside)
+        let outer = ring(40, 40, 360, 300), inner = ring(120, 110, 260, 210)
+        for (beside, holds) in [(60.0, true), (73.0, true), (75.9, true), (77.0, false), (95.0, false)] {
+            var thing = sc.evidence(ring: outer), sheet = sc.evidence(ring: inner)
+            thing.paperLight = 60; thing.beyondLight = 125
+            sheet.paperLight = 203; sheet.beyondLight = beside
+            sheet.edgeShare = [1, 1, 1, 1]; sheet.paperBeyond = [0, 0, 0, 0]
+            var pool = OutlinePool()
+            pool.candidates.append(OutlineCandidate(proposer: "a", ring: outer, evidence: thing))
+            pool.candidates.append(OutlineCandidate(proposer: "b", ring: inner, evidence: sheet))
+            pool.judge()
+            XCTAssertEqual(pool.candidates[0].evidence.holdsASheet, holds ? 1 : 0, accuracy: 1e-9, "read \(beside) beside the sheet")
+            XCTAssertEqual(pool.candidates[1].evidence.holdsASheet, 0)
+        }
     }
 
     /// A side that two outlines share is measured once and reads the same in both; an

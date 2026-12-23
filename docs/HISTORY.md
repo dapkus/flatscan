@@ -2978,3 +2978,23 @@ rectangle: 11 and 18; readings did not fit: 1 and 7).
   and the five added books the same as main's kit makes them (new list of 126,
   `dev-kit-ed7dd63b93e6.sha1`). Only `flatten.json` gained a key, `edgePaint`. 485 kit tests pass
   on Linux. Not run: held-out (no marks by eye), the Mac evaluation, the phone.
+
+## 2026-12-23: a trial of the outline by a closed set of proposers and one judge
+
+- Draft branch `claude/outline-one-judge`; not merged. The old page search and
+  its rules deleted (`PageEdges.swift` 2,480 lines to 948; the edge sensing
+  moved to `EdgeOutlines.swift`). Three proposers (edges, paper colour, the
+  first search's outline), one judge of twelve terms, weights as they were.
+- Dev, Linux, against 0.31: outline right 92 of 126 (84); no page 3 (8); books
+  34 of 53 (28), mail 20 of 26 (19), the rest 38 of 47 (37). Characters misread
+  11.8 % (11.1); out of order 15.1 % (12.7). Verdict misses 22 (15).
+- Weights refitted leaving each document out: 89 right, against 94 as they
+  were. **Dropped**: the refit.
+- A depth proposer (the surface under the middle of the view) proposed nothing
+  on any dev scan. **Dropped.**
+- The old search's early returns: on 33 scans with a wrong or missing outline a
+  right one was among the candidates. The trial gives a page on 5 of the 8
+  scans main gives none.
+- Lost: a letter with a printed band cut at the band; two small notes; four
+  unit tests fail. Numbers and the table in [STAGES.md](STAGES.md) section 6.
+
