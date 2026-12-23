@@ -368,6 +368,32 @@ The app also writes these. Readers may use them but must not need them.
   and previews stay in the sensor's own frame however the phone is held, and the flattener does
   not read it (FlattenKit reads past it). Old captures lack it; they were all portrait.
 
+## A book's two pages (app 0.35 and later)
+
+Results the app writes beside the capture; not part of the capture, and the
+flattener does not read them back.
+
+- `flatten.json` of an open book cut at its gutter holds `spread`: `split`
+  (true), `axis` ("x": the gutter runs down the picture; "y": across it),
+  `extent` (the picture's size along that axis, pixels), `gutter` (where the
+  gutter crosses the picture's first and last row, or column, in pixels from
+  the edge), `score`, `source` (which proposer gave the place) and `evidence`
+  (the terms weighed). A page that is not a cut spread has no `spread`.
+- `spread-page1/` and `spread-page2/`, in the order the pages are read: each
+  holds that page's `flattened.jpg`, `flatten.json` (its own size and
+  `edgePaint`; `spreadPage` 1 or 2; no corners, outline or paper size, which
+  belong to the whole), `ocr.json` and `text.txt`. `flattened.jpg` beside
+  them stays the whole spread.
+- `spread.json`: `{"joined": true}` when the person chose "Join pages" (the
+  document shows the whole spread as one page), false after "Split pages".
+  Absent until a choice is made. A new flatten that finds no spread removes it.
+- `flatten.json` gains `photoDPI`: the photo's own pixels to the inch of paper
+  on the page (focal length over the page's median distance). `dpi` is the
+  picture's scale and sets its size on paper; where `photoDPI` is less, the
+  picture holds the photo's detail and no more.
+
+The zip of a capture carries these folders along.
+
 ## Size
 
 The app shares a capture as one zip. Rough sizes for a half-second ARKit

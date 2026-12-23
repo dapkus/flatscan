@@ -281,6 +281,10 @@ Under `--out` (outside this repository; the default is a scratch folder):
 
 - `cache/` unpacked captures, `bin/` analysers by kit hash, `build/` the Swift build folder
 - `runs/<kit>[-variant]/<case>/` `flattened.jpg` to look at, `flatten.json` (its keys `confidenceCuts` and `folds` are the stage records, see `docs/STAGES.md`, "As built"; `outlineScore` and `outlineMargin` are the one judge's, section 6 there; `tone` is what the light evening did), `log.txt`, `result.json`
+- for a book cut at its gutter, `flattened-page1.jpg`, `flattened-page2.jpg` and `flatten-page1.json`, `flatten-page2.json` beside them. The reading
+  scores (`cer`, `pcer`, `ocer`, `key`) are then of the two pages, each read alone and in reading order (the turn is judged on the whole);
+  the row holds `pages` (2), `gutter` (% of the width, at each end) and `app_pages` (the app's verdict of each page). `flatscan-analyze
+  --spread-log` also writes `spread.json`: every candidate gutter with its evidence, for fitting the weights.
 - `results/` every run's table and JSON, and `latest.json`
 - `baselines/NAME.json`
 

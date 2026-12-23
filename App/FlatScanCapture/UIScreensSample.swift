@@ -1,7 +1,7 @@
 // For the UI tests only (App/FlatScanCaptureUITests): with the launch
 // argument -uiScreens, the app starts with one small made-up document of two
-// pages, so the library, document, page and text screens have something to
-// show. The page picture is drawn here (a white page with grey bars for
+// pages and an open book's two pages, so the library, document, page and text
+// screens have something to show. The page picture is drawn here (a white page with grey bars for
 // lines); the text is invented. Built for the simulator in Debug only:
 // nothing here is in an app on a phone.
 
@@ -14,6 +14,8 @@ enum UIScreensSample {
     static let documentID = "ui-screens-sample"
     static let documentName = "Sample letter"
     static let captures = ["ui-screens-sample-1", "ui-screens-sample-2"]
+    /// An open book's spread, cut at its gutter: the document's pages 3 and 4.
+    static let spreadCapture = "ui-screens-sample-spread"
 
     /// The app was launched for the screen tour. The scan screen then also
     /// shows the sign of sharing (as after a shared scan), which the tour's
@@ -49,11 +51,34 @@ enum UIScreensSample {
             pages.append(DocumentPage(id: "sample-page-\(index + 1)", capture: capture,
                                       state: .done, verdict: "good", mark: "fine"))
         }
+        // The spread: the whole picture in the capture folder, each page in its own.
+        let spread = DocumentStore.captureFolder(spreadCapture)
+        try? fm.removeItem(at: spread)
+        try? fm.createDirectory(at: spread, withIntermediateDirectories: true)
+        try? spreadImage().jpegData(compressionQuality: 0.85)?.write(to: spread.appendingPathComponent(FlattenFiles.flattened))
+        try? Data(spreadSummaryJSON.utf8).write(to: spread.appendingPathComponent(FlattenFiles.summary))
+        // The whole spread's own text, as the flattener reads it before the cut.
+        if let data = try? JSONEncoder().encode(reading(page: 3)) {
+            try? data.write(to: spread.appendingPathComponent(TextFiles.ocr))
+        }
+        for half in 0..<2 {
+            let folder = SpreadFiles.pageFolder(spread, page: half)
+            try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? jpeg?.write(to: folder.appendingPathComponent(FlattenFiles.flattened))
+            try? Data(summaryJSON.utf8).write(to: folder.appendingPathComponent(FlattenFiles.summary))
+            if let data = try? JSONEncoder().encode(reading(page: 3 + half)) {
+                try? data.write(to: folder.appendingPathComponent(TextFiles.ocr))
+            }
+            // The second page has a look of its own, which Join and Split must keep.
+            pages.append(DocumentPage(id: "sample-page-\(3 + half)", capture: spreadCapture,
+                                      state: .done, verdict: "good", mark: "fine",
+                                      look: half == 1 ? ScanLook.greyscale.rawValue : nil, spreadPage: half))
+        }
         let document = ScanDocument(id: documentID, name: documentName, nameIsDefault: false,
                                     created: Date(), pages: pages)
         DocumentStore.save(document)
-        for capture in captures {
-            DocumentStore.makeThumbnail(documentID: documentID, capture: capture, turnsClockwise: 0)
+        for page in pages {
+            DocumentStore.makeThumbnail(documentID: documentID, key: page.thumbKey, folder: page.folder, turnsClockwise: 0)
         }
         // The open document, so the scan screen shows its strip and Done.
         defaults.set(documentID, forKey: "currentDocument")
@@ -83,6 +108,37 @@ enum UIScreensSample {
             }
         }
     }
+
+    /// Two such pages side by side: a book's spread, with a grey gutter.
+    static func spreadImage() -> UIImage {
+        let page = pageImage()
+        let size = CGSize(width: page.size.width * 2, height: page.size.height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            page.draw(at: .zero)
+            page.draw(at: CGPoint(x: page.size.width, y: 0))
+            UIColor(white: 0.8, alpha: 1).setFill()
+            context.fill(CGRect(x: page.size.width - 10, y: 0, width: 20, height: size.height))
+        }
+    }
+
+    /// The whole spread's numbers, with where it is cut (FlattenKit's `SpreadReport`).
+    private static let spreadSummaryJSON = summaryJSON
+        .replacingOccurrences(of: "\"widthPixels\": 1275", with: "\"widthPixels\": 2550")
+        .replacingOccurrences(of: "\"widthMM\": 215.9", with: "\"widthMM\": 431.8")
+        .replacingOccurrences(of: "\"pageFound\": true,", with: """
+          "pageFound": true,
+          "spread": {
+            "split": true, "axis": "x", "extent": 2550, "gutter": [1275, 1275],
+            "score": 7.5, "source": "valley+line", "why": "a sample",
+            "evidence": {
+              "valley": 1, "valleyMM": 12, "valleyDepth": 0.8, "line": 1, "lineHeld": 1, "margin": 1,
+              "sideStep": 0.5, "printBoth": 1, "printCrosses": 0, "printAlong": 0.1, "offMiddle": 0
+            }
+          },
+        """)
 
     private static let lines = [
         "Sample letter",

@@ -293,6 +293,22 @@ public struct FlattenSummary: Codable, Equatable {
     /// What the picture is when the page's edges were not found: "plain", the photo
     /// straightened as a whole; "photo", the photo as it was taken. Nil otherwise.
     public var noPagePicture: String? = nil
+    /// Set when the picture is an open book's spread and was cut in two at its gutter (Spread.swift):
+    /// where the gutter is and what it was known by. Nil for every other picture, and in files written
+    /// before this existed.
+    public var spread: SpreadReport? = nil
+    /// The photo's own resolution on the page, in its pixels to the inch of paper: focal length
+    /// over the page's median distance. The picture is drawn at `dpi`, which is its scale (pixels to
+    /// the inch of paper, so its size on paper is right); drawn finer than the photo, it holds no more
+    /// detail than the photo gave. Nil where the distance is not known, and in files written before
+    /// this existed.
+    public var photoDPI: Double? = nil
+    /// The resolution the picture really holds: its scale, or the photo's where that is less.
+    /// Nil where the photo's is not known.
+    public var realDPI: Double? { photoDPI.map { min(dpi, $0) } }
+    /// Set in the numbers of a page cut from a spread: 1 for the page on the low side of the gutter
+    /// (the left one, the picture the right way up), 2 for the other. Nil for a whole picture.
+    public var spreadPage: Int? = nil
 
     /// The summary of the same pictures after `RGB8Image.rotatedClockwise()`: widths and
     /// heights change places.
@@ -309,6 +325,7 @@ public struct FlattenSummary: Codable, Equatable {
         if let o = pageOutline, let c = pageCorners, c.count == 4, let start = o.firstIndex(of: c[3]) {
             s.pageOutline = Array(o[start...] + o[..<start])
         }
+        s.spread = spread?.turnedClockwise(height: heightPixels)
         return s
     }
 
@@ -383,6 +400,12 @@ public struct FlattenResult {
     public var mesh: SheetMesh? = nil
     /// The corrections from parallax between photos, when they were used.
     public var relief: ReliefField? = nil
+    /// What the spread stage measured of the flattened picture (Spread.swift): the gutter it
+    /// weighed and whether the picture is two pages. Nil when the page was not found.
+    public var spread: SpreadReport? = nil
+    /// The two pages of a spread, cut from `flattened` at its gutter, each with its own numbers
+    /// (`cutSpreadPages`). Empty for every other picture. `flattened` is the whole spread still.
+    public var pages: [SpreadPage] = []
 }
 
 /// Flattens one still of a capture folder. `still` is the decoded photo in sensor
@@ -601,21 +624,30 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     let cleaned = cleanPage(flatPicture, surface: surface, model: model, toward: toward,
                             options: options, runLog: &runLog)
 
+    // MARK: a spread of two pages
+    let spread = splitSpread(cleaned, surface: surface, model: model, runLog: &runLog)
+
     // MARK: plain
     let plain = makePlain(plane: surface.plane, picture: flatPicture, model: model, localToWorld: l2w, worldToCamera: w2c,
                           intrinsics: k, image: image, options: options, runLog: &runLog)
     runLog.timings.total = now() - start
 
     // MARK: the page, for the summary
-    let summary = summarise(manifest: manifest, still: still, image: image, k: k, model: model, stack: stack,
+    var summary = summarise(manifest: manifest, still: still, image: image, k: k, model: model, stack: stack,
                             outline: outline, judgement: judged, surface: surface,
                             picture: cleaned, plain: plain,
                             options: options, runLog: &runLog)
+    if var found = spread, found.split {
+        found.candidates = nil
+        summary.spread = found
+    }
     var result = FlattenResult(flattened: cleaned.picture.image, layout: cleaned.picture.layout, plain: plain.image,
                                plainLayout: plain.layout, summary: summary, model: model, plainModel: plain.model,
                                worldToCamera: w2c, edgeDebug: edgeDebug, edgeLog: runLog.edgeLog, mesh: surface.net?.mesh,
                                relief: reliefField)
     result.outlinePools = runLog.outlinePools
+    result.spread = spread
+    result.pages = spreadPages(of: cleaned.picture.image, summary: result.summary)
     return .done(result)
 }
 

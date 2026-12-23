@@ -3086,3 +3086,54 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
 - **The mark:** `outline-close` at 0.04 against 0.06 gives the same verdict against the eye; 0.06 stays.
 - **Checked.** 494 kit tests pass on Linux, two new. New list: `tools/baselines/dev-kit-d6ed6b83ba97.sha1`.
 - **Not run:** held-out, the Mac evaluation, the phone.
+
+## 2026-12-23: books as pages (0.35)
+
+- **What was wrong.** An open book came out as one wide picture, and its text as one page with
+  the two pages' lines side by side.
+- **Measured first** (51 dev spreads, gutters marked by eye for this work; the marks are not in
+  the repository). The gutter is off the picture's middle by 0.8 % of the width at the median
+  and by over 3 % on 10. At the mark: the depth's valley on 27, the fold model's crease on 21,
+  the picture's darkest line on 30, any of them moved onto the line on 36 to 41, some candidate
+  on 49.
+- **Built.** A stage after the picture is finished (`splitSpread`): proposers of the gutter,
+  evidence terms, one score, one threshold (STAGES.md, "Books as pages"). With each document
+  left out in turn: 49 of 51 spreads cut, 47 at the mark, none of 73 other pages. Wrong place:
+  114430 (the first letters of two caption lines land on the other page), 120328 (6 mm into a
+  margin). Not cut: 170924, 182010. The whole pictures are main's bytes, all 126.
+- **The app.** A cut spread is two pages of the document, in reading order, each with its own
+  picture, text, verdict, looks and place in the PDF. "Join pages" on either shows the spread as
+  one page again, "Split pages" brings the two back; the choice is kept with the scan. A rescan
+  of either page replaces both. Plain and Photo are of the whole scan and are not offered on a
+  page of a spread. Each page keeps its own look through Join and Split (joined, the whole takes
+  the first page's). With one page of a spread deleted, the other is a page of its own: no
+  "Join pages".
+- **Reading, by the eval's reader (Tesseract), is not better.** Books with a reference (20 scans,
+  20 documents; 18 cut): misread 8.5 % whole, 10.5 % as pages; halves read too 7.7 and 7.7; out
+  of order 12.1 and 13.4. One scan is the whole loss: 114130, 3.0 to 55.7 %. Its text page read
+  alone gives 94 words where the spread gave 452: that reader takes one threshold for a whole
+  picture, and without the other page's dark photograph the threshold lands inside the gutter's
+  shading. With a local threshold the same page gives 443. The 17 other cut scans: 8.0 to 7.2,
+  halves 7.2 to 5.4, order 11.6 to 9.7; better past the noise on 154222 (41.5 to 23.0), worse
+  on 171328 (3.3 to 3.5). A side check, not the eval's scorer: the same 18 cut
+  scans read with a local threshold both ways give 7.1 % whole and 7.2 as pages, halves 6.1
+  and 6.8, order 11.7 and 10.6. So cutting neither helps nor hurts this reader's reading much;
+  what it changes is the order.
+- **Reading by the app's own reader (Vision, the Mac evaluation of this branch): better.** The 18
+  cut books: misread 2.60 % whole, 0.91 as pages; halves read too 0.90 and 0.54; out of order
+  7.00 and 2.43; no scan clearly worse. The pictures there are the same bytes.
+- **By eye** (the two pages of 6 spreads, and the joint of all 49 in an earlier build): each
+  page stands alone and no print is cut but on 114430. What is left on a page: the gutter's
+  shadow down its inner side; on deep gutters a stretched band of paper; whatever main's
+  outline took beyond the book (a jacket flap, the page block's edge).
+- **Real resolution.** `photoDPI` in the numbers: the photo's pixels to the inch of paper. Books
+  226 at the median against a scale of 240; other pages 262 against 294. Details now say so.
+- **Tried and withdrawn:** a term for a corridor clear of print (kept only as a proposer); the
+  margin taken from the nearer side alone (cut a folded sheet, 142234); a V-shaped shadow as
+  the line's evidence in the tests (real gutters step on one side).
+- **Checked.** 509 kit tests pass on Linux, 15 new. New list:
+  `tools/baselines/dev-kit-56973b8a42fd.sha1` (now with the page pictures).
+- **Not run:** held-out, the phone. Not proven: a sheet folded in half with no print across or
+  along the fold; the time of reading two more pictures on the phone; the order of the pages
+  of a book scanned upside down (130929 and its like: the evaluation puts them in order from
+  its own judging of the turn; on a phone the app's turn of the whole picture must do it).

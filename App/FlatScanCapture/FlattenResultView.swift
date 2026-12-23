@@ -104,7 +104,14 @@ struct FlattenResultView: View {
     /// A plain sentence when the edges could not be opened or saved.
     @State private var edgesProblem: String?
 
-    private var name: String { captureFolder.lastPathComponent }
+    /// The capture this page comes from: the folder itself, or for one page of
+    /// a cut spread (SpreadPages.swift), the capture folder that holds it.
+    private var capture: URL { SpreadFiles.captureFolder(ofPage: captureFolder) }
+    /// One page of a cut spread: it has its flattened picture and its text. The
+    /// plain picture, the photo, the shape and the edges are the whole capture's,
+    /// and are on the whole spread ("Join pages").
+    private var isSpreadPage: Bool { SpreadFiles.isPageFolder(captureFolder) }
+    private var name: String { capture.lastPathComponent }
 
     private var screenTitle: String { title ?? name }
 
@@ -120,8 +127,8 @@ struct FlattenResultView: View {
         FlattenPicture.allCases.filter { one in
             switch one {
             case .shape: return display.shape != nil
-            case .plain: return display.noPagePicture == nil
-            case .photo: return display.noPagePicture != "photo"
+            case .plain: return display.noPagePicture == nil && !isSpreadPage
+            case .photo: return display.noPagePicture != "photo" && !isSpreadPage
             case .flattened, .text: return true
             }
         }
@@ -610,7 +617,8 @@ struct FlattenResultView: View {
         guard !makingPDF else { return }
         makingPDF = true
         pdfFailed = false
-        SearchablePDF.makeShareFile(captureFolder: captureFolder, choice: savedAs, look: look) { url in
+        SearchablePDF.makeShareFile(captureFolder: captureFolder, name: SpreadFiles.fileName(of: captureFolder),
+                                    choice: savedAs, look: look) { url in
             makingPDF = false
             if let url {
                 sharedPDF = SharedPDF(url: url)
@@ -873,7 +881,8 @@ struct FlattenResultView: View {
     private func redo() {
         guard !redoing else { return }
         edgesProblem = nil
-        model.flatten(captureFolder: captureFolder, copyAfter: false)
+        // For one page of a cut spread, the whole capture is made again, and its pages with it.
+        model.flatten(captureFolder: capture, copyAfter: false)
     }
 }
 

@@ -25,6 +25,9 @@ enum FlattenFiles {
 /// What the result screen says under the picture. Plain strings, so that the
 /// views need not import FlattenKit.
 struct FlattenReport {
+    /// A picture whose photo gave this share of its scale or more is told at its
+    /// scale alone ("at 300 DPI"); under it, the photo's own resolution is told too.
+    static let fullDetailShare = 0.95
     /// "3 panels; folds of 28° and 31°; phone 14 in (35 cm) from the page; …"
     var headline: String
     /// "good", "check" or "retake", and why in a few words.
@@ -295,6 +298,10 @@ enum Flattener {
             // Given up meanwhile: write nothing, the folder may be being zipped.
             if state.isFinished { throw FlattenerError.timedOut }
             progress("saving")
+            // Pages cut from an earlier run of this capture would not match the new picture,
+            // and a choice to join them says nothing of a picture that is no spread.
+            SpreadFiles.removePages(captureFolder)
+            if result.summary.spread?.split != true { SpreadFiles.forgetChoice(in: captureFolder) }
             let flattenedURL = captureFolder.appendingPathComponent(FlattenFiles.flattened)
             let plainURL = captureFolder.appendingPathComponent(FlattenFiles.plain)
             guard let flattenedData = jpegData(flattened.rotatedClockwise(), colorSpace: photo.colorSpace, dpi: result.summary.dpi) else {
@@ -324,8 +331,10 @@ enum Flattener {
                 PageShapeFile.save(result, in: captureFolder)
             }
             var report = makeReport(summary)
+            // The saved picture, once it has been stood upright: what a spread's pages are cut from.
+            var uprightWhole: FlattenKit.RGB8Image?
 
-            // Last: read the print. It is skipped when time is short, and never
+            // Next: read the print. It is skipped when time is short, and never
             // fails the flattening; the pictures are saved by now.
             let spent = ProcessInfo.processInfo.systemUptime - began
             if spent < timeoutSeconds - 15, !state.isFinished {
@@ -362,6 +371,7 @@ enum Flattener {
                             }
                             try? encoder.encode(summary).write(to: captureFolder.appendingPathComponent(FlattenFiles.summary),
                                                                options: .atomic)
+                            uprightWhole = upright
                             report = makeReport(summary)
                             report.details.insert(turns == 2 ? "The page was upside down and has been turned."
                                                              : "The page was on its side and has been turned.", at: 0)
@@ -380,6 +390,19 @@ enum Flattener {
                 // Text from an earlier run would not match the new picture.
                 try? FileManager.default.removeItem(at: captureFolder.appendingPathComponent(TextFiles.ocr))
                 try? FileManager.default.removeItem(at: captureFolder.appendingPathComponent(TextFiles.text))
+            }
+            // Last: an open book's spread is cut at its gutter into its two pages, each
+            // saved and read on its own (SpreadPages.swift). The whole spread stays as saved.
+            if result.summary.spread?.split == true, !state.isFinished {
+                progress("cutting the book's two pages")
+                let made = SpreadPages.make(captureFolder: captureFolder,
+                                            whole: uprightWhole ?? flattened.rotatedClockwise(),
+                                            colorSpace: photo.colorSpace,
+                                            secondsLeft: { timeoutSeconds - 15 - (ProcessInfo.processInfo.systemUptime - began) },
+                                            stillWanted: { !state.isFinished })
+                if made {
+                    report.details.insert("An open book: cut at its gutter into two pages. \"Join pages\" on a page shows them as one again.", at: 0)
+                }
             }
             return report
         }
@@ -434,9 +457,17 @@ enum Flattener {
                 details.append("The other photos were not used: \(parallax.reason ?? "no reason given").")
             }
         }
-        details.append(String(format: "Picture: %.0f × %.0f mm at %.0f DPI (%d × %d pixels), with whatever lay around the page.",
-                              summary.widthMM, summary.heightMM, summary.dpi,
-                              summary.widthPixels, summary.heightPixels))
+        // The picture's scale sets its size on paper. Where the photo had fewer pixels to
+        // the inch than that, the detail is the photo's, and no more is claimed.
+        if let real = summary.realDPI, real < FlattenReport.fullDetailShare * summary.dpi {
+            details.append(String(format: "Picture: %.0f × %.0f mm, %d × %d pixels, with whatever lay around the page. It is drawn at %.0f DPI so that it prints at its true size; the photo gave about %.0f DPI of detail.",
+                                  summary.widthMM, summary.heightMM, summary.widthPixels, summary.heightPixels,
+                                  summary.dpi, (real / 5).rounded() * 5))
+        } else {
+            details.append(String(format: "Picture: %.0f × %.0f mm at %.0f DPI (%d × %d pixels), with whatever lay around the page.",
+                                  summary.widthMM, summary.heightMM, summary.dpi,
+                                  summary.widthPixels, summary.heightPixels))
+        }
         let verdict = summary.verdict
         let judged = summary.pageMark
         // The sentence the heading says: that of the evidence term the verdict was
@@ -480,6 +511,12 @@ enum Flattener {
                 }
                 display.report = report
                 stillFile = report.stillFile
+            }
+            // One page of a cut spread has no photo of its own: the page screen
+            // offers it the flattened page and its text only.
+            if SpreadFiles.isPageFolder(captureFolder) {
+                DispatchQueue.main.async { completion(display) }
+                return
             }
             if stillFile == nil, let capture = try? FlattenKit.Capture(folder: captureFolder) {
                 stillFile = capture.manifest.stills.first?.imageFile
@@ -555,7 +592,7 @@ enum Flattener {
     /// tag) and no colour conversion. The photo's own RGB colour space is only read here,
     /// to tag the flattened JPEG with. sRGB stands in where the photo has none, or has
     /// one no bitmap can be drawn in, as when the photo itself was drawn into a bitmap.
-    private static func decodeRGB(_ url: URL) -> (image: FlattenKit.RGB8Image, colorSpace: CGColorSpace)? {
+    static func decodeRGB(_ url: URL) -> (image: FlattenKit.RGB8Image, colorSpace: CGColorSpace)? {
         guard let data = try? Data(contentsOf: url),
               let image = FlattenKit.RGB8Image(jpeg: data) else { return nil }
         var colorSpace: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
@@ -568,7 +605,7 @@ enum Flattener {
         return (image, colorSpace)
     }
 
-    private static func jpegData(_ image: FlattenKit.RGB8Image, colorSpace: CGColorSpace, dpi: Double) -> Data? {
+    static func jpegData(_ image: FlattenKit.RGB8Image, colorSpace: CGColorSpace, dpi: Double) -> Data? {
         let width = image.width
         let height = image.height
         guard width > 0, height > 0 else { return nil }

@@ -99,6 +99,7 @@ LOWER_BETTER = {"sim", "hom", "local30", "p95", "step", "cer", "pcer", "ocer", "
 SAYS = {"app": ("good", "check", "retake"), "eye": ("good", "look", "poor")}
 NOT_JUDGED = ("sec", "phone")                                          # the machine's load, or the phone's build, moves them
 READING = ("cer", "ocer", "rows", "key", "vcer", "vocer", "vrows", "vcer0", "vkey")      # numbers with a spread over five readings
+PAGE_FILES = tuple(f"flattened-page{i}.{ext}" for i in (1, 2) for ext in ("ppm", "png", "jpg")) + ("flatten-page1.json", "flatten-page2.json")
 TESSERACT = ("cer", "pcer", "ocer", "rows", "key")                             # the ones that depend on the rotation Tesseract read at
 
 
@@ -185,7 +186,7 @@ def prepare(captures, case, cache, every_photo=False):
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)
     with zipfile.ZipFile(os.path.join(captures, "cases", case, case + ".zip")) as z:
-        by_name = {os.path.basename(n): n for n in z.namelist() if not n.endswith("/")}
+        by_name = top_entries(z)
         man = json.loads(z.read(by_name["capture.json"]))
         stills = man.get("stills") or []
         best = man.get("bestStillIndex", stills[0]["index"] if stills else 0)
@@ -409,7 +410,7 @@ def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stam
             return row
     row = {"case": case, **info, "flags": [], "stamp": stamp, "turn_hint": turn_hint}
     still = json.load(open(os.path.join(folder, "capture.json"))).get("evalStillIndex", 0)
-    for f in ("flatten.json", "flattened.ppm", "plain.ppm", "flattened.png", "plain.png"):
+    for f in ("flatten.json", "flattened.ppm", "plain.ppm", "flattened.png", "plain.png", *PAGE_FILES):
         if os.path.exists(os.path.join(rundir, f)):
             os.remove(os.path.join(rundir, f))
     t = time.time()
@@ -451,6 +452,13 @@ def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stam
             row["flags"].append(f"size-off-{100 * off:.0f}%")
     if "--mesh" in APP_FLAGS and not row["net"]:
         row["flags"].append("no-net")
+    # A spread the kit cut in two at its gutter: the pages are what the person gets, so they are what is read.
+    pages = [next((p for p in (os.path.join(rundir, f"flattened-page{i}.{ext}") for ext in ("ppm", "png")) if os.path.exists(p)), None)
+             for i in (1, 2)]
+    pages = pages if all(pages) and s.get("spread") else []
+    if pages:
+        row["pages"] = len(pages)
+        row["gutter"] = [round(100 * g / max(1, s["spread"]["extent"]), 1) for g in s["spread"]["gutter"]]
 
     t = time.time()
     if info["sheet"] in "AC":
@@ -463,7 +471,7 @@ def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stam
         elif info["sheet"] == "mail":
             truth = os.path.join(captures, "experiments", "ocr", "truth", case + ".txt")
         if shutil.which("tesseract"):
-            score_reading(row, picture, truth, turn_hint, order)
+            score_reading(row, picture, truth, turn_hint, order, pages=pages, pages_down=(s.get("spread") or {}).get("axis") == "y")
         if reader and info["sheet"] == "D":
             score_sheet_d(row, picture, reader)
         elif reader:
@@ -480,7 +488,9 @@ def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stam
         row["rag"], row["rag_sides"] = rag["rag"], rag["sides"]
     row["wall_score"] = round(time.time() - t, 1)
     shown.save(os.path.join(rundir, "flattened.jpg"), quality=90)
-    for f in ("flattened.ppm", "plain.ppm", "flattened.png", "plain.png"):
+    for i, p in enumerate(pages):
+        Image.open(p).convert("RGB").save(os.path.join(rundir, f"flattened-page{i + 1}.jpg"), quality=90)
+    for f in ("flattened.ppm", "plain.ppm", "flattened.png", "plain.png", *(f for f in PAGE_FILES if f.endswith((".ppm", ".png")))):
         if os.path.exists(os.path.join(rundir, f)):
             os.remove(os.path.join(rundir, f))
     json.dump(row, open(saved, "w"), indent=1)
@@ -520,6 +530,25 @@ def annotate(row, captures, folder, rundir, verdict_tool, documents):
                         "app_heading": v.get("heading"), "app_terms": v.get("terms")})
         else:
             row["app_error"] = r.stderr.strip()[-200:]
+        # Each page of a split spread has its own numbers, and so its own verdict.
+        own = []
+        for i in (1, 2):
+            page = os.path.join(rundir, f"flatten-page{i}.json")
+            r = sh([verdict_tool, page]) if os.path.exists(page) else None
+            if r is not None and r.returncode == 0:
+                own.append(json.loads(r.stdout)["verdict"])
+        if own:
+            row["app_pages"] = own
+
+
+def top_entries(z):
+    """A capture zip's files by base name: the capture's own, not those of the same name in a folder
+    inside it (a book's `spread-page1/flatten.json` beside the capture's `flatten.json`). The
+    shallowest entry of each name wins."""
+    out = {}
+    for n in sorted((n for n in z.namelist() if not n.endswith("/")), key=lambda n: (n.count("/"), n)):
+        out.setdefault(os.path.basename(n), n)
+    return out
 
 
 def phone_time(path):
@@ -527,7 +556,7 @@ def phone_time(path):
     flatten.json and capture.json it sent; {} when it sent none."""
     try:
         with zipfile.ZipFile(path) as z:
-            names = {os.path.basename(n): n for n in z.namelist()}
+            names = top_entries(z)
             if "flatten.json" not in names:
                 return {}
             sec = (json.loads(z.read(names["flatten.json"])).get("timings") or {}).get("total")
@@ -666,10 +695,13 @@ def score_sheet_d(row, picture, reader):
                 "placed_by": r.get("placed_by_lines")}
 
 
-def score_reading(row, picture, truth_path, turn_hint=None, order_path=None):
+def score_reading(row, picture, truth_path, turn_hint=None, order_path=None, pages=(), pages_down=False):
     """Sheets B, D and real mail: how well Tesseract reads the page, five readings.
     `turn_hint` is the rotation the baseline was read at: it is kept unless another rotation
-    reads clearly better (read_score.CLEARLY_BETTER times as well); then row["turn_changed_from"] says so."""
+    reads clearly better (read_score.CLEARLY_BETTER times as well); then row["turn_changed_from"] says so.
+    `pages`: the two pictures of a spread the kit cut at its gutter, in the picture's order (left then right,
+    or top then bottom with `pages_down`). They are then what is read, each alone, and their words joined
+    in reading order; which way up is still judged on the whole picture, as for the baseline."""
     sys.path.insert(0, HERE)
     import read_score as rs
     from PIL import Image
@@ -684,18 +716,29 @@ def score_reading(row, picture, truth_path, turn_hint=None, order_path=None):
     row["turn_scores"] = {str(t): round(v) for t, v in scores.items()}
     if turn:
         image = image.rotate(turn, expand=True)
+    parts = [image]
+    if pages:
+        parts = [Image.open(p).convert("RGB") for p in pages]
+        if turn:
+            parts = [p.rotate(turn, expand=True) for p in parts]
+        # `rotate` turns anticlockwise. Side by side, a quarter turn puts the right page on top and a half turn
+        # puts it on the left; one above the other, three quarters and a half put the lower one first.
+        if turn in ((270, 180) if pages_down else (90, 180)):
+            parts.reverse()
     n, reads, whole = 5, [], None
     for i in range(n):
         f = 1.0 - 0.2 * i / (n - 1)
-        im = image if f == 1.0 else image.resize((round(image.width * f), round(image.height * f)), Image.LANCZOS)
-        words = rs.tesseract(im)
+        words = []
+        for k, part in enumerate(parts):
+            im = part if f == 1.0 else part.resize((round(part.width * f), round(part.height * f)), Image.LANCZOS)
+            words += [(t, c, (k, *key)) for t, c, key in rs.tesseract(im)]      # a line belongs to its page
         if whole is None:
             whole = words
         reads.append(rs.score(words, truth, paras))
     if truth:
         # Read in pieces too: where the reader's page layout drops a column or a page of a spread, the
         # halves read alone still have it. Each reference line is looked for in all three readings.
-        row["pcer"] = round(rs.score(whole + [w for half in rs.halves(image) for w in rs.tesseract(half)], truth)["cer"], 2)
+        row["pcer"] = round(rs.score(whole + [w for part in parts for half in rs.halves(part) for w in rs.tesseract(half)], truth)["cer"], 2)
     row["turn"] = turn
     for k in reads[0]:
         vals = [r.get(k, reads[0][k]) for r in reads]
@@ -782,7 +825,7 @@ def page_text(r):
     if not r.get("page_found") or not all(r.get("page_mm") or [None]):
         return "—"
     w, h = r["page_mm"]
-    return f"{w:.0f}x{h:.0f}" + (f" {r.get('paper')}" if r.get("snapped") and r.get("paper") else "")
+    return f"{w:.0f}x{h:.0f}" + (f" {r.get('paper')}" if r.get("snapped") and r.get("paper") else "") + (" in 2 pages" if r.get("pages") else "")
 
 
 def group_stats(rows, base=None):

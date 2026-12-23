@@ -595,7 +595,8 @@ confidence and a preview, about 190 KB a frame) and up to five photos at about
 - Once a scan's zip is uploaded, its depth frames, previews and spare photos
   are removed ("Trim uploaded scans to save space", on by default). The page
   keeps `capture.json`, the photo it was made from, `flattened.jpg`,
-  `plain.jpg`, `flatten.json`, `ocr.json` and `text.txt`. The newest six
+  `plain.jpg`, `flatten.json`, `ocr.json` and `text.txt`, and a book's two
+  page folders (`spread-page1`, `spread-page2`, `spread.json`). The newest six
   scans stay whole. A trimmed scan holds `.raw-trimmed` and cannot be
   flattened again; the zip in the test storage has the whole of it.
 - "Free up space…" on the scan screen does the same by hand, says first what

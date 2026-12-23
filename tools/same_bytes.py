@@ -5,7 +5,8 @@
   tools/same_bytes.py compare A.txt B.txt         # name the cases that differ; exit 1 if any
 
 OUT_DIR is an eval_loop --out directory: it holds runs/<kit-hash>/<case>/flattened.jpg
-and plain.jpg (plain.jpg only where one was made). With several kit hashes under
+and plain.jpg (plain.jpg only where one was made), and for a book cut at its gutter
+flattened-page1.jpg and flattened-page2.jpg. With several kit hashes under
 runs/, give --kit HASH. Lines starting with '#' in a list are comments.
 """
 import argparse, hashlib, os, sys
@@ -21,7 +22,7 @@ def hash_dir(out, kit=None):
     base = os.path.join(runs, kits[0])
     lines = []
     for case in sorted(os.listdir(base)):
-        for name in ("flattened.jpg", "plain.jpg"):
+        for name in ("flattened.jpg", "plain.jpg", "flattened-page1.jpg", "flattened-page2.jpg"):
             p = os.path.join(base, case, name)
             if os.path.isfile(p):
                 with open(p, "rb") as f:

@@ -74,7 +74,8 @@ enum DocumentExporter {
         var ready: [Entry] = []
         var leftOut: [Int] = []
         for (index, page) in document.pages.enumerated() {
-            let capture = DocumentStore.captureFolder(page.capture)
+            // A page of a cut spread has its own folder: each such page is a page here.
+            let capture = page.folder
             let owed = TextReader.load(captureFolder: capture)?.totals.turnsClockwise ?? 0
             if let shown = ShownPicture.find(in: capture, choice: page.choice, turnsOwed: owed) {
                 ready.append(Entry(number: index + 1, folder: capture, look: document.pageLook(page), shown: shown))

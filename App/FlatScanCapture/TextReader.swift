@@ -1268,7 +1268,8 @@ enum SearchablePDF {
     /// A page of a document is drawn as it is shown: its chosen picture, in
     /// its look. The text goes with the picture it was read on (a look does
     /// not move anything).
-    static func makeShareFile(captureFolder: URL, choice: PictureChoice = .flattened, look: ScanLook = .original,
+    static func makeShareFile(captureFolder: URL, name: String? = nil,
+                              choice: PictureChoice = .flattened, look: ScanLook = .original,
                               completion: @escaping (URL?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let reading = TextReader.load(captureFolder: captureFolder)
@@ -1291,7 +1292,7 @@ enum SearchablePDF {
                     .appendingPathComponent("FlatScanPDF", isDirectory: true)
                 try? FileManager.default.removeItem(at: folder)
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let target = folder.appendingPathComponent(captureFolder.lastPathComponent + ".pdf")
+                let target = folder.appendingPathComponent((name ?? captureFolder.lastPathComponent) + ".pdf")
                 if (try? data.write(to: target, options: .atomic)) != nil {
                     result = target
                 }
