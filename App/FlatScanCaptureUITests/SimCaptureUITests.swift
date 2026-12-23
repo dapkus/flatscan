@@ -12,8 +12,10 @@
 // screen's controls go to the test result, as in the screen tour.
 //
 // The timing checks use the app's own record of the screen (moment, cue,
-// pages, scan running, each change with its time), read once at the end: the
-// test's own readings of the screen can stall on a slow machine.
+// pages, scan running, each change with its time), read once at the end. While
+// the session runs the test does not ask the app anything: each question is
+// answered by the app's main thread, and on a slow machine held it up for tens
+// of seconds. The app tells the test how far it is (SimSignal, SimSignals).
 
 import UIKit
 import XCTest
@@ -48,6 +50,7 @@ final class SimCaptureUITests: XCTestCase {
     func testOnePageScansSideways() {
         app = XCUIApplication()
         app.launchArguments = ["-simCapture", "two-pages"]
+        let signals = SimSignals(["moment.coming-closer", "cue.hold-still-to-scan", "pages.1"])
         app.launch()
         started = Date()
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -59,43 +62,47 @@ final class SimCaptureUITests: XCTestCase {
             finish()
             return
         }
-        pause(1)
+        // The picture's own shape, turned: 4:3 wide, once the turn is over.
+        let sidewaysFrame = settledFrame(of: camera, shape: 4.0 / 3.0)
         let window = app.windows.firstMatch.frame
         XCTAssertGreaterThan(window.width, window.height, "The app did not turn sideways (\(window))")
-        // The picture's own shape, turned: 4:3 wide.
-        let shape = camera.frame.width / max(1, camera.frame.height)
-        XCTAssertEqual(shape, 4.0 / 3.0, accuracy: 0.03, "The camera view sideways is \(camera.frame), not 4:3")
+        XCTAssertEqual(sidewaysFrame.width / max(1, sidewaysFrame.height), 4.0 / 3.0, accuracy: 0.03,
+                       "The camera view sideways is \(sidewaysFrame), not 4:3")
         shot("side-camera")
 
-        let done = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Done, '")).firstMatch
         let recordElement = app.descendants(matching: .any).matching(identifier: "simRecord").firstMatch
         func recorded() -> [Recorded] {
             Self.parseRecord(recordElement.exists ? (recordElement.value as? String ?? "") : "")
         }
 
-        // Turn the phone every few seconds once the page is near, until
-        // page 1 has landed: some turns fall while it is held still, some
-        // while it scans.
+        // Turn the phone upright and back while the camera comes closer, so
+        // that page 1 is found sideways, and leave it so for a second from
+        // "Hold still to scan": the outline is checked as drawn then. The
+        // scan starts within that second and takes one to four, so the turns
+        // after it, a second apart until page 1 lands, fall while it runs.
         var sideways = true
         var turns = 0
         let end = Date().addingTimeInterval(150)
-        while Date() < end {
-            let record = recorded()
-            if done.exists || record.contains(where: { $0.pages >= 1 }) { break }
-            let near = record.contains { $0.moment != "" && $0.moment != "no page" }
-            if near {
-                sideways.toggle()
-                turns += 1
-                note(String(format: "%6.1f s  turning %@", seconds(), sideways ? "sideways" : "upright"))
-                XCUIDevice.shared.orientation = sideways ? .landscapeLeft : .portrait
-                pause(1)
-            } else {
-                pause(0.5)
-            }
+        func turn() {
+            sideways.toggle()
+            turns += 1
+            note(String(format: "%6.1f s  turning %@", seconds(), sideways ? "sideways" : "upright"))
+            XCUIDevice.shared.orientation = sideways ? .landscapeLeft : .portrait
+        }
+        signals.wait(for: "moment.coming-closer", until: end)
+        if signals.heard("moment.coming-closer") {
+            turn()
+            signals.wait(1)
+            turn()
+        }
+        signals.wait(for: "cue.hold-still-to-scan", until: end)
+        signals.wait(1)
+        while Date() < end, signals.heard("cue.hold-still-to-scan"), !signals.heard("pages.1") {
+            turn()
+            signals.wait(for: "pages.1", until: Date().addingTimeInterval(1))
         }
         // Wait a little for a scan under way to land.
-        let settle = Date().addingTimeInterval(30)
-        while Date() < settle, !recorded().contains(where: { $0.pages >= 1 }) { pause(1) }
+        signals.wait(for: "pages.1", until: Date().addingTimeInterval(30))
         shot("side-page-1")
 
         let record = recorded()
@@ -158,10 +165,10 @@ final class SimCaptureUITests: XCTestCase {
 
         // Upright at the end: the camera view stands 3:4 and still shows pictures.
         XCUIDevice.shared.orientation = .portrait
-        pause(2)
+        let uprightFrame = settledFrame(of: camera, shape: 3.0 / 4.0)
         if camera.exists {
-            let upright = camera.frame.width / max(1, camera.frame.height)
-            XCTAssertEqual(upright, 3.0 / 4.0, accuracy: 0.03, "The camera view upright is \(camera.frame), not 3:4")
+            XCTAssertEqual(uprightFrame.width / max(1, uprightFrame.height), 3.0 / 4.0, accuracy: 0.03,
+                           "The camera view upright is \(uprightFrame), not 3:4")
         } else {
             XCTFail("The camera view went when the phone turned upright")
         }
@@ -208,9 +215,33 @@ final class SimCaptureUITests: XCTestCase {
         var pages: Int
     }
 
+    /// The record is written a value at a time: when a page lands, its line
+    /// comes a drawing or so before the one that takes the instruction down
+    /// (0 to 0.03 s in 13 sessions on CI). True for a line in between: the
+    /// instruction was up before the page landed, and is gone within half a
+    /// second of it. One that stays up longer is timed like any other.
+    private static func isLeftOver(_ seen: [Seen], at index: Int) -> Bool {
+        let cue = seen[index].cue
+        var first = index
+        while first > 0, seen[first - 1].cue == cue { first -= 1 }
+        guard seen[first].pages < seen[index].pages,
+              let landed = seen[first...index].first(where: { $0.pages == seen[index].pages }),
+              let gone = seen[index...].first(where: { $0.cue != cue }) else { return false }
+        return gone.seconds - landed.seconds <= 0.5
+    }
+
     func testTwoPagesScanThemselves() {
         app = XCUIApplication()
         app.launchArguments = ["-simCapture", "two-pages"]
+        // Each picture's name, by what the app says when it is due.
+        let pictures = [
+            "moment.coming-closer": "moment-coming-closer", "moment.page-1": "moment-page-1",
+            "moment.page-1-scanned": "moment-page-1-scanned", "moment.page-2": "moment-page-2",
+            "moment.page-2-scanned": "moment-page-2-scanned",
+            "cue.point-at-the-page": "cue-point-at-the-page", "cue.hold-still-to-scan": "cue-hold-still-to-scan",
+            "cue.scanned-turn-the-page-or-tap-to-scan-again": "cue-scanned",
+        ]
+        let signals = SimSignals(Array(pictures.keys) + ["pages.1", "pages.2"])
         app.launch()
         started = Date()
 
@@ -221,68 +252,42 @@ final class SimCaptureUITests: XCTestCase {
             finish()
             return
         }
-        let cue = app.descendants(matching: .any).matching(identifier: "scanCue").firstMatch
-        let done = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Done, '")).firstMatch
-        let shutter = app.buttons.matching(NSPredicate(format: "label == 'Shutter' OR label == 'End scan'")).firstMatch
 
-        // Watch the screen until page 2 has been scanned and a few seconds
+        // Follow the session until page 2 has been scanned and a few seconds
         // more have passed with no further scan.
-        var seen: [Seen] = []
-        var shotMoments = Set<String>()
-        var shotCues = Set<String>()
+        var told = 0
         var secondAt: Double?
-        var everEnded = false
         let end = Date().addingTimeInterval(300)
         while Date() < end {
-            let moment = camera.exists ? camera.label.replacingOccurrences(of: "Simulated camera: ", with: "") : "?"
-            let said = cue.exists ? cue.label : ""
-            let pages = done.exists ? Self.pageCount(done.label) : 0
-            if shutter.exists, shutter.label == "End scan" { everEnded = true }
+            signals.wait(0.2)
+            for name in signals.names.dropFirst(told) {
+                told += 1
+                note(String(format: "%6.1f s  the app said %@", seconds(), name))
+                // The picture only: the controls would have to be asked of the app.
+                if let picture = pictures[name] { shot(picture, controls: false) }
+            }
             let now = seconds()
-            let reading = Seen(seconds: now, moment: moment, cue: said, pages: pages)
-            if let last = seen.last, last.moment == moment, last.cue == said, last.pages == pages {
-                // Nothing new.
-            } else {
-                seen.append(reading)
-                // With what the page finder last saw, for reading a failure.
-                note(String(format: "%6.1f s  %@  |  %@  |  pages %d  |  finder %@", now, moment, said, pages, cameraValue(camera)))
-            }
-            if !shotMoments.contains(moment) {
-                shotMoments.insert(moment)
-                shot("moment-" + moment.replacingOccurrences(of: " ", with: "-"))
-            }
-            for key in ["Point at the page", "Hold still to scan", "Scanned"] where said.contains(key) && !shotCues.contains(key) {
-                shotCues.insert(key)
-                shot("cue-" + key.lowercased().replacingOccurrences(of: " ", with: "-"))
-            }
-            if pages >= 2, secondAt == nil { secondAt = now }
+            if signals.heard("pages.2"), secondAt == nil { secondAt = now }
             if let secondAt, now - secondAt > 8 { break }
             // Fail fast: the first page is due well within two minutes, the
             // second within two more.
-            if now > 120, pages == 0 || now > 240 {
-                note("Giving up at \(Int(now)) s with \(pages) page(s)")
+            if now > 120, !signals.heard("pages.1") || now > 240 {
+                note("Giving up at \(Int(now)) s: \(signals.names.last ?? "the app said nothing")")
                 break
             }
-            pause(0.3)
         }
         shot("two-pages")
 
         // The checks read the app's own record of what the screen showed and
-        // when (SimCaptureFeed.record), not the readings above: on CI's slow
-        // machine those stalled for over half a minute while both pages were
-        // scanned, and missed whole moments. The readings stay in the log.
+        // when (SimCaptureFeed.record).
         let recordElement = app.descendants(matching: .any).matching(identifier: "simRecord").firstMatch
         let recorded = Self.parseRecord(recordElement.exists ? (recordElement.value as? String ?? "") : "")
-        if recorded.isEmpty {
-            XCTFail("The app kept no record of the session; checking the test's own readings")
-        } else {
-            note("The app's record (seconds, moment, instruction, pages, scan running):")
-            for r in recorded {
-                note(String(format: "%6.2f s  %@  |  %@  |  pages %d  |  %@", r.seconds, r.moment, r.cue, r.pages, r.scanning ? "scanning" : ""))
-            }
-            seen = recorded.map { Seen(seconds: $0.seconds, moment: $0.moment, cue: $0.cue, pages: $0.pages) }
-            everEnded = everEnded || recorded.contains { $0.scanning }
+        XCTAssertFalse(recorded.isEmpty, "The app kept no record of the session")
+        note("The app's record (seconds, moment, instruction, pages, scan running):")
+        for r in recorded {
+            note(String(format: "%6.2f s  %@  |  %@  |  pages %d  |  %@", r.seconds, r.moment, r.cue, r.pages, r.scanning ? "scanning" : ""))
         }
+        let seen = recorded.map { Seen(seconds: $0.seconds, moment: $0.moment, cue: $0.cue, pages: $0.pages) }
 
         // The cues, in order.
         XCTAssertTrue(seen.contains { $0.moment == "no page" && $0.cue.contains("Point at the page") },
@@ -290,9 +295,13 @@ final class SimCaptureUITests: XCTestCase {
         XCTAssertTrue(seen.contains { $0.moment == "page 1 scanned" && $0.cue.contains("Scanned. Turn the page, or tap to scan again") },
                       "\"Scanned. Turn the page, or tap to scan again\" was never said after page 1")
         // "Hold still to scan" only shortly before a scan starts: a page
-        // arrives within a few seconds of it (the screen is read about twice
-        // a second, and a scan takes one to four).
+        // arrives within a few seconds of it (a scan takes one to four).
         for (index, reading) in seen.enumerated() where reading.cue.contains("Hold still to scan") {
+            XCTAssertFalse(reading.moment == "no page" || reading.moment == "page 1 scanned",
+                           "\"Hold still to scan\" during \"\(reading.moment)\"")
+            // The words that brought the page just landed, not yet taken down:
+            // they were timed against that page, not the next.
+            if Self.isLeftOver(seen, at: index) { continue }
             let later = seen[index...].first { $0.pages > reading.pages }
             if let later {
                 XCTAssertLessThan(later.seconds - reading.seconds, 9,
@@ -300,8 +309,6 @@ final class SimCaptureUITests: XCTestCase {
             } else {
                 XCTFail("\"Hold still to scan\" at \(reading.seconds) s and no scan after it")
             }
-            XCTAssertFalse(reading.moment == "no page" || reading.moment == "page 1 scanned",
-                           "\"Hold still to scan\" during \"\(reading.moment)\"")
         }
         // The scans started by themselves, one per page, the second only
         // after the page was turned.
@@ -322,7 +329,7 @@ final class SimCaptureUITests: XCTestCase {
         XCTAssertFalse(seen.contains { $0.moment == "page 1 scanned" && $0.pages >= 2 },
                        "A second scan started before the page was turned")
         XCTAssertEqual(seen.last?.pages, 2, "Not two pages at the end")
-        note("A scan was seen running (End scan): \(everEnded)")
+        note("A scan was seen running (End scan): \(recorded.contains { $0.scanning })")
 
         // Both pages flattened: neither is "being made" any more. The
         // simulated session flattens with a lighter preset, seconds a page
@@ -385,16 +392,12 @@ final class SimCaptureUITests: XCTestCase {
         }
         let savePDF = app.buttons["Save PDF…"].firstMatch
         if savePDF.exists, savePDF.isHittable {
-            savePDF.tap()
             // The system's save picker: "Save", and "Cancel" or "Close" (or
             // only a back arrow, on iOS 27).
             let save = app.buttons.matching(NSPredicate(format: "label == 'Save'")).firstMatch
             let closers = ["Cancel", "Close"].map { app.buttons.matching(NSPredicate(format: "label == %@", $0)).firstMatch }
-            let pickerEnd = Date().addingTimeInterval(60)
-            var open = false
-            while Date() < pickerEnd, !open {
-                open = save.exists || closers.contains { $0.exists && $0.isHittable }
-                if !open { pause(0.5) }
+            let open = openSavePicker(app, savePDF: savePDF, seconds: 60) {
+                save.exists || closers.contains { $0.exists && $0.isHittable }
             }
             pause(1)
             shot("save-pdf")
@@ -674,12 +677,6 @@ final class SimCaptureUITests: XCTestCase {
         }
     }
 
-    /// "Done, 2 pages" → 2.
-    private static func pageCount(_ label: String) -> Int {
-        let digits = label.drop { !$0.isNumber }.prefix { $0.isNumber }
-        return Int(digits) ?? 0
-    }
-
     private func seconds() -> Double { Date().timeIntervalSince(started) }
 
     /// The simulated camera's value: what the page finder and the flattener
@@ -702,12 +699,27 @@ final class SimCaptureUITests: XCTestCase {
         app.terminate()
     }
 
-    private func shot(_ name: String) {
+    /// The element's frame once it has the shape (width over height) a turn of
+    /// the phone gives it, or as it is after ten seconds: read while the
+    /// screen turns, it is somewhere between the two.
+    private func settledFrame(of element: XCUIElement, shape: CGFloat) -> CGRect {
+        let end = Date().addingTimeInterval(10)
+        var frame = CGRect.zero
+        repeat {
+            pause(0.5)
+            frame = element.exists ? element.frame : .zero
+        } while abs(frame.width / max(1, frame.height) - shape) > 0.03 && Date() < end
+        return frame
+    }
+
+    /// `controls`: with what the screen holds, which the app must be asked for.
+    private func shot(_ name: String, controls: Bool = true) {
         shotNumber += 1
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = String(format: "sim-%02d-%@", shotNumber, name)
         attachment.lifetime = .keepAlways
         add(attachment)
+        guard controls else { return }
         let tree = XCTAttachment(string: app.debugDescription)
         tree.name = attachment.name! + "-tree"
         tree.lifetime = .keepAlways

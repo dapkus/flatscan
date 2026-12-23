@@ -16,6 +16,10 @@ final class ScreensUITests: XCTestCase {
     private var sizeName = ""
     private var shotNumber = 0
     private var textCategory: UIContentSizeCategory = .large
+    /// How long a screen or control that must come may take to. Nothing here
+    /// checks the app's speed: a wait ends as soon as the thing is there, and
+    /// CI's machine has held the simulator up for tens of seconds.
+    private let patience: TimeInterval = 30
     /// The tour at an accessibility text size.
     private var largeText: Bool { textCategory.isAccessibilityCategory }
 
@@ -69,8 +73,8 @@ final class ScreensUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
 
         let documentsButton = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Documents'")).firstMatch
-        XCTAssertTrue(documentsButton.waitForExistence(timeout: 20), "The Documents button is missing")
-        waitUntilHittable(documentsButton, timeout: 10)
+        XCTAssertTrue(documentsButton.waitForExistence(timeout: patience), "The Documents button is missing")
+        waitUntilHittable(documentsButton, timeout: patience)
         pause(2)
         let window = app.windows.firstMatch.frame
         XCTAssertGreaterThan(window.width, window.height, "The app did not turn sideways (\(window))")
@@ -91,6 +95,8 @@ final class ScreensUITests: XCTestCase {
             let captures = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Captures'")).firstMatch
             checkLibraryButton(captures, word: "Captures")
             app.buttons["Scan"].firstMatch.tap()
+            // Captures gives way to Documents.
+            waitUntilHittable(documentsButton, timeout: patience)
             pause(1)
         } else {
             XCTFail("No Manual segment that can be pressed (\(sizeName) text)")
@@ -102,12 +108,12 @@ final class ScreensUITests: XCTestCase {
         shot("library")
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH 'Sample letter'")).firstMatch
-        if !row.waitForExistence(timeout: 5), documentsButton.exists, documentsButton.isHittable {
+        if !row.waitForExistence(timeout: 10), documentsButton.exists, documentsButton.isHittable {
             // The tap was lost once on CI's slow machine, the sheet never
             // opening: once more.
             documentsButton.tap()
         }
-        guard row.waitForExistence(timeout: 5) else {
+        guard row.waitForExistence(timeout: patience) else {
             XCTFail("The sample document is not in the library (\(sizeName) text)")
             app.terminate()
             return
@@ -115,7 +121,7 @@ final class ScreensUITests: XCTestCase {
         assertOnScreen(row, "The sample document's row")
         row.tap()
         let documentBar = app.navigationBars["Document"]
-        let opened = documentBar.waitForExistence(timeout: 5)
+        let opened = documentBar.waitForExistence(timeout: patience)
         pause(1)
         shot("document")
         guard opened else {
@@ -126,7 +132,7 @@ final class ScreensUITests: XCTestCase {
 
         // A result: the document's first page.
         let pages = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page 1'"))
-        guard pages.firstMatch.waitForExistence(timeout: 5) else {
+        guard pages.firstMatch.waitForExistence(timeout: patience) else {
             XCTFail("No Page 1 in the document (\(sizeName) text)")
             app.terminate()
             return
@@ -136,7 +142,7 @@ final class ScreensUITests: XCTestCase {
         shot("page")
         var footer: [(XCUIElement, String)] = []
         for word in ["Rescan", "Delete"] {
-            if let button = app.buttons.matching(labelled(word)).allElementsBoundByIndex.first(where: { $0.isHittable }) {
+            if let button = firstHittable(app.buttons.matching(labelled(word))) {
                 assertOneLine(button, word, bodyLine: bodyLine, padding: 16)
                 assertFullWidth(button, words: word, style: .body, word)
                 assertOnScreen(button, word)
@@ -171,7 +177,7 @@ final class ScreensUITests: XCTestCase {
         checkSidewaysDetails()
         tapFirstHittable(app.navigationBars.buttons.matching(labelled("Done")), what: "the page's Done")
         pause(1.5)
-        XCTAssertTrue(documentBar.waitForExistence(timeout: 5),
+        XCTAssertTrue(documentBar.waitForExistence(timeout: patience),
                       "The page's Done did not go back to the Document screen (\(sizeName) text)")
         shot("document-again")
         app.terminate()
@@ -183,7 +189,7 @@ final class ScreensUITests: XCTestCase {
         let words = ["Flattened", "Plain", "Photo"]
         if largeText {
             let menu = app.buttons.matching(NSPredicate(format: "identifier == 'pictureChoice' OR label == 'Picture'")).firstMatch
-            guard menu.waitForExistence(timeout: 5) else {
+            guard menu.waitForExistence(timeout: patience) else {
                 XCTFail("No picture menu sideways (\(sizeName) text)")
                 return
             }
@@ -194,7 +200,7 @@ final class ScreensUITests: XCTestCase {
         // The segments' own font, which does not grow with the text size.
         let font = UIFont.systemFont(ofSize: 13, weight: .semibold)
         for word in words {
-            let found = app.buttons.matching(labelled(word)).allElementsBoundByIndex.first { $0.isHittable }
+            let found = firstHittable(app.buttons.matching(labelled(word)))
             guard let found else {
                 XCTFail("\(word) cannot be pressed sideways (\(sizeName) text)")
                 continue
@@ -229,7 +235,7 @@ final class ScreensUITests: XCTestCase {
     /// buttons under the page.
     private func checkSidewaysDetails() {
         let choice = app.descendants(matching: .any).matching(identifier: "pictureChoice").firstMatch
-        let rescan = app.buttons.matching(labelled("Rescan")).allElementsBoundByIndex.first { $0.isHittable }
+        let rescan = firstHittable(app.buttons.matching(labelled("Rescan")))
         guard choice.exists, let rescan else {
             XCTFail("No picture choice or Rescan to find Details by (\(sizeName) text)")
             return
@@ -326,8 +332,8 @@ final class ScreensUITests: XCTestCase {
 
         // The scan screen, once the launch picture has gone.
         let documentsButton = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Documents'")).firstMatch
-        XCTAssertTrue(documentsButton.waitForExistence(timeout: 20), "The Documents button is missing")
-        waitUntilHittable(documentsButton, timeout: 10)
+        XCTAssertTrue(documentsButton.waitForExistence(timeout: patience), "The Documents button is missing")
+        waitUntilHittable(documentsButton, timeout: patience)
         pause(1)
         let bodyLine = UIFont.preferredFont(forTextStyle: .body,
                                             compatibleWith: UITraitCollection(preferredContentSizeCategory: textStyleCategory)).lineHeight
@@ -345,6 +351,8 @@ final class ScreensUITests: XCTestCase {
             let captures = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Captures'")).firstMatch
             checkLibraryButton(captures, word: "Captures")
             app.buttons["Scan"].firstMatch.tap()
+            // Captures gives way to Documents.
+            waitUntilHittable(documentsButton, timeout: patience)
             pause(1)
         } else {
             XCTFail("No Manual segment")
@@ -370,12 +378,12 @@ final class ScreensUITests: XCTestCase {
         shot("library")
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH 'Sample letter'")).firstMatch
-        if !row.waitForExistence(timeout: 5), documentsButton.exists, documentsButton.isHittable {
+        if !row.waitForExistence(timeout: 10), documentsButton.exists, documentsButton.isHittable {
             // The tap was lost once on CI's slow machine, the sheet never
             // opening: once more.
             documentsButton.tap()
         }
-        guard row.waitForExistence(timeout: 5) else {
+        guard row.waitForExistence(timeout: patience) else {
             XCTFail("The sample document is not in the library")
             return
         }
@@ -383,7 +391,7 @@ final class ScreensUITests: XCTestCase {
         // The document's screen must open: a row that only turns grey once
         // passed here unnoticed, and nothing after it was reached.
         let documentBar = app.navigationBars["Document"]
-        let opened = documentBar.waitForExistence(timeout: 5)
+        let opened = documentBar.waitForExistence(timeout: patience)
         pause(1)
         shot("document")
         guard opened else {
@@ -396,14 +404,14 @@ final class ScreensUITests: XCTestCase {
         // The scan screen's strip, under the sheet, has a "Page 1" too: take
         // the document's row, the one that can be pressed.
         let pages = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page 1'"))
-        if pages.firstMatch.waitForExistence(timeout: 5) {
+        if pages.firstMatch.waitForExistence(timeout: patience) {
             tapFirstHittable(pages, what: "the document's Page 1")
             pause(2)
             shot("page")
             // The footer's buttons: whole words on one line ("Res-/can" broke
             // over two lines at large text).
             for word in ["Rescan", "Delete"] {
-                if let button = app.buttons.matching(labelled(word)).allElementsBoundByIndex.first(where: { $0.isHittable }) {
+                if let button = firstHittable(app.buttons.matching(labelled(word))) {
                     assertOneLine(button, word, bodyLine: bodyLine, padding: 16)
                     assertFullWidth(button, words: word, style: .body, word)
                     assertOnScreen(button, word)
@@ -447,7 +455,7 @@ final class ScreensUITests: XCTestCase {
             // Copy, Share and PDF: words when they fit, else symbols alone,
             // never words cut to "C…".
             for word in ["Copy", "Share", "PDF"] {
-                if let button = app.buttons.matching(labelled(word)).allElementsBoundByIndex.first(where: { $0.isHittable }) {
+                if let button = firstHittable(app.buttons.matching(labelled(word))) {
                     assertOnScreen(button, word)
                     if !largeText {
                         assertFullWidth(button, words: word, style: .callout, word)
@@ -466,7 +474,7 @@ final class ScreensUITests: XCTestCase {
             pause(1.5)
             shot("page-shape")
             let shapeView = app.descendants(matching: .any).matching(identifier: "shapeView").firstMatch
-            XCTAssertTrue(shapeView.waitForExistence(timeout: 5), "The Shape view did not open (\(sizeName) text)")
+            XCTAssertTrue(shapeView.waitForExistence(timeout: patience), "The Shape view did not open (\(sizeName) text)")
             XCTAssertEqual(shapeView.label, "3D shape of the page")
             let surfaceSwitch = app.buttons.matching(NSPredicate(format: "label == 'Printed' OR label == 'Sheet' OR identifier == 'shapeSurface'")).firstMatch
             XCTAssertTrue(surfaceSwitch.exists, "No Blank/Printed switch on the Shape view (\(sizeName) text)")
@@ -484,7 +492,7 @@ final class ScreensUITests: XCTestCase {
             }
             tapFirstHittable(app.navigationBars.buttons.matching(labelled("Done")), what: "the page's Done")
             pause(1.5)
-            XCTAssertTrue(documentBar.waitForExistence(timeout: 5),
+            XCTAssertTrue(documentBar.waitForExistence(timeout: patience),
                           "The page's Done did not go back to the Document screen (\(sizeName) text)")
         } else {
             XCTFail("No Page 1 in the document")
@@ -498,18 +506,14 @@ final class ScreensUITests: XCTestCase {
         }
         let savePDF = app.buttons["Save PDF…"].firstMatch
         if savePDF.exists, savePDF.isHittable {
-            savePDF.tap()
             // The PDF is made first ("Making the PDF…"), then the system's
             // save picker opens. It runs in another process and is slow to
             // come up in the simulator. It shows "Save", and "Cancel" or a
             // close button; iOS 27 shows only a back arrow and "Save".
             let save = app.buttons.matching(labelled("Save")).firstMatch
             let closers = ["Cancel", "Close"].map { app.buttons.matching(labelled($0)).firstMatch }
-            let end = Date().addingTimeInterval(40)
-            var open = false
-            while Date() < end, !open {
-                open = save.exists || closers.contains { $0.exists && $0.isHittable }
-                if !open { pause(0.5) }
+            let open = openSavePicker(app, savePDF: savePDF, seconds: 40) {
+                save.exists || closers.contains { $0.exists && $0.isHittable }
             }
             pause(1)
             shot("save-pdf")
@@ -526,6 +530,9 @@ final class ScreensUITests: XCTestCase {
             }
             pause(1.5)
             if open {
+                // Another process's sheet: it goes in its own time.
+                let gone = Date().addingTimeInterval(patience)
+                while save.exists, save.isHittable, Date() < gone { pause(0.5) }
                 XCTAssertFalse(save.exists && save.isHittable,
                                "The save picker did not close (\(sizeName) text)")
             }
@@ -542,7 +549,7 @@ final class ScreensUITests: XCTestCase {
         let note = app.descendants(matching: .any).matching(identifier: "pictureChoiceNote").firstMatch
         XCTAssertFalse(note.exists, "A flattened page says it is saved as another picture (\(sizeName) text)")
         choosePicture("Plain")
-        XCTAssertTrue(note.waitForExistence(timeout: 10),
+        XCTAssertTrue(note.waitForExistence(timeout: patience),
                       "Choosing Plain does not say the page is saved so (\(sizeName) text)")
         if note.exists {
             XCTAssertTrue(note.label.contains("saved and shared as Plain"), "The line reads \"\(note.label)\"")
@@ -552,12 +559,12 @@ final class ScreensUITests: XCTestCase {
         // Closed and opened again.
         tapFirstHittable(app.navigationBars.buttons.matching(labelled("Done")), what: "the page's Done")
         pause(1.5)
-        XCTAssertTrue(documentBar.waitForExistence(timeout: 5),
+        XCTAssertTrue(documentBar.waitForExistence(timeout: patience),
                       "The page's Done did not go back to the Document screen (\(sizeName) text)")
         tapFirstHittable(pages, what: "the document's Page 1")
-        XCTAssertTrue(note.waitForExistence(timeout: 10), "The page forgot it is saved as Plain (\(sizeName) text)")
+        XCTAssertTrue(note.waitForExistence(timeout: patience), "The page forgot it is saved as Plain (\(sizeName) text)")
         choosePicture("Flattened")
-        let end = Date().addingTimeInterval(10)
+        let end = Date().addingTimeInterval(patience)
         while note.exists, Date() < end { pause(0.5) }
         XCTAssertFalse(note.exists, "Choosing Flattened again did not take (\(sizeName) text)")
     }
@@ -566,7 +573,7 @@ final class ScreensUITests: XCTestCase {
     private func choosePicture(_ word: String) {
         if largeText {
             let menu = app.buttons.matching(NSPredicate(format: "identifier == 'pictureChoice' OR label == 'Picture'")).firstMatch
-            guard menu.waitForExistence(timeout: 5) else {
+            guard menu.waitForExistence(timeout: patience) else {
                 XCTFail("No picture menu to choose \(word) from (\(sizeName) text)")
                 return
             }
@@ -612,7 +619,7 @@ final class ScreensUITests: XCTestCase {
         // The sign of sharing under Documents (the sample shows it as after a
         // shared scan): there, on screen, clear of Documents and the shutter.
         let sign = app.descendants(matching: .any).matching(identifier: "sharingSign").firstMatch
-        if sign.waitForExistence(timeout: 3) {
+        if sign.waitForExistence(timeout: patience) {
             XCTAssertEqual(sign.label, "Scans shared", "The sharing sign's label (\(sizeName) text)")
             assertOnScreen(sign, "The sharing sign")
             assertApart(sign, documentsButton, "The sharing sign", "Documents")
@@ -624,7 +631,7 @@ final class ScreensUITests: XCTestCase {
         // The flashlight button: shown in the simulated session (a state with
         // no light behind it), small enough not to cover the Details button.
         let torch = app.buttons["Flashlight"].firstMatch
-        XCTAssertTrue(torch.waitForExistence(timeout: 3), "The Flashlight button is missing (\(sizeName) text)")
+        XCTAssertTrue(torch.waitForExistence(timeout: patience), "The Flashlight button is missing (\(sizeName) text)")
         XCTAssertTrue(torch.exists && torch.isHittable, "The Flashlight button cannot be pressed (\(sizeName) text)")
         XCTAssertEqual(torch.value as? String, "Off", "The flashlight starts off (\(sizeName) text)")
 
@@ -632,7 +639,7 @@ final class ScreensUITests: XCTestCase {
         // leaves most of the picture clear.
         let cue = app.descendants(matching: .any).matching(identifier: "scanCue").firstMatch
         let details = app.buttons["Details"].firstMatch
-        if cue.waitForExistence(timeout: 3), details.exists {
+        if cue.waitForExistence(timeout: patience), details.exists {
             assertApart(cue, details, "The instruction", "Details")
             let screenHeight = app.windows.firstMatch.frame.height
             XCTAssertLessThanOrEqual(cue.frame.height, screenHeight * 0.25,
@@ -646,7 +653,7 @@ final class ScreensUITests: XCTestCase {
     /// screen, clear of the shutter, and at the default size drawn at full
     /// width (not shrunk, not cut to "Docume…").
     private func checkLibraryButton(_ button: XCUIElement, word: String) {
-        guard button.waitForExistence(timeout: 3) else {
+        guard button.waitForExistence(timeout: patience) else {
             XCTFail("\(word) is missing (\(sizeName) text)")
             return
         }
@@ -667,7 +674,7 @@ final class ScreensUITests: XCTestCase {
     private func checkSettings() {
         let window = app.windows.firstMatch.frame
         let bar = app.navigationBars["Settings"]
-        guard bar.waitForExistence(timeout: 5) else {
+        guard bar.waitForExistence(timeout: patience) else {
             XCTFail("Settings did not open (\(sizeName) text)")
             return
         }
@@ -786,14 +793,25 @@ final class ScreensUITests: XCTestCase {
         }
     }
 
+    /// The first match that can be pressed, once there is one: what a tap
+    /// brings up is drawn, and text laid out, after it. Nil if none comes.
+    private func firstHittable(_ query: XCUIElementQuery) -> XCUIElement? {
+        let end = Date().addingTimeInterval(patience)
+        while true {
+            if let found = query.allElementsBoundByIndex.first(where: { $0.exists && $0.isHittable }) { return found }
+            if Date() >= end { return nil }
+            pause(0.5)
+        }
+    }
+
     /// Taps the first match that can be pressed: a pager keeps pages off
     /// screen, each with its own buttons.
     private func tapFirstHittable(_ query: XCUIElementQuery, what: String) {
-        for element in query.allElementsBoundByIndex where element.exists && element.isHittable {
-            element.tap()
+        guard let element = firstHittable(query) else {
+            XCTFail("Could not tap \(what)")
             return
         }
-        XCTFail("Could not tap \(what)")
+        element.tap()
     }
 
     /// Manual mode hides "Start by itself" (it starts nothing there), and the
