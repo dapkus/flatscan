@@ -3050,3 +3050,17 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
   was one spread the reader's layout dropped (the scorer) and one picture that came out greyer.
 - **Not run:** held-out, the Mac evaluation, the phone.
 
+## 2026-12-23: steadier App screens job
+
+- **What failed.** 25 of 68 jobs that reached the tests since 15 Dec, with a second try for each
+  failed test since 17 Dec. Some were real faults on their branches; the rest had these causes.
+- **Page 2's scan beside page 1's flattening.** In 65 recorded sessions "Hold still to scan" to the page took
+  3.3 s (median; most 5.6 s) for page 1, with nothing else running, and 5.6 s (most 46 s) for page 2;
+  in 6, page 2's scan met the app's own time limit. The build was unoptimised, and both pages took
+  about 90 s to flatten. The job now builds the Debug app with `-O`. The 9 s limit stands.
+- **A line of the record read wrongly.** When a page lands, its line comes up to 0.03 s before the
+  one that takes "Hold still to scan" down; the test timed that line against the next page.
+- **The test's own questions.** Readings of the screen stalled for up to 90 s. The scan tests now ask
+  nothing while a session runs.
+- **Fixed pauses** before a button, a turned screen or a closed save picker was looked at are now
+  waits for the thing itself. The save picker is opened once more if its controls never show.

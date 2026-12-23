@@ -100,6 +100,10 @@ at the foot of its summary page. It is a zip of PNGs named
 The job is not required for merging (`continue-on-error`), so a flaky
 simulator cannot hold up the train; a red mark there still means look.
 
+The tour's waits end as soon as the screen or control is there, and give up
+after 30 s: they are patience, not checks of speed. The limit that checks the
+app is the 9 s from "Hold still to scan" to the page, in the simulated scan.
+
 In the simulator the app runs no AR session and shows a grey placeholder
 where the camera picture goes (`#if targetEnvironment(simulator)`). The launch
 argument `-uiScreens`, read only in Debug simulator builds
@@ -131,8 +135,9 @@ To run one by hand: in Xcode, edit the FlatScanCapture scheme, add
 `-simCapture two-pages` under Run, Arguments, and run on an iPhone simulator.
 It sets Scan mode and "Start by itself" on, and closes any open document.
 
-CI's App screens job runs `SimCaptureUITests`: it reads the instruction and
-the strip about twice a second, checks the cues, that each scan starts by
+CI's App screens job runs `SimCaptureUITests`: it lets the session run without
+asking the app anything (the app says how far it is by Darwin notifications,
+`SimSignal`), then reads the app's own record, checks the cues, that each scan starts by
 itself and the second only after the page is turned, that both pages are
 flattened, and that the document opens from Documents and Save PDF… opens
 the picker. Its screenshots are named `sim-NN-…`; what the screen said,
@@ -142,8 +147,9 @@ A second session, `testOnePageScansSideways`, starts with the simulator
 turned sideways: the camera view must be 4:3 wide, the outline as drawn must
 be the page finder's corners turned as the screen stands (the app keeps each
 outline as drawn, with the finder's corners beside it, in a hidden
-`simOutlineLog` element), and once the page is near the simulator is turned
-upright and back every few seconds until page 1 has scanned by itself. A scan
+`simOutlineLog` element). The simulator is turned upright and back as the
+camera comes closer, and again every second from one second after "Hold still
+to scan" until page 1 has scanned by itself. A scan
 the phone turned during (the record notes which way up the screen stood) must
 still land its page, and upright at the end the view stands 3:4 again. Like
 the two-page session it judges from the app's record, read at the end. In
@@ -161,8 +167,8 @@ the truth; add a check there for what the script should do.
 would (`SimCapture.recorded`) and flattens it as the app does: both drawn
 pages must come out Letter size, stacked from every reading, and marked fine.
 
-Flattening is slow here: the simulator runs the unoptimised Debug build of
-FlattenKit, which took 70 to 100 s a page with the app's preset on Linux
+CI builds the Debug app optimised (`-O`), as the phone's is. Run from Xcode,
+flattening is slow: the unoptimised Debug build of FlattenKit took 70 to 100 s a page with the app's preset on Linux
 (about 1.5 s optimised), most of it the fine net, and several minutes a
 page on CI's simulator. A simulated session therefore flattens with a
 lighter preset (100 DPI, no fine net; `Flattener.swift`) and a 240 s limit
