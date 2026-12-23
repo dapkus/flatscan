@@ -7,13 +7,16 @@
 // the shape nearest a page-sized rectangle on one surface is shown
 // (LiveOutline in FlattenKit). A shape that only looks square because the
 // phone is tilted, or a degenerate one (a triangle, crossed sides), is not.
+// One outline is followed from reading to reading (LiveOutlineTracker): a
+// shape near it moves it, a shape on it leaves it standing, and any other
+// shape must be the best more than once before it is followed instead.
 // Where none passes, the last good outline stands briefly and then none: no
 // outline, no coaching and no automatic start on a poor shape. The outline is
 // drawn over the camera view and tells the scan whether the whole page is in
 // view. It is never written into a capture's geometry and the flattener does
 // not see it.
 //
-// The outline is kept, smoothed and measured in the picture as the sensor
+// The outline is kept, smoothed (by the tracker) and measured in the picture as the sensor
 // delivers it, whichever way the phone is held. The camera view shows the
 // whole picture turned upright, at its own shape, so its share of the view,
 // whether it touches the edge and its extent are the same numbers in the view
@@ -41,20 +44,12 @@ import simd
 final class PageFinder {
     /// Pictures are read at most this often (about six a second).
     private static let interval: TimeInterval = 0.16
-    /// An outline is still shown this long after a shape last passed.
-    private static let lingerSeconds: TimeInterval = 0.45
-    /// An answer older than this no longer counts as "Vision is looking".
-    private static let freshSeconds: TimeInterval = 0.8
     /// Vision's own confidence in the sheet it found.
     private static let minConfidence: VNConfidence = 0.5
     /// The rectangle finder offers at most this many shapes a picture, beside
     /// the document finder's one: a page and the spread it belongs to, the
     /// table, a card on the page.
     private static let rectangleCandidates = 5
-    /// A corner that jumps farther than this (share of the view) starts a new
-    /// outline; smaller moves are smoothed.
-    private static let jumpShare: CGFloat = 0.12
-    private static let smoothing: CGFloat = 0.6
 
     private let work = DispatchQueue(label: "com.flatscan.capture.pagefinder", qos: .userInitiated)
     private let lock = NSLock()
@@ -65,15 +60,16 @@ final class PageFinder {
     private var enabled = true
     private var busy = false
     private var lastSubmit: TimeInterval = -1
-    /// Which shape is shown, judged in the world, and for how long.
-    private var tracker = LiveOutlineTracker(lingerSeconds: PageFinder.lingerSeconds,
-                                             freshSeconds: PageFinder.freshSeconds)
+    /// Which shape is followed, judged in the world, where it is shown and
+    /// for how long (the timings and the smoothing are the tracker's own).
+    private var tracker = LiveOutlineTracker()
     /// Counts the times the finder was turned off, so a reading begun before
     /// is not kept after.
     private var generation = 0
     private var outline: PageOutline?
     /// The same sheet's corners in the camera picture as the sensor delivers
-    /// it (0…1 from its top-left), as Vision last gave them, not smoothed.
+    /// it (0…1 from its top-left), as Vision last gave them for the outline
+    /// followed, not smoothed.
     private var imageCorners: [CGPoint] = []
     /// A small grey picture of what lies inside those corners (PagePicture),
     /// for telling a new page from the one just scanned.
@@ -112,9 +108,11 @@ final class PageFinder {
 
     /// Reads one camera picture, with the frame's depth and lens to judge
     /// the shapes found in it. The depth is copied here, on the caller's
-    /// queue, so no ARKit buffer but the picture is held.
+    /// queue, so no ARKit buffer but the picture is held. `cameraToWorld` is
+    /// only written into the log.
     func submit(_ pixelBuffer: CVPixelBuffer, depthMap: CVPixelBuffer?, confidenceMap: CVPixelBuffer?,
-                intrinsics: simd_float3x3, imageResolution: CGSize, timestamp: TimeInterval) {
+                intrinsics: simd_float3x3, imageResolution: CGSize, cameraToWorld: simd_float4x4,
+                timestamp: TimeInterval) {
         lock.lock()
         guard enabled, !busy else {
             lock.unlock()
@@ -162,10 +160,11 @@ final class PageFinder {
                 self.useRectangles = true
             case .quads:
                 // Vision answered. Only a shape that passed in the world is
-                // shown; otherwise the last outline stands until it lapses.
+                // followed; where the outline followed was not seen at this
+                // reading, it stands as it was until it lapses.
                 self.tracker = tracker
-                if let chosen {
-                    self.outline = Self.makeOutline(chosen, after: self.outline)
+                if let chosen, let shown = tracker.shown {
+                    self.outline = Self.makeOutline(shown.map { CGPoint(x: $0.x, y: $0.y) })
                     self.imageCorners = chosen
                     self.thumb = thumb
                 }
@@ -176,7 +175,7 @@ final class PageFinder {
             // The log, off the lock: what Vision offered, how each shape was
             // judged, what was chosen and why, and what the screen shows.
             self.log.addReading(found: found.forLog, choice: choice, showing: showing, shown: shown,
-                                rectanglesOnly: rectangles, at: timestamp)
+                                rectanglesOnly: rectangles, camera: cameraToWorld, at: timestamp)
         }
     }
 
@@ -259,7 +258,7 @@ final class PageFinder {
         case .failed: return "failed"
         case .quads(let all) where all.isEmpty: return "none"
         case .quads(let all):
-            guard let chosen else { return "none of \(all.count) passed" }
+            guard let chosen else { return "none of \(all.count) followed" }
             // Corners only: the sideways UI test reads them back.
             return chosen.map { String(format: "%.2f,%.2f", $0.x, $0.y) }.joined(separator: " ")
         }
@@ -324,29 +323,11 @@ final class PageFinder {
         }
     }
 
-    /// Smooths the corners against the last outline and measures the result,
-    /// all in the picture (0…1 each way). A quarter or half turn of the unit
-    /// square keeps distances, the area and the margin at the edge, so these
-    /// are the view's numbers too.
-    private static func makeOutline(_ corners: [CGPoint], after previous: PageOutline?) -> PageOutline {
-        var points = corners
-        if let previous, previous.corners.count == points.count {
-            var jump: CGFloat = 0
-            for index in points.indices {
-                let dx = points[index].x - previous.corners[index].x
-                let dy = points[index].y - previous.corners[index].y
-                jump = max(jump, (dx * dx + dy * dy).squareRoot())
-            }
-            if jump <= jumpShare {
-                for index in points.indices {
-                    let old = previous.corners[index]
-                    points[index] = CGPoint(x: old.x + (points[index].x - old.x) * smoothing,
-                                            y: old.y + (points[index].y - old.y) * smoothing)
-                }
-            }
-        }
-        // Smoothing must not make a crossed shape of two good ones.
-        if !PageQuad.isUsable(points) { points = corners }
+    /// Measures the outline to show (the tracker's, already smoothed), in the
+    /// picture (0…1 each way). A quarter or half turn of the unit square keeps
+    /// distances, the area and the margin at the edge, so these are the
+    /// view's numbers too.
+    private static func makeOutline(_ points: [CGPoint]) -> PageOutline {
         let margin = CGFloat(ScanTuning.outlineEdgeMargin)
         let touches = points.contains {
             $0.x < margin || $0.y < margin || $0.x > 1 - margin || $0.y > 1 - margin

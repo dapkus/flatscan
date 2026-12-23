@@ -5,7 +5,7 @@ import FlattenEval
 let usage = """
 flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
 
-  flatscan-analyze --outline-log <capture-folder or liveoutline.json>... [--edge-pct N]
+  flatscan-analyze --outline-log <capture-folder or liveoutline.json>... [--edge-pct N] [--replay] [--replay-out DIR]
       what the live outline showed before and during each scan, from the capture's
       liveoutline.json: shares of spread-sized, page-sized, odd, refused and no
       outlines, the longest steady stretch, jumps, the hints, and for each "Move back
@@ -128,7 +128,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--no-seams", "--edge-no-print-check", "--outline-pool", "--spread-log", "--sheet-condition", "--outline-log", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--no-seams", "--edge-no-print-check", "--outline-pool", "--spread-log", "--sheet-condition", "--outline-log", "--replay", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -296,12 +296,18 @@ if let path = flags["--score-image"] {
     exit(0)
 }
 
-// `flatscan-analyze --outline-log <capture folder or liveoutline.json>... [--edge-pct N]`:
+// `flatscan-analyze --outline-log <capture folder or liveoutline.json>... [--edge-pct N] [--replay] [--replay-out DIR]`:
 // a summary of what the live outline did before and during each scan
 // (LiveOutlineLog, LiveOutlineSummary). N: a corner this close to the picture's
-// edge, in percent, counts as at it (default 3).
+// edge, in percent, counts as at it (default 3). With `--replay` the log is
+// also played again through the tracker as it is now (LiveOutlineReplay): the
+// summary as recorded, then as replayed, then, for a capture folder whose
+// capture.json holds the readings before the scan, when "Start by itself"
+// would have started with each. `--replay-out DIR` writes each replayed log
+// there as <name>.json.
 if flags["--outline-log"] != nil {
     let edge = (double("--edge-pct") ?? 3) / 100
+    let replay = flags["--replay"] != nil || flags["--replay-out"] != nil
     var failed = false
     for path in positional {
         var url = URL(fileURLWithPath: path)
@@ -317,6 +323,33 @@ if flags["--outline-log"] != nil {
         do {
             let file = try LiveOutlineLog.decode(data)
             print(LiveOutlineSummary.make(file, edgeShare: edge).text(name: name, edgeShare: edge))
+            guard replay else { continue }
+            let again = LiveOutlineReplay.run(file)
+            print(LiveOutlineSummary.make(again, edgeShare: edge).text(name: name + ", replayed", edgeShare: edge))
+            if let out = flags["--replay-out"] {
+                let folder = URL(fileURLWithPath: out)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let stem = isFolder.boolValue ? name : url.deletingPathExtension().lastPathComponent
+                try LiveOutlineLog.encode(again).write(to: folder.appendingPathComponent(stem + ".json"))
+            }
+            // The wait before the scan, by the scan's own rules, with each outline.
+            struct Manifest: Decodable {
+                struct Scan: Decodable { var trace: ScanTrace? }
+                var scan: Scan?
+            }
+            let manifestURL = url.deletingLastPathComponent().appendingPathComponent("capture.json")
+            if let raw = try? Data(contentsOf: manifestURL),
+               let trace = (try? JSONDecoder().decode(Manifest.self, from: raw))?.scan?.trace,
+               trace.autoStartOn == true, !trace.idle.isEmpty {
+                func line(_ label: String, _ log: LiveOutlineLog.File) -> String {
+                    let start = LiveOutlineReplay.start(idle: trace.idle, log: log)
+                    let when = start.seconds.map { String(format: "%.2f s", $0) } ?? "not within the readings"
+                    return String(format: "  start by itself, %@ outline: %@ (readings fed from %.2f s: %d, page check unmet on %d)",
+                                  label, when, start.from, start.rows, start.pageUnmet)
+                }
+                print(line("recorded", file))
+                print(line("replayed", again))
+            }
         } catch {
             print("\(name): cannot read \(LiveOutlineLog.fileName): \(error)")
             failed = true

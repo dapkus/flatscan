@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.35 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.36 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -130,9 +130,10 @@ the page's edge is still the top quality problem.
 - A page mark that says a page needs a look, and why.
 - **Adjust edges** by hand; each page shown and saved as Flattened, Plain or
   Photo; a plain picture when no page is found (0.29).
-- Landscape (0.22). A steadier live outline (0.24) and a log of what it did
-  (`liveoutline.json`, 0.27). HISTORY records no phone check of landscape,
-  the new live outline or Adjust edges.
+- Landscape (0.22). A steadier live outline (0.24), a log of what it did
+  (`liveoutline.json`, 0.27), and one outline followed over time (0.36, proven
+  by replaying nine dev logs, not on a phone). HISTORY records no phone check
+  of landscape, the live outline or Adjust edges.
 
 **The outline.** One judge scores a pool of candidates. It chooses where its
 first choice is an open spread (0.21) and where the old rules find no page or
@@ -240,7 +241,11 @@ lifted; warm light leaves yellow patches where it was not followed.
 - **Markdown export from the layout stage.** Today's Markdown comes from a
   geometry-only reader that is not tuned.
 - **Motion polish.**
-- **Fix the live outline from logged scans.**
+- **The live outline, next.** 0.36 follows one outline over time (HISTORY).
+  Left: Vision does not offer a book's spread at every reading, and one corner
+  of a page wanders; follow the outline in the room (the log keeps the pose
+  and world corners from 0.36); replay which shapes pass (needs depth in the
+  log).
 - **Real cast shadows:** tell a shadow from grey print by colour, grain or
   depth.
 - **Small or non-paper objects** (the owner; say a round coaster, dev case

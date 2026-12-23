@@ -1320,6 +1320,21 @@ terms, the choice and why, the outline shown, the hint and the auto-start state.
 ignores it; `flatscan-analyze --outline-log` summarises it, for studying the finder on open
 books before it is changed again.
 
+From 0.36 one outline is followed over time (`LiveOutlineTracker`): a page does not teleport.
+A shape within 12 % of the picture of the outline followed is that outline seen again, and
+the outline shown moves 0.6 of the way to it. A shape that lies on it (0.8 of its area
+inside) and is under 0.8 of its size in the world is something on the page, or one page of
+the spread, and the outline stands for up to 1.5 s. Any other shape must be the reading's
+best at two readings no more than 0.5 s apart before it is followed. With no outline
+standing the best shape is taken at once. Which shapes pass, and their scores, are as in
+0.24. The smoothing moved here from the app, so all of it replays: what Vision offered and
+how each shape was judged does not depend on the outline followed, so
+`flatscan-analyze --outline-log --replay` plays a recorded log through the tracker as it is
+now (`LiveOutlineReplay`) and feeds the capture's recorded readings to `ScanIdle` with the
+replayed outline. A change to which shapes pass cannot be replayed: the log has no depth and
+no picture. The log now also keeps the camera's pose and each shape's world corners, for
+following the outline in the room later.
+
 ### An outline given by hand, and the picture when there is no page (version 0.29; only the no-page pictures change)
 
 `FlattenOptions.givenOutline` holds four corners in pixels of the stored photo. It enters at

@@ -17,7 +17,7 @@ public struct LiveOutlineSummary: Equatable {
         /// A shape far from a rectangle in the world: a corner over 25° from
         /// square, opposite sides under 0.6 of each other, or a fill under 0.85.
         case odd
-        /// Nothing passed; the last outline stood a moment longer.
+        /// The outline was not seen at this reading and stood a moment longer.
         case linger
         /// Vision offered shapes and all were refused: nothing shown.
         case refused
@@ -46,6 +46,11 @@ public struct LiveOutlineSummary: Equatable {
     public var longestSteadySeconds = 0.0
     /// Shown outline to shown outline with a corner moving over 12% of the picture.
     public var jumps = 0
+    /// The same with a corner moving over 5%: a visible step.
+    public var steps = 0
+    /// The median largest corner move from one shown outline to the next, as a
+    /// share of the picture.
+    public var medianMove = 0.0
     /// Changes of kind from one reading to the next.
     public var kindChanges = 0
     /// Each hint's words and how many times it came up, in order of first showing.
@@ -95,6 +100,7 @@ public struct LiveOutlineSummary: Equatable {
         var previousKind: Kind?
         var previousShown: [Vec2]?
         var steadyFrom: Double?
+        var moves: [Double] = []
         for read in reads {
             let kind = classify(read, after: previousKind, reference: out.referenceArea)
             out.counts[kind, default: 0] += 1
@@ -105,6 +111,8 @@ public struct LiveOutlineSummary: Equatable {
             if let shown, let before = previousShown {
                 let move = LiveOutline.largestCornerMove(LiveOutline.aligned(shown, to: before), before)
                 if move > 0.12 { out.jumps += 1 }
+                if move > 0.05 { out.steps += 1 }
+                moves.append(move)
                 if move <= 0.03 {
                     let from = steadyFrom ?? read.t
                     steadyFrom = from
@@ -118,6 +126,8 @@ public struct LiveOutlineSummary: Equatable {
             previousShown = shown
         }
         out.longestSteadySeconds = LiveOutlineLog.round(out.longestSteadySeconds, 100)
+        moves.sort()
+        if !moves.isEmpty { out.medianMove = LiveOutlineLog.round(moves[moves.count / 2], 1000) }
         hints(file, edgeShare: edgeShare, into: &out)
         out.autoFired = file.events.filter { $0.kind == "auto" && $0.text == "fired" }.count
         let costs = reads.compactMap(\.us).sorted()
@@ -140,7 +150,9 @@ public struct LiveOutlineSummary: Equatable {
         guard read.shown != nil else {
             return read.cands.isEmpty ? .nothing : .refused
         }
-        if read.why == "linger" { return .linger }
+        // Not seen at this reading (nothing passed, or only another shape did
+        // and is not followed yet): the last outline stood.
+        if read.why == "linger" || (read.why == "rival" && read.pick == nil) { return .linger }
         guard let pick = read.pick, pick < read.cands.count else {
             // The page's outline kept over a shape on it: as it was.
             return previous ?? .page
@@ -195,8 +207,8 @@ public struct LiveOutlineSummary: Equatable {
         lines.append("  shown: " + shares.joined(separator: ", "))
         lines.append(String(format: "  reference (largest chosen): %.3f m², longest side %.2f m",
                             referenceArea, referenceLongSide))
-        lines.append(String(format: "  longest steady stretch %.2f s; jumps %d; changes of kind %d",
-                            longestSteadySeconds, jumps, kindChanges))
+        lines.append(String(format: "  longest steady stretch %.2f s; jumps %d; steps over 5%% %d; median move %.1f%%; changes of kind %d",
+                            longestSteadySeconds, jumps, steps, medianMove * 100, kindChanges))
         let turns = orientations.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }
         lines.append("  orientation: " + turns.joined(separator: ", "))
         for hint in hints { lines.append("  hint \"\(hint.text)\" ×\(hint.count)") }

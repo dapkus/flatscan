@@ -3137,3 +3137,76 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
   along the fold; the time of reading two more pictures on the phone; the order of the pages
   of a book scanned upside down (130929 and its like: the evaluation puts them in order from
   its own judging of the turn; on a phone the app's turn of the whole picture must do it).
+
+## 2026-12-23: the live outline, measured from its logs and followed over time (0.36)
+
+- **The report.** The owner: the live page boundary is flaky (jumps, finds the wrong thing,
+  hard on books); the final outline is much better.
+- **Measured.** Nine dev scans carry `liveoutline.json`: five open books (185514, 185528,
+  121134, 121334, 121354), three of one folded form (152701, 162210, 162257) and a brochure
+  (122326); 326 readings before the scans, six a second. The outline was compared with the
+  mark by eye and with the kit's final outline in the photo (overlap of the two shapes, 1 is
+  the same).
+  - Books: no outline at 35 of 230 readings; a corner moved over 12 % of the picture from one
+    reading to the next 37 times (about once a second), over 5 % 64 times; the outline
+    changed between the spread and one page 16 times. Folded form: 5 and 6 in 79 readings,
+    never without an outline. Brochure: 5 and 6 in 17.
+  - Of 80 moves over 5 % (four of them across a gap with no outline): one corner alone
+    wandered while three stood, 29; another shape elsewhere, 28; the spread to a page or
+    back, 14; the same shape redrawn, 9. Of the 47
+    over 12 %, 39 came while the phone moved (over 10 °/s or 30 mm/s) and 8 with it still.
+  - At the scan's start, against the mark: books 0.86, 0.91, 0.44, 0.88, 0.93 (121134 showed
+    the left page of the spread); folded form 0.96, 0.98, 0.95; brochure 0.94. The kit's
+    final outline on the same scans: 0.95 to 0.98.
+  - The wait before a start by itself: books 6, 3, 21, 104 and 9 s. On 121134, 10 s of it
+    was "small" (one page outlined, so "Move closer") and 7 s "edge" (the spread, then at
+    the picture's edge, so "Move back"). On 121334 and the brochure most of the wait was the
+    too-near latch, not the outline.
+- **Causes.** The two outlines are not made the same way. The final one is the kit's search
+  in the 12-megapixel photo on the depth plane, judged by one score against a pool (1 to
+  3.4 s here). The live one is Apple Vision's document and rectangle finders on the video
+  frame, each shape judged in the world by depth (`LiveOutline`); none of the 0.33 and 0.34
+  judge changes reach it. Vision offers a book's spread at some readings and only its pages
+  at others, puts one corner of a page elsewhere now and then, and offers other shapes for
+  a reading or two. The choice was made afresh at every reading: the outline shown counted
+  for at most a fifth of the score, a shape on the page was held off only if it lay within
+  2 % of the picture inside the outline (the pages of a spread stand up to a tenth of the
+  picture past the spread's own outline), and a new shape was shown at once.
+- **Changed.** One outline is followed over time (`LiveOutlineTracker`; STAGES.md, "The live
+  outline is not a stage"): a shape near it moves it, a shape on it and smaller in the world
+  leaves it standing, and any other shape must be the best at two readings before it is
+  followed. The smoothing moved from the app into the kit. The log keeps the camera's pose
+  and each shape's world corners (`cam`, `w`) for later work. No change to which shapes
+  pass, to the hints' rules or to the flattener.
+- **Replay** (`flatscan-analyze --outline-log --replay`: the recorded shapes through the new
+  tracker; exact, since what Vision offers does not depend on the outline followed). Before
+  to after, readings before the scan:
+
+  | | readings | none | moves > 12 % | with the phone still | moves > 5 % | spread/page changes | median move | at the start, vs the mark | vs the kit's |
+  |---|---|---|---|---|---|---|---|---|---|
+  | books (5) | 230 | 35 → 41 | 37 → 11 | 8 → 2 | 64 → 32 | 16 → 5 | 2.5 → 1.4 % | 0.80 → 0.91 | 0.81 → 0.91 |
+  | folded form (3) | 79 | 0 → 0 | 5 → 3 | 0 → 0 | 6 → 4 | 0 → 0 | 0.6 → 0.5 % | 0.97 → 0.97 | 0.97 → 0.97 |
+  | brochure (1) | 17 | 0 → 0 | 5 → 3 | 0 → 0 | 6 → 3 | 0 → 1 | 2.3 → 1.1 % | 0.94 → 0.94 | 0.93 → 0.93 |
+
+  121134 at the start: 0.44 → 0.90. Right (0.8 or more against the mark) over the last 2 s:
+  87 → 94 of 108 readings. With each of the six documents left out in turn the moves over
+  12 % fall from 35 to 42 to 14 or 15 and the overlap at the start does not fall. The cost:
+  an outline that has truly moved is shown one reading (0.17 s) later, and the old one
+  stands meanwhile (59 readings against 33). The tracker takes 5 µs a reading on Linux.
+- **The start by itself, replayed** (the recorded readings through `ScanIdle` with each
+  outline): the same moment on the seven scans whose recorded start replays; no earlier
+  start on any. A replay cannot show a shorter wait: the person moved as the old hints
+  asked.
+- **Not done, and why.** The kit's own search at a live rate: it takes seconds, and the logs
+  hold no pictures to replay it on. The live outline as a proposer for the final search: the
+  final outline was the better on every scan. Following the outline in the room, by the
+  camera's pose: the logs had no pose until now.
+- **Tried and withdrawn.** "On the page" judged by area in the picture: when the phone drew
+  back (121334) the page lay inside its own earlier outline and the old outline stood 1.8 s;
+  the world area tells the two apart. A shape taken at its first reading with only the
+  looser "on the page" test: moves over 12 % 47 → 42.
+- **Rests on little.** Nine scans, six documents. The 0.8 overlap for "on the page" is
+  needed by one book (121134: its pages lie 0.84 to 0.90 inside the spread; 0.9 loses it).
+- **Checked.** 521 kit tests pass on Linux, 12 new. The dev pictures are main's bytes: all 246
+  files of the 136 scans, the 224 of `tools/baselines/dev-kit-56973b8a42fd.sha1` among them.
+- **Not run:** the phone, held-out. Version 0.36.

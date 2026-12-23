@@ -29,6 +29,11 @@ public enum LiveOutlineLog {
         public var fault: String?
         /// How it was lifted: "plane", "distance" or "picture".
         public var lift: String?
+        /// The four corners in the world (0.36 on): x, y, z of each in the
+        /// camera's frame at this reading, metres to the millimetre (12
+        /// numbers). With the reading's `cam` they place the shape in the
+        /// room, so an outline can be followed there in a replay.
+        public var w: [Double]?
         /// The four world corner angles, whole degrees.
         public var ang: [Int]?
         /// The worse pair of opposite sides, shorter over longer.
@@ -65,11 +70,15 @@ public enum LiveOutlineLog {
         /// The requests run: "doc+rect" or "rect".
         public var req: String
         public var cands: [Candidate]
-        /// The candidate chosen, by index, if any.
+        /// The candidate the outline shown was taken from at this reading, by
+        /// index, if any.
         public var pick: Int?
         /// Why: "only", "bestShape", "bigger" (won on size), "steady" (won on
-        /// steadiness), "insidePage" (a shape on the page; the page's outline
-        /// stands), "linger" (none passed; the last outline stands a moment),
+        /// steadiness), "insidePage" (only shapes on the page; the page's
+        /// outline stands, with no pick), "rival" (0.36 on: another shape was
+        /// the reading's best, not yet for long enough to be followed; the pick
+        /// is the outline followed if it was seen, else none and it stands a
+        /// moment), "linger" (none passed; the last outline stands a moment),
         /// "noneAcceptable", "noCandidates", "failed" (Vision failed).
         public var why: String
         /// The outline shown after this reading (smoothed), or nil, and
@@ -78,11 +87,16 @@ public enum LiveOutlineLog {
         public var edge: Bool?
         /// What keeping this record cost on the phone, microseconds.
         public var us: Int?
+        /// Where the camera was (0.36 on): the top three rows of its
+        /// camera-to-world matrix, row by row (12 numbers; each row's last is
+        /// the position, metres). ARKit's camera frame: x to the right of the
+        /// picture as the sensor delivers it, y up, z toward the person.
+        public var cam: [Double]?
 
         public init(t: Double, o: String, req: String, cands: [Candidate], pick: Int?, why: String,
-                    shown: [Double]?, edge: Bool?, us: Int? = nil) {
+                    shown: [Double]?, edge: Bool?, us: Int? = nil, cam: [Double]? = nil) {
             self.t = t; self.o = o; self.req = req; self.cands = cands; self.pick = pick
-            self.why = why; self.shown = shown; self.edge = edge; self.us = us
+            self.why = why; self.shown = shown; self.edge = edge; self.us = us; self.cam = cam
         }
     }
 
@@ -127,6 +141,14 @@ public enum LiveOutlineLog {
         corners.flatMap { [round($0.x, 1000), round($0.y, 1000)] }
     }
 
+    /// A camera pose as the log keeps it: the top three rows of the
+    /// camera-to-world matrix, row by row, the turn to five places and the
+    /// position to a tenth of a millimetre. Nil unless twelve finite numbers.
+    public static func pose(rows: [Double]) -> [Double]? {
+        guard rows.count == 12, rows.allSatisfy(\.isFinite) else { return nil }
+        return rows.enumerated().map { round($0.element, $0.offset % 4 == 3 ? 10000 : 100000) }
+    }
+
     /// The candidates as the log keeps them. `requests` names each one's
     /// request, `confidences` Vision's confidence (either may be shorter).
     public static func candidates(_ choice: LiveOutline.Choice, requests: [String],
@@ -155,6 +177,7 @@ public enum LiveOutlineLog {
         case .depthDistance: item.lift = "distance"
         case .pictureOnly: item.lift = "picture"
         }
+        item.w = judged.world.flatMap { [round($0.x, 1000), round($0.y, 1000), round($0.z, 1000)] }
         item.ang = cornerAngles(judged.world)
         item.side = round(judged.worstSideRatio, 100)
         item.fill = round(judged.worldFill, 100)
@@ -186,9 +209,10 @@ public enum LiveOutlineLog {
     public static func why(_ choice: LiveOutline.Choice, showing: Bool) -> String {
         if choice.keptOuter { return "insidePage" }
         guard let pick = choice.chosen else {
-            if showing { return "linger" }
+            if showing { return choice.rivalSeen ? "rival" : "linger" }
             return choice.judged.isEmpty ? "noCandidates" : "noneAcceptable"
         }
+        if choice.rivalSeen { return "rival" }
         let acceptable = choice.judged.indices.filter { choice.judged[$0].acceptable }
         if acceptable.count <= 1 { return "only" }
         func best(_ value: (Int) -> Double) -> Int? {
