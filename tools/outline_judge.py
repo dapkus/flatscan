@@ -26,8 +26,9 @@ files and says so if they differ.
 truth compares every outline with the one marked by eye on the main still (cases/<case>/outline_truth.json in the
 captures repository; FlattenKit never reads it). Each pool's photoMap carries a candidate's corners into the photo,
 where overlap and the worst corner (mm, by the picture's own scale over the marked page) are measured. It prints:
-(1) how many of the outlines chosen (the rules', or the judge's own where its first outline is a spread) are right (overlap 0.95 or more), by group, and the wrong ones; (2) how often the
-pool holds a right outline; (3) how often the judge's best is right, with the kit's weights and refitted to the marks
+(1) how many of the outlines chosen (the rules', or the judge's own where it chose: a spread, or where the rules are not sure) are right (overlap 0.95 or more), by group, and the wrong ones; (2) how often the
+pool holds a right outline, and (2b) by proposer (the line search's attempts, `first-search`, `rules`: the rules' own
+choice, `edges`: the outlines of every edge direction, `paper-region`) who puts one up and whose the judge puts first; (3) how often the judge's best is right, with the kit's weights and refitted to the marks
 (five folds within dev, and on all), the scans where a take-the-other rule fired; (4) the mark "to check" by the margin
 against today's (confidence under 0.7), counting wrong and right outlines flagged at each limit.
 The refit puts each pool's best right candidate above its hardest clearly wrong one (overlap lower by FIT_OVERLAP_GAP
@@ -220,6 +221,18 @@ RIGHT_OVERLAP = 0.95
 KINDS = ("sheets A and C", "sheet B", "sheet D", "real documents")
 
 
+# The proposers of the kit (OutlineCandidate.proposer), in the order the tables give them. An attempt of the line
+# search along another direction carries that direction in its name ("lines-straight-17"): one family here.
+PROPOSERS = ["lines-straight", "lines-kinked", "first-search", "rules", "edges", "paper-region"]
+
+
+def proposer_family(name):
+    for known in ("lines-straight", "lines-kinked"):
+        if name.startswith(known):
+            return known
+    return name
+
+
 def kind_of(sheet):
     return {"A": KINDS[0], "C": KINDS[0], "B": KINDS[1], "D": KINDS[2]}.get(sheet, KINDS[3])
 
@@ -369,7 +382,7 @@ def truth(a):
     print(f"\n(1) The outline chosen today against the mark (right: overlap >= {RIGHT_OVERLAP}; no page counts as wrong)")
     by_kind(scans, lambda s: is_right(s["rules"]), "right")
     judged = [s for s in scans if s["rules"] and s["pool"].get("judgeChose")]
-    print(f"    of the outlines chosen, the judge's own (a spread, not the rules' outline): {len(judged)}"
+    print(f"    of the outlines chosen, the judge's own (not the rules' outline): {len(judged)}"
           + (f", right {sum(is_right(s['rules']) for s in judged)}: " + " ".join(s["case"][-6:] for s in judged) if judged else ""))
     for lim in (0.90, 0.95, 0.97):
         print(f"    overlap >= {lim}: {sum(1 for s in scans if s['rules'] and s['rules']['overlap'] >= lim)}")
@@ -395,6 +408,33 @@ def truth(a):
     best = lambda s: max([v["overlap"] for v in s["pool"]["_vs"] if v] or [0]) if s["pool"] else 0
     print("    no right outline in the search's pool (best overlap there):")
     print("      " + ", ".join(f"{short(s['case'])} {best(s):.2f}" for s in scans if not (s["pool"] and any(is_right(v) for v in s["pool"]["_vs"]))))
+
+    # By proposer: who puts up a right outline, and whose outline the judge puts first.
+    print("\n(2b) By proposer, in the search that gave the outline (scans): puts up an outline / a right one / "
+          "the only one with a right one / the judge's first is its (and right)")
+    tally = {}
+    for s in scans:
+        p = s["pool"]
+        if not p or not p["candidates"]:
+            continue
+        has, right_by = set(), set()
+        for c, v in zip(p["candidates"], p["_vs"]):
+            has.add(proposer_family(c["proposer"]))
+            if is_right(v):
+                right_by.add(proposer_family(c["proposer"]))
+        first = max(range(len(p["candidates"])), key=lambda i: p["candidates"][i]["score"])
+        for name in has:
+            t = tally.setdefault(name, [0, 0, 0, 0, 0])
+            t[0] += 1
+            t[1] += name in right_by
+            t[2] += right_by == {name}
+        t = tally[proposer_family(p["candidates"][first]["proposer"])]
+        t[3] += 1
+        t[4] += is_right(p["_vs"][first])
+    for name in PROPOSERS + sorted(set(tally) - set(PROPOSERS)):
+        if name in tally:
+            t = tally[name]
+            print(f"    {name:15s} {t[0]:4d} {t[1]:4d} {t[2]:4d} {t[3]:4d} ({t[4]})")
 
     # Item 4: the judge's own pick, with the kit's weights and refitted to the marks.
     keys = list(WEIGHTS)

@@ -3064,3 +3064,25 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
   nothing while a session runs.
 - **Fixed pauses** before a button, a turned screen or a closed save picker was looked at are now
   waits for the thing itself. The save picker is opened once more if its controls never show.
+
+## 2026-12-23: a side the fine net would move is the judge's to weigh (0.34)
+
+- **What was wrong.** On at least five dev scans the outline chosen was right and the page given was not: the
+  fine net moves a side outward to where the paper's colour ends, 20 to 35 mm on books, with no say
+  from anything else.
+- **Built.** The net's move of a side does not stand where the judge's terms for the sides say less
+  for the outline moved by 0.10 or more (`sureMargin`, the lead the judge calls sure; no new
+  constant). Right on 93 of 126 (60.6 of 82 documents), from 91; 92 (60.1) with the lead chosen with
+  each document left out. Two books from wrong to right, none from right to wrong; two right outlines
+  lose 0.1 and 0.3 points of overlap. Mail the same count. Misread 10.2 % (10.2); books 8.5 (8.3),
+  within the scorer's noise, on two spreads wrong before and after. 8 dev pictures change.
+- **One reading of the edges.** The search and the straight-edge proposer read the picture's edges
+  once between them. Same bytes. 5.59 s a scan against 5.72 (21 scans, three rounds): the reading was
+  not the cost; the proposer's own forming and weighing of outlines is (0.47 s of the page search's
+  1.12 s), and is left.
+- **Tried and withdrawn:** each side placed again among the pool's near-twins by the side terms (88
+  right, eight lost); the judge weighing the pool where the rules are sure and a side bows (89, six
+  lost).
+- **The mark:** `outline-close` at 0.04 against 0.06 gives the same verdict against the eye; 0.06 stays.
+- **Checked.** 494 kit tests pass on Linux, two new. New list: `tools/baselines/dev-kit-d6ed6b83ba97.sha1`.
+- **Not run:** held-out, the Mac evaluation, the phone.

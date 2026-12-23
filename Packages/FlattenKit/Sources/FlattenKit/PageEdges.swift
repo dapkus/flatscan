@@ -67,13 +67,14 @@ public struct PageEdgeOptions {
     /// where its first outline is a spread (`judge-spread`). Last, the judge weighing everything the search
     /// formed (`weigh-pool`: the judge's first outline is the page, whatever the rules chose), and two of the
     /// sources it weighs: the rules' own outline (`pool-rules`) and the outlines of every edge direction
-    /// (`pool-edges`, EdgeOutlines.swift).
+    /// (`pool-edges`, EdgeOutlines.swift); and the judge's say on a side the fine net would move
+    /// (`net-sides`, OutlineSides.swift).
     public static let rules = ["cliff", "cliff-patch", "patch", "middle", "cut-short", "band", "carry", "print-block",
                                "whole-sheet", "runs-past", "leaning", "inner", "prior", "kinked", "directions",
                                "t-step-down", "t-paper-outside", "t-runs-on", "t-unproven", "t-rim", "t-depth",
                                "t-paper-size", "t-area", "t-angle",
                                "check-rectangle", "check-one-sheet", "check-runs-past", "thin-margin", "judge-spread",
-                               "weigh-pool", "pool-rules", "pool-edges"]
+                               "weigh-pool", "pool-rules", "pool-edges", "net-sides"]
     public init() {}
 }
 
@@ -582,7 +583,8 @@ private struct LineCandidate {
 /// `direction` sets the direction of the page's sides (radians) in place of the commonest
 /// edge direction: the search tries others itself when the commonest gives no page.
 func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdgeOptions,
-                     wantDebug: Bool, prior: [Vec2]? = nil, direction: Double? = nil) -> PageSearch {
+                     wantDebug: Bool, prior: [Vec2]? = nil, direction: Double? = nil,
+                     picture: EdgePicture? = nil) -> PageSearch {
     var result = PageSearch()
     // Read once: looking up the environment is slow.
     let verbose = ProcessInfo.processInfo.environment["FLATSCAN_EDGE_VERBOSE"] != nil
@@ -590,154 +592,28 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     let prior = without.contains("prior") ? nil : prior
     /// A rule or score term is on unless `options.without` names it.
     func on(_ rule: String) -> Bool { without.isEmpty || !without.contains(rule) }
-    let w = rect.width, h = rect.height, n = w * h
+    let w = rect.width, h = rect.height
     let scale = rect.pixelsPerMeter / 1000        // pixels per millimetre
     let centre = rect.pixel(Vec2(0, 0))
     let cx = centre.x, cy = centre.y
 
-    // Usable pixels: valid, and not next to the rim of the photo.
-    var ok = rect.valid
-    for _ in 0..<2 {
-        var next = ok
-        for y in 0..<h {
-            for x in 0..<w where ok[y * w + x] {
-                if x == 0 || y == 0 || x == w - 1 || y == h - 1
-                    || !ok[y * w + x - 1] || !ok[y * w + x + 1] || !ok[(y - 1) * w + x] || !ok[(y + 1) * w + x] {
-                    next[y * w + x] = false
-                }
-            }
-        }
-        ok = next
+    // The picture's edges, read once (EdgeOutlines.swift): the searches along every direction, the edge
+    // proposer and the judge all look at this one reading.
+    var unread: [String] = []
+    guard let picture = picture ?? readEdges(rect: rect, heights: heights, log: &unread) else {
+        result.log += unread
+        return result
     }
-
-    // Blur a little (3×3), then colour gradients (Sobel on each channel, joined as the
-    // largest eigenvector of their structure tensor: Di Zenzo).
-    // Each pixel of both passes is worked out alone: the rows run in bands at once.
-    var blur = [Float](repeating: 0, count: n * 3)
-    if h > 2 {
-        rect.rgb.withUnsafeBufferPointer { src in
-            blur.withUnsafeMutableBufferPointer { dst in
-                concurrentBands(h - 2, minBand: 8) { band in
-                    for y in (band.lowerBound + 1)..<(band.upperBound + 1) {
-                        for x in 1..<(w - 1) {
-                            let i = (y * w + x) * 3
-                            for c in 0..<3 {
-                                let up = i - w * 3 + c, here = i + c, down = i + w * 3 + c
-                                let a: Float = src[up - 3] + src[up + 3] + src[down - 3] + src[down + 3]
-                                let b: Float = src[up] + src[down] + src[here - 3] + src[here + 3]
-                                dst[here] = (a + 2 * b + 4 * src[here]) / 16
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    var mag = [Float](repeating: 0, count: n)
-    var ang = [Float](repeating: 0, count: n)
-    if h > 4 {
-        blur.withUnsafeBufferPointer { b in
-            ok.withUnsafeBufferPointer { ok in
-                mag.withUnsafeMutableBufferPointer { mag in
-                    ang.withUnsafeMutableBufferPointer { ang in
-                        concurrentBands(h - 4, minBand: 8) { band in
-                            for y in (band.lowerBound + 2)..<(band.upperBound + 2) {
-                                for x in 2..<(w - 2) where ok[y * w + x] {
-                                    let i = (y * w + x) * 3
-                                    var gxx: Float = 0, gyy: Float = 0, gxy: Float = 0
-                                    for c in 0..<3 {
-                                        let up = i - w * 3 + c, here = i + c, down = i + w * 3 + c
-                                        let tl: Float = b[up - 3], tc: Float = b[up], tr: Float = b[up + 3]
-                                        let ml: Float = b[here - 3], mr: Float = b[here + 3]
-                                        let bl: Float = b[down - 3], bc: Float = b[down], br: Float = b[down + 3]
-                                        let right: Float = tr + 2 * mr + br, left: Float = tl + 2 * ml + bl
-                                        let lower: Float = bl + 2 * bc + br, upper: Float = tl + 2 * tc + tr
-                                        let gx: Float = (right - left) / 8
-                                        let gy: Float = (lower - upper) / 8
-                                        gxx += gx * gx; gyy += gy * gy; gxy += gx * gy
-                                    }
-                                    let d = ((gxx - gyy) * (gxx - gyy) + 4 * gxy * gxy).squareRoot()
-                                    mag[y * w + x] = (0.5 * (gxx + gyy + d)).squareRoot()
-                                    ang[y * w + x] = 0.5 * Maths.atan2f(2 * gxy, gxx - gyy)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    // Threshold from the picture itself: a multiple of the median gradient.
-    var sampleMags: [Float] = []
-    var i = 0
-    while i < n { if ok[i] { sampleMags.append(mag[i]) }; i += 7 }
-    guard sampleMags.count > 200 else { result.log.append("too little of the photo falls on the plane"); return result }
-    sampleMags.sort()
-    let medianMag = sampleMags[sampleMags.count / 2]
-    let threshold = max(1.5, 2.0 * medianMag)
-
-    // Edge pixels: gradient above the threshold and largest along its own direction.
-    var edgeAngle = [Float](repeating: .nan, count: n)
-    var edges: [(x: Int, y: Int, a: Double)] = []
-    for y in 2..<(h - 2) {
-        for x in 2..<(w - 2) {
-            let m = mag[y * w + x]
-            guard m >= threshold else { continue }
-            let a = ang[y * w + x]
-            let dx = Int((Maths.cosf(a)).rounded()), dy = Int((Maths.sinf(a)).rounded())
-            guard m >= mag[(y + dy) * w + x + dx], m > mag[(y - dy) * w + x - dx] else { continue }
-            edgeAngle[y * w + x] = a
-            edges.append((x, y, Double(a)))
-        }
-    }
-    result.log.append("rectified \(w)x\(h) at \(scale) px/mm; \(edges.count) edge pixels; gradient threshold \(threshold)")
-    guard edges.count >= 100 else { result.log.append("hardly any edges in the photo"); return result }
-
-    // The page's direction: the commonest edge direction, taken modulo a quarter turn
-    // and counted more near the centre.
+    result.log.append(picture.note)
+    let scene = picture.scene
+    let ok = scene.usable, blur = scene.colour, edgeAngle = scene.edgeAngle, edges = picture.edges
     let rad = Double.pi / 180
-    var hist = [Double](repeating: 0, count: 180)
-    let sigma = 100 * scale
-    for e in edges {
-        let d2 = (Double(e.x) - cx) * (Double(e.x) - cx) + (Double(e.y) - cy) * (Double(e.y) - cy)
-        var a = e.a.truncatingRemainder(dividingBy: Double.pi / 2)
-        if a < 0 { a += Double.pi / 2 }
-        hist[min(179, Int(a / rad * 2))] += Maths.exp(-d2 / (2 * sigma * sigma)) + 0.15
-    }
-    var bestBin = 0
-    var bestVal = -1.0
-    for b in 0..<180 {
-        var s = 0.0
-        for d in -3...3 { s += hist[(b + d + 180) % 180] }
-        if s > bestVal { bestVal = s; bestBin = b }
-    }
-    var num = 0.0, den = 0.0
-    for d in -4...4 { let v = hist[(bestBin + d + 180) % 180]; num += v * Double(d); den += v }
-    var theta0 = (Double(bestBin) + 0.5 + (den > 0 ? num / den : 0)) / 2 * rad
-    if theta0 > Double.pi / 4 { theta0 -= Double.pi / 2 }
-    // Other directions the picture's edges run in, most edges first: tried when the
-    // commonest gives no page. A small page on a table with a grain, or beside larger
-    // things, is not what most of the edges belong to.
+    // Other directions the picture's edges run in, most edges first: tried when the commonest gives no page.
     var otherDirections: [Double] = []
     if direction == nil, options.triesOtherDirections, !options.without.contains("directions") {
-        var sums = [Double](repeating: 0, count: 180)
-        for b in 0..<180 { for d in -3...3 { sums[b] += hist[(b + d + 180) % 180] } }
-        func apart(_ a: Int, _ b: Int) -> Int { let d = abs(a - b) % 180; return min(d, 180 - d) }
-        var taken = [bestBin]
-        while otherDirections.count < 3 {
-            var top = -1.0, at = -1
-            for b in 0..<180 where sums[b] > top && taken.allSatisfy({ apart($0, b) >= 20 })
-                && sums[b] >= sums[(b + 179) % 180] && sums[b] >= sums[(b + 1) % 180] { top = sums[b]; at = b }
-            guard at >= 0, top >= 0.15 * bestVal else { break }
-            taken.append(at)
-            var n2 = 0.0, d2 = 0.0
-            for d in -4...4 { let v = hist[(at + d + 180) % 180]; n2 += v * Double(d); d2 += v }
-            var t = (Double(at) + 0.5 + (d2 > 0 ? n2 / d2 : 0)) / 2 * rad
-            if t > Double.pi / 4 { t -= Double.pi / 2 }
-            otherDirections.append(t)
-        }
+        otherDirections = Array(picture.directions.dropFirst())
     }
-    if let d = direction { theta0 = d }
+    let theta0 = direction ?? picture.directions[0]
 
     // Hough transform, two families of lines: normals near theta0 and a quarter turn on.
     let spread = 8.0, stepDeg = 0.5
@@ -801,9 +677,6 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     result.log.append(String(format: "page direction %.1f°; line candidates %d/%d/%d/%d", theta0 / rad,
                              groups[0].count, groups[1].count, groups[2].count, groups[3].count))
 
-    var scene = OutlineScene(width: w, height: h, pixelsPerMM: scale, usable: ok, colour: blur,
-                             edgeAngle: edgeAngle, heights: heights)
-    scene.regions = RegionGrid(scene: scene)
     result.scene = scene
     let candidates = groups
     var debugLines: [[(Double, Double, Double, Int, [Int8])]] = []
@@ -2039,7 +1912,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     if result.page == nil {
         for other in otherDirections {
             let again = findPageOutline(rect: rect, heights: heights, options: options, wantDebug: wantDebug,
-                                        prior: prior, direction: other)
+                                        prior: prior, direction: other, picture: picture)
             result.log.append(String(format: "no page along the commonest edge direction; along %.1f°:", other / rad))
             result.log += again.log.dropFirst(2).map { "  " + $0 }
             result.pool.candidates += again.pool.candidates
@@ -2064,7 +1937,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
         }
         if weigh, on("pool-edges") {
             var quiet: [String] = []
-            if let picture = readEdges(rect: rect, heights: heights, log: &quiet) {
+            do {
                 var rings: [[Vec2]] = []
                 for way in picture.directions {
                     var none: [[(Double, Double, Double, Int, [Int8])]] = []

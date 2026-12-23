@@ -110,6 +110,30 @@ final class OutlineJudgeTests: XCTestCase {
         XCTAssertEqual(grownLosses, 0, "of \(trials) sheets: a side out on the table scored as high as the whole sheet")
     }
 
+    /// The judge's say on the sides alone (OutlineSides.swift) is a part of its one score, and it is the part
+    /// that tells where a side lies: over random sheets, the true outline's sides score above the same outline
+    /// with one side out on the table, and above it with one side well inside the paper.
+    func testTheSideTermsAreAPartOfTheScoreAndTellWhereASideLies() throws {
+        var rng = SeededRNG(seed: 29)
+        for trial in 0..<12 {
+            let x0 = 50 + Int(rng.uniform() * 30), y0 = 50 + Int(rng.uniform() * 20)
+            let x1 = x0 + 220 + Int(rng.uniform() * 80), y1 = y0 + 160 + Int(rng.uniform() * 70)
+            let inside = { (x: Int, y: Int) in x >= x0 && x < x1 && y >= y0 && y < y1 }
+            let rect = picture(seed: UInt64(300 + trial), inside: inside, ink: { _, _ in false })
+            let s = findPageOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false)
+            let scene = try XCTUnwrap(s.scene)
+            let whole = scene.evidence(ring: ring(Double(x0), Double(y0), Double(x1), Double(y1)))
+            let named = Set(whole.terms.map { $0.name })
+            XCTAssertTrue(OutlineEvidence.sideTerms.isSubset(of: named), "a side term is not a term of the score")
+            let rest = whole.terms.filter { !OutlineEvidence.sideTerms.contains($0.name) }.reduce(0) { $0 + $1.value * $1.weight }
+            XCTAssertEqual(whole.sideScore + rest, whole.score, accuracy: 1e-12)
+            let grown = scene.evidence(ring: ring(Double(x0), Double(y0), Double(x1) + 25, Double(y1)))
+            let cut = scene.evidence(ring: ring(Double(x0), Double(y0), Double(x1) - 25, Double(y1)))
+            XCTAssertGreaterThan(whole.sideScore, grown.sideScore, "trial \(trial): a side out on the table")
+            XCTAssertGreaterThan(whole.sideScore, cut.sideScore, "trial \(trial): a side inside the paper")
+        }
+    }
+
     /// The table's colour is not evidence of where the sheet is: on a darker or a lighter
     /// table (still unlike the paper), the true outline's score moves little.
     func testTheScoreDoesNotTurnOnTheTablesColour() throws {

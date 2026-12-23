@@ -1453,13 +1453,46 @@ func tracePageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
 
 /// Looks for the paper's four sides again in the flat sheet the net gives. Returns the
 /// page with the sides that moved, and how far each moved outward.
-func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics k: Intrinsics, worldToCamera w2c: Mat4, log: inout [String]) -> (page: FlatPage, moved: [Double]) {
+///
+/// `sideScore` is the outline judge's say (OutlineSides.swift): what its terms for the sides come to for an outline
+/// given as four points of the world. Where the paper's colour runs on past a side is one witness of where the
+/// sheet ends, and the judge has the others (the edge under the side, what lies beyond it, the step in height):
+/// a side is not moved where they say plainly less for the outline with it moved, by `OutlinePool.sureMargin`
+/// or more of the one score.
+func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics k: Intrinsics, worldToCamera w2c: Mat4,
+                    sideScore: (([Vec3]) -> Double)? = nil, log: inout [String]) -> (page: FlatPage, moved: [Double]) {
     let traces = tracePageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: w2c)
     guard traces.count == 4 else { return (page, [0, 0, 0, 0]) }
     let sides = traces.map { $0.side }
     typealias Side = PageSide
     var moved = [0.0, 0.0, 0.0, 0.0]
     var newSides = sides
+    // Corners: corner i is where sides i − 1 and i meet.
+    func meet(_ p: Side, _ q: Side) -> Vec2? {
+        // An s-side: s′ = at + slope·(t′ − centre). A t-side: t′ = at + slope·(s′ − centre).
+        guard p.alongT != q.alongT else { return nil }
+        let s = p.alongT ? p : q, t = p.alongT ? q : p
+        // s′ = s.at + s.slope·(t′ − s.centre), t′ = t.at + t.slope·(s′ − t.centre)
+        let den = 1 - s.slope * t.slope
+        guard abs(den) > 1e-6 else { return nil }
+        let sp = (s.at + s.slope * (t.at - t.slope * t.centre - s.centre)) / den
+        let tp = t.at + t.slope * (sp - t.centre)
+        return Vec2(sp, tp)
+    }
+    func cornersOf(_ sides: [Side]) -> [Vec2]? {
+        var corners: [Vec2] = []
+        for i in 0..<4 {
+            guard let p = meet(sides[(i + 3) % 4], sides[i]) else { return nil }
+            corners.append(p)
+        }
+        return corners
+    }
+    /// The judge's side terms for the outline with these sides; nil when it is not asked or they do not meet.
+    func judged(_ sides: [Side]) -> Double? {
+        guard let score = sideScore, let corners = cornersOf(sides) else { return nil }
+        return score(corners.map { mesh.pointTurned($0.x, $0.y) })
+    }
+    let asItStands = judged(sides)
     for (si, tr) in traces.enumerated() {
         let side = tr.side, along = tr.along, found = tr.found, stations = tr.stations, open = tr.open, lo = tr.lo, hi = tr.hi
         let name = (side.alongT ? "s′" : "t′") + (side.outward < 0 ? " low" : " high")
@@ -1495,29 +1528,22 @@ func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
                               abs(out) * 1000, out >= 0 ? "beyond" : "inside"))
             continue
         }
+        if let before = asItStands {
+            var trial = sides
+            trial[si].at = at; trial[si].slope = slope
+            if let after = judged(trial), after <= before - OutlinePool.sureMargin {
+                log.append(String(format: "mesh: side \(name): the paper's colour runs on %.1f mm beyond the outline, but the outline judge's side terms say plainly less for the side there (%.3f, %.3f as it stands); left as it was",
+                                  out * 1000, after, before))
+                continue
+            }
+        }
         newSides[si].at = at; newSides[si].slope = slope
         moved[(side.alongT ? 0 : 2) + (side.outward < 0 ? 0 : 1)] = out
         log.append(String(format: "mesh: side \(name): moved %.1f mm %@ to the paper's edge (seen at %d of %d stations, scatter %.1f mm)",
                           abs(out) * 1000, out >= 0 ? "outward" : "inward", found.count, stations, mad * 1000))
     }
     guard moved.contains(where: { $0 != 0 }) else { return (page, moved) }
-    // Corners again: corner i is where sides i − 1 and i meet.
-    func meet(_ p: Side, _ q: Side) -> Vec2? {
-        // An s-side: s′ = at + slope·(t′ − centre). A t-side: t′ = at + slope·(s′ − centre).
-        guard p.alongT != q.alongT else { return nil }
-        let s = p.alongT ? p : q, t = p.alongT ? q : p
-        // s′ = s.at + s.slope·(t′ − s.centre), t′ = t.at + t.slope·(s′ − t.centre)
-        let den = 1 - s.slope * t.slope
-        guard abs(den) > 1e-6 else { return nil }
-        let sp = (s.at + s.slope * (t.at - t.slope * t.centre - s.centre)) / den
-        let tp = t.at + t.slope * (sp - t.centre)
-        return Vec2(sp, tp)
-    }
-    var corners: [Vec2] = []
-    for i in 0..<4 {
-        guard let p = meet(newSides[(i + 3) % 4], newSides[i]) else { return (page, [0, 0, 0, 0]) }
-        corners.append(p)
-    }
+    guard let corners = cornersOf(newSides) else { return (page, [0, 0, 0, 0]) }
     var out = page
     out.corners = corners.map { let q = mesh.unturned($0.x, $0.y); return Vec2(q.s, q.t) }
     var box = FlatBounds(sMin: .infinity, sMax: -.infinity, tMin: .infinity, tMax: -.infinity)
@@ -1720,7 +1746,8 @@ struct SheetMeshFit {
 /// placed consistently with them (for what lies beyond the outline).
 func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Double]?, reading: DepthReading?,
                   still: RGB8Image, intrinsics k: Intrinsics, worldToCamera w2c: Mat4, shrink: Double,
-                  fallOff: [EdgeFallOff] = [], options o: SheetMeshOptions) -> SheetMeshFit? {
+                  fallOff: [EdgeFallOff] = [], sideScore: (([Vec3]) -> Double)? = nil,
+                  options o: SheetMeshOptions) -> SheetMeshFit? {
     let t0 = ProcessInfo.processInfo.systemUptime
     var log: [String] = []
     guard points.count >= 200 else { return nil }
@@ -1943,7 +1970,8 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             var traces: [SideTrace] = []
             if canGrow {
                 var quiet: [String] = []
-                seenPage = refitPageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: w2c, log: &quiet).page
+                seenPage = refitPageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: w2c,
+                                          sideScore: sideScore, log: &quiet).page
                 if o.sides { traces = tracePageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: w2c) }
             }
             // Whole lines found before stand; the new tracing adds what they do not have.
@@ -2126,7 +2154,8 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     var newPage = page
     var moved = [0.0, 0.0, 0.0, 0.0]
     if canGrow {
-        let r = refitPageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: w2c, log: &log)
+        let r = refitPageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: w2c,
+                               sideScore: sideScore, log: &log)
         newPage = r.page; moved = r.moved
     }
     func r2(_ v: Double) -> Double { (v * 100).rounded() / 100 }

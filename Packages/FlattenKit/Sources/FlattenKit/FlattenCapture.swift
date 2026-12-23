@@ -576,7 +576,8 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     surface.page = judged.flat
     if options.sheetMesh, let fp = surface.page {
         fitNet(&surface, page: fp, model: model, kept: kept, ref: ref, pivot: pivot, image: image, k: k,
-               options: options, runLog: &runLog)
+               options: options, sideScore: options.edges.without.contains("net-sides") ? nil : outline.sideScore,
+               runLog: &runLog)
     }
     let sheet = surface.net
     let flatPage = surface.page

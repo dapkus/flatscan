@@ -28,6 +28,9 @@ struct PageOutline {
     /// when there is no outline, or no other candidate to compare it with.
     var score: Double? = nil
     var margin: Double? = nil
+    /// The judge's terms for the sides of an outline given as four points of the world, read in the picture of
+    /// the search that gave the page's outline (OutlineSides.swift); nil when no search gave one.
+    var sideScore: (([Vec3]) -> Double)? = nil
 }
 
 /// Finds the page in the reference depth reading and the photo: the plane of the middle
@@ -45,6 +48,7 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
     var edgeDebug: RGB8Image?
     var edgeTime = 0.0
     var outlineScore: Double?, outlineMargin: Double?
+    var sideScore: (([Vec3]) -> Double)?
     if options.edgeSearchFailed { pageLookedFor = true }
     if let corners = options.givenOutline {
         // The person's own outline: the search is not run (GivenOutline.swift).
@@ -171,6 +175,12 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                     if cut.count >= 200 {
                         coarsePage = found
                         cutRegion = cut
+                        if let scene = b.search.scene {
+                            let rect = b.rect
+                            sideScore = { corners in
+                                corners.count == 4 ? scene.evidence(ring: corners.map { rect.pixel(under: $0) }).sideScore : 0
+                            }
+                        }
                         if let i = bestPool {
                             runLog.outlinePools[i].gaveTheOutline = true
                             outlineScore = runLog.outlinePools[i].chosen?.score
@@ -205,5 +215,5 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
     runLog.timings.region = runLog.lap()
     return PageOutline(coarse: coarsePage, page: page, debug: edgeDebug, lookedFor: pageLookedFor,
                        edgeSeconds: edgeTime, searchFailed: options.edgeSearchFailed,
-                       score: outlineScore, margin: outlineMargin)
+                       score: outlineScore, margin: outlineMargin, sideScore: sideScore)
 }
