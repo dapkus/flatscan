@@ -128,6 +128,11 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
         scaledToPaper: scaledToPaper,
         squared: squared,
         pageCorners: pageCorners, pageOutline: pageOutline, sheetMesh: sheet?.summary)
+    // Photo pixels to the inch of paper at the page: focal length (pixels) over distance.
+    summary.photoDPI = verdict.flatMap { v -> Double? in
+        guard v.medianDistance > 0 else { return nil }
+        return (0.5 * (k.fx + k.fy) / v.medianDistance * 0.0254 * 10).rounded() / 10
+    }
     summary.linePolish = linePolish
     summary.edgeStraighten = edgeStraighten
     summary.tone = clean.tone

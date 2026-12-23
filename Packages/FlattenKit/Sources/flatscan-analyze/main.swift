@@ -83,6 +83,8 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
       --edge-debug file with --lean: also write the picture the edges were looked for in
       --outline-pool   with --lean: also write outline-pool.json beside the pictures: every candidate outline
                        the page search weighed, as the judge measured it (tools/outline_judge.py reads it)
+      --spread-log     with --lean: also write spread.json: every gutter line the spread stage weighed
+                       (Spread.swift), with its evidence terms
                         (the photo as seen from straight above the page's plane), with the line candidates in
                         colour and the outline chosen in green, or red when not trusted;
                         prints what the search saw. PPM on Linux, PNG on macOS.
@@ -126,7 +128,7 @@ func fail(_ message: String) -> Never {
 
 var positional: [String] = []
 var flags: [String: String] = [:]
-let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--no-seams", "--edge-no-print-check", "--outline-pool", "--sheet-condition", "--outline-log", "--each-frame", "--half", "--help", "-h"]
+let booleanFlags: Set<String> = ["--synthetic", "--sweep", "--quick", "--no-curve", "--lean", "--score-target", "--score-lines", "--target", "--no-edges", "--no-shading", "--no-smooth", "--no-fall-off", "--no-side-relief", "--no-square", "--no-polish", "--mesh", "--parallax", "--wrinkles", "--no-straighten-edges", "--no-seams", "--edge-no-print-check", "--outline-pool", "--spread-log", "--sheet-condition", "--outline-log", "--each-frame", "--half", "--help", "-h"]
 do {
     var args = Array(CommandLine.arguments.dropFirst())
     while !args.isEmpty {
@@ -548,11 +550,22 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         try enc.encode(r.summary).write(to: outDir.appendingPathComponent("flatten.json"))
+        // A spread cut at its gutter: each page's picture and numbers beside the whole one's.
+        for (i, page) in r.pages.enumerated() {
+            var shown = page.image
+            if let look = lookAskedFor() { shown = applyPageLook(look, to: shown, pixelsPerMeter: r.summary.dpi / 0.0254).image }
+            try ImageFiles.save(shown, to: outDir.appendingPathComponent("flattened-page\(i + 1)." + ImageFiles.outputExtension))
+            try enc.encode(page.summary).write(to: outDir.appendingPathComponent("flatten-page\(i + 1).json"))
+        }
+        if let spread = r.spread { print("  spread: \(spread.why)") }
         let s = r.summary, t = s.timings
         if flags["--outline-pool"] != nil {
             let compact = JSONEncoder()
             compact.outputFormatting = [.sortedKeys]
             try compact.encode(r.outlinePools).write(to: outDir.appendingPathComponent("outline-pool.json"))
+        }
+        if flags["--spread-log"] != nil, let spread = r.spread {
+            try enc.encode(spread).write(to: outDir.appendingPathComponent("spread.json"))
         }
         if let path = flags["--edge-debug"] {
             for line in r.edgeLog { print("  edges: \(line)") }

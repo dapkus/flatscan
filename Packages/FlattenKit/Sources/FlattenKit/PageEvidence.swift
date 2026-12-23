@@ -32,6 +32,26 @@ private let paintedRingShare = 0.02
 /// told from the paint.
 private let paperLikePaintShare = 0.10
 
+/// The colour painted outside the page in a finished picture, as 0xRRGGBB: the commonest on the
+/// picture's border, if common enough. Nil when the border is not painted.
+func borderPaint(_ image: RGB8Image) -> UInt32? {
+    let w = image.width, h = image.height
+    guard w > 0, h > 0 else { return nil }
+    return image.pixels.withUnsafeBufferPointer { p -> UInt32? in
+        func colour(_ x: Int, _ y: Int) -> UInt32 {
+            let i = (y * w + x) * 3
+            return UInt32(p[i]) << 16 | UInt32(p[i + 1]) << 8 | UInt32(p[i + 2])
+        }
+        var counts: [UInt32: Int] = [:]
+        var ring = 0
+        for x in 0..<w { counts[colour(x, 0), default: 0] += 1; counts[colour(x, h - 1), default: 0] += 1; ring += 2 }
+        for y in 0..<h { counts[colour(0, y), default: 0] += 1; counts[colour(w - 1, y), default: 0] += 1; ring += 2 }
+        var paint: UInt32 = 0, most = 0
+        for (c, n) in counts where n > most || (n == most && c < paint) { paint = c; most = n }
+        return Double(most) >= paintedRingShare * Double(ring) ? paint : nil
+    }
+}
+
 /// Reads `EdgePaintReport` from a finished picture. From each side, at each pixel along
 /// it, the paint's depth is how many pixels of the painted colour lie between the border
 /// and the first pixel of anything else. A place where the paint runs right across the
@@ -48,16 +68,7 @@ public func edgePaint(_ image: RGB8Image) -> EdgePaintReport? {
             let i = (y * w + x) * 3
             return UInt32(p[i]) << 16 | UInt32(p[i + 1]) << 8 | UInt32(p[i + 2])
         }
-        // The painted colour: the commonest on the picture's border, if common enough.
-        var counts: [UInt32: Int] = [:]
-        var ring = 0
-        for x in 0..<w { counts[colour(x, 0), default: 0] += 1; counts[colour(x, h - 1), default: 0] += 1; ring += 2 }
-        for y in 0..<h { counts[colour(0, y), default: 0] += 1; counts[colour(w - 1, y), default: 0] += 1; ring += 2 }
-        var paint: UInt32 = 0, most = 0
-        for (c, n) in counts where n > most || (n == most && c < paint) { paint = c; most = n }
-        guard Double(most) >= paintedRingShare * Double(ring) else {
-            return EdgePaintReport(share: 0, sides: [0, 0, 0, 0])
-        }
+        guard let paint = borderPaint(image) else { return EdgePaintReport(share: 0, sides: [0, 0, 0, 0]) }
         // Paper of the paint's exact colour (a drawn page, paper burnt out to one white)
         // cannot be told from paint: nothing can be said then. On the dev scans at most 4%
         // of the middle of a page was that colour.

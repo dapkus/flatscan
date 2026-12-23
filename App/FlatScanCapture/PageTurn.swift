@@ -99,9 +99,13 @@ enum PageTurn {
     /// new way up, since text read sideways is mostly wrong; `didChange` is
     /// posted after each step.
     static func turnByHand(captureFolder: URL, clockwise: Bool, completion: @escaping (Bool) -> Void) {
-        let name = captureFolder.lastPathComponent
+        // The capture's name, also for one page of a cut spread (its own folder).
+        let name = SpreadFiles.captureFolder(ofPage: captureFolder).lastPathComponent
         queue.async {
             let files = turnSaved(captureFolder: captureFolder, clockwise: clockwise)
+            // A whole spread turned while its pages are joined: pages cut before the
+            // turn no longer match it, and are cut again when they are next asked for.
+            if files != nil, !SpreadFiles.isPageFolder(captureFolder) { SpreadFiles.removePages(captureFolder) }
             let done = files != nil
             DispatchQueue.main.async {
                 completion(done)

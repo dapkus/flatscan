@@ -46,6 +46,21 @@ struct DocumentPage: Codable, Identifiable, Equatable {
     /// The picture the page is shown and saved as ("plain" or "photo"), or nil
     /// for the flattened one. See ShownPicture.swift.
     var picture: String? = nil
+    /// For one page of an open book's spread cut in two: 0 for the first page
+    /// (the left one), 1 for the second. Nil for a whole capture, which is
+    /// every page saved before spreads were cut. See SpreadPages.swift.
+    var spreadPage: Int? = nil
+
+    /// The folder holding this page's pictures and text: the capture's own,
+    /// or for a page of a cut spread, that page's folder inside it.
+    var folder: URL {
+        SpreadFiles.pageFolder(DocumentStore.captureFolder(capture), page: spreadPage)
+    }
+
+    /// The name its thumbnail is kept under.
+    var thumbKey: String {
+        spreadPage.map { capture + "-page\($0 + 1)" } ?? capture
+    }
 
     /// The mark to show, and why.
     var flag: (level: PageFlag, reason: String) {

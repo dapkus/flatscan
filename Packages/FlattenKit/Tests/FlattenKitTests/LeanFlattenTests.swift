@@ -48,6 +48,12 @@ final class LeanFlattenTests: XCTestCase {
         XCTAssertLessThan(s.creases[0].foldAngleDeg * s.creases[1].foldAngleDeg, 0, "one valley, one mountain")
         XCTAssertEqual(abs(s.creases[1].positionMM - s.creases[0].positionMM), 279.4 / 3, accuracy: 1.5)
         XCTAssertEqual(try XCTUnwrap(s.medianPageDistanceM), 0.35, accuracy: 0.02)
+        // The photo's own resolution on the page: focal length over distance. Here the photo is
+        // small and gives far less than the picture's scale, and that is what is claimed.
+        let focal = try XCTUnwrap(Intrinsics(rowMajor: try XCTUnwrap(cap.manifest.stills.first).intrinsics))
+        let photoDPI = try XCTUnwrap(s.photoDPI)
+        XCTAssertEqual(photoDPI, 0.5 * (focal.fx + focal.fy) / (try XCTUnwrap(s.medianPageDistanceM)) * 0.0254, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(s.realDPI), min(s.dpi, photoDPI))
         XCTAssertEqual(s.residualRmsMM, 3.0 / 12.0.squareRoot(), accuracy: 0.6)
         // The sheet departs from one plane by centimetres; the fold model takes that up.
         XCTAssertGreaterThan(try XCTUnwrap(s.singlePlaneRmsMM), 5 * s.residualRmsMM)

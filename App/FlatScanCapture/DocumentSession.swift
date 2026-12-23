@@ -21,6 +21,8 @@ final class DocumentSession: ObservableObject {
     @Published private(set) var thumbGeneration = 0
     /// A plain sentence when something could not be saved.
     @Published var problem: String?
+    /// Captures whose spread is being cut into its two pages now ("Split pages").
+    @Published private(set) var splitting: Set<String> = []
 
     private static let currentKey = "currentDocument"
     private var turnWatch: NSObjectProtocol?
@@ -40,10 +42,7 @@ final class DocumentSession: ObservableObject {
         turnWatch = NotificationCenter.default.addObserver(forName: PageTurn.didChange, object: nil,
                                                            queue: .main) { [weak self] note in
             guard let self, let capture = note.object as? String else { return }
-            for document in self.documents {
-                guard let at = document.pages.firstIndex(where: { $0.capture == capture }) else { continue }
-                self.finishPage(documentID: document.id, capture: capture, isFirst: at == 0)
-            }
+            for document in self.documents { self.finishPages(of: capture, in: document) }
         }
     }
 
@@ -51,7 +50,7 @@ final class DocumentSession: ObservableObject {
     /// text follow when the turn is done.
     func turnPage(_ target: PageTarget, clockwise: Bool) {
         guard let page = page(target), page.state == .done else { return }
-        PageTurn.turnByHand(captureFolder: DocumentStore.captureFolder(page.capture), clockwise: clockwise) { [weak self] done in
+        PageTurn.turnByHand(captureFolder: page.folder, clockwise: clockwise) { [weak self] done in
             if !done { self?.problem = "The page could not be turned. The phone may be out of space." }
         }
     }
@@ -61,7 +60,7 @@ final class DocumentSession: ObservableObject {
     private func nameFromFirstPage(_ documentID: String) {
         guard let document = document(documentID), document.nameIsDefault,
               let first = document.pages.first, first.state == .done else { return }
-        finishPage(documentID: documentID, capture: first.capture, isFirst: true)
+        finishPage(documentID: documentID, page: first, isFirst: true)
     }
 
     var current: ScanDocument? {
@@ -107,9 +106,19 @@ final class DocumentSession: ObservableObject {
         if let target = rescanTarget {
             rescanTarget = nil
             if var document = document(target.documentID),
-               let at = document.pages.firstIndex(where: { $0.id == target.pageID }) {
+               var at = document.pages.firstIndex(where: { $0.id == target.pageID }) {
                 let old = document.pages[at].capture
                 LookStore.forget(capture: old)
+                // A page of a cut spread: the new scan replaces both pages, here.
+                if document.pages[at].spreadPage != nil {
+                    let keep = document.pages[at].id
+                    for page in document.pages where page.capture == old {
+                        try? FileManager.default.removeItem(at: DocumentStore.thumbnailURL(documentID: document.id, capture: page.thumbKey))
+                    }
+                    document.pages.removeAll { $0.capture == old && $0.id != keep }
+                    at = document.pages.firstIndex { $0.id == keep } ?? 0
+                    document.pages[at].spreadPage = nil
+                }
                 document.pages[at].replaced.append(old)
                 document.pages[at].capture = capture
                 document.pages[at].state = .waiting
@@ -186,24 +195,129 @@ final class DocumentSession: ObservableObject {
     func pageFlattened(capture: String, verdict: String?, succeeded: Bool,
                        mark: String? = nil, markReason: String? = nil) {
         for var document in documents {
-            guard let at = document.pages.firstIndex(where: { $0.capture == capture }) else { continue }
-            document.pages[at].state = succeeded ? .done : .failed
-            document.pages[at].verdict = succeeded ? verdict : nil
-            document.pages[at].mark = succeeded ? mark : nil
-            document.pages[at].markReason = succeeded ? markReason : nil
+            guard document.pages.contains(where: { $0.capture == capture }) else { continue }
+            for at in document.pages.indices where document.pages[at].capture == capture {
+                document.pages[at].state = succeeded ? .done : .failed
+                document.pages[at].verdict = succeeded ? verdict : nil
+                document.pages[at].mark = succeeded ? mark : nil
+                document.pages[at].markReason = succeeded ? markReason : nil
+            }
+            arrangeSpread(&document, capture: capture)
             store(document)
-            finishPage(documentID: document.id, capture: capture, isFirst: at == 0)
+            finishPages(of: capture, in: document)
             return
+        }
+    }
+
+    // MARK: A book's two pages
+
+    /// A capture that is a cut spread is two pages in the document, in the
+    /// order they are read, unless the person joined them; any other capture
+    /// is one. The pages keep their place, and the first keeps its id. Each
+    /// page of a spread then takes the mark of its own picture. A page of a
+    /// spread whose other page the person deleted stays alone.
+    private func arrangeSpread(_ document: inout ScanDocument, capture: String) {
+        let indices = document.pages.indices.filter { document.pages[$0].capture == capture }
+        guard let first = indices.first, document.pages[first].state == .done else { return }
+        let wanted = SpreadFiles.shownPages(DocumentStore.captureFolder(capture))
+        let have = indices.map { document.pages[$0].spreadPage }
+        let keptPart = wanted.count == 2 && have.count == 1 && have[0] != nil
+        if !keptPart, !(have.count == wanted.count && Set(have) == Set(wanted)) {
+            let base = document.pages[first]
+            let ids = indices.map { document.pages[$0].id }
+            for page in indices.map({ document.pages[$0] }) {
+                try? FileManager.default.removeItem(at: DocumentStore.thumbnailURL(documentID: document.id, capture: page.thumbKey))
+            }
+            for at in indices.reversed() { document.pages.remove(at: at) }
+            let made = wanted.enumerated().map { k, part -> DocumentPage in
+                var page = base
+                page.id = k < ids.count ? ids[k] : UUID().uuidString
+                page.spreadPage = part
+                // Plain and Photo are pictures of the whole capture.
+                if part != nil { page.picture = nil }
+                if k > 0 { page.replaced = [] }
+                return page
+            }
+            document.pages.insert(contentsOf: made, at: min(first, document.pages.count))
+            // What pointed at one of the old pages points at what took its place: the
+            // next scan goes after the last of them, and a rescan replaces the first.
+            if let point = insertPoint, point.documentID == document.id, let after = point.afterPageID,
+               ids.contains(after), let last = made.last {
+                insertPoint = InsertPoint(documentID: document.id, afterPageID: last.id)
+            }
+            if let target = rescanTarget, target.documentID == document.id, ids.contains(target.pageID),
+               !made.contains(where: { $0.id == target.pageID }), let one = made.first {
+                rescanTarget = PageTarget(documentID: document.id, pageID: one.id)
+            }
+        }
+        for at in document.pages.indices where document.pages[at].capture == capture {
+            let folder = document.pages[at].folder
+            guard document.pages[at].spreadPage != nil || have.contains(where: { $0 != nil }) else { continue }
+            // The numbers saved with the picture this page now is.
+            document.pages[at].verdict = Flattener.savedVerdict(in: folder)
+            let saved = Flattener.savedMark(in: folder)
+            document.pages[at].mark = saved?.mark
+            document.pages[at].markReason = saved?.reason
+        }
+    }
+
+    /// Thumbnails, and a name from a first page, for every page of a capture.
+    private func finishPages(of capture: String, in document: ScanDocument) {
+        for (at, page) in document.pages.enumerated() where page.capture == capture {
+            finishPage(documentID: document.id, page: page, isFirst: at == 0)
+        }
+    }
+
+    /// Shows a cut spread as one page again ("Join pages"), or shows a spread
+    /// kept whole as its two pages ("Split pages"). The choice is kept with
+    /// the capture. Cutting again may take a few seconds (each page is read).
+    func setJoined(_ joined: Bool, for target: PageTarget) {
+        guard let page = page(target), page.state == .done, !splitting.contains(page.capture) else { return }
+        let capture = page.capture
+        let folder = DocumentStore.captureFolder(capture)
+        guard SpreadFiles.setJoined(joined, in: folder) else {
+            problem = "The choice could not be saved. The phone may be out of space."
+            return
+        }
+        if joined || SpreadFiles.pagesMade(folder) {
+            rearrange(capture)
+            return
+        }
+        splitting.insert(capture)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let began = ProcessInfo.processInfo.systemUptime
+            let made = SpreadPages.make(captureFolder: folder,
+                                        secondsLeft: { 45 - (ProcessInfo.processInfo.systemUptime - began) })
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.splitting.remove(capture)
+                if !made { self.problem = "The pages could not be cut apart. The phone may be out of space." }
+                self.rearrange(capture)
+            }
+        }
+    }
+
+    private func rearrange(_ capture: String) {
+        for var document in documents where document.pages.contains(where: { $0.capture == capture }) {
+            let firstBefore = document.pages.first?.id
+            let firstPart = document.pages.first?.spreadPage
+            arrangeSpread(&document, capture: capture)
+            store(document)
+            finishPages(of: capture, in: document)
+            if document.pages.first?.id != firstBefore || document.pages.first?.spreadPage != firstPart {
+                nameFromFirstPage(document.id)
+            }
         }
     }
 
     /// Makes the page's thumbnail and, for a first page, looks for a name.
     /// The reading happens off the main thread.
-    private func finishPage(documentID: String, capture: String, isFirst: Bool) {
-        let choice = document(documentID)?.pages.first { $0.capture == capture }?.choice ?? .flattened
+    private func finishPage(documentID: String, page: DocumentPage, isFirst: Bool) {
+        let capture = page.capture, key = page.thumbKey, folder = page.folder, part = page.spreadPage
+        let choice = page.choice
         DispatchQueue.global(qos: .utility).async {
-            let reading = TextReader.load(captureFolder: DocumentStore.captureFolder(capture))
-            DocumentStore.makeThumbnail(documentID: documentID, capture: capture,
+            let reading = TextReader.load(captureFolder: folder)
+            DocumentStore.makeThumbnail(documentID: documentID, key: key, folder: folder,
                                         turnsClockwise: reading?.totals.turnsClockwise ?? 0,
                                         choice: choice)
             let title = isFirst ? reading.flatMap { DocumentSession.title(from: $0) } : nil
@@ -211,7 +325,7 @@ final class DocumentSession: ObservableObject {
                 guard let self else { return }
                 self.thumbGeneration += 1
                 if let title, var document = self.document(documentID), document.nameIsDefault,
-                   document.pages.first?.capture == capture {
+                   document.pages.first?.capture == capture, document.pages.first?.spreadPage == part {
                     document.name = title
                     // Still a guess: a rescan of page 1 may find a better one.
                     self.store(document)
@@ -270,7 +384,7 @@ final class DocumentSession: ObservableObject {
               document.pages[at].choice != choice else { return }
         document.pages[at].picture = choice.stored
         store(document)
-        finishPage(documentID: document.id, capture: document.pages[at].capture, isFirst: false)
+        finishPage(documentID: document.id, page: document.pages[at], isFirst: false)
     }
 
     /// Takes a page out of its document. Its capture stays on disk.
@@ -278,8 +392,9 @@ final class DocumentSession: ObservableObject {
         guard var document = document(target.documentID),
               let at = document.pages.firstIndex(where: { $0.id == target.pageID }) else { return }
         let page = document.pages.remove(at: at)
-        try? FileManager.default.removeItem(at: DocumentStore.thumbnailURL(documentID: document.id, capture: page.capture))
-        LookStore.forget(capture: page.capture)
+        try? FileManager.default.removeItem(at: DocumentStore.thumbnailURL(documentID: document.id, capture: page.thumbKey))
+        // The other page of a cut spread keeps its looks.
+        if !document.pages.contains(where: { $0.capture == page.capture }) { LookStore.forget(capture: page.capture) }
         if rescanTarget == target { rescanTarget = nil }
         store(document)
         if at == 0 { nameFromFirstPage(document.id) }
@@ -348,10 +463,11 @@ final class DocumentSession: ObservableObject {
         var todo: [URL] = []
         for var document in documents {
             var changed = false
+            var arrangeLater: [String] = []
             // Pages made before marks existed: their mark, once, from the
             // numbers saved with them.
             for at in document.pages.indices where document.pages[at].state == .done && document.pages[at].mark == nil {
-                let folder = DocumentStore.captureFolder(document.pages[at].capture)
+                let folder = document.pages[at].folder
                 if let saved = Flattener.savedMark(in: folder) {
                     document.pages[at].mark = saved.mark
                     document.pages[at].markReason = saved.reason
@@ -368,7 +484,7 @@ final class DocumentSession: ObservableObject {
                         document.pages[at].markReason = saved.reason
                     }
                     changed = true
-                    finishPage(documentID: document.id, capture: document.pages[at].capture, isFirst: at == 0)
+                    arrangeLater.append(document.pages[at].capture)
                 } else if FileManager.default.fileExists(atPath: folder.appendingPathComponent("capture.json").path) {
                     todo.append(folder)
                 } else {
@@ -376,7 +492,9 @@ final class DocumentSession: ObservableObject {
                     changed = true
                 }
             }
+            for capture in arrangeLater { arrangeSpread(&document, capture: capture) }
             if changed { store(document) }
+            for capture in arrangeLater { finishPages(of: capture, in: document) }
         }
         return todo
     }

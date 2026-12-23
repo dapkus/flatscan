@@ -1291,7 +1291,7 @@ enum SearchablePDF {
                     .appendingPathComponent("FlatScanPDF", isDirectory: true)
                 try? FileManager.default.removeItem(at: folder)
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let target = folder.appendingPathComponent(captureFolder.lastPathComponent + ".pdf")
+                let target = folder.appendingPathComponent(SpreadFiles.fileName(of: captureFolder) + ".pdf")
                 if (try? data.write(to: target, options: .atomic)) != nil {
                     result = target
                 }

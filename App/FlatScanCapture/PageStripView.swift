@@ -55,14 +55,14 @@ struct PageThumb: View {
                 .padding(2)
         }
         .clipShape(RoundedRectangle(cornerRadius: 4))
-        .task(id: "\(page.capture) \(documents.thumbGeneration) \(look.rawValue)") {
-            let plain = DocumentStore.thumbnail(documentID: documentID, capture: page.capture)
+        .task(id: "\(page.thumbKey) \(documents.thumbGeneration) \(look.rawValue)") {
+            let plain = DocumentStore.thumbnail(documentID: documentID, capture: page.thumbKey)
             guard let plain, look != .original else {
                 image = plain
                 return
             }
             // The look, worked out on the small picture, off the main thread.
-            let folder = DocumentStore.captureFolder(page.capture)
+            let folder = page.folder
             let chosen = look
             let made = await withCheckedContinuation { (done: CheckedContinuation<UIImage?, Never>) in
                 DispatchQueue.global(qos: .utility).async {
@@ -217,8 +217,10 @@ struct PageSheet: View {
 
     @ViewBuilder
     private func content(_ page: DocumentPage, title: String) -> some View {
-        let folder = DocumentStore.captureFolder(page.capture)
-        if FileManager.default.fileExists(atPath: folder.path) {
+        let folder = page.folder
+        // The capture's own folder is what says the scan is still on the phone: a
+        // page of a book is cut again, in a new folder, when its capture is made again.
+        if FileManager.default.fileExists(atPath: DocumentStore.captureFolder(page.capture).path) {
             FlattenResultView(captureFolder: folder,
                               look: documents.document(target.documentID)?.pageLook(page) ?? .original,
                               title: title,
@@ -229,7 +231,7 @@ struct PageSheet: View {
                                   let shown = PageTarget(documentID: target.documentID, pageID: page.id)
                                   documents.setPicture(choice, for: shown)
                               })
-                .id(page.capture)
+                .id(page.thumbKey)
         } else {
             NavigationStack {
                 Text("This page's scan is no longer on the phone. Scan it again, or delete the page.")
@@ -241,6 +243,41 @@ struct PageSheet: View {
                             Button("Done") { dismiss() }
                         }
                     }
+            }
+        }
+    }
+
+    /// On a page of a book cut in two, "Join pages" shows the spread as one
+    /// page; on a spread shown whole, "Split pages" shows its two pages again.
+    /// Nothing on any other page.
+    @ViewBuilder
+    private func spreadControl(_ page: DocumentPage, target shown: PageTarget) -> some View {
+        if page.state == .done {
+            if documents.splitting.contains(page.capture) {
+                ProgressView()
+                    .accessibilityLabel("Cutting the two pages apart")
+            } else if page.spreadPage != nil {
+                Button {
+                    // The joined spread keeps the id of the first of its pages.
+                    if let first = documents.document(target.documentID)?.pages.first(where: { $0.capture == page.capture }) {
+                        pageID = first.id
+                    }
+                    documents.setJoined(true, for: shown)
+                } label: {
+                    Label("Join pages", systemImage: "rectangle.split.2x1.slash")
+                }
+                .accessibilityHint("Shows the book's two pages as one page")
+                .accessibilityIdentifier("joinPages")
+            } else if SpreadFiles.joined(in: page.folder) {
+                // Only a spread is ever joined: the choice is forgotten when the
+                // capture is made again and is no spread (Flattener.swift).
+                Button {
+                    documents.setJoined(false, for: shown)
+                } label: {
+                    Label("Split pages", systemImage: "rectangle.split.2x1")
+                }
+                .accessibilityHint("Shows the book's two pages as two pages, cut at the gutter")
+                .accessibilityIdentifier("splitPages")
             }
         }
     }
@@ -301,6 +338,7 @@ struct PageSheet: View {
         .disabled(index == pages.count - 1)
         .accessibilityLabel("Next page")
         let delete = Button("Delete", role: .destructive) { confirmingDelete = true }
+        let spreadButton = spreadControl(page, target: shown)
         // Each row on one line when it fits; at large text sizes it is
         // stacked rather than cut to "…".
         let rows = VStack(spacing: 6) {
@@ -308,6 +346,7 @@ struct PageSheet: View {
                 HStack {
                     if let status { status }
                     Spacer()
+                    spreadButton
                     if page.choice != .photo { lookMenu }
                 }
                 VStack(alignment: .leading, spacing: 4) {
@@ -315,6 +354,7 @@ struct PageSheet: View {
                         status
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    spreadButton
                     if page.choice != .photo { lookMenu }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -353,6 +393,8 @@ struct PageSheet: View {
                             status
                                 .font(.footnote)
                         }
+                        spreadButton
+                            .font(.footnote)
                         if page.choice != .photo {
                             lookMenu
                                 .font(.footnote)

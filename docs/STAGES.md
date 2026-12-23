@@ -1536,6 +1536,79 @@ calls 7 good; the outline is wrong on 13. At 0.04 it fires on 14 (7 and 7; wrong
 against the eye is the same at both (the three more pages are marked by another term too), so with each
 document left out neither is chosen over the other. 0.06 stays.
 
+### Books as pages (version 0.35; no whole picture changes)
+
+`splitSpread` (`Stages/SplitSpread.swift`, the model in `Spread.swift`) runs after `cleanPage`
+on the finished picture. It reads the picture, the fitted surface's heights over it and the
+fold model's creases, and writes a `SpreadReport` (`FlattenSummary.spread`, only when the
+picture is cut): the gutter as a line across the picture, its score, the proposer that gave
+it and the evidence weighed. `FlattenResult.pages` holds the two pages
+(`spreadPages(of:summary:)` cuts any saved picture again from its saved numbers, so the app
+needs no second flatten). The whole picture is not touched: all 126 dev pictures are main's
+bytes.
+
+Built as the outline judge is: proposers, evidence terms, one score, one threshold.
+
+- **Proposers** of where the gutter is, within 15 % of the picture's middle: the depth's
+  valley, the fold model's crease, the strongest dark lines of the picture (four), the widest
+  corridor clear of print, and the middle. Each is then moved onto the picture's own line
+  where one runs within reach ("+line"): the line of the gutter's shadow is sharper than the
+  depth's valley is.
+- **Evidence terms** (`SpreadEvidence`; the weights are in `SpreadLimits.weights`): `valley`
+  and `valleyDepth` (the surface dips at the place, and how far), `line` and `lineHeld` (a
+  dark line there, and how much of the picture's length it holds), `margin` (text lines end
+  short of it on both sides), `sideStep` (the paper's brightness steps across it),
+  `printBoth` (print on both sides), and against: `printCrosses` (text lines run across
+  it), `printAlong` (print runs along it, as on a sheet folded and opened), `offMiddle`.
+- **One score**, the weighted sum; the picture is cut where the best candidate scores
+  `splitScore` (4.6) or more.
+
+The weights and the threshold were fitted on gutter marks made by eye for this work (51
+spreads, 73 other pages; the marks are not in the repository) and chosen again with each
+document left out in turn:
+
+| Dev set, 126 scans | fitted on all | each document left out |
+|---|---|---|
+| spreads cut, of 51 | 49 | 49 |
+| ... at the marked gutter | 47 | 47 |
+| other pages cut, of 73 | 0 | 0 |
+
+(Two more scans are a book's cover and a spread whose page was not found; neither is cut.
+"At the marked gutter": within 1.1 % of the picture's width at the middle of the line
+and 1.6 % at its ends, 4 to 6 mm: the mark's own tolerance and a little over.) Not cut: 170924 (the right
+place, scored just under) and 182010 (no valley, and the line taken is not the gutter).
+Cut in the wrong place: 114430 (photographs on both pages; the line taken leans, and the
+first letters of two caption lines land on the other page) and 120328 (about 6 mm into the
+second page's margin; no print is cut). Five of the 73 other pages score over the threshold
+on the paper's shape alone (sheets folded in half and opened) and are held whole by the
+print terms: print crossing or running along the fold.
+
+**Print lines at the gutter.** Measured first: the gutter is off the picture's middle by 0.8 %
+of the width at the median and by more than 3 % on 10 of 51, so the middle will not do; the
+depth's valley alone is at the mark on 27 of 51, the crease on 21, the picture's line on 30,
+any proposer moved onto the line on 36 to 41, and some candidate on 49. Print earns its place
+as evidence of *whether* (the three print terms carry the difference between a book and a
+folded sheet) and the picture's line as the place. Print-line curvature as the page's
+*shape* at the gutter was not built: the pages come out as the surface fit left them.
+
+**Each page's numbers** (`FlattenSummary.pageOfSpread`): its own size, `spreadPage` 1 or 2,
+and `edgePaint` read on the page's straight strip before the gutter's wedge is painted, so
+that the gutter is not read as a page edge with paper beyond it. Corners, outline and paper
+size belong to the whole and are left out. The verdict of a page is the app's own rule on
+those numbers: of the 49 cut, both pages take the whole's verdict on 46; on 3 one page is
+"check" and the other "good".
+
+**Not proven:** a sheet folded once down its middle with no print across or along the fold,
+and a blank folded sheet, can be cut (none in the dev set; the tests hold only the flat
+cases); books read right to left come out in the wrong order; held-out scans.
+
+**Real resolution.** `FlattenSummary.photoDPI` is the photo's own pixels to the inch of
+paper on the page (focal length over the page's median distance) and `realDPI` the lesser
+of it and the picture's scale. On dev, books: scale 240, photo 226 at the median (180 to
+273); other pages: scale 294, photo 262 (152 to 328). The scale stays in the files, since
+it sets the size on paper; the app's Details say what the photo gave where that is under
+95 % of the scale.
+
 ### Steps 2 to 6
 
 Steps 2 and 3 are built (above), of step 5 the proposer for sheets with no four clean lines,
