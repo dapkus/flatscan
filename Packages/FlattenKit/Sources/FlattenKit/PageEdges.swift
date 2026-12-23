@@ -64,12 +64,16 @@ public struct PageEdgeOptions {
     /// What `without` may name. Rules of the search, then terms of the score (`t-`), then
     /// the checks made once the sheet is fitted (`check-`), then the mark of a thin margin
     /// of the one judge (`thin-margin`, which moves no outline), then the judge's own choice
-    /// where its first outline is a spread (`judge-spread`).
+    /// where its first outline is a spread (`judge-spread`). Last, the judge weighing everything the search
+    /// formed (`weigh-pool`: the judge's first outline is the page, whatever the rules chose), and two of the
+    /// sources it weighs: the rules' own outline (`pool-rules`) and the outlines of every edge direction
+    /// (`pool-edges`, EdgeOutlines.swift).
     public static let rules = ["cliff", "cliff-patch", "patch", "middle", "cut-short", "band", "carry", "print-block",
                                "whole-sheet", "runs-past", "leaning", "inner", "prior", "kinked", "directions",
                                "t-step-down", "t-paper-outside", "t-runs-on", "t-unproven", "t-rim", "t-depth",
                                "t-paper-size", "t-area", "t-angle",
-                               "check-rectangle", "check-one-sheet", "check-runs-past", "thin-margin", "judge-spread"]
+                               "check-rectangle", "check-one-sheet", "check-runs-past", "thin-margin", "judge-spread",
+                               "weigh-pool", "pool-rules", "pool-edges"]
     public init() {}
 }
 
@@ -94,6 +98,17 @@ enum PageEdgeLimits {
     // MARK: Weights: limits and terms of a score or an energy
     /// The page is accepted when its confidence (0…1) reaches this.
     static let minConfidence = 0.5
+    /// The confidence of an outline the judge chose with no lead over the next different one; with a lead of
+    /// `OutlinePool.sureMargin` or more it is 1. Above `minConfidence` by enough that one check after the fit
+    /// (Stages/JudgeOutline.swift) marks the page and does not drop it.
+    static let leastJudgedConfidence = 0.65
+    /// The judge's first outline is the page only when each of its sides is supported as an edge, by the
+    /// photo or by a step down in the depth, along this share of it or more.
+    static let leastSideSupport = 0.4
+    /// The rules' outline stands, unweighed, when its confidence reaches this: its line score is 0.8 or more.
+    /// Under it the judge chooses. Of 0.5 (only where the rules find no page), 0.6, 0.7, 0.8, 0.9, 1 and
+    /// "never", chosen leaving each document of the dev set out (docs/STAGES.md section 6).
+    static let rulesSure = 1.0
     /// How far a side may wander from its straight line (a folded page), meters.
     static let kinkTolerance = 0.008
     // MARK: Method: a step size, a count or a grid of the arithmetic
@@ -794,6 +809,9 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     var debugLines: [[(Double, Double, Double, Int, [Int8])]] = []
     /// One search over the line candidates. `reach` is how far, in pixels, a side may
     /// wander from its line; `maxAngle` how far a corner may be from square, degrees.
+    // The outlines the rules turned down as more than one thing (a step in height inside): the judge does
+    // not weigh them, or others that are the same outline.
+    var turnedDown: [[Vec2]] = []
     func attempt(reach: Int, maxAngle: Double) -> CoarsePage? {
         var groups = candidates
         // Trace each candidate: follow the edge pixels near the line, and note the colours
@@ -1420,6 +1438,7 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
             if cliffCells(s) < 10 { at = i; break }
             if skipped == 0 { result.log.append("  the best outline has a step in height inside it: more than one thing. Trying the next.") }
             skipped += 1
+            turnedDown.append(s.corners.map { Vec2($0.x + cx, $0.y + cy) })
             if verbose {
                 result.log.append("     DBG skipped: " + describe(s))
                 _ = cliffCells(corners: s.corners, paper: s.paperColour, tell: true)
@@ -2035,9 +2054,83 @@ func findPageOutline(rect: RectifiedPhoto, heights: HeightMap?, options: PageEdg
     }
     if direction == nil {
         result.pool.pixelsPerMM = scale
+        let weigh = on("weigh-pool")
+        // What the rules chose is one more outline for the judge, from a proposer of its own; so are the
+        // outlines of every direction the photo's edges run in, which the search above forms only when it
+        // finds no page along the commonest.
+        if weigh, on("pool-rules"), let b = result.best {
+            result.pool.candidates.append(OutlineCandidate(proposer: OutlinePool.rulesProposer, ring: b.cornersPixel,
+                                                           evidence: scene.evidence(ring: b.cornersPixel)))
+        }
+        if weigh, on("pool-edges") {
+            var quiet: [String] = []
+            if let picture = readEdges(rect: rect, heights: heights, log: &quiet) {
+                var rings: [[Vec2]] = []
+                for way in picture.directions {
+                    var none: [[(Double, Double, Double, Int, [Int8])]] = []
+                    let found = edgeOutlines(picture, rect: rect, direction: way, smallSide: options.smallSide,
+                                             log: &quiet, debugLines: &none)
+                    rings += found.full + found.small
+                }
+                var measured = [OutlineEvidence?](repeating: nil, count: rings.count)
+                rings.withUnsafeBufferPointer { rs in
+                    measured.withUnsafeMutableBufferPointer { out in
+                        concurrentBands(rs.count, minBand: 8) { range in
+                            for i in range { out[i] = scene.evidence(ring: rs[i]) }
+                        }
+                    }
+                }
+                for (i, ring) in rings.enumerated() {
+                    result.pool.candidates.append(OutlineCandidate(proposer: OutlinePool.edgeProposer, ring: ring, evidence: measured[i]!))
+                }
+            }
+        }
         result.pool.proposeRegions(scene: scene)
         result.pool.judge(chosen: result.best.map { scene.evidence(ring: $0.cornersPixel) }, ring: result.best?.cornersPixel,
                           accepted: result.page != nil)
+        // Where the rules found no page, or are not sure of theirs, the judge weighs everything the search
+        // formed: its first outline is the page, and how far it leads the next different outline is how sure
+        // the search is. No page only when a side of it is no edge. Where the rules are sure, theirs stands.
+        let rulesSure = (result.page?.confidence ?? 0) >= PageEdgeLimits.rulesSure
+        var judged = result.pool.best
+        if weigh, !rulesSure, !turnedDown.isEmpty {
+            let pool = result.pool
+            let down = turnedDown
+            let allowed = pool.candidates.indices.filter { i in
+                !down.contains { outlineOverlap($0, pool.candidates[i].ring) >= OutlinePool.sameOutlineOverlap }
+            }
+            judged = allowed.max { pool.candidates[$0].score < pool.candidates[$1].score }
+            if judged == nil { result.log.append("  every outline the judge has is one the rules turned down for a step in height inside it: no page") }
+        }
+        if weigh, !rulesSure, var i = judged {
+            let rules = result.best?.cornersPixel
+            if let r = result.pool.candidates.firstIndex(where: { $0.proposer == OutlinePool.rulesProposer }),
+               outlineOverlap(result.pool.candidates[r].ring, result.pool.candidates[i].ring) >= OutlinePool.samePlacingOverlap {
+                i = r
+            }
+            let c = result.pool.candidates[i]
+            result.pool.judge(chosen: c.evidence, ring: c.ring, accepted: true)
+            result.pool.judgeChose = rules.map { outlineOverlap($0, c.ring) < OutlinePool.sameOutlineOverlap } ?? true
+            let e = c.evidence
+            let confidence = OutlinePool.confidence(margin: result.pool.margin, least: PageEdgeLimits.leastJudgedConfidence)
+            let planeCorners = c.ring.map { rect.plane(px: $0.x, py: $0.y) }
+            let page = CoarsePage(cornersPixel: c.ring, cornersPlane: planeCorners, cornersWorld: planeCorners.map { rect.world($0) },
+                                  confidence: (confidence * 100).rounded() / 100, coverage: [e.edgeShare[3], e.edgeShare[1], e.edgeShare[0], e.edgeShare[2]],
+                                  depthConfirmed: e.stepDownMM.filter { ($0 ?? 0) >= OutlineWeight.stepDownMM }.count, score: c.score)
+            result.log.append("  the judge's first of \(result.pool.candidates.count) outlines (from \(c.proposer)): "
+                              + String(format: "%.0f × %.0f mm, the one score %.3f, ahead of the best different outline by %.3f",
+                                       e.sidesMM[0], e.sidesMM[1], c.score, result.pool.margin ?? 0))
+            result.best = page
+            let worst = e.terms.first { $0.name == "worstSideSupport" }?.value ?? 0
+            if worst >= PageEdgeLimits.leastSideSupport {
+                result.page = page
+            } else {
+                result.page = nil
+                result.pool.accepted = false
+                result.log.append(String(format: "  its least supported side is an edge along %.0f%% of it: no page", worst * 100))
+            }
+            return result
+        }
         // A spread is the judge's to choose (OutlineJudge.swift, "Who chooses"): where the outline the judge puts
         // first is a spread, and is another outline than the rules', it is the search's outline.
         if on("judge-spread"), let i = result.pool.spreadToTake(inPlaceOf: result.best?.cornersPixel) {

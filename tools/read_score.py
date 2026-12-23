@@ -129,6 +129,15 @@ def upright(image, prefer=None, scores=None):
     return pick_turn(scores or turn_scores(image), prefer)
 
 
+def halves(image):
+    """The two halves of a picture across its longer side, each a little past the middle (a line of text that
+    crosses the middle is whole in neither: it is read in the whole picture)."""
+    w, h = image.size
+    if w >= h:
+        return [image.crop((0, 0, w // 2 + w // 40, h)), image.crop((w // 2 - w // 40, 0, w, h))]
+    return [image.crop((0, 0, w, h // 2 + h // 40)), image.crop((0, h // 2 - h // 40, w, h))]
+
+
 def join_lines(lines):
     """Lines of print as running text: a word broken at a line's end by a hyphen
     is joined up (the same rule on both sides, so a true hyphen there costs nothing)."""

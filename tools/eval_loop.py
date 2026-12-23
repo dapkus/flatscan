@@ -37,7 +37,7 @@ APP_READER_SOURCES = ["App/FlatScanCapture/TextReader.swift", "App/FlatScanCaptu
                       "App/FlatScanCapture/LineRecovery.swift", "tools/app_reader/main.swift",
                       "tools/app_reader/AppStubs.swift",
                       "Packages/FlattenKit/Sources/FlattenKit/ReadingOrder.swift"]
-SCORER = 9                       # bump when the scoring changes, so old cached scores are not reused
+SCORER = 10                       # bump when the scoring changes, so old cached scores are not reused
 SWIFT_IMAGE = "swift:6.0-noble"
 # The app flattens with FlattenOptions.app (FlattenCapture.swift): sheetMesh, 300 dpi, 10 million pixels.
 # These flags say the same to the analyser; change them together.
@@ -92,13 +92,13 @@ QUICK = "141413 142125 142630 143058 143550 144735 144808 083115 083612 084054".
 
 # name, unit, lower is better, floor below which a change is "no change"
 GEOMETRY = [("sim", 0.03), ("hom", 0.03), ("local30", 0.03), ("p95", 0.06), ("step", 0.3)]
-COLUMNS = ["sim", "hom", "local30", "p95", "found", "step", "cer", "ocer", "rows", "key", "vcer", "vocer", "vrows", "vcer0", "vkey", "bend",
+COLUMNS = ["sim", "hom", "local30", "p95", "found", "step", "cer", "pcer", "ocer", "rows", "key", "vcer", "vocer", "vrows", "vcer0", "vkey", "bend",
            "ovl", "bg", "cut", "rag", "sec", "phone"]
-LOWER_BETTER = {"sim", "hom", "local30", "p95", "step", "cer", "ocer", "vcer", "vocer", "vcer0", "bend", "bg", "cut", "rag", "sec", "phone"}
+LOWER_BETTER = {"sim", "hom", "local30", "p95", "step", "cer", "pcer", "ocer", "vcer", "vocer", "vcer0", "bend", "bg", "cut", "rag", "sec", "phone"}
 SAYS = {"app": ("good", "check", "retake"), "eye": ("good", "look", "poor")}
 NOT_JUDGED = ("sec", "phone")                                          # the machine's load, or the phone's build, moves them
 READING = ("cer", "ocer", "rows", "key", "vcer", "vocer", "vrows", "vcer0", "vkey")      # numbers with a spread over five readings
-TESSERACT = ("cer", "ocer", "rows", "key")                             # the ones that depend on the rotation Tesseract read at
+TESSERACT = ("cer", "pcer", "ocer", "rows", "key")                             # the ones that depend on the rotation Tesseract read at
 
 
 def sh(cmd, **kw):
@@ -683,11 +683,18 @@ def score_reading(row, picture, truth_path, turn_hint=None, order_path=None):
     row["turn_scores"] = {str(t): round(v) for t, v in scores.items()}
     if turn:
         image = image.rotate(turn, expand=True)
-    n, reads = 5, []
+    n, reads, whole = 5, [], None
     for i in range(n):
         f = 1.0 - 0.2 * i / (n - 1)
         im = image if f == 1.0 else image.resize((round(image.width * f), round(image.height * f)), Image.LANCZOS)
-        reads.append(rs.score(rs.tesseract(im), truth, paras))
+        words = rs.tesseract(im)
+        if whole is None:
+            whole = words
+        reads.append(rs.score(words, truth, paras))
+    if truth:
+        # Read in pieces too: where the reader's page layout drops a column or a page of a spread, the
+        # halves read alone still have it. Each reference line is looked for in all three readings.
+        row["pcer"] = round(rs.score(whole + [w for half in rs.halves(image) for w in rs.tesseract(half)], truth)["cer"], 2)
     row["turn"] = turn
     for k in reads[0]:
         vals = [r.get(k, reads[0][k]) for r in reads]
@@ -746,6 +753,9 @@ def threshold(name, a, b):
         return 4
     if name in NOT_JUDGED:
         return max(1.0, 0.25 * max(a.get(name) or 0, b.get(name) or 0))
+    if name == "pcer":               # one reading: the spread of `cer` stands in for its own
+        se = math.hypot(a.get("cer_noise", 0), b.get("cer_noise", 0))
+        return max(0.5, 2 * se)
     if name in READING:
         se = math.hypot(a.get(name + "_noise", 0), b.get(name + "_noise", 0)) / math.sqrt(5)
         return max(1.5 if name.endswith("key") else 0.3, 2 * se)
@@ -814,7 +824,7 @@ def mean_delta(name, st):
 
 def table(results, base, show_cases=True):
     lines = []
-    W = {"sim": 7, "hom": 7, "local30": 8, "p95": 7, "found": 6, "step": 6, "cer": 12, "ocer": 12, "rows": 6, "key": 5, "vcer": 12, "vocer": 12, "vrows": 6, "vcer0": 12,
+    W = {"sim": 7, "hom": 7, "local30": 8, "p95": 7, "found": 6, "step": 6, "cer": 12, "pcer": 7, "ocer": 12, "rows": 6, "key": 5, "vcer": 12, "vocer": 12, "vrows": 6, "vcer0": 12,
          "vkey": 5, "bend": 7, "ovl": 7, "bg": 6, "cut": 6, "rag": 6, "sec": 6, "phone": 7}
     says = [(k, w) for k, w in (("app", 10), ("eye", 10)) if any(r.get(k) for r in results.values())]
     shown = [c for c in COLUMNS if any(r.get(c) is not None for r in results.values())
@@ -911,7 +921,9 @@ def table(results, base, show_cases=True):
 LEGEND = """sim/hom/local30/p95: mm that printed points sit from where they belong (whole page; after allowing
 a tilt; within 30 mm; worst 5 %). found: corners read on sheet A, of 432. step: sheet A's largest jump
 across a fold, mm (eval_v2 fold_steps; each fold's place, and how much of it opens or slides, in the json). cer: % of characters misread
-by Tesseract, ± spread of five readings. key: % of numbers read exactly. vcer, vkey (Mac): the same by the
+by Tesseract, ± spread of five readings. pcer: the same with the picture's two halves read alone as well
+as the whole (each reference line is looked for in all three readings, at full size, once): what is on the page and
+readable, whether or not the reader's layout of the whole page found it. key: % of numbers read exactly. vcer, vkey (Mac): the same by the
 app's own reader; vcer0: that reader with the skipped-line read-back off. ocer, vocer: reading order, % of
 characters misread when each reference paragraph must come out whole (pages with paragraph-marked references).
 rows, vrows: % of the reference's table rows (marked `| `) whose cells come out together and in order. bend: mm RMS that text lines bend.

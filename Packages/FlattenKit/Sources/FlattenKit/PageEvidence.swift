@@ -133,6 +133,10 @@ public enum EvidenceLimits {
     /// the dev scans of 22 December (126 marked by eye, 118 with a page found): 15 pages at
     /// or over it were doubted by eye and 1 was good; under it, 24 and 78.
     public static let edgePaintShare = 0.035
+    /// The page is marked to check when the judge's first outline leads the best different one by less than
+    /// this of the one score (`FlattenSummary.outlineMargin`). The numbers it was set on are in docs/STAGES.md
+    /// section 6.
+    public static let outlineLead = 0.06
     /// A burst of this many depth readings or more is checked for movement, and, when it
     /// moved, cut down to the readings round the photo that agree (Stages/FitFolds.swift).
     public static let burstReadings = 12
@@ -193,6 +197,13 @@ extension FlattenSummary {
             terms.append(EvidenceTerm(name: "edge-paint", role: .check,
                                       reason: "the page's edge is ragged or cut short; see that nothing is missing",
                                       markReason: PageMarkReason.edgeRagged, sentence: plain))
+        }
+        // The judge's first outline is not far ahead of another one (OutlineJudge.swift): either could be the page.
+        if pageFound != false, outlineSource == nil, let lead = outlineMargin, lead < EvidenceLimits.outlineLead {
+            let plain = "The page's edges are uncertain: another outline fits the photo nearly as well. See that nothing is cut off and nothing else is taken in, or adjust the edges."
+            terms.append(EvidenceTerm(name: "outline-close", role: .check,
+                                      reason: "the page's edges are uncertain; see that nothing is cut off",
+                                      markReason: PageMarkReason.edgesUncertain, sentence: plain))
         }
         // The page or the phone moving at the moment of the photo.
         if frameCount >= EvidenceLimits.burstReadings, framesUsed < EvidenceLimits.agreeingReadings {

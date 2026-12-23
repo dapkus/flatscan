@@ -122,6 +122,25 @@ final class PageEvidenceTests: XCTestCase {
         XCTAssertEqual(s.evidence.map(\.name), ["no-page"])
     }
 
+    /// An outline that leads the next different one by little is marked to check; one given by hand is not,
+    /// and neither is a page with no outline.
+    func testAnOutlineThatLeadsByLittleMarksThePage() {
+        var s = summary()
+        s.outlineMargin = EvidenceLimits.outlineLead + 0.01
+        XCTAssertEqual(s.verdict.grade, .good)
+        s.outlineMargin = EvidenceLimits.outlineLead - 0.01
+        XCTAssertEqual(s.evidence.map(\.name), ["outline-close"])
+        XCTAssertEqual(s.verdict.grade, .check)
+        XCTAssertEqual(s.pageMark.mark, .look)
+        XCTAssertEqual(s.pageMark.reason, PageMarkReason.edgesUncertain)
+        XCTAssertTrue(PageMarkReason.photoFaults.contains(PageMarkReason.edgesUncertain))
+        s.outlineSource = "given"
+        XCTAssertEqual(s.verdict.grade, .good)
+        s.outlineSource = nil
+        s.pageFound = false
+        XCTAssertEqual(s.evidence.map(\.name), ["no-page"])
+    }
+
     func testFewAgreeingReadingsMarkThePage() {
         var s = summary()
         // Most of a burst left out, but six or more agree round the photo: told by its warning only.

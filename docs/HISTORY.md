@@ -3028,3 +3028,25 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
   (`dev-kit-209f8f3e5ba7.sha1`): only the looks change. 491 kit tests pass on Linux. Not run:
   held-out, the Mac evaluation, the phone; Greyscale and Black & white were not measured apart
   (they are made from the same estimate and changed with it).
+
+## 2026-12-23: the outline where the rules are not sure (0.33)
+
+- **Trial, dropped** (draft PR 154): the old page search and its rules deleted, three proposers
+  and the judge alone. Outline right on 92 of 126 dev scans (84), no page on 3 (8); four right
+  outlines lost, new wrong pages marked good, four kit tests failed. The judge's weights refitted
+  leaving each document out did worse than the weights as they were (89 against 94). A depth
+  proposer proposed nothing on any dev scan.
+- **What the trial showed.** On 33 dev scans with a wrong or missing outline, a right one was among
+  the outlines the old search had formed: it returns at the first failure and never weighs them.
+- **Built.** Where the rules find no page or are not sure, the judge's first of everything formed
+  is the outline; the rules' choice and the outlines of every edge direction are candidates; an
+  outline the rules turned down for a step inside is not taken. Right on 91 of 126 (58.6 of 82
+  documents), also with each document left out; none from right to wrong; no page on 2. Mail the
+  same count. Misread 10.2 % (11.1). 26 dev pictures change.
+- **Tried and withdrawn:** the judge everywhere (90, four right outlines lost); the rules as a
+  witness with its own weight; a heavier weight on steps inside.
+- **The mark:** a term for an outline that leads the next by little ("to check").
+- **Scorer:** `pcer`, the page read in halves as well as whole. The trial's worse reading on books
+  was one spread the reader's layout dropped (the scorer) and one picture that came out greyer.
+- **Not run:** held-out, the Mac evaluation, the phone.
+

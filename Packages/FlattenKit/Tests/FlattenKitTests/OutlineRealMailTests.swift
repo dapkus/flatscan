@@ -138,6 +138,8 @@ final class OutlineRealMailTests: XCTestCase {
 
         var off = PageEdgeOptions()
         off.triesOtherDirections = false
+        // (The outlines of every edge direction are weighed too, and find the card by themselves: off as well.)
+        off.without = ["pool-edges"]
         let before = findPageOutline(rect: rect, heights: hm, options: off, wantDebug: false)
         if let other = before.page {
             XCTAssertGreaterThan(miss(other.cornersPixel, box(125, 120, 295, 240)), 10, "the grain's direction alone finds the card: \(before.log)")

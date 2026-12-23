@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.32 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.33 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -134,13 +134,13 @@ the page's edge is still the top quality problem.
   (`liveoutline.json`, 0.27). HISTORY records no phone check of landscape,
   the new live outline or Adjust edges.
 
-**The outline.** One judge scores a pool of candidates. It chooses only where
-its first choice is an open spread (0.21); elsewhere the old rules choose. On
-the 121 dev scans, against marks by eye (overlap 0.95 or more, Linux, version
-0.25): the page search's outline is right on 87; the judge would be right on 93
-(89 counting each fold left out); the pool holds a right one on 113. No page is
-found on eight (0.29). Steps 1 to 3 of six are built, with parts of 4 and 5
-([STAGES.md](STAGES.md) section 6).
+**The outline.** One judge scores a pool of candidates. It chooses where its
+first choice is an open spread (0.21) and where the old rules find no page or
+are not sure of theirs (0.33); elsewhere the rules choose. On the 126 dev
+scans, against marks by eye (overlap 0.95 or more, Linux): right on 91 (84 at
+0.32), also with each document left out; no page on two (eight). A trial with
+the rules deleted (draft PR 154) was right on 92 but lost four right outlines
+and failed four tests, so the rules stay ([STAGES.md](STAGES.md) section 6).
 
 **Off, behind switches:** parallax from the other photos (app "Sharpen
 creases", CLI `--parallax`), `--mesh-opt` settings. "Start by itself" is off unless
@@ -197,6 +197,9 @@ readings of "is this paper" with one. Then let the judge choose for more
 classes, switching each old rule off as it does ([STAGES.md](STAGES.md)
 sections 4 and 6). Blockers: the surface fit does worse with a better outline
 on two curled letters; no second try after a wrong first pick.
+Done at 0.33: the judge weighs everything the search formed where the rules are
+not sure. Left: the edge sensing is done twice (make it one); the judge
+everywhere costs four right outlines that the rules hold.
 
 **(d) Books as pages, and more real resolution.** Split a spread at the gutter
 into two pages (PR 89 is a draft first step, not validated). Put more photo

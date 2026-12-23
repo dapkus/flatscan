@@ -87,6 +87,7 @@ text.
 | `found` | Corners read on sheet A, of 432. Fewer means blur or a damaged picture. A change under 4 is noise. | high |
 | `step` | Sheet A's largest jump in placement error across a fold, mm. | low |
 | `cer` | Share of the reference's characters Tesseract misread, %, mean of five readings; `±` is their spread. | low |
+| `pcer` | As `cer`, with the picture's two halves read alone as well as the whole: each reference line is looked for in all three readings (full size, read once). Where the reader's layout of the whole page drops a column or one page of a spread, `cer` jumps by tens of points and `pcer` does not; where the picture itself is harder to read, both rise. | low |
 | `key` | Share of the number-bearing words (amounts, dates, IDs) read exactly, %. | high |
 | `bend` | RMS distance, mm, of text lines from straight, by the analyser's own line scorer. | low |
 | `ovl` | The outline taken against the page marked by eye, in the photo: area shared over area covered by either, %. 95 or more is right. | high |
