@@ -142,7 +142,7 @@ enum SpreadPages {
         for index in 0..<2 where stillWanted() && secondsLeft() > readingNeedsSeconds {
             // The whole picture stands as its print reads (or as the person
             // turned it), so each page is read as it stands.
-            TextReader.readAndSave(captureFolder: SpreadFiles.pageFolder(captureFolder, page: index),
+            _ = TextReader.readAndSave(captureFolder: SpreadFiles.pageFolder(captureFolder, page: index),
                                    flattened: FlattenFiles.flattened, plain: nil, turns: 0,
                                    secondsLeft: secondsLeft, stillWanted: stillWanted)
         }

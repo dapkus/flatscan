@@ -617,7 +617,8 @@ struct FlattenResultView: View {
         guard !makingPDF else { return }
         makingPDF = true
         pdfFailed = false
-        SearchablePDF.makeShareFile(captureFolder: captureFolder, choice: savedAs, look: look) { url in
+        SearchablePDF.makeShareFile(captureFolder: captureFolder, name: SpreadFiles.fileName(of: captureFolder),
+                                    choice: savedAs, look: look) { url in
             makingPDF = false
             if let url {
                 sharedPDF = SharedPDF(url: url)
