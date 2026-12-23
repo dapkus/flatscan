@@ -50,7 +50,7 @@ final class SimCaptureUITests: XCTestCase {
     func testOnePageScansSideways() {
         app = XCUIApplication()
         app.launchArguments = ["-simCapture", "two-pages"]
-        let signals = SimSignals(["moment.coming-closer", "pages.1"])
+        let signals = SimSignals(["moment.coming-closer", "cue.hold-still-to-scan", "pages.1"])
         app.launch()
         started = Date()
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -75,19 +75,31 @@ final class SimCaptureUITests: XCTestCase {
             Self.parseRecord(recordElement.exists ? (recordElement.value as? String ?? "") : "")
         }
 
-        // Turn the phone every two seconds once the page is near, until
-        // page 1 has landed: some turns fall while it is held still, some
-        // while it scans.
+        // Turn the phone upright and back while the camera comes closer, so
+        // that page 1 is found sideways, and leave it so for a second from
+        // "Hold still to scan": the outline is checked as drawn then. The
+        // scan starts within that second and takes one to four, so the turns
+        // after it, a second apart until page 1 lands, fall while it runs.
         var sideways = true
         var turns = 0
         let end = Date().addingTimeInterval(150)
-        signals.wait(for: "moment.coming-closer", until: end)
-        while Date() < end, signals.heard("moment.coming-closer"), !signals.heard("pages.1") {
+        func turn() {
             sideways.toggle()
             turns += 1
             note(String(format: "%6.1f s  turning %@", seconds(), sideways ? "sideways" : "upright"))
             XCUIDevice.shared.orientation = sideways ? .landscapeLeft : .portrait
-            signals.wait(for: "pages.1", until: Date().addingTimeInterval(2))
+        }
+        signals.wait(for: "moment.coming-closer", until: end)
+        if signals.heard("moment.coming-closer") {
+            turn()
+            signals.wait(1)
+            turn()
+        }
+        signals.wait(for: "cue.hold-still-to-scan", until: end)
+        signals.wait(1)
+        while Date() < end, signals.heard("cue.hold-still-to-scan"), !signals.heard("pages.1") {
+            turn()
+            signals.wait(for: "pages.1", until: Date().addingTimeInterval(1))
         }
         // Wait a little for a scan under way to land.
         signals.wait(for: "pages.1", until: Date().addingTimeInterval(30))
