@@ -122,7 +122,7 @@ final class PaperLightTests: XCTestCase {
         XCTAssertFalse(estimatePaperLight(page(paper: (245, 200, 215)).image, pixelsPerMeter: ppm).neutral)
     }
 
-    /// The default look: the shadow is lifted, and nothing under it is lost.
+    /// Clean colour: the shadow is lifted, and nothing under it is lost.
     func testCleanLiftsACastShadowAndKeepsWhatLiesUnderIt() {
         let p = page()
         let out = applyPageLook(.clean, to: p.image, pixelsPerMeter: ppm).image
@@ -145,6 +145,64 @@ final class PaperLightTests: XCTestCase {
         for x in [26.0, 55.0] {
             let c = out.pixel(Int(x / mm), Int(42 / mm))
             XCTAssertGreaterThan(Int(c.0) - Int(c.2), 80, "the highlight lost its colour at \(x) mm: \(c)")
+        }
+    }
+
+    /// Colour and grey that is content, however wide: a grey box wider than any window
+    /// the estimate looks through, a pale printed tint a few percent under the paper,
+    /// and a band of colour from edge to edge, on a page lit unevenly. None of them is
+    /// taken for shaded paper, and Clean leaves each standing against the paper.
+    func testWideBlocksAndPaleTintsAreNotEvenedAway() {
+        let w = Int(120 / mm), h = Int(100 / mm)
+        let greyBox = (x0: 10.0, y0: 10.0, x1: 62.0, y1: 56.0, level: 0.8)
+        let paleBox = (x0: 68.0, y0: 14.0, x1: 114.0, y1: 40.0, level: 0.93)
+        let band = (y0: 70.0, y1: 84.0)
+        var seed: UInt64 = 11
+        func rand() -> Double {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Double(seed >> 11) / Double(1 << 53)
+        }
+        var image = RGB8Image(width: w, height: h)
+        for py in 0..<h { for px in 0..<w {
+            let x = Double(px) * mm, y = Double(py) * mm
+            let l = 1 - 0.15 * x / 120
+            var c = (paperLevel, paperLevel, paperLevel)
+            if x >= greyBox.x0, x < greyBox.x1, y >= greyBox.y0, y < greyBox.y1 {
+                c = (paperLevel * greyBox.level, paperLevel * greyBox.level, paperLevel * greyBox.level)
+            } else if x >= paleBox.x0, x < paleBox.x1, y >= paleBox.y0, y < paleBox.y1 {
+                c = (paperLevel * paleBox.level, paperLevel * paleBox.level, paperLevel * paleBox.level)
+            } else if y >= band.y0, y < band.y1 {
+                c = (paperLevel, paperLevel * 0.9, paperLevel * 0.5)
+            }
+            let n = (rand() - 0.5) * 4
+            func v(_ p: Double) -> UInt8 { UInt8(max(0, min(255, (p * l + n).rounded()))) }
+            image.setPixel(px, py, (v(c.0), v(c.1), v(c.2)))
+        } }
+        let found = estimatePaperLight(image, pixelsPerMeter: ppm)
+        XCTAssertTrue(found.found)
+        func cell(_ x: Double, _ y: Double) -> Int { (Int(y / mm) / found.cell) * found.gridWidth + Int(x / mm) / found.cell }
+        XCTAssertFalse(found.isPaper[cell(36, 33)], "the middle of the grey box was taken for paper")
+        XCTAssertFalse(found.isPaper[cell(91, 27)], "the middle of the pale tint was taken for paper")
+        XCTAssertFalse(found.isPaper[cell(60, 77)], "the band of colour was taken for paper")
+        XCTAssertTrue(found.isPaper[cell(60, 62)])
+        XCTAssertTrue(found.isPaper[cell(60, 92)], "the paper beyond the band was not reached")
+
+        let out = applyPageLook(.clean, to: image, pixelsPerMeter: ppm).image
+        func level(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) -> Double {
+            var s = 0.0, n = 0.0
+            for py in Int(y0 / mm)..<Int(y1 / mm) { for px in Int(x0 / mm)..<Int(x1 / mm) { s += lum(out.pixel(px, py)); n += 1 } }
+            return s / n
+        }
+        // The paper is evened: its two ends, 15 % apart before, are within 2 % after.
+        let left = level(2, 60, 8, 66), right = level(112, 60, 118, 66)
+        XCTAssertEqual(left, right, accuracy: 0.02 * left)
+        // Each block stands as far under its paper as it was printed, in its middle too.
+        let paperByGrey = level(30, 2, 42, 7), paperByPale = level(85, 4, 97, 10)
+        XCTAssertLessThan(level(30, 28, 42, 38), greyBox.level * paperByGrey + 3, "the grey box was lightened")
+        XCTAssertLessThan(level(85, 22, 97, 32), paleBox.level * paperByPale + 3, "the pale tint was lightened")
+        for x in [6.0, 60.0, 114.0] {
+            let c = out.pixel(Int(x / mm), Int(77 / mm))
+            XCTAssertGreaterThan(Int(c.0) - Int(c.2), 80, "the band lost its colour at \(x) mm: \(c)")
         }
     }
 }

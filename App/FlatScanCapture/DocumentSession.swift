@@ -250,7 +250,7 @@ final class DocumentSession: ObservableObject {
     /// their own take this one too. The pictures themselves are not changed.
     func setLook(_ look: ScanLook, documentID: String) {
         guard var document = document(documentID) else { return }
-        document.look = look.stored
+        document.look = look == .original ? nil : look.rawValue
         for at in document.pages.indices { document.pages[at].look = nil }
         store(document)
     }

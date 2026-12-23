@@ -12,10 +12,21 @@ import Foundation
 //      the paper, not the strokes on it.
 //   2. Close the grid (running maximum, then minimum) over a few millimetres, so print
 //      narrower than that (text, rules) is filled from the paper beside it.
-//   3. Paper is the cells near the brightest paper round them and of its tint, and what
-//      is reached from those by steps no steeper than a shadow's and without a change of
-//      tint. The rest (a photo, a block of colour or grey, which begin with a sharp step)
-//      takes its paper from the paper round it, so it is not divided away.
+//   3. Paper is followed from the clear paper (the cells near the sheet's lit level,
+//      the bright end of the whole grid, and of its tint), from cell to
+//      cell: by steps no steeper than a shadow's, and, where the level or the tint
+//      changes by more than the paper's own unevenness, only along a slope, three
+//      changes in a row the same way. A cast shadow and a band of tinted light have
+//      soft edges and are followed. A photo, a block of colour or grey and a pale
+//      printed tint begin with a step on level ground, which is not crossed. Where two
+//      pieces found so meet at such a step, the one that is darker (or further from the
+//      sheet's tint) along most of its outline is printed on the other, however wide.
+//   4. What is not paper takes its level from the paper round it, ring by ring outward,
+//      so it is set against its paper and not divided away.
+//
+// What this cannot tell: a shadow with an edge sharper than about three cells (5 mm)
+// reads as something printed and is left as it is; a printed tint that fades in over
+// more than that reads as shade and is evened away.
 //
 // The light evening of the flattening itself (`evenShading`, Shading.swift) is not this
 // estimate: it models each panel of a folded page apart, from the fold model's creases,
@@ -28,15 +39,39 @@ enum PaperLightLimits {
     static let percentile = 0.9
     /// Print narrower than this is filled over when the paper is found, meters.
     static let kernel = 0.003
-    /// How far round a cell the paper is looked for when the cell is a picture, meters.
+    /// In Black & white's own threshold: how far round a picture its paper is looked for, meters.
     static let wide = 0.04
-    /// A cell whose paper is darker than this share of the paper round it is a picture
-    /// or a block of colour, not shadow, and is not divided away.
+    /// The sheet's lit level: this share of the closed cells are darker.
+    static let litShare = 0.9
+    /// The sheet's tint is the middle tint of the cells at this share of the lit level or more.
+    static let litBand = 0.9
+    /// In Black & white's own threshold: a cell darker than this share of the paper
+    /// round it is a picture.
     static let contentShare = 0.85
+    /// A cell at this share of the sheet's lit level or more, and of its tint, is clear
+    /// paper, from which the paper is followed into shade.
+    static let clearShare = 0.85
+    /// A piece of paper that meets brighter paper at a step along more than this share
+    /// of its outline is something printed on that paper.
+    static let enclosedShare = 0.5
     /// A shadow darkens by at most this share from one cell to the next ...
     static let shadowStep = 0.08
-    /// ... never below this share of the paper round it ...
+    /// ... never below this share of the sheet's lit level ...
     static let deepestShadow = 0.5
+    /// A change of level from one cell to the next up to this share is taken as it comes:
+    /// the paper's own unevenness. A larger one must be part of a slope ...
+    static let levelStep = 0.03
+    /// ... three changes in a row the same way, the others this share of it at least.
+    /// A step or two on level ground is the edge of something printed.
+    static let slopeShare = 0.4
+    /// The same for the tint: a change of the red or blue share up to this is taken as
+    /// it comes, a larger one must be part of a slope.
+    static let tintStep = 0.012
+    /// However the light is tinted, paper's red and blue share stay within this of the
+    /// lit sheet's. Further off is colour: a yellow panel, a highlighter band.
+    static let mostTint = 0.3
+    /// The fewest cells that are not flat fill for there to be anything to estimate.
+    static let leastCells = 16
     /// ... and changes the red or blue share of the light by at most this much a cell.
     static let shadowTint = 0.03
     /// Paper whose channels differ from its brightness by more than this is coloured
@@ -85,6 +120,8 @@ struct PaperLight {
 struct PaperGrid {
     var gw: Int, gh: Int, cell: Int
     var v: [[Double]]   // three channels, gw × gh
+    /// Cells of one flat colour, every pixel the same: painted, not photographed.
+    var flat: [Bool]
     func lum(_ i: Int) -> Double { 0.299 * v[0][i] + 0.587 * v[1][i] + 0.114 * v[2][i] }
 }
 
@@ -93,6 +130,7 @@ func paperLevelGrid(_ image: RGB8Image, cell: Int, percentile: Double) -> PaperG
     let gw = (w + cell - 1) / cell, gh = (h + cell - 1) / cell
     var v = [[Double]](repeating: [Double](repeating: 0, count: gw * gh), count: 3)
     var hist = [Int](repeating: 0, count: 3 * 256)
+    var flat = [Bool](repeating: false, count: gw * gh)
     image.pixels.withUnsafeBufferPointer { p in
         for gy in 0..<gh { for gx in 0..<gw {
             for k in 0..<(3 * 256) { hist[k] = 0 }
@@ -105,14 +143,18 @@ func paperLevelGrid(_ image: RGB8Image, cell: Int, percentile: Double) -> PaperG
                 }
             }
             let want = max(1, Int((Double(n) * (1 - percentile)).rounded(.up)))
+            var oneLevel = true
             for c in 0..<3 {
                 var seen = 0, k = 255
                 while k > 0 { seen += hist[c * 256 + k]; if seen >= want { break }; k -= 1 }
                 v[c][gy * gw + gx] = Double(k)
+                // Every pixel at the cell's top level, or one under it.
+                if hist[c * 256 + k] + (k > 0 ? hist[c * 256 + k - 1] : 0) + (k < 255 ? hist[c * 256 + k + 1] : 0) < n { oneLevel = false }
             }
+            flat[gy * gw + gx] = oneLevel
         } }
     }
-    return PaperGrid(gw: gw, gh: gh, cell: cell, v: v)
+    return PaperGrid(gw: gw, gh: gh, cell: cell, v: v, flat: flat)
 }
 
 /// A running maximum (or minimum) over a square of the given radius, separably.
@@ -182,54 +224,160 @@ func estimatePaperLight(_ image: RGB8Image, pixelsPerMeter ppm: Double) -> Paper
     }
     func lumOf(_ b: [[Double]], _ i: Int) -> Double { 0.299 * b[0][i] + 0.587 * b[1][i] + 0.114 * b[2][i] }
 
-    // Pictures and blocks of colour: far darker than the paper round them. Their paper
-    // is taken from round them, so they are not divided away.
-    let rw = max(r + 1, Int((PaperLightLimits.wide / 2 * ppm / Double(cell)).rounded(.up)))
-    let around = (0..<3).map { c in
-        gridRunningMean(gridRunningExtreme(back[c], gw, gh, radius: rw, maximum: true), gw, gh, radius: rw)
-    }
-    // Paper, and the shadows on it: the clearest paper (near the brightest round it, and
-    // of its tint: a highlighter band is as bright as paper but not of its tint), and
-    // what is reached from it by steps no steeper than a shadow's, without a change of
-    // tint. A photo or a block
-    // of colour or grey begins with a sharp step and is not reached.
+    // The sheet's paper in full light: the bright end of the closed grid, and its tint.
+    // Cells painted one flat colour (the fill outside a trimmed page) are no witness.
     let lumBack = (0..<count).map { lumOf(back, $0) }
     func share(_ i: Int, _ c: Int) -> Double { lumBack[i] > 1 ? back[c][i] / lumBack[i] : 1 }
+    let textured = (0..<count).filter { !grid.flat[$0] }
+    guard textured.count >= PaperLightLimits.leastCells else {
+        return PaperLight(gridWidth: gw, gridHeight: gh, cell: cell, level: back,
+                          isPaper: [Bool](repeating: false, count: count), found: false,
+                          sheet: [0, 0, 0], neutral: false)
+    }
+    let byLevel = textured.map { lumBack[$0] }.sorted()
+    let litLevel = byLevel[min(byLevel.count - 1, Int(Double(byLevel.count) * PaperLightLimits.litShare))]
+    let lit = textured.filter { lumBack[$0] >= PaperLightLimits.litBand * litLevel }
+    func middle(_ v: [Double]) -> Double { let s = v.sorted(); return s.isEmpty ? 1 : s[s.count / 2] }
+    let litRed = middle(lit.map { share($0, 0) }), litBlue = middle(lit.map { share($0, 2) })
+
+    // Paper, and the shadows on it. Paper is followed from cell to cell: by steps no
+    // steeper than a shadow's, and, where the level or the tint changes by more than
+    // the paper's own unevenness, only along a slope, as across a shadow's soft edge.
+    // A photo, a block of colour and a pale printed tint all begin with a step on level
+    // ground, which is not crossed, however wide they are.
+    let levelStep = Maths.log(1 + PaperLightLimits.levelStep)
+    /// The change of the paper's level from one cell to the next, as a log ratio.
+    func change(_ from: Int, _ to: Int) -> Double { Maths.log(max(1, lumBack[to]) / max(1, lumBack[from])) }
+    func redChange(_ from: Int, _ to: Int) -> Double { share(to, 0) - share(from, 0) }
+    func blueChange(_ from: Int, _ to: Int) -> Double { share(to, 2) - share(from, 2) }
+    /// How far a cell's tint is from the lit sheet's.
+    func tintOff(_ i: Int) -> Double { max(abs(share(i, 0) - litRed), abs(share(i, 2) - litBlue)) }
+    /// Whether the paper at cell `i` goes on into `j`, the next cell by (dx, dy).
+    func goesOn(_ i: Int, _ j: Int, _ dx: Int, _ dy: Int) -> Bool {
+        guard lumBack[j] >= lumBack[i] * (1 - PaperLightLimits.shadowStep),
+              lumBack[j] >= PaperLightLimits.deepestShadow * litLevel,
+              abs(redChange(i, j)) <= PaperLightLimits.shadowTint,
+              abs(blueChange(i, j)) <= PaperLightLimits.shadowTint,
+              tintOff(j) <= PaperLightLimits.mostTint else { return false }
+        let x = i % gw, y = i / gw
+        func along(_ k: Int) -> Int? {
+            let px = x + k * dx, py = y + k * dy
+            return px >= 0 && py >= 0 && px < gw && py < gh ? py * gw + px : nil
+        }
+        // A slope, not a step: three changes in a row along the line go the same way,
+        // each a fair share of this one. The edge of something printed is over within
+        // a cell or two, at whatever angle it crosses the grid.
+        func onASlope(_ change: (Int, Int) -> Double, free: Double) -> Bool {
+            let step = change(i, j)
+            guard abs(step) > free else { return true }
+            func same(_ k: Int) -> Bool {
+                guard let from = along(k), let to = along(k + 1) else { return false }
+                return change(from, to) / step >= PaperLightLimits.slopeShare
+            }
+            return (same(-2) && same(-1)) || (same(-1) && same(1)) || (same(1) && same(2))
+        }
+        return onASlope(change, free: levelStep)
+            && onASlope(redChange, free: PaperLightLimits.tintStep)
+            && onASlope(blueChange, free: PaperLightLimits.tintStep)
+    }
+    // It is followed from the clear paper: the cells near the sheet's lit level and of
+    // its tint (a highlighter band is as bright as paper but not of its tint).
     var isPaper = [Bool](repeating: false, count: count)
     var queue: [Int] = []
-    func aroundShare(_ i: Int, _ c: Int) -> Double {
-        let l = lumOf(around, i)
-        return l > 1 ? around[c][i] / l : 1
-    }
-    for i in 0..<count where lumBack[i] >= PaperLightLimits.contentShare * lumOf(around, i)
-        && abs(share(i, 0) - aroundShare(i, 0)) <= 2 * PaperLightLimits.shadowTint
-        && abs(share(i, 2) - aroundShare(i, 2)) <= 2 * PaperLightLimits.shadowTint {
+    for i in textured where lumBack[i] >= PaperLightLimits.clearShare * litLevel
+        && tintOff(i) <= 2 * PaperLightLimits.shadowTint {
         isPaper[i] = true
         queue.append(i)
     }
+    let four = [(-1, 0), (1, 0), (0, -1), (0, 1)]
     var head = 0
     while head < queue.count {
         let i = queue[head]
         head += 1
         let x = i % gw, y = i / gw
-        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+        for (dx, dy) in four {
             let xx = x + dx, yy = y + dy
             guard xx >= 0, yy >= 0, xx < gw, yy < gh else { continue }
             let j = yy * gw + xx
-            guard !isPaper[j], lumBack[j] >= lumBack[i] * (1 - PaperLightLimits.shadowStep),
-                  lumBack[j] >= PaperLightLimits.deepestShadow * lumOf(around, j),
-                  abs(share(j, 0) - share(i, 0)) <= PaperLightLimits.shadowTint,
-                  abs(share(j, 2) - share(i, 2)) <= PaperLightLimits.shadowTint else { continue }
+            guard !isPaper[j], goesOn(i, j, dx, dy) else { continue }
             isPaper[j] = true
             queue.append(j)
         }
     }
+    // A pale printed tint in the brightest light is as bright as clear paper in less. So
+    // the pieces are told apart: cells the paper goes on between are one piece, and where two pieces meet
+    // at a step, the darker one, or the one further from the sheet's tint, is the
+    // lesser. A piece that is the lesser along most of its outline lies printed on the
+    // paper; a page beside a brighter page is the lesser only where the two touch.
+    var piece = [Int](repeating: -1, count: count)
+    var pieces = 0
+    for start in 0..<count where isPaper[start] && piece[start] < 0 {
+        piece[start] = pieces
+        queue = [start]
+        head = 0
+        while head < queue.count {
+            let i = queue[head]
+            head += 1
+            let x = i % gw, y = i / gw
+            for (dx, dy) in four {
+                let xx = x + dx, yy = y + dy
+                guard xx >= 0, yy >= 0, xx < gw, yy < gh else { continue }
+                let j = yy * gw + xx
+                guard isPaper[j], piece[j] < 0, goesOn(i, j, dx, dy) || goesOn(j, i, -dx, -dy) else { continue }
+                piece[j] = pieces
+                queue.append(j)
+            }
+        }
+        pieces += 1
+    }
+    var lesser = [Int](repeating: 0, count: pieces), outline = [Int](repeating: 0, count: pieces)
+    for i in 0..<count where isPaper[i] {
+        let x = i % gw, y = i / gw
+        for (dx, dy) in four {
+            let xx = x + dx, yy = y + dy
+            guard xx >= 0, yy >= 0, xx < gw, yy < gh, isPaper[yy * gw + xx] else { outline[piece[i]] += 1; continue }
+            let j = yy * gw + xx
+            guard piece[j] != piece[i] else { continue }
+            outline[piece[i]] += 1
+            let step = change(j, i)
+            if step < -levelStep || (step <= levelStep && tintOff(i) > tintOff(j) + PaperLightLimits.tintStep) {
+                lesser[piece[i]] += 1
+            }
+        }
+    }
+    for i in 0..<count where isPaper[i]
+        && Double(lesser[piece[i]]) > PaperLightLimits.enclosedShare * Double(outline[piece[i]]) {
+        isPaper[i] = false
+    }
+    // What is not paper takes the paper's level from the paper round it, ring by ring
+    // outward from the paper, so it is set against its paper and not divided away.
     var paperCells = 0
-    for i in 0..<count {
-        if isPaper[i] {
-            paperCells += 1
-        } else {
-            for c in 0..<3 { back[c][i] = around[c][i] }
+    var known = isPaper
+    var ring: [Int] = []
+    for i in 0..<count where isPaper[i] { paperCells += 1 }
+    func neighbours(_ i: Int) -> [Int] {
+        let x = i % gw, y = i / gw
+        var out: [Int] = []
+        for yy in max(0, y - 1)...min(gh - 1, y + 1) { for xx in max(0, x - 1)...min(gw - 1, x + 1) where xx != x || yy != y {
+            out.append(yy * gw + xx)
+        } }
+        return out
+    }
+    if paperCells > 0 {
+        var queued = isPaper
+        for i in 0..<count where !known[i] && neighbours(i).contains(where: { known[$0] }) { ring.append(i); queued[i] = true }
+        while !ring.isEmpty {
+            var values: [(Double, Double, Double)] = []
+            values.reserveCapacity(ring.count)
+            for i in ring {
+                var sum = (0.0, 0.0, 0.0), n = 0.0
+                for j in neighbours(i) where known[j] { sum.0 += back[0][j]; sum.1 += back[1][j]; sum.2 += back[2][j]; n += 1 }
+                values.append((sum.0 / n, sum.1 / n, sum.2 / n))
+            }
+            var next: [Int] = []
+            for (k, i) in ring.enumerated() { back[0][i] = values[k].0; back[1][i] = values[k].1; back[2][i] = values[k].2; known[i] = true }
+            for i in ring { for j in neighbours(i) where !queued[j] { queued[j] = true; next.append(j) } }
+            ring = next
         }
     }
     back = back.map { gridRunningMean($0, gw, gh, radius: 1) }

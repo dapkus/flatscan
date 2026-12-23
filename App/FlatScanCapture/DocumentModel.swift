@@ -90,8 +90,7 @@ struct ScanDocument: Codable, Identifiable, Equatable {
     var nameIsDefault: Bool = true
     var created: Date
     var pages: [DocumentPage] = []
-    /// The look every page takes unless it has its own; nil is the standard look
-    /// (Clean colour; `ScanLook.standard`).
+    /// The look every page takes unless it has its own; nil is Original.
     var look: String? = nil
 
     /// Pages still being flattened.

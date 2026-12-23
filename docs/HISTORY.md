@@ -2978,3 +2978,53 @@ rectangle: 11 and 18; readings did not fit: 1 and 7).
   and the five added books the same as main's kit makes them (new list of 126,
   `dev-kit-ed7dd63b93e6.sha1`). Only `flatten.json` gained a key, `edgePaint`. 485 kit tests pass
   on Linux. Not run: held-out (no marks by eye), the Mac evaluation, the phone.
+
+## 2026-12-23: one estimate of the paper and its light for the looks (version 0.32)
+
+Asked for: a clean default look from one paper-and-light estimate. Shipped: the estimate, and a
+better Clean colour. Not shipped: Clean as the default (it does not pass "reads worse on no kind").
+
+- **One estimate** (`PaperLight.swift`, `estimatePaperLight`). The paper grid that Clean colour,
+  Greyscale and Black & white each built inside `PageLook.swift` is one struct now, asked by all three,
+  on the flattened picture and the plain one alike. `evenShading` (the flattening's own light evening)
+  is **not** merged into it: it models each panel from the fold model's creases, which a picture alone
+  does not have. Black & white's own threshold grid and the seam light are as they were.
+- **What the estimate takes for paper** changed. Before, a cell was paper if it was near the brightest
+  within 40 mm, and paper grew by steps of up to 8% a cell; a grey box wider than 40 mm, a pale tint
+  and a yellow cover flap were all taken for shade and divided away to white (seen on dev: a book's
+  grey sidebar and flap, a mailer's pale blue ground, a wooden table). Now paper is followed from the
+  sheet's clear paper, a change of level over 3% or of tint over 0.012 only along a slope (three
+  changes in a row the same way), and a piece that meets brighter paper at a step along most of its
+  outline is print. What is not paper takes its level from the paper round it. Tried and dropped on
+  the way: following paper from the brightest cell of every 40 mm (it whitened wide blocks again).
+- **Measured, dev, Clean colour on the flattened pictures** (`tools/look_scores.py`, 123 pages; before
+  the change > after it). Strong colour that kept under half its strength: 21.0% > 8.7% of coloured
+  cells (books 20.7 > 11.1, mail 19.7 > 5.7, test sheets 21.5 > 8.2); what is still lost is mostly warm light on white paper,
+  which the measure cannot tell from colour. Paper unevenness, flattened > Clean: all 3.7 > 2.9
+  before the change, 3.7 > 3.1 after; by document 4.2 > 3.5 and 4.2 > 3.6; the seven pages tagged
+  shadow by eye 3.4 > 1.8 and 3.4 > 2.2. So it evens a little less and erases much less.
+- **Reading (Tesseract, 60 scored pages; main's flattened picture > old Clean > new Clean).** Misread:
+  all 11.1 > 12.5 > 10.2 (by document 10.8 > 13.3 > 9.6); books 10.4 > 9.3 > 7.5; mail 13.3 > 15.1 >
+  13.3 (by document 13.0 > 19.1 > 14.0); test sheets 4.6 > 4.2 > 5.3; one page on an object 22 > 84 >
+  26. Numbers read: all 65.8 > 67.0 > 66.6; sheets 69 > 64 > 63. New Clean reads better than old
+  Clean overall and on books and mail, worse on the test sheets (one crumpled sheet 21.5 > 30.5) and
+  on one book whose kept flap and box are now read as text (1.7 > 11.6). Against the flattened
+  picture it is worse on sheets and on mail by document: hence no change of default. In the app text
+  is read from the flattened picture whatever the look.
+- **By eye** (before and after of every dev page; all seven shadow pages looked at). Cast shadows of
+  a hand or phone and warm bands near the gutter are lifted and the paper comes out white, text and
+  figures kept; photos, a grey sidebar, a pale tinted box and a yellow flap are kept. Worse: show-
+  through and paper grain stand out more; warm light that was not followed stays as pale yellow
+  patches beside white paper; a dark mailer photo comes out blotchy; a wooden table with no page is
+  washed out; a shadow with a hard edge is left.
+- **Faint ink.** The measure counts strokes 4 to 15% under their paper, 1.5 mm long or more: 1.9% went
+  under half their depth and 1.2% under 2%. Looked at, those are grain and crease relief, not ink;
+  the measure cannot tell them apart, so loss of real faint ink is neither shown nor ruled out on
+  real pages. On the drawn pages of `PaperLightTests` faint strokes under a shadow stand as far under
+  their paper after as before.
+- **Tools.** `flatscan-analyze --look NAME` (with `--lean`, or on one `--picture`);
+  `tools/look_scores.py`; EVAL_LOOP.md says what of "ink lost by each look" is built.
+- **Checked.** The 126 dev flattened pictures are the same bytes as `dev-kit-ed7dd63b93e6.sha1`
+  (`dev-kit-209f8f3e5ba7.sha1`): only the looks change. 491 kit tests pass on Linux. Not run:
+  held-out, the Mac evaluation, the phone; Greyscale and Black & white were not measured apart
+  (they are made from the same estimate and changed with it).

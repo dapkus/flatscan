@@ -1,7 +1,6 @@
 // Page looks: Original, Clean colour, Greyscale, Black & white. A look is a
 // view of the flattened picture, made from it (FlattenKit's PageLook.swift)
-// and kept in the caches folder. A document starts in Clean colour (the light
-// evened, cast shadows lifted, the paper white); Original is a choice. The flattened picture and the photo are never
+// and kept in the caches folder. The flattened picture and the photo are never
 // changed, so a look can be changed back at any time. Text is still read from
 // the flattened picture itself.
 
@@ -20,16 +19,10 @@ enum ScanLook: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// The look a document has until another is chosen.
-    static let standard = ScanLook.clean
-
-    /// A saved value, or the standard look when there is none.
+    /// A saved value, or Original when there is none.
     init(stored: String?) {
-        self = stored.flatMap { ScanLook(rawValue: $0) } ?? .standard
+        self = stored.flatMap { ScanLook(rawValue: $0) } ?? .original
     }
-
-    /// What is saved for this look: nothing for the standard one.
-    var stored: String? { self == .standard ? nil : rawValue }
 
     var title: String {
         switch self {
@@ -52,8 +45,8 @@ enum ScanLook: String, CaseIterable, Identifiable {
 
     var caption: String {
         switch self {
-        case .original: return "Original: the flattened page as it came out, its light and shadows left as they are."
-        case .clean: return "Clean colour: the light evened and the paper made white; ink and colour kept."
+        case .original: return "Original: the flattened page as it came out."
+        case .clean: return "Clean colour: the paper made white; ink and colour kept."
         case .greyscale: return "Greyscale: the clean page in grey."
         case .blackAndWhite: return "Black & white: for text. Photos and colour stay grey."
         }

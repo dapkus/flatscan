@@ -17,9 +17,12 @@ differ only by the look. The numbers, each before and after where it has both:
             still more than 4 % darker after, `left8` still more than 8 %. All % of paper cells.
             A pale tinted box counts as shade: read `left` as an upper limit.
   faint     faint strokes: pixels 4 to 15 % under the paper right beside them (within 2 mm), with
-            nothing deeper than 20 % within 0.6 mm (so not the soft edge of dark print). Their
+            nothing deeper than 20 % within 0.6 mm (so not the soft edge of dark print), in
+            connected pieces that run 1.5 mm or more (shorter specks are the paper's grain). Their
             middle depth before and after, %; `weaker`, the share whose depth fell below half;
-            `gone`, the share left under 2 %. A look that erases faint ink shows here.
+            `gone`, the share left under 2 %. A look that erases faint ink shows here. On real
+            pages most of what this finds is still grain, show-through and the relief of
+            creases, not ink: read `gone` as an upper limit, and look at the pictures.
   made up   bare paper (under 2 % deep before) that is over 4 % deep after: grain, show-through
             or creases the look brought out. % of the bare paper pixels.
   colour    cells of 1.5 mm with strong colour before (a fifth of their level or more): the
@@ -52,6 +55,7 @@ FAINT_MOST = 0.15       # ... and at most this
 NEAR_DARK = 0.20        # nothing deeper than this within NEAR_MM: else it is the edge of dark print
 NEAR_MM = 0.6
 BESIDE_MM = 2.0         # the paper beside a stroke: the grey closing over this width
+STROKE_MM = 1.5         # a stroke runs at least this far; shorter specks are the paper's grain
 GONE = 0.02             # a stroke under this depth is no longer seen
 BARE = 0.02             # paper under this depth is bare
 MADE_UP = 0.04          # bare paper over this depth after the look was brought out by it
@@ -83,6 +87,16 @@ def depth(lum, dpi):
     return 1 - smooth / np.maximum(paper, 1), paper
 
 
+def strokes(mask, dpi):
+    """The mask without its specks: the connected pieces that run STROKE_MM or more."""
+    import cv2
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+    least = STROKE_MM / 25.4 * dpi
+    long_enough = np.maximum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]) >= least
+    long_enough[0] = False
+    return long_enough[labels]
+
+
 def ink_and_colour(before, after, dpi):
     """The faint, made-up, colour and white numbers of two RGB arrays of one size."""
     import cv2
@@ -96,6 +110,7 @@ def ink_and_colour(before, after, dpi):
     fill = cv2.blur((cv2.Laplacian(lum_b, cv2.CV_32F) == 0).astype(np.float32), (9, 9)) > 0.9
     on_page = (paper_b >= 0.5 * page) & ~fill
     faint = (d_b >= FAINT_LEAST) & (d_b <= FAINT_MOST) & (deepest <= NEAR_DARK) & on_page
+    faint = strokes(faint, dpi)
     row = {"faint_px": int(faint.sum())}
     if row["faint_px"] >= 200:
         b, a = d_b[faint], d_a[faint]
