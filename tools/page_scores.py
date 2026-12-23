@@ -247,7 +247,7 @@ def two_scores(rows):
         v = [r[name] for r in rows if r.get(name) is not None]
         return [f"{words} median {median(v):.{digits}f}, worst {max(v):.{digits}f}{unit}"] if v else []
 
-    text = (part("cer", "characters misread") + part("key", "numbers read") + part("ocer", "out of order")
+    text = (part("cer", "characters misread") + part("pcer", "misread, halves read too") + part("key", "numbers read") + part("ocer", "out of order")
             + part("vcer", "app reader misread") + part("vkey", "app reader numbers read") + part("vocer", "app reader out of order"))
     n = max(sum(r.get("cer") is not None for r in rows), sum(r.get("vcer") is not None for r in rows))
     image = []
@@ -268,7 +268,7 @@ def worst(rows, name, digits=1, n=5):
     return ", ".join(f"{r['case'][-6:]} {r[name]:.{digits}f}" for r in have)
 
 
-BY_DOCUMENT = (("cer", 1), ("key", 1), ("vcer", 1), ("vkey", 1), ("ovl", 1), ("bg", 1), ("cut", 1), ("rag", 2),
+BY_DOCUMENT = (("cer", 1), ("pcer", 1), ("key", 1), ("vcer", 1), ("vkey", 1), ("ovl", 1), ("bg", 1), ("cut", 1), ("rag", 2),
                ("sim", 2), ("bend", 2), ("sec", 1))
 
 

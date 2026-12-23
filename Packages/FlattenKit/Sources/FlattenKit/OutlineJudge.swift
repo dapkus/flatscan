@@ -683,6 +683,9 @@ public struct OutlinePool: Codable {
 
     /// How many of the line search's outlines enter the pool from one attempt, best first
     /// by its own score, and how many of its small sheets' outlines.
+    /// The proposer of the outline the search's rules chose, and of the outlines of every edge direction.
+    static let rulesProposer = "rules"
+    static let edgeProposer = "edges"
     static let mostFromLines = 400
     static let mostSmallFromLines = 100
     /// Two outlines that overlap by this share or more are the same outline, placed twice.
