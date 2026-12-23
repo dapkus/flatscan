@@ -55,8 +55,8 @@ private let paperColourMinPixels: Int = 100  // pixels
 // pictures and is scored work for afterwards.
 //
 // Left where they are, because they are estimators of the paper's level on a grid and not
-// tests: `paper` in SeamLight.swift, and `lookPaperGrid` and the paper-and-shadow grow in
-// PageLook.swift. The tests inside `findTrimAndCleanRim` and `paintAndSquarePage`
+// tests: `paper` in SeamLight.swift, and the one estimate of the paper and its light
+// (`estimatePaperLight`, PaperLight.swift). The tests inside `findTrimAndCleanRim` and `paintAndSquarePage`
 // (Trim.swift) are only calls to functions that keep their names (`paperColour`, which is
 // below, `cleanRim`, `notPaperInsideEdge`), and those two functions are not touched.
 

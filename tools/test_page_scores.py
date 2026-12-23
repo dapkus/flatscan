@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of tools/page_scores.py on made-up outlines, pictures and marks. No real documents.
+"""Tests of tools/page_scores.py and tools/look_scores.py on made-up outlines, pictures and marks. No real documents.
 
   python3 tools/test_page_scores.py
 """
@@ -132,6 +132,61 @@ class Documents(unittest.TestCase):
         rows = [{"case": "1", "document": "a", "cer": 10}, {"case": "2", "document": "a", "cer": 20}, {"case": "3", "cer": 3}, {"case": "4"}]
         self.assertEqual(ps.means(rows, "cer"), (11, 9, 3, 2))
         self.assertIsNone(ps.means(rows, "key"))
+
+
+class LookScores(unittest.TestCase):
+    """tools/look_scores.py on a drawn page: paper, dark print, faint strokes, a red block."""
+
+    def setUp(self):
+        import look_scores
+        self.ls = look_scores
+        rng = np.random.default_rng(3)
+        page = np.full((600, 600, 3), 230.0)
+        page[100:104, 50:550] = 40                              # dark print
+        for x in range(60, 540, 20):
+            page[200:240, x:x + 3] = 230 * 0.9                  # faint strokes, a tenth under the paper
+        page[400:500, 100:300] = (200, 60, 50)                  # colour that is content
+        self.page = np.clip(page + rng.normal(0, 1, page.shape), 0, 255).astype(np.uint8)
+
+    def test_the_same_picture_loses_and_makes_nothing(self):
+        r = self.ls.ink_and_colour(self.page, self.page, 300)
+        self.assertGreater(r["faint_px"], 1000)
+        self.assertAlmostEqual(r["faint_before"], r["faint_after"])
+        self.assertEqual((r["faint_weaker"], r["faint_gone"], r["made_up"], r["colour_lost"]), (0, 0, 0, 0))
+        self.assertEqual(r["colour_ratio"], 1)
+
+    def test_a_look_that_whitens_faint_ink_is_caught(self):
+        after = self.page.copy()
+        after[self.page.min(axis=2) > 190] = 255                # everything light goes to white: the strokes too
+        r = self.ls.ink_and_colour(self.page, after, 300)
+        self.assertGreater(r["faint_gone"], 95)
+        self.assertGreater(r["faint_weaker"], 95)
+        self.assertEqual(r["colour_lost"], 0)
+
+    def test_a_grey_look_loses_the_colour_and_keeps_the_strokes(self):
+        grey = self.page.astype(np.float32) @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+        after = np.repeat(grey[:, :, None], 3, axis=2).astype(np.uint8)
+        r = self.ls.ink_and_colour(self.page, after, 300)
+        self.assertEqual(r["colour_lost"], 100)
+        self.assertLess(r["faint_gone"], 1)
+
+    def test_grain_brought_out_counts_as_made_up(self):
+        after = self.page.copy()
+        after[300:303, 50:550] = 200                            # a line on what was bare paper
+        r = self.ls.ink_and_colour(self.page, after, 300)
+        self.assertGreater(r["made_up"], 0.2)
+
+    def test_kinds_and_documents(self):
+        self.assertEqual([self.ls.kind(i) for i in ({"sheet": "B", "group": "flat"}, {"sheet": "mail", "group": "book"},
+                                                    {"sheet": "mail", "group": "receipts"}, {"sheet": "mail", "group": "small"})],
+                         ["sheet", "book", "mail", "rest"])
+        rows = [{"case": "1", "document": "a", "kind": "book", "left": 2.0, "tags": ["shadow"]},
+                {"case": "2", "document": "a", "kind": "book", "left": 4.0}, {"case": "3", "kind": "mail", "left": 1.0}]
+        docs = self.ls.by_document(rows)
+        self.assertEqual(sorted((d["case"], d["left"]) for d in docs), [("3", 1.0), ("a", 3.0)])
+        text = self.ls.table(rows)
+        self.assertEqual(len(text), 13)
+        self.assertIn("tagged shadow or dark", text[6])
 
 
 if __name__ == "__main__":

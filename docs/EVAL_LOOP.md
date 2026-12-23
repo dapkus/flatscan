@@ -217,7 +217,21 @@ Check it with `tools/eval_loop.py --captures DIR --selfcheck`: three cases are f
 from scratch and must give the same turn and reading numbers (needs Docker and tesseract). The Mac
 reader (`vcer`, `vkey`) picks its own turn and is unchanged.
 
-## Ink lost by each look (a proposal, not built)
+## Ink lost by each look (part built; sheet D's score still a proposal)
+
+**Built (0.32).** `flatscan-analyze --look clean|greyscale|blackAndWhite` makes a look by the call the app
+makes: with `--lean` the pictures of the run are written in that look (so
+`tools/eval_loop.py --variant "--look clean" --against NAME` scores how the look reads), and with
+`--picture file --dpi n --out file.ppm` it is applied to one picture. `tools/look_scores.py` measures a
+look on the flattened pictures of a dev run, with no sheet and no truth: how even the paper is before and
+after, how much shade is left, faint strokes (4 to 15 % under their paper, 1.5 mm long or more) that went
+weaker or were lost, bare paper that gained marks, colour kept, by kind of page, for the pages tagged
+`shadow` or `dark` by eye, and by document. Its limits are in its head: on real pages most "faint strokes"
+it finds are grain, show-through and crease relief, so `gone` is an upper limit and not a count of lost
+ink; a wide pale mark cannot be told from shade by brightness. The drawn pages of `PaperLightTests` and
+`PageLookTests` are where faint strokes, a highlight, a photo, a wide grey box and a pale tint are known
+and must survive. What follows, the score on sheet D, is not built.
+
 
 The loop scores the flattened page as it comes out. What a person keeps may be one of the looks (Clean,
 Greyscale, Black & white: `PageLook.swift`), and a look is where faint ink would be lost. Sheet D is
