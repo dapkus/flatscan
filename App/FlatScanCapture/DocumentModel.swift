@@ -50,6 +50,9 @@ struct DocumentPage: Codable, Identifiable, Equatable {
     /// (the left one), 1 for the second. Nil for a whole capture, which is
     /// every page saved before spreads were cut. See SpreadPages.swift.
     var spreadPage: Int? = nil
+    /// On a spread shown whole after "Join pages": the looks its two pages
+    /// had (nil for the document's), which "Split pages" gives back to them.
+    var spreadLooks: [String?]? = nil
 
     /// The folder holding this page's pictures and text: the capture's own,
     /// or for a page of a cut spread, that page's folder inside it.

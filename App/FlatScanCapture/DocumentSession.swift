@@ -225,6 +225,18 @@ final class DocumentSession: ObservableObject {
         if !keptPart, !(have.count == wanted.count && Set(have) == Set(wanted)) {
             let base = document.pages[first]
             let ids = indices.map { document.pages[$0].id }
+            // Each page of a spread has a look of its own. Joined, the whole takes the
+            // first page's and keeps both; split again, each page has its own back.
+            var partLooks = base.spreadLooks
+            if have.count == 2, have.allSatisfy({ $0 != nil }) {
+                var looks: [String?] = [nil, nil]
+                for at in indices {
+                    if let part = document.pages[at].spreadPage, looks.indices.contains(part) {
+                        looks[part] = document.pages[at].look
+                    }
+                }
+                partLooks = looks
+            }
             for page in indices.map({ document.pages[$0] }) {
                 try? FileManager.default.removeItem(at: DocumentStore.thumbnailURL(documentID: document.id, capture: page.thumbKey))
             }
@@ -233,6 +245,12 @@ final class DocumentSession: ObservableObject {
                 var page = base
                 page.id = k < ids.count ? ids[k] : UUID().uuidString
                 page.spreadPage = part
+                if let part {
+                    if let looks = partLooks, looks.indices.contains(part) { page.look = looks[part] }
+                    page.spreadLooks = nil
+                } else {
+                    page.spreadLooks = partLooks
+                }
                 // Plain and Photo are pictures of the whole capture.
                 if part != nil { page.picture = nil }
                 if k > 0 { page.replaced = [] }
@@ -273,6 +291,8 @@ final class DocumentSession: ObservableObject {
     /// the capture. Cutting again may take a few seconds (each page is read).
     func setJoined(_ joined: Bool, for target: PageTarget) {
         guard let page = page(target), page.state == .done, !splitting.contains(page.capture) else { return }
+        // A page whose other page was deleted is a page of its own: there is nothing to join.
+        if joined, !hasBothPages(of: page.capture, documentID: target.documentID) { return }
         let capture = page.capture
         let folder = DocumentStore.captureFolder(capture)
         guard SpreadFiles.setJoined(joined, in: folder) else {
@@ -295,6 +315,12 @@ final class DocumentSession: ObservableObject {
                 self.rearrange(capture)
             }
         }
+    }
+
+    /// The document holds both pages of this cut spread: "Join pages" is offered.
+    func hasBothPages(of capture: String, documentID: String) -> Bool {
+        let parts = document(documentID)?.pages.filter { $0.capture == capture }.compactMap(\.spreadPage) ?? []
+        return Set(parts) == [0, 1]
     }
 
     private func rearrange(_ capture: String) {

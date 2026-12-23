@@ -185,7 +185,7 @@ def prepare(captures, case, cache, every_photo=False):
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)
     with zipfile.ZipFile(os.path.join(captures, "cases", case, case + ".zip")) as z:
-        by_name = {os.path.basename(n): n for n in z.namelist() if not n.endswith("/")}
+        by_name = top_entries(z)
         man = json.loads(z.read(by_name["capture.json"]))
         stills = man.get("stills") or []
         best = man.get("bestStillIndex", stills[0]["index"] if stills else 0)
@@ -540,12 +540,22 @@ def annotate(row, captures, folder, rundir, verdict_tool, documents):
             row["app_pages"] = own
 
 
+def top_entries(z):
+    """A capture zip's files by base name: the capture's own, not those of the same name in a folder
+    inside it (a book's `spread-page1/flatten.json` beside the capture's `flatten.json`). The
+    shallowest entry of each name wins."""
+    out = {}
+    for n in sorted((n for n in z.namelist() if not n.endswith("/")), key=lambda n: (n.count("/"), n)):
+        out.setdefault(os.path.basename(n), n)
+    return out
+
+
 def phone_time(path):
     """The seconds the phone took to flatten this scan and the app build that did it, from the
     flatten.json and capture.json it sent; {} when it sent none."""
     try:
         with zipfile.ZipFile(path) as z:
-            names = {os.path.basename(n): n for n in z.namelist()}
+            names = top_entries(z)
             if "flatten.json" not in names:
                 return {}
             sec = (json.loads(z.read(names["flatten.json"])).get("timings") or {}).get("total")

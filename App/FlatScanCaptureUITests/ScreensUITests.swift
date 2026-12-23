@@ -787,6 +787,7 @@ final class ScreensUITests: XCTestCase {
                               "Split pages did not bring the book's two pages back (\(sizeName) text)")
                 XCTAssertNotNil(firstHittable(app.buttons.matching(identifier: "joinPages")),
                                 "No Join pages after Split pages (\(sizeName) text)")
+                checkBookPageLooksAndDelete()
             } else {
                 XCTFail("No Split pages on a joined spread (\(sizeName) text)")
             }
@@ -795,6 +796,38 @@ final class ScreensUITests: XCTestCase {
         }
         tapFirstHittable(app.navigationBars.buttons.matching(labelled("Done")), what: "the book page's Done")
         pause(1.5)
+    }
+
+    /// After Join and Split: the book's second page still has the look of its
+    /// own that the sample gave it (Greyscale) and the first has not taken it.
+    /// Then the second page is deleted: the first is a page of its own, with
+    /// no "Join pages" (there is nothing to join).
+    private func checkBookPageLooksAndDelete() {
+        let greyLook = app.buttons.matching(labelled("Look of this page: Greyscale"))
+        XCTAssertNil(hittableNow(greyLook),
+                     "The book's first page took the second page's look after Join and Split (\(sizeName) text)")
+        tapFirstHittable(app.buttons.matching(labelled("Next page")), what: "Next page, to the book's second page")
+        XCTAssertTrue(app.staticTexts["Page 4 of 4"].waitForExistence(timeout: patience),
+                      "Next page did not show page 4 of 4 (\(sizeName) text)")
+        pause(1.5)
+        shot("book-second-page")
+        XCTAssertNotNil(firstHittable(greyLook),
+                        "The book's second page lost its own look (Greyscale) after Join and Split (\(sizeName) text). On screen: \(onScreen())")
+        tapFirstHittable(app.buttons.matching(labelled("Delete")), what: "Delete, on the book's second page")
+        tapFirstHittable(app.buttons.matching(labelled("Delete page")), what: "Delete page, to confirm")
+        XCTAssertTrue(app.staticTexts["Page 3 of 3"].waitForExistence(timeout: patience),
+                      "Deleting the book's second page did not leave page 3 of 3 (\(sizeName) text)")
+        pause(1.5)
+        shot("book-one-page-left")
+        XCTAssertFalse(app.buttons.matching(identifier: "joinPages").allElementsBoundByIndex.contains { $0.exists && $0.isHittable },
+                       "Join pages is offered on a book page whose other page was deleted (\(sizeName) text)")
+        XCTAssertFalse(app.buttons.matching(identifier: "splitPages").allElementsBoundByIndex.contains { $0.exists && $0.isHittable },
+                       "Split pages is offered on a book page whose other page was deleted (\(sizeName) text)")
+    }
+
+    /// A match that can be pressed now, without waiting for one.
+    private func hittableNow(_ query: XCUIElementQuery) -> XCUIElement? {
+        query.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
     }
 
     // MARK: Helpers

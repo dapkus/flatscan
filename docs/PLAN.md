@@ -213,9 +213,10 @@ eye, and none of 73 other pages, with each document left out in turn. Each
 page is a page of the document with its own text, verdict and looks; "Join
 pages" shows the spread whole again. The picture's details now say what the
 photo gave (books about 225 DPI, drawn at 240; sheets about 260, drawn at
-294). Left: reading by the eval's reader is not better yet (books misread
-8.5 % whole, 10.5 % as pages: one page read alone loses its print to that
-reader's single threshold; see HISTORY.md); the page's shape at the gutter is
+294). The app's reader (Vision, Mac) reads the 18 cut books better as pages:
+misread 2.6 % to 0.9, out of order 7.0 to 2.4. Tesseract does not (8.5 %
+whole, 10.5 as pages: one page read alone loses its print to that reader's
+single threshold; see HISTORY.md). Left: the page's shape at the gutter is
 still the depth's, not the print lines'; the two pages keep the gutter's
 shadow; more photo pixels on each page.
 

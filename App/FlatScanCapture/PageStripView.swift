@@ -248,7 +248,8 @@ struct PageSheet: View {
     }
 
     /// On a page of a book cut in two, "Join pages" shows the spread as one
-    /// page; on a spread shown whole, "Split pages" shows its two pages again.
+    /// page while the document holds both; on a spread shown whole, "Split
+    /// pages" shows its two pages again.
     /// Nothing on any other page.
     @ViewBuilder
     private func spreadControl(_ page: DocumentPage, target shown: PageTarget) -> some View {
@@ -257,6 +258,8 @@ struct PageSheet: View {
                 ProgressView()
                     .accessibilityLabel("Cutting the two pages apart")
             } else if page.spreadPage != nil {
+                // A page whose other page was deleted is a page of its own: no Join.
+                if documents.hasBothPages(of: page.capture, documentID: target.documentID) {
                 Button {
                     // The joined spread keeps the id of the first of its pages.
                     if let first = documents.document(target.documentID)?.pages.first(where: { $0.capture == page.capture }) {
@@ -268,6 +271,7 @@ struct PageSheet: View {
                 }
                 .accessibilityHint("Shows the book's two pages as one page")
                 .accessibilityIdentifier("joinPages")
+                }
             } else if SpreadFiles.joined(in: page.folder) {
                 // Only a spread is ever joined: the choice is forgotten when the
                 // capture is made again and is no spread (Flattener.swift).

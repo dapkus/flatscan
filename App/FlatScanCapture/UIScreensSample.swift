@@ -57,6 +57,10 @@ enum UIScreensSample {
         try? fm.createDirectory(at: spread, withIntermediateDirectories: true)
         try? spreadImage().jpegData(compressionQuality: 0.85)?.write(to: spread.appendingPathComponent(FlattenFiles.flattened))
         try? Data(spreadSummaryJSON.utf8).write(to: spread.appendingPathComponent(FlattenFiles.summary))
+        // The whole spread's own text, as the flattener reads it before the cut.
+        if let data = try? JSONEncoder().encode(reading(page: 3)) {
+            try? data.write(to: spread.appendingPathComponent(TextFiles.ocr))
+        }
         for half in 0..<2 {
             let folder = SpreadFiles.pageFolder(spread, page: half)
             try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -65,8 +69,10 @@ enum UIScreensSample {
             if let data = try? JSONEncoder().encode(reading(page: 3 + half)) {
                 try? data.write(to: folder.appendingPathComponent(TextFiles.ocr))
             }
+            // The second page has a look of its own, which Join and Split must keep.
             pages.append(DocumentPage(id: "sample-page-\(3 + half)", capture: spreadCapture,
-                                      state: .done, verdict: "good", mark: "fine", spreadPage: half))
+                                      state: .done, verdict: "good", mark: "fine",
+                                      look: half == 1 ? ScanLook.greyscale.rawValue : nil, spreadPage: half))
         }
         let document = ScanDocument(id: documentID, name: documentName, nameIsDefault: false,
                                     created: Date(), pages: pages)

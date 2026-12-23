@@ -1600,7 +1600,8 @@ those numbers: of the 49 cut, both pages take the whole's verdict on 46; on 3 on
 
 **Not proven:** a sheet folded once down its middle with no print across or along the fold,
 and a blank folded sheet, can be cut (none in the dev set; the tests hold only the flat
-cases); books read right to left come out in the wrong order; held-out scans.
+cases); books read right to left come out in the wrong order; the order of the pages of a book
+scanned upside down, on a phone (130929); held-out scans.
 
 **Real resolution.** `FlattenSummary.photoDPI` is the photo's own pixels to the inch of
 paper on the page (focal length over the page's median distance) and `realDPI` the lesser
