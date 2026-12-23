@@ -1469,6 +1469,73 @@ two spreads. Read with the halves too (`pcer`, EVAL_LOOP.md) the 20 book pages a
 half read alone has (30 % to 8 %; the scorer), on the other the picture itself came out greyer and reads
 worse in halves too (34 %; the picture, by the tone step with a tighter outline, not the outline).
 
+### A side the fine net would move is the judge's to weigh (version 0.34; 8 dev pictures change)
+
+After the outline is chosen the fine net looks for each side again: it walks outward to where the photo
+stops showing the paper's colour and moves the side there (`refitPageSides`, 3 mm or more, no upper
+limit). On books that is 20 to 35 mm on many scans, and right on most; on some it is the leaves under
+the page or the facing page. On at least five dev scans the outline chosen was right and the page given was not.
+
+- **What is asked.** The judge's terms measured across the sides (edge under the side, what lies beyond
+  it, the step in height: `OutlineEvidence.sideTerms`, OutlineSides.swift), for the outline as it stands
+  and with the one side moved, in the picture of the search that gave the outline. The move does not
+  stand where they say less for the outline moved by `OutlinePool.sureMargin` (0.10) or more: the lead
+  the judge already calls sure. No new evidence, weight or constant. Switch: `net-sides`.
+- **Not asked:** which sheet. The outline is chosen before; only a side's move by the net is held or let.
+- **The lead, with documents left out.** Any deficit holds the move: 88 right (five right outlines lost,
+  the net's move was right and the terms said a little less). 0.03: 92 (one lost). 0.06 and 0.10: 93, the
+  same outlines on every scan, none lost. 0.15: 92. Chosen on the other 81 documents each time (main and
+  the five leads): 0.06 in 81 folds, 0.03 in one; 92 of 126 (60.1 of 82 documents) left out. With the lead
+  fixed at 0.10 and only "the step or main" chosen: the step in all 82, 93 of 126 (60.6 of 82).
+
+| | main (0.33) | this change |
+|---|---|---|
+| outline right, scans (documents) | 91 (58.6) | 93 (60.6) |
+| books / mail / the rest | 35 / 19 / 37 | 37 / 19 / 37 |
+| no page given | 2 | 2 |
+| characters misread, %, by scan (by document) | 10.15 (9.90) | 10.21 (10.01) |
+| books / mail / the rest | 8.30 / 7.39 / 16.61 | 8.50 / 7.37 / 16.61 |
+| the same with the halves read too | 8.88 (8.82) | 8.95 (8.92) |
+| books / mail / the rest | 7.49 / 6.05 / 14.88 | 7.66 / 6.08 / 14.88 |
+| worst content cut | 53 % (100824) | the same |
+| wrong outline and marked good | 9 | 8, none new |
+| verdict against the eye: hit, false alarm, miss, good by both | 30, 21, 14, 61 | the same |
+
+A side is held on seven scans. Two book outlines go from wrong to right (114130 0.92 to 0.98, 114248
+0.92 to 0.96); none goes from right to wrong. Three more gain overlap (120419, 154222, 160524, 0.6 to 1.0
+points). Two that are right lose a little: 201726 (0.1 point; 0.4 points more content cut) and 121952
+(0.3; 0.75 more cut), where the move held was partly right. The reading on books is 0.2 points worse by
+both scores, within the scorer's noise (`eval_loop` calls every kind unchanged): it is two spreads whose
+outline is wrong before and after and a little better after (120419 27 to 29 % misread, 154222 39 to 41).
+
+**Tried and withdrawn** (each run end to end, deleted):
+
+- *Each side placed again among the pool's near-twins by the side terms* (after the choice, same sheet):
+  88 right, eight right outlines lost and five gained. The side terms alone prefer a twin a few
+  millimetres in or out about as often wrongly as rightly. Taking a twin only when it leads by 0.06: 90,
+  one lost and none gained; by 0.03: 91, and one page no longer found.
+- *The judge also weighs the pool where the rules are sure but a side of their outline bows* (4 mm or
+  more off its line, or 16): 89 and 88 right; six right outlines lost (two of them no page) for four
+  or three gained. A bowed side is the rule on a book, so the gate opens on nearly all books, where the
+  rules hold outlines the judge does not (as at 0.33). Two curled or crumpled sheets gain (083624, 154432).
+
+**One reading of the edges.** The page search read the picture's edges (blurred colour, gradient, edge
+pixels, directions) and the straight-edge proposer read them again; `readEdges` is now the one reading,
+made once for a search and passed to its looks along other directions. Same bytes on the 126 dev
+pictures (with `net-sides` off: the 21 timed below; the outlines and every `flatten.json` on all 126).
+Time, 21 dev scans one at a time, the three builds turn about, three rounds, the median of each scan:
+5.72 s a scan on main, 5.59 here; finding the page 1.365 and 1.337 s. The reading was not what doubled
+the page search at 0.33. The proposer does: forming its outlines takes 0.1 to 0.4 s a scan (lines traced
+with its own reach, four-line outlines formed; the Hough vote it shares in kind with the search is
+0.02 s), and the judge then measures up to 380 of them for each direction. With `pool-edges` off the
+page search is 0.65 s against 1.12 s. Making that cheaper changes which outlines are put up, so it
+changes pictures; it is not done here.
+
+**The mark's limit.** `outline-close` (a lead under 0.06) fires on 17 dev pages: the eye doubts 10 and
+calls 7 good; the outline is wrong on 13. At 0.04 it fires on 14 (7 and 7; wrong on 10). The verdict
+against the eye is the same at both (the three more pages are marked by another term too), so with each
+document left out neither is chosen over the other. 0.06 stays.
+
 ### Steps 2 to 6
 
 Steps 2 and 3 are built (above), of step 5 the proposer for sheets with no four clean lines,

@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.33 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.34 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -137,8 +137,8 @@ the page's edge is still the top quality problem.
 **The outline.** One judge scores a pool of candidates. It chooses where its
 first choice is an open spread (0.21) and where the old rules find no page or
 are not sure of theirs (0.33); elsewhere the rules choose. On the 126 dev
-scans, against marks by eye (overlap 0.95 or more, Linux): right on 91 (84 at
-0.32), also with each document left out; no page on two (eight). A trial with
+scans, against marks by eye (overlap 0.95 or more, Linux): right on 93 at 0.34
+(91 at 0.33, 84 at 0.32), 92 with each document left out; no page on two (eight). A trial with
 the rules deleted (draft PR 154) was right on 92 but lost four right outlines
 and failed four tests, so the rules stay ([STAGES.md](STAGES.md) section 6).
 
@@ -198,8 +198,13 @@ classes, switching each old rule off as it does ([STAGES.md](STAGES.md)
 sections 4 and 6). Blockers: the surface fit does worse with a better outline
 on two curled letters; no second try after a wrong first pick.
 Done at 0.33: the judge weighs everything the search formed where the rules are
-not sure. Left: the edge sensing is done twice (make it one); the judge
-everywhere costs four right outlines that the rules hold.
+not sure. Done at 0.34: a side the fine net would move is held where the judge's
+side terms say plainly less for it (93 of 126 right; 92 with the lead chosen
+with documents left out). Left: the judge everywhere costs four right outlines
+that the rules hold; so does the judge where the rules' sides bow (six), and
+placing sides among the pool's twins (eight); the straight-edge proposer
+doubles the page search's time (its own forming and weighing of outlines, not
+the reading of the edges, which is now made once).
 
 **(d) Books as pages, and more real resolution.** Split a spread at the gutter
 into two pages (PR 89 is a draft first step, not validated). Put more photo
