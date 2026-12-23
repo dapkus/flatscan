@@ -3113,7 +3113,11 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
   picture, and without the other page's dark photograph the threshold lands inside the gutter's
   shading. With a local threshold the same page gives 443. The 17 other cut scans: 8.0 to 7.2,
   halves 7.2 to 5.4, order 11.6 to 9.7; better past the noise on 154222 (41.5 to 23.0), worse
-  on 171328 (3.3 to 3.5). The app reads with Vision, which the Linux evaluation cannot run.
+  on 171328 (3.3 to 3.5). A side check, not the eval's scorer: the same 18 cut
+  scans read with a local threshold both ways give 7.1 % whole and 7.2 as pages, halves 6.1
+  and 6.8, order 11.7 and 10.6. So cutting neither helps nor hurts this reader's reading much;
+  what it changes is the order. The app reads with Vision, which the Linux evaluation cannot
+  run.
 - **By eye** (the two pages of 8 spreads, and the joint of all 49 in an earlier build): each
   page stands alone and no print is cut but on 114430. What is left on a page: the gutter's
   shadow down its inner side; on deep gutters a stretched band of paper; whatever main's
