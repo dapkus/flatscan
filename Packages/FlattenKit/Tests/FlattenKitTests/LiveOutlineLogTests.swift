@@ -36,6 +36,16 @@ final class LiveOutlineLogTests: XCTestCase {
         XCTAssertEqual(first.q.count, 8)
         XCTAssertEqual(first.lift, "plane")
         XCTAssertEqual(first.ang?.count, 4)
+        // The corners in the camera's frame, to the millimetre: the longest
+        // side between the first two is the logged `long`.
+        let w = first.w ?? []
+        XCTAssertEqual(w.count, 12)
+        if w.count == 12 {
+            let top = (Vec3(w[3], w[4], w[5]) - Vec3(w[0], w[1], w[2])).length
+            let side = (Vec3(w[6], w[7], w[8]) - Vec3(w[3], w[4], w[5])).length
+            XCTAssertEqual(max(top, side), first.long ?? 0, accuracy: 0.002)
+            XCTAssertGreaterThan(w[2], 0.2)
+        }
         XCTAssertEqual(first.long ?? 0, 0.30, accuracy: 0.01)
         XCTAssertGreaterThanOrEqual(first.shape ?? 0, 0.3)
         XCTAssertNotNil(first.score)
@@ -49,12 +59,20 @@ final class LiveOutlineLogTests: XCTestCase {
         XCTAssertTrue(["bestShape", "bigger"].contains(why), why)
     }
 
+    func testTheCameraPoseIsKeptRowByRow() {
+        let rows: [Double] = [1, 0, 0, 0.123456, 0, 0.7071068, -0.7071068, -0.2, 0, 0.7071068, 0.7071068, 1.5]
+        XCTAssertEqual(Log.pose(rows: rows), [1, 0, 0, 0.1235, 0, 0.70711, -0.70711, -0.2, 0, 0.70711, 0.70711, 1.5])
+        XCTAssertNil(Log.pose(rows: [1, 2, 3]))
+        XCTAssertNil(Log.pose(rows: rows.dropLast() + [Double.nan]))
+    }
+
     func testARefusedCandidateSaysWhy() {
         let sliver = [Vec2(0.1, 0.1), Vec2(0.9, 0.1), Vec2(0.9, 0.11), Vec2(0.1, 0.11)]
         let choice = LiveOutline.choose([sliver], camera: spreadScene().camera(withDepth: false), shown: nil)
         let cands = Log.candidates(choice, requests: ["rect"], confidences: [])
         XCTAssertNotNil(cands[0].fault)
         XCTAssertNil(cands[0].shape)
+        XCTAssertNil(cands[0].w)
         XCTAssertEqual(Log.why(choice, showing: false), "noneAcceptable")
         XCTAssertEqual(Log.why(choice, showing: true), "linger")
         let empty = LiveOutline.choose([], camera: spreadScene().camera(withDepth: false), shown: nil)
@@ -99,7 +117,7 @@ final class LiveOutlineLogTests: XCTestCase {
     }
 
     /// A long scan with six candidates at every reading (more than Vision ever
-    /// offers: one document shape and at most five rectangles) stays well under 200 KB.
+    /// offers: one document shape and at most five rectangles) stays under 260 KB.
     func testAFullLogIsSmall() throws {
         let scene = spreadScene()
         let camera = scene.camera()
@@ -121,7 +139,7 @@ final class LiveOutlineLogTests: XCTestCase {
         let file = try XCTUnwrap(recorder.scanEnded(at: 40, how: "good", shown: choice.corners.map(Log.flat)))
         let data = try Log.encode(file)
         XCTAssertEqual(file.reads.count, 60 + 60)
-        XCTAssertLessThan(data.count, 200_000, "\(data.count) bytes")
+        XCTAssertLessThan(data.count, 260_000, "\(data.count) bytes")
         print("liveoutline.json, 120 readings of 6 candidates: \(data.count) bytes; "
               + String(format: "%.0f µs a reading to keep (this machine)", perRead * 1e6))
     }

@@ -783,7 +783,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         if pageFinder.wantsFrame(at: frame.timestamp) {
             pageFinder.submit(frame.capturedImage, depthMap: frame.depthMap, confidenceMap: frame.confidenceMap,
                               intrinsics: frame.intrinsics, imageResolution: frame.imageResolution,
-                              timestamp: frame.timestamp)
+                              cameraToWorld: frame.transform, timestamp: frame.timestamp)
         }
 
         // The live picture's sharpness, about five times a second, on its own

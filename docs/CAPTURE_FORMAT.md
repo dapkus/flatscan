@@ -333,7 +333,8 @@ The app also writes these. Readers may use them but must not need them.
 - Top level (ARKit, 0.27 on): `liveOutline`, naming `liveoutline.json` beside the capture:
   `file`, `reads` (readings kept), `dropped` (left out because the scan ran long) and `bytes`.
   The file is the page finder's log (FlattenKit's `LiveOutlineLog`, read back by
-  `flatscan-analyze --outline-log`): its readings over the 10 s before the scan and during it
+  `flatscan-analyze --outline-log`, and played again through the present tracker with
+  `--replay`): its readings over the 10 s before the scan and during it
   (at most 60, about 10 s), each with the time from the scan's start (`t`), the interface orientation
   (`o`), the Vision requests run (`req`), every shape offered (`cands`: its request `r`, corners
   `q` as x0,y0…x3,y3 in the picture as the sensor delivers it, 0…1 from its top-left; Vision's
@@ -342,7 +343,13 @@ The app also writes these. Readers may use them but must not need them.
   m², share near the plane `near`, shape score `shape` (it passes at 0.3), and for a shape that passed the steadiness
   term `move` and the score `score`; the size term follows from the areas), the choice `pick` and why (`why`), the outline shown after it
   (`shown`, smoothed) and whether it touches the edge (`edge`), and what keeping it cost (`us`,
-  microseconds). `events` holds the instruction's changes (`hint`), the auto-start state
+  microseconds). From 0.36: each reading has `cam`, where the camera was (the top three rows of
+  its camera-to-world matrix, row by row, 12 numbers; each row's last is the position in
+  metres; ARKit's camera frame), and each lifted shape `w`, its four corners in that camera's
+  frame (x, y, z of each, metres to the millimetre), so that an outline can be followed in the
+  room when a log is replayed. From 0.36 `pick` is the shape the outline shown was taken from
+  at that reading (none where it stood without one), and `why` may be "rival": another shape
+  was the reading's best, not yet for long enough to be followed. `events` holds the instruction's changes (`hint`), the auto-start state
   (`auto`: off, armed, waiting, fired) and the end (`end`, with the outline held). Geometry and
   numbers only: no pixels, nothing read from the page. Recorded only; the flattener does not
   read it. Old captures, the simulator's first frames and scans with the outline off lack it.

@@ -12,6 +12,7 @@
 import CoreGraphics
 import FlattenKit
 import Foundation
+import simd
 
 final class OutlineLogBook {
     private let lock = NSLock()
@@ -20,9 +21,10 @@ final class OutlineLogBook {
                                                    edgeMargin: ScanTuning.outlineEdgeMargin)
 
     /// One reading of the finder. `found`: the shapes Vision offered, nil when it
-    /// failed. `shown`: the outline on the screen after it, if any. Finder's queue.
+    /// failed. `shown`: the outline on the screen after it, if any. `camera`:
+    /// where the camera was (its camera-to-world matrix). Finder's queue.
     func addReading(found: [PageFinder.Shape]?, choice: LiveOutline.Choice?, showing: Bool,
-                    shown: PageOutline?, rectanglesOnly: Bool, at time: TimeInterval) {
+                    shown: PageOutline?, rectanglesOnly: Bool, camera: simd_float4x4, at time: TimeInterval) {
         let began = DispatchTime.now().uptimeNanoseconds
         var candidates: [LiveOutlineLog.Candidate] = []
         var why = "failed"
@@ -38,6 +40,10 @@ final class OutlineLogBook {
                                        req: rectanglesOnly ? "rect" : "doc+rect",
                                        cands: candidates, pick: choice?.chosen, why: why,
                                        shown: corners.map(LiveOutlineLog.flat), edge: shown?.touchesEdge)
+        // Row by row: the turn, then the position.
+        let c = camera.columns
+        read.cam = LiveOutlineLog.pose(rows: [c.0.x, c.1.x, c.2.x, c.3.x, c.0.y, c.1.y, c.2.y, c.3.y,
+                                              c.0.z, c.1.z, c.2.z, c.3.z].map(Double.init))
         let spent = DispatchTime.now().uptimeNanoseconds &- began
         read.us = Int(spent / 1000)
         lock.lock()
