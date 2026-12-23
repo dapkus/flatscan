@@ -3,9 +3,9 @@ import XCTest
 @testable import FlattenKit
 
 /// The page is looked for twice: on the plane of the middle of the view, then on the
-/// plane of the outline found. The second search must place the first one's outline, not
-/// choose between outlines again: where a whole page and the page cut short at a band
-/// of print score within a hundredth of each other, two choices can differ, and did.
+/// plane of the outline found. The first search's outline is a candidate of the second
+/// (OutlineSearch.swift): where a whole page and the page cut short at a band of print are
+/// close, the second search must not come down on the other side from the first.
 final class OutlineStabilityTests: XCTestCase {
     /// A white sheet 280 × 216 mm on a brown desk, seen from straight above at one pixel
     /// a millimetre, with a blue band of print 20 mm wide along its left end.
@@ -36,7 +36,7 @@ final class OutlineStabilityTests: XCTestCase {
 
     func testALargerOutlineFromTheFirstSearchStands() throws {
         let rect = picture()
-        let free = findPageOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false)
+        let free = searchForOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false)
         let chosen = try XCTUnwrap(free.page, "no page found: \(free.log)")
         print("free search:", free.log.joined(separator: "\n"))
         let freeIsWhole = miss(chosen.cornersPixel, whole) < 3
@@ -44,14 +44,14 @@ final class OutlineStabilityTests: XCTestCase {
 
         // Given the whole sheet (as it comes from another picture: a millimetre or two
         // off), the search keeps the whole sheet, whichever it would take left alone.
-        let s = findPageOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false,
+        let s = searchForOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false,
                                 prior: whole.map { Vec2($0.x + 1.5, $0.y - 1.0) })
         let page = try XCTUnwrap(s.page, "no page found: \(s.log)")
         XCTAssertLessThan(miss(page.cornersPixel, whole), 3, "given the whole sheet, the search took another outline: \(s.log)")
 
         // Given the sheet less its band, the search never returns less than it would alone,
         // and never less than it was given.
-        let t = findPageOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false,
+        let t = searchForOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false,
                                 prior: lessBand.map { Vec2($0.x - 1.0, $0.y + 1.5) })
         let other = try XCTUnwrap(t.page, "no page found: \(t.log)")
         XCTAssertLessThan(miss(other.cornersPixel, freeIsWhole ? whole : lessBand), 3, "\(t.log)")
@@ -62,11 +62,11 @@ final class OutlineStabilityTests: XCTestCase {
     func testTheSecondSearchDoesNotCutTheFirstOnesOutlineShort() throws {
         let rect = picture(band: 90)
         let short = [Vec2(150, 60), Vec2(340, 60), Vec2(340, 276), Vec2(150, 276)]
-        let free = findPageOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false)
+        let free = searchForOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false)
         let chosen = try XCTUnwrap(free.page, "no page found: \(free.log)")
         print("free search, wide band:", free.log.joined(separator: "\n"))
         try XCTSkipUnless(miss(chosen.cornersPixel, short) < 3, "the free search takes the whole sheet here; nothing to show")
-        let s = findPageOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false,
+        let s = searchForOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false,
                                 prior: whole.map { Vec2($0.x + 1.5, $0.y - 1.0) })
         let page = try XCTUnwrap(s.page, "no page found: \(s.log)")
         XCTAssertLessThan(miss(page.cornersPixel, whole), 3, "\(s.log)")
@@ -77,8 +77,8 @@ final class OutlineStabilityTests: XCTestCase {
         let rect = picture()
         // An outline 40 mm off on every side: nothing there. The search chooses afresh.
         let given = [Vec2(100, 100), Vec2(300, 100), Vec2(300, 236), Vec2(100, 236)]
-        let free = findPageOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false)
-        let s = findPageOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false, prior: given)
+        let free = searchForOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false)
+        let s = searchForOutline(rect: rect, heights: nil, options: PageEdgeOptions(), wantDebug: false, prior: given)
         let page = try XCTUnwrap(s.page, "no page found: \(s.log)")
         XCTAssertLessThan(miss(page.cornersPixel, try XCTUnwrap(free.page).cornersPixel), 0.5, "\(s.log)")
         XCTAssertTrue(s.log.contains { $0.contains("choosing afresh") }, "\(s.log)")

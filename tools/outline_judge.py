@@ -41,7 +41,7 @@ import argparse, json, math, os, sys
 WEIGHTS = {"meanSideSupport": 0.90, "worstSideSupport": 0.10, "rimOneColour": 0.20, "outsideDiffers": 0.35,
            "paperGoesOn": -0.10, "stepsInside": -0.15, "sideStepsUp": -0.05,
            "offSquare": -0.05, "size": 0.70, "agreement": 0.30,
-           "sheetRunsOn": -0.25, "holdsASheet": -0.15}
+           "sheetRunsOn": -0.25, "holdsASheet": -0.5}
 STEPS_INSIDE_FULL, SQUARE_SLACK_DEG, FULL_SIZE_MM = 0.1, 1.5, 250.0
 SUPPORT_BY_DEPTH_ALONE, STEP_DOWN_MM, STEP_UP_MM, PAPER_BEYOND_DISCOUNT = 0.75, 3.0, 5.0, 0.6
 # In the fit, a wrong candidate is set against a right one only when its overlap with the mark is this much lower:

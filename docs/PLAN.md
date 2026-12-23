@@ -197,6 +197,11 @@ readings of "is this paper" with one. Then let the judge choose for more
 classes, switching each old rule off as it does ([STAGES.md](STAGES.md)
 sections 4 and 6). Blockers: the surface fit does worse with a better outline
 on two curled letters; no second try after a wrong first pick.
+A trial of the whole of it (2026-12-23, draft branch `claude/outline-one-judge`,
+not merged): the old search removed, three proposers and the judge alone. The
+outline is right on 92 of 126 dev scans against 84 and no page on 3 against 8;
+reading is no better by the numbers, three scans go wrong and are marked good,
+and four unit tests fail ([STAGES.md](STAGES.md) section 6). The owner decides.
 
 **(d) Books as pages, and more real resolution.** Split a spread at the gutter
 into two pages (PR 89 is a draft first step, not validated). Put more photo

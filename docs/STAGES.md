@@ -1391,6 +1391,73 @@ neither keyed to a kind of document.
 photo lit evenly that came out more than 4 % darker than its surroundings; "left" is shadow
 of more than 4 % that is still there.
 
+### A trial: a closed set of proposers and one judge, the old page search removed (2026-12-23; a draft, not on main)
+
+Branch `claude/outline-one-judge`. The old page search (`findPageOutline`: score the lines, pick, then
+rules that take another outline, and return early at each failure) is deleted with its rules;
+`PageEdges.swift` goes from 2,480 lines to 948. Its sensing of edges (gradients, lines, tracing, four
+lines to an outline) is moved, not rewritten, to `EdgeOutlines.swift` (585 lines). The search is
+`searchForOutline` (`OutlineSearch.swift`).
+
+- **Proposers, three.** The photo's straight edges (all edge directions, always); the paper's colour
+  (the four corners of the one paper a leading outline lies on; the paper is the judge's own reading
+  of it); and, in the second search, the first search's outline. Depth proposes nothing: a proposer
+  of the surface that holds the middle of the view was written and spoke on none of the 126 dev
+  scans (the surface never ends inside the depth map on all sides), so it was taken out; depth is
+  evidence on every outline. The extent of the print is not a proposer: it is not to hand before the
+  page is flat.
+- **The judge, twelve terms in five groups**, as before: edge support along the border (2), paper
+  inside (2), not paper outside (3), shape and size in the world (4), agreement between sources (1).
+  Weights as they were but one (`holdsASheet` −0.15 to −0.5, set on the synthetic sheet on a larger
+  thing; no dev scan changes by it). The first outline is the page; how far it leads the best
+  different one is the confidence. No page only when a side of the first outline is an edge along
+  under 40 % of it, or the checks after the fit bring the confidence under 0.5.
+- **Weights by leave-one-document-out** (five group multipliers, on the pools, 82 documents): the
+  weights as they were are right on 94 of 126; fitted leaving each document out, 89 (books 31, mail
+  19, rest 39); fitted on all, 96. Refitting does not carry over, so the weights stand. Reading
+  scores cannot be left out this way (a build for each fold).
+
+Dev set, Linux, against main (version 0.31), outline right at overlap 95 or more:
+
+| | main | trial |
+|---|---|---|
+| all, scans (documents) | 84 of 126 (52.4 of 82) | 92 (56.4) |
+| books | 28 of 53 (22.9 of 45) | 34 (27.2) |
+| mail | 19 of 26 (7.4 of 10) | 20 (7.5) |
+| the rest | 37 of 47 (22.1 of 27) | 38 (21.7) |
+| no page given | 8 | 3 |
+| worst content cut, % | 32 | 53 |
+| characters misread, %, by scan (by document) | 11.1 (10.8) | 11.8 (12.8) |
+| books | 9.7 | 13.5 |
+| mail | 8.5 (5.7) | 7.2 (5.7) |
+| numbers read, % | 65.8 | 65.4 |
+| out of order, % | 12.7 | 15.1 |
+| verdict against the eye: hit, false alarm, miss, good by both | 32, 13, 15, 66 | 25, 14, 22, 65 |
+
+The eye's marks are of main's pictures. Two of the book spreads whose reading score fell most (from
+under 3 % misread to over 30 %) look the same or better in the trial's picture: the Linux reader
+takes the two pages of a spread in another order.
+
+**What the old search's early returns cost.** On main a rule decides 20 of the 126 scans and the line
+score alone 98; no page is given on 8. On 33 of the scans whose outline is wrong or missing, a right
+outline was among the candidates and was not weighed against the one taken. Of the 8 with no page,
+the trial gives a page on 5, right on 2 and within a point of right on a third. So the fault is real.
+
+**What the trial loses.** Right to wrong, four: a folded sheet and two books by one to three points,
+and one letter with a printed band along a side, cut at the band (13 % of the content, and marked
+good). Wrong and worse: two small notes (one cut by half and marked good; one taking in its
+surroundings). Four unit tests of the kit fail and are left failing: two things
+with a step in height between them taken as one sheet, a larger outline from the first search not
+kept over one that leaves a band off, a sheet among others on a board outlined 4 mm wide, and one
+that reads a line of the old search's log. The verdict does not read
+the outline's confidence; a term that marks the page "to check" under 0.75 would catch 12 of the 31
+wrong outlines and 3 of the 92 right ones, and was not added because four tests of the verdict expect
+"good" there.
+
+**Verdict.** The closed set finds more pages and outlines more of them right; it does not read
+better by the numbers, it has new wrong pages marked good, and it fails tests the old search
+passes. Not merged; main keeps the old search until the owner decides.
+
 ### Steps 2 to 6
 
 Steps 2 and 3 are built (above), of step 5 the proposer for sheets with no four clean lines,

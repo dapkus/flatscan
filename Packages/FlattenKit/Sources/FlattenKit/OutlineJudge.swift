@@ -9,15 +9,8 @@ import Foundation
 // (`OutlineScene.evidence`), and gives each one number (`OutlineEvidence.score`). The
 // best score less the best score of a different outline is the margin.
 //
-// Who chooses. The rules of the line search choose the outline, and the judge's number goes into
-// the record, with one kind of outline excepted: a spread. Where the outline the judge puts first
-// has a gutter (`OutlineEvidence.isASpread`: a valley in the heights along a line across its
-// middle) and is another outline than the rules', the judge's is the search's outline
-// (`findPageOutline`, the switch `judge-spread`). The rules take one page of an open book for the
-// page, or none: the gutter is the straightest line in the picture, the fore-edge beyond the
-// other page is a fan of page edges the colour of paper, and the gutter's depth is to them a
-// step between two things. On the dev scans the judge's choice is no worse than the rules' on
-// every scan of this kind (docs/STAGES.md, section 6).
+// Who chooses. The judge, in every search (OutlineSearch.swift): the outline it puts first is the page's
+// outline, and how far that is ahead of the best different outline is how sure the search is of it.
 
 // MARK: - What is measured
 
@@ -434,21 +427,41 @@ struct OutlineScene {
     }
 
     /// Measures one outline. `ring` is its four corners in pixels of the picture, going round.
-    func evidence(ring: [Vec2]) -> OutlineEvidence {
-        precondition(ring.count == 4)
-        let mm = pixelsPerMM
+    /// The four sides of an outline, each with its direction toward the inside.
+    private func sides(of ring: [Vec2]) -> [OutlineSide] {
         var mid = Vec2(0, 0)
         for c in ring { mid.x += c.x / 4; mid.y += c.y / 4 }
-        typealias Side = OutlineSide
-        var sides: [Side] = []
+        var sides: [OutlineSide] = []
         for i in 0..<4 {
             let a = ring[i], b = ring[(i + 1) % 4]
             let len = max(1e-9, ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot())
             let ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
             var nx = -uy, ny = ux                         // toward the inside
             if nx * (mid.x - a.x) + ny * (mid.y - a.y) < 0 { nx = -nx; ny = -ny }
-            sides.append(Side(a: a, ux: ux, uy: uy, nx: nx, ny: ny, len: len))
+            sides.append(OutlineSide(a: a, ux: ux, uy: uy, nx: nx, ny: ny, len: len))
         }
+        return sides
+    }
+
+    /// The middle colour of some colours, channel by channel; nil for none.
+    static func middleColour(_ colours: [(Float, Float, Float)]) -> (Float, Float, Float)? {
+        guard !colours.isEmpty else { return nil }
+        let r = colours.map { $0.0 }.sorted(), g = colours.map { $0.1 }.sorted(), b = colours.map { $0.2 }.sorted()
+        return (r[r.count / 2], g[g.count / 2], b[b.count / 2])
+    }
+
+    /// The paper of an outline: the middle colour of the inside of its rim, read along each side's path. The one
+    /// reading of an outline's paper in a search: the judge's evidence is measured against it, and the region
+    /// proposer grows the one paper about an outline from it (OutlineProposers.swift). Nil when the rim is off the photo.
+    func paper(of ring: [Vec2]) -> (Float, Float, Float)? {
+        OutlineScene.middleColour(sides(of: ring).flatMap { measured($0).inner })
+    }
+
+    func evidence(ring: [Vec2]) -> OutlineEvidence {
+        precondition(ring.count == 4)
+        let mm = pixelsPerMM
+        typealias Side = OutlineSide
+        let sides = self.sides(of: ring)
         func inside(_ p: Vec2, margin: Double) -> Bool {
             for s in sides where s.nx * (p.x - s.a.x) + s.ny * (p.y - s.a.y) < margin { return false }
             return true
@@ -469,11 +482,7 @@ struct OutlineScene {
         }
         let wander = max(1, Int((sideWanderMM * mm).rounded()))
         // The paper's colour: the middle colour of the inside of the rim.
-        var paper: (Float, Float, Float) = (0, 0, 0)
-        if !inner.isEmpty {
-            let r = inner.map { $0.0 }.sorted(), g = inner.map { $0.1 }.sorted(), b = inner.map { $0.2 }.sorted()
-            paper = (r[r.count / 2], g[g.count / 2], b[b.count / 2])
-        }
+        let paper: (Float, Float, Float) = OutlineScene.middleColour(inner) ?? (0, 0, 0)
         let paperLight = max(PaperModel.outlineLightFloor, PaperModel.light(paper))
         func isPaper(_ c: (Float, Float, Float)) -> Bool { PaperModel.outlineSameLightPaper(c, paper: paper, lm: paperLight) }
         var same = 0
@@ -618,12 +627,7 @@ private func angleBetweenLines(_ a: Double, _ b: Double) -> Double {
 
 /// One proposed outline.
 struct OutlineCandidate: Codable {
-    /// What proposed it: an attempt of the four-line search ("lines-straight", "lines-kinked",
-    /// with the direction of its sides where that is not the commonest),
-    /// "first-search" (the outline the search on the first plane chose), "paper-region" (the
-    /// four corners of the paper one of the pool's best outlines lies on, OutlineProposers.swift),
-    /// "chosen" (the outline the search took, with its sides placed: the rules', or the judge's own
-    /// first where that is a spread, `OutlinePool.judgeChose`).
+    /// What proposed it: "edges", "paper-region" or "first-search" (OutlineSearch.swift).
     var proposer: String
     /// For an outline made from another of the pool's (a paper-region): the proposer of that one.
     /// Its witnesses are that proposer's: the others' best outlines, never its own.
@@ -650,41 +654,26 @@ struct OutlineCandidate: Codable {
     }
 }
 
-/// The pool of one search: every candidate from every proposer, and what the rules and
-/// the judge each made of it.
+/// The pool of one search: every candidate from every proposer, and what the judge made of it.
 public struct OutlinePool: Codable {
     /// Which search: 0 on the plane of the middle of the view, 1 on the outline's own plane.
     var round = 0
     var pixelsPerMM = 1.0
     var candidates: [OutlineCandidate] = []
-    /// The outline chosen in this search (the rules', unless `judgeChose`), measured like any
-    /// candidate; nil when none. `accepted` is whether the search was sure enough of it to give it as the page.
+    /// The outline the judge chose in this search, with its terms written out; nil when no outline was put up.
     var chosen: OutlineCandidate?
-    var accepted = false
     /// True for the one search whose choice became the page's outline.
     var gaveTheOutline = false
-    /// The judge's own best candidate (an index into `candidates`), and the best that is a
-    /// different outline from the rules' choice.
+    /// The judge's first candidate (an index into `candidates`), and the best that is a different outline from it.
     var best: Int?
     var bestOther: Int?
-    /// The chosen outline's score less the best different candidate's: how far the choice
-    /// is ahead by the one score, and negative when the judge would take another. Nil when
-    /// nothing was chosen or there is no different candidate.
+    /// The first outline's score less the best different candidate's: how far the choice is ahead by the one
+    /// score. Nil when there is no outline or no different candidate.
     var margin: Double?
     /// Where the search's picture lies in the photo, for scoring by script; nil in a test
     /// that builds a pool by hand.
     var photoMap: PhotoMap?
-    /// The rules of the search that took another outline than the first choice, in the order
-    /// they did (their names as `PageEdgeOptions.rules` has them), for the record.
-    var rulesTaken: [String] = []
-    /// True when the search's outline is the judge's own first choice, taken in place of the
-    /// rules' because it is a spread (`chosen` is then that outline, and `margin` its lead).
-    var judgeChose = false
 
-    /// How many of the line search's outlines enter the pool from one attempt, best first
-    /// by its own score, and how many of its small sheets' outlines.
-    static let mostFromLines = 400
-    static let mostSmallFromLines = 100
     /// Two outlines that overlap by this share or more are the same outline, placed twice.
     static let sameOutlineOverlap = 0.9
 
@@ -696,8 +685,11 @@ public struct OutlinePool: Codable {
     /// paper's brightness (paper is lighter than what it is laid on).
     static let lyingOnDarkerShare = 0.85
     /// What lies outside the inner sheet is the outer outline's own paper when their
-    /// brightnesses differ by less than this share of the outer one's.
+    /// brightnesses differ by less than this share of the outer one's, which is not taken lower than
+    /// `sameThingLightFloor` grey levels: beside a light sheet the blurred photo reads a dark thing lighter
+    /// than it is by an amount that does not shrink with the thing's own brightness.
     static let sameThingLightShare = 0.16
+    static let sameThingLightFloor = 100.0
 
     static func couldBeASheetOnAThing(_ e: OutlineEvidence) -> Bool {
         e.paperLight > 0 && e.beyondLight > 0 && e.beyondLight < lyingOnDarkerShare * e.paperLight
@@ -733,13 +725,6 @@ public struct OutlinePool: Codable {
     /// A choice of the judge's is as sure as it gets when it is this far ahead of the best different
     /// outline: as far ahead as a choice marked "to check" is behind (`thinMarginLimit`).
     static let sureMargin = 0.10
-    /// The judge's first outline, where it is the judge's to choose in place of `outline` (the
-    /// rules' choice; nil when they have none): it is a spread, and another outline than that one.
-    func spreadToTake(inPlaceOf outline: [Vec2]?) -> Int? {
-        guard let i = best, candidates[i].evidence.isASpread else { return nil }
-        let same: Double = outline.map { outlineOverlap($0, candidates[i].ring) } ?? 0
-        return same < OutlinePool.sameOutlineOverlap ? i : nil
-    }
     /// The confidence of an outline the judge chose, from how far it is ahead of the best different
     /// outline: `least` (the least a search accepts) with no lead, 1 from `sureMargin` on.
     static func confidence(margin: Double?, least: Double) -> Double {
@@ -747,9 +732,8 @@ public struct OutlinePool: Codable {
         return least + (1 - least) * lead
     }
 
-    /// Scores every candidate and the rules' choice, and takes the margin.
-    mutating func judge(chosen evidence: OutlineEvidence?, ring: [Vec2]?, accepted: Bool) {
-        self.accepted = accepted
+    /// Scores every candidate, takes the first, and takes its lead over the best different outline.
+    mutating func judge() {
         // One paper inside: a smaller, lighter sheet lying on what the rim is.
         let rings = candidates.map { $0.ring }
         let sheets = candidates.indices.filter { OutlinePool.couldBeASheetOnAThing(candidates[$0].evidence) }
@@ -758,7 +742,8 @@ public struct OutlinePool: Codable {
             for j in sheets {
                 let n = candidates[j].evidence
                 let value = OutlinePool.sheetLyingOn(n)
-                guard value > most, abs(n.beyondLight - e.paperLight) < OutlinePool.sameThingLightShare * e.paperLight,
+                let sameWithin = OutlinePool.sameThingLightShare * max(OutlinePool.sameThingLightFloor, e.paperLight)
+                guard value > most, abs(n.beyondLight - e.paperLight) < sameWithin,
                       OutlinePool.nested(rings[j], in: ring, by: OutlinePool.nestedByMM * pixelsPerMM, areaShare: OutlinePool.nestedAreaShare)
                 else { continue }
                 most = value
@@ -785,20 +770,15 @@ public struct OutlinePool: Codable {
             candidates[i].score = candidates[i].evidence.score
         }
         best = candidates.indices.max { candidates[$0].score < candidates[$1].score }
-        if let i = best { candidates[i].writeTerms() }
-        guard var e = evidence, let ring = ring else { return }
-        e.holdsASheet = holds(ring, e)
-        // The choice is a candidate with its sides placed: it has the proposer of the candidate nearest it.
-        let source = candidates.max { outlineOverlap($0.ring, ring) < outlineOverlap($1.ring, ring) }.map { $0.madeFrom ?? $0.proposer } ?? "chosen"
-        e.agreement = agreement(of: ring, from: source)
-        var c = OutlineCandidate(proposer: "chosen", ring: ring, evidence: e)
-        c.score = e.score
-        c.writeTerms()
-        chosen = c
+        chosen = nil; bestOther = nil; margin = nil
+        guard let i = best else { return }
+        candidates[i].writeTerms()
+        chosen = candidates[i]
+        let ring = candidates[i].ring
         let others = candidates.indices.filter { outlineOverlap(candidates[$0].ring, ring) < OutlinePool.sameOutlineOverlap }
         bestOther = others.max { candidates[$0].score < candidates[$1].score }
-        margin = bestOther.map { c.score - candidates[$0].score }
-        if let i = bestOther { candidates[i].writeTerms() }
+        margin = bestOther.map { candidates[i].score - candidates[$0].score }
+        if let k = bestOther { candidates[k].writeTerms() }
     }
 }
 
@@ -836,7 +816,7 @@ enum OutlineWeight {
     /// four, the sides that meet it running on as edges.
     static let sheetRunsOn = -0.25
     /// The outline holds a smaller, lighter sheet lying on what its rim is (`holdsASheet`).
-    static let holdsASheet = -0.15
+    static let holdsASheet = -0.5
 
     /// A side counts as an edge by depth alone, at this support, when the surface steps
     /// down across it by `stepDownMM` or more; it steps up at `stepUpMM` the other way.
@@ -879,6 +859,9 @@ extension OutlineEvidence {
             ("holdsASheet", holdsASheet, W.holdsASheet),
         ]
     }
+
+    /// How well the least supported side is supported as an edge (the value of the term `worstSideSupport`).
+    var worstSideSupport: Double { terms.first { $0.name == "worstSideSupport" }?.value ?? 0 }
 
     /// The judge's number for an outline: the sum of its terms, each times its weight.
     var score: Double { terms.reduce(0) { $0 + $1.value * $1.weight } }

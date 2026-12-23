@@ -1,12 +1,5 @@
 import Foundation
 
-// Limits named by hand (cleanup row 16, docs/STAGES.md): each is a rule's limit, with its unit or share in the
-// comment where it is known. The value and type are the literal that stood in the code. Numbers whose meaning
-// is not known stay literals, and unit conversions and roundings stay where they are used.
-// findPage
-private let secondSearchWorstLimit: Double = 0.006  // m; the second search is used when the first leaves more than this off and the second takes less area (FC two-search choice)
-private let secondSearchAreaShare: Double = 0.92  // share of the first search's area
-
 /// What finding the page in the photo came to (docs/STAGES.md, stage 1, first pass):
 /// the outline the search chose, the depth region cut down to it, and the page set up
 /// on that region. Everything later reads these; nothing here is written again.
@@ -81,8 +74,7 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
             // Where the pool of the search that `best` came from sits in the run's list.
             var bestPool: Int?
             var shrunk: (factor: Int, image: RGB8Image)?
-            // The outline of the first round, in the world: the second round places it,
-            // and does not choose again.
+            // The outline of the first round, in the world: a candidate of the second round.
             var priorWorld: [Vec3]?
             for round in 0..<2 {
                 let reading = DepthReading(depth: kept[ref].depth, width: refRec.depthWidth, height: refRec.depthHeight,
@@ -95,7 +87,7 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                 }
                 let rect = made.photo
                 pageLookedFor = true
-                var search = findPageOutline(rect: rect, heights: heights, options: options.edges,
+                var search = searchForOutline(rect: rect, heights: heights, options: options.edges,
                                              wantDebug: options.wantEdgeDebug,
                                              prior: priorWorld?.map { rect.pixel(under: $0) })
                 runLog.edgeLog.append(round == 0 ? "on the plane of the middle of the view:" : "again, on the plane of the outline found:")
@@ -105,35 +97,8 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                 search.pool.photoMap = photoMap(of: rect, intrinsics: k, worldToCamera: stillPose0.inverseRigid,
                                                 photoWidth: image.width, photoHeight: image.height)
                 runLog.outlinePools.append(search.pool)
+                // The second search weighed the first one's outline as a candidate of its own: its choice stands.
                 search.pool = OutlinePool()
-                if let b = best, (search.best?.confidence ?? 0) < (b.search.best?.confidence ?? 0) {
-                    runLog.edgeLog.append("the second search was no better; the first stands")
-                    break
-                }
-                // The two searches see the same scene. Where they disagree, the usual
-                // reason is a whole page against the page cut short at a line of print:
-                // the two score within a few hundredths of each other, and which one a
-                // search takes can turn on noise in the photo. So the second search may
-                // place the first one's outline better, or find a larger one; it may not
-                // replace an outline the first search was as sure of as it gets with a
-                // clearly smaller one. (An unsure first outline that is too large, a page
-                // and what lies beyond its end, is still put right by the second search.)
-                if let b = best, let one = b.search.page, one.confidence >= 1,
-                   let two = search.best {
-                    func area(_ c: [Vec3]) -> Double {
-                        0.5 * ((c[2] - c[0]).cross(c[3] - c[1])).length
-                    }
-                    var worst = 0.0
-                    for p in one.cornersWorld {
-                        worst = max(worst, two.cornersWorld.map { ($0 - p).length }.min() ?? 0)
-                    }
-                    let a1 = area(one.cornersWorld), a2 = area(two.cornersWorld)
-                    if worst > secondSearchWorstLimit && a2 < secondSearchAreaShare * a1 {
-                        runLog.edgeLog.append(String(format: "the second search took a smaller outline (%.0f cm² against %.0f, corners up to %.0f mm apart); the first stands",
-                                              a2 * 1e4, a1 * 1e4, worst * 1000))
-                        break
-                    }
-                }
                 best = (search, rect, heights)
                 bestPool = runLog.outlinePools.count - 1
                 guard round == 0, let found = search.best, found.confidence >= 0.3 else { break }

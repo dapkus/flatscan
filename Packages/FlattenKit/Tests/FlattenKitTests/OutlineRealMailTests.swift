@@ -50,15 +50,9 @@ final class OutlineRealMailTests: XCTestCase {
             return (236, 236, 232)
         }
         let hm = heights { (x: Int, y: Int) -> Double in sheet(x, y) ? 0.001 : 0 }
-        let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
+        let s = searchForOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.page, "no outline: \(s.log)")
         XCTAssertLessThan(miss(page.cornersPixel, box(100, 80, 290, 270)), 4, "the band was left out: \(s.log)")
-
-        var off = PageEdgeOptions()
-        off.carriesOnPastABand = false
-        let before = findPageOutline(rect: rect, heights: hm, options: off, wantDebug: false)
-        let cut = try XCTUnwrap(before.page)
-        XCTAssertLessThan(miss(cut.cornersPixel, box(124, 80, 290, 270)), 4, "without the rule the outline stops at the band")
     }
 
     /// The same white sheet with a blue card lying against its side, standing well off
@@ -74,7 +68,7 @@ final class OutlineRealMailTests: XCTestCase {
             if card(x, y) { return 0.012 }
             return sheet(x, y) ? 0.001 : 0
         }
-        let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
+        let s = searchForOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.page, "no outline: \(s.log)")
         XCTAssertLessThan(miss(page.cornersPixel, box(124, 80, 290, 270)), 4, "the card was taken in: \(s.log)")
     }
@@ -94,15 +88,9 @@ final class OutlineRealMailTests: XCTestCase {
             return envelope(x, y) ? green : self.desk
         }
         let hm = heights { (x: Int, y: Int) -> Double in envelope(x, y) ? 0.004 : 0 }
-        let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
+        let s = searchForOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.page, "no outline: \(s.log)")
         XCTAssertLessThan(miss(page.cornersPixel, box(140, 148, 275, 214)), 4, "not the note: \(s.log)")
-
-        var off = PageEdgeOptions()
-        off.sheetOnALargerThing = false
-        let before = findPageOutline(rect: rect, heights: hm, options: off, wantDebug: false)
-        let large = try XCTUnwrap(before.page)
-        XCTAssertLessThan(miss(large.cornersPixel, box(60, 110, 330, 230)), 4, "without the rule the envelope is taken")
     }
 
     /// A dark block of print on a white page is the other way about: the page stands.
@@ -114,7 +102,7 @@ final class OutlineRealMailTests: XCTestCase {
             return sheet(x, y) ? (236, 236, 232) : self.desk
         }
         let hm = heights { (x: Int, y: Int) -> Double in sheet(x, y) ? 0.001 : 0 }
-        let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
+        let s = searchForOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.page, "no outline: \(s.log)")
         XCTAssertLessThan(miss(page.cornersPixel, box(60, 70, 330, 290)), 4, "not the page: \(s.log)")
     }
@@ -132,17 +120,9 @@ final class OutlineRealMailTests: XCTestCase {
             return Int(d) % 70 < 2 ? dark : self.desk
         }
         let hm = heights { (x: Int, y: Int) -> Double in card(x, y) ? 0.001 : 0 }
-        let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
+        let s = searchForOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.page, "no outline: \(s.log)")
         XCTAssertLessThan(miss(page.cornersPixel, box(125, 120, 295, 240)), 4, "not the card: \(s.log)")
-
-        var off = PageEdgeOptions()
-        off.triesOtherDirections = false
-        let before = findPageOutline(rect: rect, heights: hm, options: off, wantDebug: false)
-        if let other = before.page {
-            XCTAssertGreaterThan(miss(other.cornersPixel, box(125, 120, 295, 240)), 10, "the grain's direction alone finds the card: \(before.log)")
-        }
-        XCTAssertTrue(s.log.contains { $0.contains("no page along the commonest edge direction") }, "\(s.log)")
     }
 
     /// Something bound down its middle, lying open with one half standing 20 mm above
@@ -159,17 +139,9 @@ final class OutlineRealMailTests: XCTestCase {
             guard sheet(x, y) else { return 0 }
             return x < 210 ? 0.010 : 0.030
         }
-        let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
+        let s = searchForOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.page, "no outline: \(s.log)")
         XCTAssertLessThan(miss(page.cornersPixel, box(60, 80, 360, 280)), 5, "one half was left out: \(s.log)")
-
-        var off = PageEdgeOptions()
-        off.boundDownTheMiddle = false
-        let before = findPageOutline(rect: rect, heights: hm, options: off, wantDebug: false)
-        // Without the rule the whole outline is turned down as two things (other rules may
-        // still put it together from its halves; on real books they do not).
-        XCTAssertFalse(s.log.contains { $0.contains("step in height inside") }, "\(s.log)")
-        XCTAssertTrue(before.log.contains { $0.contains("step in height inside") }, "\(before.log)")
     }
 
     /// The same step a quarter of the way across is the edge of a second thing: the
@@ -185,7 +157,7 @@ final class OutlineRealMailTests: XCTestCase {
             guard sheet(x, y) else { return 0 }
             return x < 130 ? 0.030 : 0.010
         }
-        let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
+        let s = searchForOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
         if let page = s.page {
             XCTAssertGreaterThan(miss(page.cornersPixel, box(60, 80, 360, 280)), 50, "two things were taken as one: \(s.log)")
         }
@@ -206,7 +178,7 @@ final class OutlineRealMailTests: XCTestCase {
             let u = Double(x - 210) / 150
             return 0.002 + 0.030 * u * u
         }
-        let s = findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
+        let s = searchForOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false)
         let page = try XCTUnwrap(s.page, "no outline: \(s.log)")
         XCTAssertLessThan(miss(page.cornersPixel, box(60, 80, 360, 280)), 6, "the page was not found whole: \(s.log)")
     }
