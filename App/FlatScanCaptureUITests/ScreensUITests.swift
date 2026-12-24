@@ -79,7 +79,9 @@ final class ScreensUITests: XCTestCase {
                                              CFNotificationName("com.dapkus.flatscan.sim.ask.split" as CFString), nil, nil, true)
         let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5))
         let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5))
-        let end = Date().addingTimeInterval(180)
+        pause(0.5)
+        // The app changes the book once in each swipe, 25 times in all.
+        let end = Date().addingTimeInterval(240)
         var swipes = 0
         while !signals.heard("split.done"), Date() < end {
             // Two on, two back, so that every page is passed.
@@ -95,7 +97,7 @@ final class ScreensUITests: XCTestCase {
         }
         print("Swipes while the book was cut and joined: \(swipes)")
         XCTAssertTrue(signals.heard("split.done"), "The book was not cut and joined to the end")
-        XCTAssertGreaterThan(swipes, 8, "Too few swipes to try the page screen")
+        XCTAssertGreaterThanOrEqual(swipes, 25, "Too few swipes to try the page screen")
         pause(2)
         shot("after")
 
