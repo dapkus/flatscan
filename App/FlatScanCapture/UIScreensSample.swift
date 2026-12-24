@@ -23,37 +23,67 @@ enum UIScreensSample {
     static var isAsked: Bool { ProcessInfo.processInfo.arguments.contains(argument) }
 
     /// With -uiScreensSplitting as well, the book is page 2 of the document and
-    /// starts whole. Each time the UI test then asks (`splitAsk`), it is split and
-    /// joined over and over, as if the flattener had just made it, while the test
-    /// swipes between the pages; it ends split.
+    /// starts whole. Once the UI test asks (`splitAsk`), each swipe of the pager
+    /// splits or joins it, a moment after the finger starts, as if the flattener
+    /// had just made it. The last one splits.
     static let splittingArgument = "-uiScreensSplitting"
     private static var isSplitting: Bool { ProcessInfo.processInfo.arguments.contains(splittingArgument) }
     private static let splitAsk = "com.dapkus.flatscan.sim.ask.split"
     private static let splitDone = "com.dapkus.flatscan.sim.split.done"
     /// Odd, so that the last one splits.
-    private static let splitRounds = 75
-    /// Not a multiple of a swipe's length, so that it comes at every point of one.
-    private static let splitEvery: TimeInterval = 0.43
+    private static let splitRounds = 25
+    /// Seconds from a swipe's start to the change, in turn: under the finger,
+    /// and while the page slides on after it.
+    private static let splitDelays: [TimeInterval] = [0, 0.08, 0.16, 0.24, 0.32]
+    private static var splitRound = 0
     private static weak var splittingModel: AppModel?
+    private static let swipeWatch = SwipeWatch()
+
+    private final class SwipeWatch: NSObject {
+        @objc func panned(_ pan: UIPanGestureRecognizer) {
+            if pan.state == .began { UIScreensSample.swipeBegan() }
+        }
+    }
 
     /// Waits for the test's asking. Main thread; does nothing without the argument.
     static func listenForSplitting(_ model: AppModel) {
         guard isAsked, isSplitting else { return }
         splittingModel = model
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
-            DispatchQueue.main.async { UIScreensSample.changeSpread(round: 0) }
+            DispatchQueue.main.async { UIScreensSample.watchPager() }
         }, splitAsk as CFString, nil, .deliverImmediately)
     }
 
-    private static func changeSpread(round: Int) {
-        guard round < splitRounds else {
+    /// Hears the swipes of the page screen on top: SwiftUI's pager is a
+    /// collection view. If it ever is not, no swipe is heard and the test fails.
+    private static func watchPager() {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows {
+                var top = window.rootViewController
+                while let next = top?.presentedViewController { top = next }
+                if let view = top?.view { watch(view) }
+            }
+        }
+    }
+
+    private static func watch(_ view: UIView) {
+        if let pager = view as? UICollectionView {
+            pager.panGestureRecognizer.addTarget(swipeWatch, action: #selector(SwipeWatch.panned(_:)))
+        }
+        view.subviews.forEach(watch)
+    }
+
+    private static func swipeBegan() {
+        guard splitRound < splitRounds else { return }
+        let round = splitRound
+        splitRound += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + splitDelays[round % splitDelays.count]) {
+            SpreadFiles.setJoined(round % 2 == 1, in: DocumentStore.captureFolder(spreadCapture))
+            splittingModel?.simPageMade(capture: spreadCapture)
+            guard round == splitRounds - 1 else { return }
             CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                                  CFNotificationName(splitDone as CFString), nil, nil, true)
-            return
         }
-        SpreadFiles.setJoined(round % 2 == 1, in: DocumentStore.captureFolder(spreadCapture))
-        splittingModel?.simPageMade(capture: spreadCapture)
-        DispatchQueue.main.asyncAfter(deadline: .now() + splitEvery) { changeSpread(round: round + 1) }
     }
 
     /// Writes the sample document and makes it the open one, if the app was

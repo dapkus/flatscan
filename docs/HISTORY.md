@@ -3222,5 +3222,5 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
 - **Changed.** The page screen has one stack and one bar, for the page on screen. More and Rotate
   are handed to that page. A capture opened from Captures still has its own bar. The title
   changes when a swipe settles; it no longer slides with the page.
-- **Checked.** `testPagesSplitWhileSwiping` cuts and joins the book 75 times under a swiping
-  finger (docs/DEVELOPING.md, "Screens in the simulator").
+- **Checked.** `testPagesSplitWhileSwiping` cuts and joins the book 25 times, each during a
+  swipe (docs/DEVELOPING.md, "Screens in the simulator").

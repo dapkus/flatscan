@@ -111,9 +111,9 @@ argument `-uiScreens`, read only in Debug simulator builds
 page and invented text. Nothing of this is built for a phone.
 
 With `-uiScreensSplitting` as well, the sample's book starts whole as page 2, and
-when the UI test asks it is cut into its two pages and joined again, 75 times in
-about half a minute, while the test swipes between the pages
-(`testPagesSplitWhileSwiping`): a page may come or go at any point of a swipe.
+once the UI test asks, each swipe between the pages cuts it into its two pages or
+joins them again, 25 times, from 0 to 0.32 s after the finger starts
+(`testPagesSplitWhileSwiping`): a page may come or go while another slides.
 
 ## Simulated captures
 
