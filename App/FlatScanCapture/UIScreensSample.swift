@@ -22,6 +22,40 @@ enum UIScreensSample {
     /// simulator, with no upload key, would otherwise never show.
     static var isAsked: Bool { ProcessInfo.processInfo.arguments.contains(argument) }
 
+    /// With -uiScreensSplitting as well, the book is page 2 of the document and
+    /// starts whole. Each time the UI test then asks (`splitAsk`), it is split and
+    /// joined over and over, as if the flattener had just made it, while the test
+    /// swipes between the pages; it ends split.
+    static let splittingArgument = "-uiScreensSplitting"
+    private static var isSplitting: Bool { ProcessInfo.processInfo.arguments.contains(splittingArgument) }
+    private static let splitAsk = "com.dapkus.flatscan.sim.ask.split"
+    private static let splitDone = "com.dapkus.flatscan.sim.split.done"
+    /// Odd, so that the last one splits.
+    private static let splitRounds = 75
+    /// Not a multiple of a swipe's length, so that it comes at every point of one.
+    private static let splitEvery: TimeInterval = 0.43
+    private static weak var splittingModel: AppModel?
+
+    /// Waits for the test's asking. Main thread; does nothing without the argument.
+    static func listenForSplitting(_ model: AppModel) {
+        guard isAsked, isSplitting else { return }
+        splittingModel = model
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            DispatchQueue.main.async { UIScreensSample.changeSpread(round: 0) }
+        }, splitAsk as CFString, nil, .deliverImmediately)
+    }
+
+    private static func changeSpread(round: Int) {
+        guard round < splitRounds else {
+            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                                 CFNotificationName(splitDone as CFString), nil, nil, true)
+            return
+        }
+        SpreadFiles.setJoined(round % 2 == 1, in: DocumentStore.captureFolder(spreadCapture))
+        splittingModel?.simPageMade(capture: spreadCapture)
+        DispatchQueue.main.asyncAfter(deadline: .now() + splitEvery) { changeSpread(round: round + 1) }
+    }
+
     /// Writes the sample document and makes it the open one, if the app was
     /// launched with -uiScreens. Replaces the sample of an earlier launch.
     static func seedIfAsked() {
@@ -73,6 +107,12 @@ enum UIScreensSample {
             pages.append(DocumentPage(id: "sample-page-\(3 + half)", capture: spreadCapture,
                                       state: .done, verdict: "good", mark: "fine",
                                       look: half == 1 ? ScanLook.greyscale.rawValue : nil, spreadPage: half))
+        }
+        if isSplitting {
+            SpreadFiles.setJoined(true, in: spread)
+            pages.removeAll { $0.capture == spreadCapture }
+            pages.insert(DocumentPage(id: "sample-page-3", capture: spreadCapture,
+                                      state: .done, verdict: "good", mark: "fine"), at: 1)
         }
         let document = ScanDocument(id: documentID, name: documentName, nameIsDefault: false,
                                     created: Date(), pages: pages)
