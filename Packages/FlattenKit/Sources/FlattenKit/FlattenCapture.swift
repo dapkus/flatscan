@@ -406,6 +406,30 @@ public struct FlattenResult {
     /// The two pages of a spread, cut from `flattened` at its gutter, each with its own numbers
     /// (`cutSpreadPages`). Empty for every other picture. `flattened` is the whole spread still.
     public var pages: [SpreadPage] = []
+
+    /// The pictures and their numbers turned `turns` quarter turns clockwise, as they are saved. The
+    /// result itself lies as the sensor has the photo. The app saves one turn (a phone held upright)
+    /// and then as many more as the print asks for (Flattener.swift); `flatscan-analyze --turns`
+    /// saves the same.
+    public func saved(quarterTurnsClockwise turns: Int) -> SavedPictures {
+        var out = SavedPictures(flattened: flattened, plain: plain, summary: summary)
+        for _ in 0..<(((turns % 4) + 4) % 4) {
+            out.flattened = out.flattened.rotatedClockwise()
+            out.plain = out.plain?.rotatedClockwise()
+            out.summary = out.summary.turnedClockwise()
+        }
+        return out
+    }
+}
+
+/// What one flattening saves, all lying the same way (`FlattenResult.saved`).
+public struct SavedPictures {
+    public var flattened: RGB8Image
+    public var plain: RGB8Image?
+    public var summary: FlattenSummary
+    /// The two pages of a spread, cut from the picture as it lies here, so in its own order: left
+    /// then right, or top then bottom. Empty for every other picture.
+    public var pages: [SpreadPage] { spreadPages(of: flattened, summary: summary) }
 }
 
 /// Flattens one still of a capture folder. `still` is the decoded photo in sensor

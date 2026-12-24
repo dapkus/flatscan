@@ -148,6 +148,18 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
     quality.photoMotionBlurPixels = still.motion?.blurPixels
     if let corners = pageCorners {
         quality.cornersOffPhoto = cornersOffPhoto(corners, photoWidth: image.width, photoHeight: image.height)
+        // The photo's scale on the page: the page's size round its outline over the outline's length in the photo.
+        if let ring = pageOutline, let across = pageWidthMM, let down = pageHeightMM {
+            var length = 0.0
+            for i in ring.indices {
+                let a = ring[i], b = ring[(i + 1) % ring.count]
+                length += ((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1])).squareRoot()
+            }
+            if length > 0 {
+                let shown = pageOnPhotoBorder(image, outline: ring, mmPerPixel: 2 * (across + down) / length)
+                quality.pageOnPhotoBorderMM = (shown * 10).rounded() / 10
+            }
+        }
         quality.blownShare = blownShare(of: image, corners: corners).map { ($0 * 1000).rounded() / 1000 }
         quality.glareSpotShare = glareSpot(of: image, corners: corners).map { ($0 * 1000).rounded() / 1000 }
     }

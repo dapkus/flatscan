@@ -165,7 +165,9 @@ def one(job):
             on, s_on = os.path.join(scored, "flattened.jpg"), os.path.join(scored, "flatten.json")
         else:
             on, s_on = flatten(binary, folder, os.path.join(out, "runs", "shade-on-" + key, case), [])
-        off, _ = flatten(binary, folder, os.path.join(out, "runs", "shade-off-" + key, case), ["--no-shading"])
+        # (An eval_loop picture stands as the phone saved it: the other one must lie the same way.)
+        stood = json.load(open(s_on)).get("quarterTurnsClockwise", 0) if s_on else 0
+        off, _ = flatten(binary, folder, os.path.join(out, "runs", "shade-off-" + key, case), ["--no-shading", "--turns", str(stood)])
         if not on or not off:
             row["error"] = "no picture"
             return row

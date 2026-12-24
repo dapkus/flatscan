@@ -37,7 +37,7 @@ APP_READER_SOURCES = ["App/FlatScanCapture/TextReader.swift", "App/FlatScanCaptu
                       "App/FlatScanCapture/LineRecovery.swift", "tools/app_reader/main.swift",
                       "tools/app_reader/AppStubs.swift",
                       "Packages/FlattenKit/Sources/FlattenKit/ReadingOrder.swift"]
-SCORER = 10                       # bump when the scoring changes, so old cached scores are not reused
+SCORER = 11                       # bump when the scoring changes, so old cached scores are not reused
 SWIFT_IMAGE = "swift:6.0-noble"
 # The app flattens with FlattenOptions.app (FlattenCapture.swift): sheetMesh, 300 dpi, 10 million pixels.
 # These flags say the same to the analyser; change them together.
@@ -348,13 +348,16 @@ def marked_outline(captures, case):
     return ["--outline", ",".join(f"{v:g}" for c in corners for v in c)]
 
 
-def turn_hint(base, case, info):
+def turn_hint(base, case, info, stood=0):
     """The rotation the baseline read this case at (Tesseract reading cases only), so a candidate is read
-    the same way up unless another rotation is clearly better. None without a baseline."""
+    the same way up unless another rotation is clearly better. None without a baseline. `stood`: the quarter
+    turns clockwise this run's picture is saved at. The baseline's may be others (none, before scorer 11), and
+    the same way up is then another rotation."""
     if base is None or info["sheet"] in "AC":
         return None
-    t = (base.get("cases", {}).get(case) or {}).get("turn")
-    return t if t in (0, 90, 180, 270) else None
+    was = base.get("cases", {}).get(case) or {}
+    t = was.get("turn")
+    return (t + 90 * (stood - was.get("stood", 0))) % 360 if t in (0, 90, 180, 270) else None
 
 
 SELFCHECK_CASES = "121717,083115,083612"      # handwriting (the unsteady one), mail, a curled page
@@ -372,7 +375,7 @@ def selfcheck(jobs, workers):
         pairs.append(a)
     with cf.ProcessPoolExecutor(workers) as ex:
         first = list(ex.map(run_case, pairs, chunksize=1))
-        seconds = [dict(j, fresh=True, rundir=j["rundir"] + "-selfcheck-b", turn_hint=turn_hint({"cases": {r["case"]: r}}, r["case"], j["info"]))
+        seconds = [dict(j, fresh=True, rundir=j["rundir"] + "-selfcheck-b", turn_hint=turn_hint({"cases": {r["case"]: r}}, r["case"], j["info"], j["stood"]))
                    for j, r in zip(jobs, first)]
         second = list(ex.map(run_case, seconds, chunksize=1))
     bad = 0
@@ -400,22 +403,22 @@ def run_case(job):
         return {"case": job["case"], **job["info"], "flags": ["tool-error"], "error": f"{type(e).__name__}: {e}"}
 
 
-def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stamp, reader=None, turn_hint=None):
+def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stamp, reader=None, turn_hint=None, stood=0):
     os.makedirs(rundir, exist_ok=True)
     saved = os.path.join(rundir, "result.json")
     if not fresh and os.path.exists(saved):
         row = json.load(open(saved))
-        if row.get("stamp") == stamp and row.get("turn_hint") == turn_hint:
+        if row.get("stamp") == stamp and row.get("turn_hint") == turn_hint and row.get("stood") == stood:
             row["cached"] = True
             return row
-    row = {"case": case, **info, "flags": [], "stamp": stamp, "turn_hint": turn_hint}
+    row = {"case": case, **info, "flags": [], "stamp": stamp, "turn_hint": turn_hint, "stood": stood}
     still = json.load(open(os.path.join(folder, "capture.json"))).get("evalStillIndex", 0)
     for f in ("flatten.json", "flattened.ppm", "plain.ppm", "flattened.png", "plain.png", *PAGE_FILES):
         if os.path.exists(os.path.join(rundir, f)):
             os.remove(os.path.join(rundir, f))
     t = time.time()
     try:
-        r = sh([binary, folder, *APP_FLAGS, "--still-index", str(still), *variant, "--out", rundir], timeout=900)
+        r = sh([binary, folder, *APP_FLAGS, "--still-index", str(still), "--turns", str(stood), *variant, "--out", rundir], timeout=900)
         log, code = r.stdout + r.stderr, r.returncode
     except subprocess.TimeoutExpired:
         log, code = "timed out after 900 s", -1
@@ -524,7 +527,7 @@ def annotate(row, captures, folder, rundir, verdict_tool, documents):
             row.update({"ovl": o["overlap"], "bg": o["bg"], "cut": o["cut"]})
     gutter = os.path.join(there, "gutter_truth.json")
     if os.path.exists(gutter):
-        g = ps.gutter_scores(json.load(open(summary)).get("spread"), json.load(open(gutter)))
+        g = ps.gutter_scores(json.load(open(summary)).get("spread"), json.load(open(gutter)), row.get("stood", 0))
         if g:
             row["gutter_mark"] = g
     if verdict_tool:
@@ -569,6 +572,21 @@ def phone_time(path):
         return {} if sec is None else {"phone": round(sec, 1), "phone_build": build}
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         return {}
+
+
+def phone_turns(captures, case):
+    """The quarter turns clockwise, from the photo as the sensor has it, at which the phone saved this scan's
+    pictures: one for a phone held upright, and more when the print read another way up. Finding which way up
+    print is takes the phone's reader (Apple Vision), so the phone's own answer is taken from the flatten.json
+    it sent. A scan sent without one stands as the app first saves it: one turn."""
+    try:
+        with zipfile.ZipFile(os.path.join(captures, "cases", case, case + ".zip")) as z:
+            names = top_entries(z)
+            if "flatten.json" in names:
+                return int(json.loads(z.read(names["flatten.json"])).get("quarterTurnsClockwise", 1)) % 4
+    except (OSError, ValueError, zipfile.BadZipFile):
+        pass
+    return 1
 
 
 def load_documents(captures, out, given):
@@ -1053,10 +1071,11 @@ def main():
         every = not MAC and any(v in PHOTO_FLAGS for v in variant)
         folders = dict(zip(cases, ex.map(lambda c: prepare(captures, c, os.path.join(out, "cache-jpeg" if MAC or every else "cache-jpeg-best"), every), cases)))
     prep_s = time.time() - t1
-    jobs = [dict(case=c, info=cases[c], folder=folders[c], binary=binary,
+    stood = {c: phone_turns(captures, c) for c in cases}
+    jobs = [dict(case=c, info=cases[c], folder=folders[c], binary=binary, stood=stood[c],
                  rundir=os.path.join(out, "runs", run, c), variant=variant + given.get(c, []), captures=captures,
                  fresh=a.fresh, stamp=stamp, reader=reader,
-                 turn_hint=turn_hint(base, c, cases[c])) for c in cases]
+                 turn_hint=turn_hint(base, c, cases[c], stood[c])) for c in cases]
     if a.selfcheck:
         sys.exit(selfcheck(jobs, a.jobs))
     jobs.sort(key=lambda j: j["info"]["sheet"] in "AC")         # reading cases first: they take longest

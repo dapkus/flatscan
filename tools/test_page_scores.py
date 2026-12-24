@@ -53,6 +53,24 @@ class Gutter(unittest.TestCase):
         other = ps.gutter_scores({"axis": "x", "split": True, "extent": 1000, "gutter": [503, 505]}, mark)
         self.assertEqual((other["cut"], other["right"]), (False, False))
 
+    def test_a_mark_made_before_the_picture_was_turned(self):
+        def turned(s, height):                                  # SpreadReport.turnedClockwise
+            a, b = s["gutter"]
+            return dict(s, axis="y", gutter=[b, a]) if s["axis"] == "x" else dict(s, axis="x", gutter=[height - a, height - b])
+        whole = {"axis": "x", "split": True, "extent": 1000, "gutter": [530, 520]}
+        mark = {"top_pct": 53, "bottom_pct": 52, "tol_pct": 0.1}
+        once = turned(whole, None)
+        twice = turned(once, 1000)
+        for spread, stood in ((whole, 0), (once, 1), (twice, 2), (turned(twice, None), 3)):
+            self.assertTrue(ps.gutter_scores(spread, mark, stood)["right"], stood)
+        self.assertFalse(ps.gutter_scores(twice, mark, 0)["right"])
+        # A mark that says how its picture stood is read there; one that does not is, where only that axis fits.
+        self.assertTrue(ps.gutter_scores(twice, {"top_pct": 48, "bottom_pct": 47, "tol_pct": 0.1, "turns": 2}, 2)["right"])
+        side = {"axis": "y", "split": True, "extent": 1000, "gutter": [503, 505]}
+        saved = turned(side, 1000)
+        self.assertTrue(ps.gutter_scores(saved, {"axis": "y", "left_pct": 50.3, "right_pct": 50.5}, 1)["right"])
+        self.assertTrue(ps.gutter_scores(saved, {"top_pct": 49.7, "bottom_pct": 49.5}, 1)["right"])
+
     def test_not_cut_and_not_marked(self):
         mark = {"top_pct": 50, "bottom_pct": 50}
         for spread in (None, {"axis": "x", "split": False, "extent": 1000, "gutter": [500, 500]}):
