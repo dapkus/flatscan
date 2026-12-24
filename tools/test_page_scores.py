@@ -39,6 +39,28 @@ class Outline(unittest.TestCase):
         self.assertIsNone(ps.outline_scores(PAGE["corners"], (400, 300), {"kind": "none", "corners": []}))
 
 
+class Gutter(unittest.TestCase):
+    def test_a_cut_at_the_mark_and_off_it(self):
+        mark = {"top_pct": 51.9, "bottom_pct": 51.3, "tol_pct": 0.6}
+        at = ps.gutter_scores({"axis": "x", "split": True, "extent": 2000, "gutter": [1038, 1018]}, mark)
+        self.assertEqual((at["cut"], at["right"], at["off"]), (True, True, 0.4))
+        off = ps.gutter_scores({"axis": "x", "split": True, "extent": 2000, "gutter": [1038, 1000]}, mark)
+        self.assertEqual((off["right"], off["off"]), (False, 1.3))
+
+    def test_a_spread_that_lies_sideways(self):
+        mark = {"axis": "y", "left_pct": 50.3, "right_pct": 50.5, "tol_pct": 0.6}
+        self.assertTrue(ps.gutter_scores({"axis": "y", "split": True, "extent": 1000, "gutter": [503, 508]}, mark)["right"])
+        other = ps.gutter_scores({"axis": "x", "split": True, "extent": 1000, "gutter": [503, 505]}, mark)
+        self.assertEqual((other["cut"], other["right"]), (False, False))
+
+    def test_not_cut_and_not_marked(self):
+        mark = {"top_pct": 50, "bottom_pct": 50}
+        for spread in (None, {"axis": "x", "split": False, "extent": 1000, "gutter": [500, 500]}):
+            self.assertEqual(ps.gutter_scores(spread, mark), {"cut": False, "tol": 0.6, "right": False})
+        self.assertIsNone(ps.gutter_scores({"axis": "x", "split": True, "extent": 1000, "gutter": [500, 500]}, None))
+        self.assertIsNone(ps.gutter_scores(None, {"note": "no ends"}))
+
+
 class Raggedness(unittest.TestCase):
     DPI = 101.6                                         # four pixels a millimetre
 

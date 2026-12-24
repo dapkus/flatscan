@@ -19,8 +19,12 @@ public enum LiveOutlineLog {
 
     /// One shape Vision offered, as LiveOutline judged it.
     public struct Candidate: Codable, Equatable {
-        /// The request it came from: "doc" (document segmentation) or "rect".
+        /// The request it came from: "doc" (document segmentation) or "rect";
+        /// "union" (0.37 on) for the outline round two of the reading's
+        /// shapes taken for the pages of an open book, which Vision did not
+        /// offer (`of` names the two).
         public var r: String
+        public var of: [Int]?
         /// Its corners (8 numbers).
         public var q: [Double]
         /// Vision's confidence.
@@ -85,6 +89,10 @@ public enum LiveOutlineLog {
         /// whether it touches the picture's edge (the "whole page" rule).
         public var shown: [Double]?
         public var edge: Bool?
+        /// True (0.37 on) when the outline shown is part of a larger shape of
+        /// the last moments (LiveOutlineTracker.partOfLarger): no scan starts
+        /// by itself on it. Absent otherwise.
+        public var part: Bool?
         /// What keeping this record cost on the phone, microseconds.
         public var us: Int?
         /// Where the camera was (0.36 on): the top three rows of its
@@ -156,10 +164,14 @@ public enum LiveOutlineLog {
         var out: [Candidate] = []
         for (index, judged) in choice.judged.enumerated() {
             let request = index < requests.count ? requests[index] : "rect"
-            var item = Candidate(r: request, q: flat(judged.corners))
+            var item = Candidate(r: judged.unionOf == nil ? request : "union", q: flat(judged.corners))
             if index < confidences.count { item.c = round(confidences[index], 100) }
             item.fault = judged.fault
-            if judged.fault == nil, let source = judged.source {
+            if let parts = judged.unionOf {
+                item.of = parts
+                item.area = round(judged.areaSquareMeters, 10000)
+                item.shape = round(judged.shape, 100)
+            } else if judged.fault == nil, let source = judged.source {
                 fill(&item, judged: judged, source: source)
             }
             if judged.acceptable, index < choice.scores.count {

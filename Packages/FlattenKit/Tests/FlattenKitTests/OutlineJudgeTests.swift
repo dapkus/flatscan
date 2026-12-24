@@ -473,6 +473,8 @@ final class OutlineJudgeTests: XCTestCase {
     /// that slopes, or on a sheet lying half on a pad (a step with no far side is no valley).
     func testAGutterIsAValleyAlongTheMiddleOfASpread() throws {
         var rng = SeededRNG(seed: 631)
+        var booksAlike = 0
+        defer { XCTAssertGreaterThanOrEqual(booksAlike, 3, "books whose two sides stand alike, for the side at a gutter") }
         for trial in 0..<10 {
             let turned: Bool = trial % 2 == 1
             let pageAcross: Int = (turned ? 110 : 140) + Int(rng.uniform() * 20)
@@ -504,12 +506,46 @@ final class OutlineJudgeTests: XCTestCase {
                 XCTAssertLessThan(alone.gutterValley, 0.2, "trial \(trial): a page has no gutter along its middle")
                 XCTAssertFalse(alone.isASpread, "trial \(trial)")
             }
+            // A side at a gutter: the spread has none (the surface only falls away beyond a fore-edge);
+            // each page alone has one, the side it shares with the other page, and the judge counts it against the page.
+            XCTAssertLessThan(spread.sideAtAGutter.max() ?? 1, 0.1, "trial \(trial): no side of the spread is a gutter")
+            XCTAssertEqual(spread.terms.first { $0.name == "endsAtAGutter" }?.value ?? 1, spread.sideAtAGutter.max() ?? 0, accuracy: 1e-12)
+            // The two pages must stand alike above the gutter (the lower half as high as the other, or more):
+            // a book open near one cover, one side a few sheets thick, is not told from a thick book's
+            // fore-edge by this measure, and is left alone.
+            let rises: (Double, Double) = (stacks.0 - bottom, stacks.1 - bottom)
+            let alike: Double = min(rises.0, rises.1) / max(rises.0, rises.1)
+            if alike >= 0.75 { booksAlike += 1 }
+            for page in [outline(a0, gutter), outline(gutter, a1)] {
+                let alone = try measured(book, page)
+                // (The measure sets the two rises against the valley's bottom as the heights give it, a little
+                // above the true one, so stacks between 0.4 and 0.75 alike may read either way.)
+                if alike >= 0.75 {
+                    XCTAssertGreaterThan(alone.sideAtAGutter.max() ?? 0, 0.9, "trial \(trial): one side of a page alone is the gutter")
+                    XCTAssertEqual(alone.sideAtAGutter.filter { $0 > 0.5 }.count, 1, "trial \(trial): one side, not more: \(alone.sideAtAGutter)")
+                    let term = try XCTUnwrap(alone.terms.first { $0.name == "endsAtAGutter" })
+                    XCTAssertLessThan(term.value * term.weight, -0.1, "trial \(trial): it counts against the page")
+                } else if alike < 0.4 {
+                    XCTAssertLessThan(alone.sideAtAGutter.max() ?? 1, 0.1, "trial \(trial): the two sides stand too unlike")
+                }
+            }
+            // A thick book's fore-edge with a dip at its foot (as the depth reads a tall step): the page stands
+            // high on one side, the table a few mm above the dip on the other. No gutter.
+            let block = heights(by: { (x: Int, y: Int) -> Double in
+                let a: Int = turned ? y : x
+                guard inside(x, y) else { return 0.004 }
+                if a >= a1 - 6 { return 0 }
+                return 0.024
+            })
+            XCTAssertLessThan(try measured(block, outline(a0, a1 - 3)).sideAtAGutter.max() ?? 1, 0.1, "trial \(trial): a fore-edge")
             // The book and as much table again beyond its second page: the valley is a quarter of the way across.
             let withTable = try measured(book, outline(a0, a1 + (a1 - a0)))
             XCTAssertFalse(withTable.isASpread, "trial \(trial): \(withTable.gutterValley)")
             // The same outline where there is no book.
             let flat = heights(by: { (x: Int, y: Int) -> Double in inside(x, y) ? 0.001 : 0 })
             XCTAssertEqual(try measured(flat, outline(a0, a1)).gutterValley, 0, "trial \(trial): a flat sheet")
+            // A flat sheet cut at the same place has no gutter there, and the end of a sheet on a pad is a step, not a valley.
+            XCTAssertEqual(try measured(flat, outline(a0, gutter)).sideAtAGutter.max(), 0, "trial \(trial): half a flat sheet")
             let sloping = heights(by: { (x: Int, y: Int) -> Double in
                 guard inside(x, y) else { return 0 }
                 return 0.0002 * Double((turned ? y : x) - a0)
@@ -520,6 +556,7 @@ final class OutlineJudgeTests: XCTestCase {
                 return (turned ? y : x) < gutter ? 0.001 : stacks.1
             })
             XCTAssertLessThan(try measured(onAPad, outline(a0, a1)).gutterValley, 0.2, "trial \(trial): a step, not a valley")
+            XCTAssertLessThan(try measured(onAPad, outline(gutter, a1)).sideAtAGutter.max() ?? 1, 0.2, "trial \(trial): the pad's end is a step")
         }
     }
 

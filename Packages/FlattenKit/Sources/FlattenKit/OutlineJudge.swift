@@ -91,6 +91,11 @@ private let gutterValleyDeepMM = 3.0
 private let gutterShoulderMM = 20.0...40.0
 /// The head and tail of a gutter are left out by this much, mm: the valley runs out at the ends of a book.
 private let gutterEndSkipMM = 10.0
+/// For a side of the outline as a gutter (`sideAtAGutter`), the valley's bottom is the height this share of
+/// the band about the side lies below, not the lowest: one side is one line, with no choice among lines.
+private let sideGutterBottomQuantile = 0.25
+/// And the lower of the two shoulders rises at least this share of what the higher one does.
+private let sideGutterEvenShoulders = 0.5
 /// An outline is a spread when a valley runs along this share or more of a line across its middle.
 private let spreadGutterShare = 0.75
 
@@ -144,6 +149,12 @@ struct OutlineEvidence: Codable, Equatable {
     /// The share of a line across the outline, near its middle, that lies along the bottom of a
     /// valley in the heights: the gutter of an open book (0 where there is none, or no depth).
     var gutterValley: Double = 0
+    /// For each side: the share of it that lies along the bottom of a valley in the heights, the surface
+    /// standing above it to both sides, and alike (`sideGutterEvenShoulders`): the side is a gutter, and
+    /// what is outlined is one half of a spread. 0 where the surface only falls away beyond the side, as
+    /// at the end of a sheet, and at a thick book's fore-edge, where the table stands little above the
+    /// foot of the edge and the page far above it.
+    var sideAtAGutter: [Double] = [0, 0, 0, 0]
 
     /// Whether the outline is a spread: two halves of one paper that meet along a gutter.
     var isASpread: Bool { gutterValley >= spreadGutterShare }
@@ -166,6 +177,9 @@ struct SideMeasure {
     var outerFar: [(Float, Float, Float)?] = []
     /// The step in height going outward across the path, mm; nil where depth does not reach both sides.
     var stepDownMM: Double? = nil
+    /// The share of the side that lies along the bottom of a valley in the heights, with the surface
+    /// standing above it to both sides (0 with no depth, or where depth does not reach both).
+    var gutterShare = 0.0
 
     func offset(_ t: Double, skip: Double) -> Double {
         guard !path.isEmpty else { return 0 }
@@ -361,6 +375,10 @@ struct OutlineScene {
                 }
                 if total > 0, steps.count * 2 >= total { out.stepDownMM = median(steps) * 1000 }
             }
+            // The side as a gutter: the bottom of a valley, the surface rising again beyond it.
+            var shoulder: [Double] = []
+            out.gutterShare = valleyShare(from: s.a, to: Vec2(s.a.x + s.ux * s.len, s.a.y + s.uy * s.len), heights: hm, shoulder: &shoulder,
+                                          bottomQuantile: sideGutterBottomQuantile, evenShoulders: sideGutterEvenShoulders)
         }
         return out
     }
@@ -375,7 +393,13 @@ struct OutlineScene {
     }
 
     /// The share of the line from `p` to `q` that lies along the bottom of a valley in the heights.
-    private func valleyShare(from p: Vec2, to q: Vec2, heights hm: HeightMap, shoulder: inout [Double]) -> Double {
+    /// The bottom is the lowest height in the band about the line; with `bottomQuantile`, the height that
+    /// share of the band lies below (the lowest of many noisy readings lies under a flat table too).
+    /// With `evenShoulders`, the lower shoulder must also rise that share of what the higher one does: the two
+    /// pages of a book stand alike above their gutter; the table beyond a thick book's fore-edge does not
+    /// stand as high above the foot of that edge as the page does.
+    private func valleyShare(from p: Vec2, to q: Vec2, heights hm: HeightMap, shoulder: inout [Double],
+                             bottomQuantile: Double? = nil, evenShoulders: Double? = nil) -> Double {
         let mm = pixelsPerMM, c = Double(hm.cell)
         let dx = q.x - p.x, dy = q.y - p.y
         let len = max(1e-9, (dx * dx + dy * dy).squareRoot())
@@ -391,13 +415,21 @@ struct OutlineScene {
             // The valley's bottom: the lowest height in the band about the line.
             var bottom = Double.infinity
             var o = -halfBand
+            shoulder.removeAll(keepingCapacity: true)
             while o <= halfBand {
-                if let h = hm.height(x: x - uy * o, y: y + ux * o) { bottom = min(bottom, h) }
+                if let h = hm.height(x: x - uy * o, y: y + ux * o) {
+                    bottom = min(bottom, h)
+                    if bottomQuantile != nil { shoulder.append(h) }
+                }
                 o += c
             }
             guard bottom.isFinite else { continue }
+            if let share = bottomQuantile {
+                shoulder.sort()
+                bottom = shoulder[min(shoulder.count - 1, Int(share * Double(shoulder.count)))]
+            }
             // The paper to either side: the middle height of each shoulder. Both must stand above the bottom.
-            var lower = Double.infinity
+            var lower = Double.infinity, higher = -Double.infinity
             for side in [-1.0, 1.0] {
                 shoulder.removeAll(keepingCapacity: true)
                 var o = gutterShoulderMM.lowerBound * mm
@@ -408,7 +440,9 @@ struct OutlineScene {
                 guard !shoulder.isEmpty else { lower = -Double.infinity; break }
                 shoulder.sort()
                 lower = min(lower, shoulder[shoulder.count / 2])
+                higher = max(higher, shoulder[shoulder.count / 2])
             }
+            if let even = evenShoulders, lower - bottom < even * (higher - bottom) { continue }
             if lower - bottom >= deep { inAValley += 1 }
         }
         return stations > 0 ? Double(inAValley) / Double(stations) : 0
@@ -610,7 +644,8 @@ struct OutlineScene {
             sidesRunOn: sidesRunOn,
             paperLight: inner.isEmpty ? 0 : Double(PaperModel.light(paper)),
             beyondLight: outsideLights.isEmpty ? 0 : Double(outsideLights[outsideLights.count / 2]),
-            sideBowMM: bow, offSquareBeyondBowDeg: offSquareBeyondBow, gutterValley: gutterValley(ring: ring))
+            sideBowMM: bow, offSquareBeyondBowDeg: offSquareBeyondBow, gutterValley: gutterValley(ring: ring),
+            sideAtAGutter: measures.map { $0.gutterShare })
     }
 }
 
@@ -851,6 +886,10 @@ enum OutlineWeight {
     static let sheetRunsOn = -0.25
     /// The outline holds a smaller, lighter sheet lying on what its rim is (`holdsASheet`).
     static let holdsASheet = -0.15
+    /// A side of the outline is a gutter (`sideAtAGutter`, the most of the four sides): the outline is
+    /// one page of an open book, and the sheet goes on beyond that side. (Version 0.37. On 160135 the
+    /// page led the spread by 0.076; a page alone reads 1.0 here and the spread 0.06. Not fitted.)
+    static let endsAtAGutter = -0.15
 
     /// A side counts as an edge by depth alone, at this support, when the surface steps
     /// down across it by `stepDownMM` or more; it steps up at `stepUpMM` the other way.
@@ -891,6 +930,7 @@ extension OutlineEvidence {
             ("agreement", agreement.isEmpty ? 0 : agreement.reduce(0, +) / Double(agreement.count), W.agreement),
             ("sheetRunsOn", runsOn, W.sheetRunsOn),
             ("holdsASheet", holdsASheet, W.holdsASheet),
+            ("endsAtAGutter", sideAtAGutter.max() ?? 0, W.endsAtAGutter),
         ]
     }
 

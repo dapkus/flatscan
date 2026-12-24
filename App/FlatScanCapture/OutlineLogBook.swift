@@ -24,7 +24,8 @@ final class OutlineLogBook {
     /// failed. `shown`: the outline on the screen after it, if any. `camera`:
     /// where the camera was (its camera-to-world matrix). Finder's queue.
     func addReading(found: [PageFinder.Shape]?, choice: LiveOutline.Choice?, showing: Bool,
-                    shown: PageOutline?, rectanglesOnly: Bool, camera: simd_float4x4, at time: TimeInterval) {
+                    shown: PageOutline?, part: Bool, rectanglesOnly: Bool, camera: simd_float4x4,
+                    at time: TimeInterval) {
         let began = DispatchTime.now().uptimeNanoseconds
         var candidates: [LiveOutlineLog.Candidate] = []
         var why = "failed"
@@ -40,6 +41,7 @@ final class OutlineLogBook {
                                        req: rectanglesOnly ? "rect" : "doc+rect",
                                        cands: candidates, pick: choice?.chosen, why: why,
                                        shown: corners.map(LiveOutlineLog.flat), edge: shown?.touchesEdge)
+        if shown != nil, part { read.part = true }
         // Row by row: the turn, then the position.
         let c = camera.columns
         read.cam = LiveOutlineLog.pose(rows: [c.0.x, c.1.x, c.2.x, c.3.x, c.0.y, c.1.y, c.2.y, c.3.y,

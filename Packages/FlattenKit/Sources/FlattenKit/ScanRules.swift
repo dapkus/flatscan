@@ -179,21 +179,27 @@ public struct OutlineReading: Equatable {
     /// A small grey picture of what lies inside the outline (PagePicture), or
     /// empty. For telling a new page from the one just scanned.
     public var thumb: [UInt8] = []
+    /// The outline is part of a larger shape seen in the last moments (one
+    /// page, with the spread outlined just before or on offer now:
+    /// LiveOutlineTracker.partOfLarger). It has not settled, and no scan
+    /// starts by itself on it.
+    public var partOfLarger = false
 
     public init(found: Bool, areaShare: Float, touchesEdge: Bool, extentShare: Float = 0,
-                imageCorners: [CGPoint] = [], thumb: [UInt8] = []) {
+                imageCorners: [CGPoint] = [], thumb: [UInt8] = [], partOfLarger: Bool = false) {
         self.found = found
         self.areaShare = areaShare
         self.touchesEdge = touchesEdge
         self.extentShare = extentShare
         self.imageCorners = imageCorners
         self.thumb = thumb
+        self.partOfLarger = partOfLarger
     }
 
     // Written out: the app's build did not find CGPoint's own Equatable here.
     public static func == (a: OutlineReading, b: OutlineReading) -> Bool {
         a.found == b.found && a.areaShare == b.areaShare && a.touchesEdge == b.touchesEdge
-            && a.extentShare == b.extentShare && a.thumb == b.thumb
+            && a.extentShare == b.extentShare && a.thumb == b.thumb && a.partOfLarger == b.partOfLarger
             && a.imageCorners.count == b.imageCorners.count
             && zip(a.imageCorners, b.imageCorners).allSatisfy { $0.x == $1.x && $0.y == $1.y }
     }
@@ -674,10 +680,11 @@ public struct ScanIdle {
         }
         // "to scan" promises a start by itself: said only while one is coming.
         // Otherwise the cue says what it waits for.
+        let settling = reading.outline?.found == true && reading.outline?.partOfLarger == true
         if autoStartEnabled, screen.cue == "Hold still to scan" {
             if !autoArmed {
                 screen.cue = ScanIdle.scannedCue
-            } else if !steady || approachWatch.approaching {
+            } else if !steady || approachWatch.approaching || settling {
                 screen.cue = "Hold still"
             } else if !screen.met.contains(.depth) {
                 screen.cue = "Reading depth…"
@@ -685,8 +692,8 @@ public struct ScanIdle {
         }
         screen.cue = cueHold.update(screen.cue, time: time)
         let start = considerAutoStart(screen, pageSeen: pageSeen, approaching: approachWatch.approaching,
-                                      at: time)
-        noteWait(screen, pageSeen: pageSeen, at: time, started: start,
+                                      settling: settling, at: time)
+        noteWait(screen, pageSeen: pageSeen, settling: settling, at: time, started: start,
                  pageWhy: screen.met.contains(.page) ? nil : ScanIdle.pageWhy(reading, tuning: tuning))
         recent.add(reading, cue: screen.cue, armed: autoStartEnabled ? autoArmed || start != nil : nil)
         return (screen, start != nil)
@@ -719,9 +726,13 @@ public struct ScanIdle {
     /// check (an outline flickering between candidates) do not start the
     /// hold over; and with the phone held still and the page outlined for
     /// autoStartFallbackSeconds, a page check met within the last moment is
-    /// enough. Returns how it started, or nil.
+    /// enough. While the outline is `settling` (part of a larger shape seen
+    /// in the last moments: one page of a spread that was outlined just
+    /// before, or is on offer now and not yet followed) the hold starts over,
+    /// so the scan waits for the outline to settle on one of the two; the
+    /// patient clock runs on. Returns how it started, or nil.
     private mutating func considerAutoStart(_ snapshot: ScanScreen, pageSeen: Bool, approaching: Bool,
-                                            at time: TimeInterval) -> String? {
+                                            settling: Bool, at time: TimeInterval) -> String? {
         guard autoStartEnabled, autoArmed else {
             resetHold()
             return nil
@@ -739,6 +750,10 @@ public struct ScanIdle {
         } else if !steady || lastReadyAt.map({ time - $0 > tuning.autoStartGraceSeconds }) ?? true {
             idleSteadySince = nil
         }
+        // The outline is part of a larger shape seen a moment ago (one page of a spread): the
+        // hold starts over when it has settled. The patient clock runs on, so a page that
+        // stays so is still scanned after `autoStartFallbackSeconds`.
+        if settling { idleSteadySince = nil }
         // The patient clock: the phone still and the page outlined.
         if steady && pageSeen {
             if patientSince == nil { patientSince = time }
@@ -765,8 +780,8 @@ public struct ScanIdle {
     /// Adds this reading to the record of the wait: from when the page was
     /// first outlined after the last scan, the time each start condition was
     /// unmet, until a scan starts.
-    private mutating func noteWait(_ screen: ScanScreen, pageSeen: Bool, at time: TimeInterval, started: String?,
-                                   pageWhy: String?) {
+    private mutating func noteWait(_ screen: ScanScreen, pageSeen: Bool, settling: Bool, at time: TimeInterval,
+                                   started: String?, pageWhy: String?) {
         guard !waitFrozen else { return }
         if wait.firstSeen == nil {
             guard pageSeen else { return }
@@ -783,6 +798,7 @@ public struct ScanIdle {
         }
         if autoStartEnabled, !autoArmed, started == nil { unmet.append("armed") }
         if autoStartEnabled, approachWatch.approaching { unmet.append("approaching") }
+        if autoStartEnabled, settling { unmet.append("settling") }
         for name in unmet {
             wait.unmetSeconds[name, default: 0] += step
         }
@@ -810,7 +826,8 @@ public struct ScanWait: Codable, Equatable, Sendable {
     /// For each start condition, the seconds of the wait it was unmet:
     /// "outline" (Vision saw no page), "page", "steady", "depth" (the
     /// checks), "armed" (a scan just ended; waiting for another page),
-    /// "approaching" (the phone still coming closer).
+    /// "approaching" (the phone still coming closer), "settling" (the outline
+    /// is part of a larger shape seen in the last moments).
     public var unmetSeconds: [String: Double] = [:]
     /// The seconds of `unmetSeconds["page"]` by reason (ScanIdle.pageWhy):
     /// "noOutline", "near", "edge", "far", "small", "pixels", "other".
@@ -1469,7 +1486,7 @@ public struct ScanTrace: Codable, Equatable {
     public static let columns = [
         "t", "meters", "validShare", "residualMM", "outline", "extent", "edge",
         "degPerS", "mmPerS", "exposure", "focal", "stillScale", "luma", "blown",
-        "soft", "near", "tracking", "coarseSeconds", "armed",
+        "soft", "near", "tracking", "coarseSeconds", "armed", "part",
     ]
     /// Readings before the scan kept: about a minute at ten a second, so that
     /// a long wait can be replayed whole (three seconds until version 0.10).
@@ -1554,6 +1571,7 @@ public struct ScanTrace: Codable, Equatable {
                 flag(r.trackingNormal),
                 r.resolutionCueSeconds > 0 ? (r.resolutionCueSeconds * 1000).rounded() / 1000 : 0,
                 flag(armed),
+                r.outline.flatMap { $0.found && $0.partOfLarger ? 1 : nil },
             ]
             entries.append(Entry(time: r.timestamp, values: values, cue: cue))
             if entries.count > limit {
@@ -1609,7 +1627,7 @@ extension ScanTrace {
         var outline: OutlineReading?
         if let area = float("outline") {
             outline = OutlineReading(found: area > 0, areaShare: area, touchesEdge: value("edge") == 1,
-                                     extentShare: float("extent") ?? 0)
+                                     extentShare: float("extent") ?? 0, partOfLarger: value("part") == 1)
         }
         return FrameReading(timestamp: time, trackingNormal: value("tracking") != 0,
                             exposure: value("exposure") ?? 0, focalVideoPixels: float("focal") ?? 0,

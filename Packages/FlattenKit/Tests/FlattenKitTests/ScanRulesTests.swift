@@ -319,7 +319,10 @@ final class ScanRulesTests: XCTestCase {
         XCTAssertEqual(trace.idleCues.map(\.text), ["Hold still to scan"])
         XCTAssertEqual(trace.stillRows, [5, 40])
         XCTAssertEqual(trace.autoStartOn, true)
-        XCTAssertEqual(trace.idle.last?.last ?? nil, 1, "armed until the start")
+        let armedColumn = try XCTUnwrap(ScanTrace.columns.firstIndex(of: "armed"))
+        XCTAssertEqual(trace.idle.last?[armedColumn], 1, "armed until the start")
+        XCTAssertEqual(ScanTrace.columns.last, "part", "columns are added at the end: older rows are shorter")
+        XCTAssertNil(trace.idle.last?.last ?? nil, "the outline was no part of a larger shape")
 
         let data = try JSONEncoder().encode(trace)
         let back = try JSONDecoder().decode(ScanTrace.self, from: data)

@@ -522,6 +522,11 @@ def annotate(row, captures, folder, rundir, verdict_tool, documents):
         o = ps.outline_scores(json.load(open(summary)).get("pageCorners"), (still["imageWidth"], still["imageHeight"]), truth)
         if o:
             row.update({"ovl": o["overlap"], "bg": o["bg"], "cut": o["cut"]})
+    gutter = os.path.join(there, "gutter_truth.json")
+    if os.path.exists(gutter):
+        g = ps.gutter_scores(json.load(open(summary)).get("spread"), json.load(open(gutter)))
+        if g:
+            row["gutter_mark"] = g
     if verdict_tool:
         r = sh([verdict_tool, summary])
         if r.returncode == 0:
