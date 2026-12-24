@@ -24,12 +24,9 @@ import Foundation
 //   2. Divide each pixel by the paper at its place. White paper under a tinted light is
 //      divided channel by channel, which takes the cast out; coloured paper is divided
 //      by its brightness only, so it keeps its colour.
-//   3. A tone curve over paper-relative levels t (`tone`): the paper's middle level goes
-//      to 255 and ink is deepened, but just under paper white the curve is no steeper than
-//      the photo. A curve that is steeper there (t^1.4, until 0.41) deepens the paper's
-//      grain and the relief of creases too, and print on it reads worse. No level comes
-//      out lighter against white than it was against the paper, and nothing under the
-//      paper's middle level is clipped.
+//   3. A tone curve: paper (its middle level, so its grain too) goes to 255, and below it the curve is steeper than one
+//      (t^gamma with gamma > 1 over paper-relative levels), so faint ink gains contrast
+//      against the paper rather than losing it. Nothing is clipped below paper white.
 //
 // Never erasing faint ink is the rule all of this follows: no step clips below the
 // paper's own level, and the black-and-white threshold sits a few noise widths under
@@ -42,12 +39,9 @@ public enum PageLook: String, CaseIterable, Codable, Sendable {
     case blackAndWhite
 }
 
-/// Which recipe the looks are made by. Raise it whenever a look comes out differently from
-/// the same picture: the app names the looks it keeps by it, so an old one is made again.
-/// 2: the tone curve of 0.41.
-public let pageLookRecipe = 2
-
 enum PageLookLimits {
+    /// The steepness of the curve below paper white (1: a plain stretch).
+    static let gamma = 1.4
     /// White is set at the paper's middle level, but never lower than this share of
     /// its bright level.
     static let lowestWhite = 0.92
@@ -59,10 +53,6 @@ enum PageLookLimits {
     static let noiseWidths = 3.0
     /// ... and at least this share of the paper's level under it.
     static let minDrop = 0.05
-    /// Black & white: the steepness of the tone curve its page is evened with (t^gamma).
-    /// Faint ink is deepened just under white; the grain deepened with it goes at the
-    /// threshold, which Clean colour and Greyscale do not have.
-    static let blackAndWhiteGamma = 1.4
     /// Black & white: under the threshold a pixel darkens in proportion to its depth
     /// under the paper, reaching black at this share of the paper's level. Print is
     /// deeper than that and comes out black, with smooth edges no wider than they were;
@@ -116,8 +106,7 @@ public func applyPageLook(_ look: PageLook, to image: RGB8Image, pixelsPerMeter:
     let ppm = pixelsPerMeter > 0 ? pixelsPerMeter : 300 / 0.0254
 
     var out = image
-    let clean = cleanColour(&out, pixelsPerMeter: ppm,
-                            tone: look == .blackAndWhite ? { Maths.pow($0, PageLookLimits.blackAndWhiteGamma) } : tone)
+    let clean = cleanColour(&out, pixelsPerMeter: ppm)
     report.paperFound = clean.paperFound
     report.castRemoved = clean.castRemoved
     if look == .clean { return done(out) }
@@ -133,7 +122,7 @@ public func applyPageLook(_ look: PageLook, to image: RGB8Image, pixelsPerMeter:
 
 // MARK: Clean colour
 
-private func cleanColour(_ image: inout RGB8Image, pixelsPerMeter ppm: Double, tone: (Double) -> Double) -> (paperFound: Bool, castRemoved: Bool) {
+private func cleanColour(_ image: inout RGB8Image, pixelsPerMeter ppm: Double) -> (paperFound: Bool, castRemoved: Bool) {
     let w = image.width, h = image.height
     let light = estimatePaperLight(image, pixelsPerMeter: ppm)
     // The paper must be there, and light enough to be paper.
@@ -180,7 +169,7 @@ private func cleanColour(_ image: inout RGB8Image, pixelsPerMeter ppm: Double, t
     for c in 0..<3 { back[c] = back[c].map { $0 * knee } }
 
     let steps = 2048
-    let curve = (0...steps).map { 255 * tone(Double($0) / Double(steps)) }
+    let curve = (0...steps).map { k -> Double in 255 * Maths.pow(Double(k) / Double(steps), PageLookLimits.gamma) }
     let floorLevel = 255 / PageLookLimits.maxGain
 
     image.pixels.withUnsafeMutableBufferPointer { px in
@@ -211,12 +200,6 @@ private func cleanColour(_ image: inout RGB8Image, pixelsPerMeter ppm: Double, t
     }
     return (true, neutral && sheet.contains { abs($0 / sheetLum - 1) > 0.02 })
 }
-
-/// Clean colour's and Greyscale's tone for a level `t` of the paper's (1: paper white, 0: black):
-/// t − t(1 − t)². At paper white its slope is 1, so grain and faint ink keep the depth
-/// they have; it is nowhere above t, so nothing gets fainter; half the paper's level goes
-/// to three eighths, so print comes out darker.
-func tone(_ t: Double) -> Double { t - t * (1 - t) * (1 - t) }
 
 @inline(__always)
 private func toned(_ v: UInt8, _ paper: Double, _ curve: [Double], _ steps: Int) -> UInt8 {

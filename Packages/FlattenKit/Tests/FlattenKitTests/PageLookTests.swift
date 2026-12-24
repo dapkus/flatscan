@@ -128,23 +128,6 @@ final class PageLookTests: XCTestCase {
         XCTAssertGreaterThan(Int(c.0) - Int(c.2), 80, "the highlight lost its colour: \(c)")
     }
 
-    /// Clean colour's curve: no level fainter against white than it was against the paper,
-    /// the order of levels kept, and just under white no steeper than the photo (a steeper
-    /// curve deepens the paper's grain, and print reads worse on it).
-    func testCleanToneNeitherFadesInkNorRaisesGrain() {
-        XCTAssertEqual(tone(0), 0, accuracy: 1e-12)
-        XCTAssertEqual(tone(1), 1, accuracy: 1e-12)
-        for k in 0..<100 {
-            let t = Double(k) / 100, next = t + 0.01
-            XCTAssertLessThanOrEqual(tone(t), t)
-            XCTAssertGreaterThan(tone(next), tone(t))
-        }
-        // Grain 4% under the paper keeps that depth, within a twentieth of it.
-        XCTAssertEqual((1 - tone(0.96)) / 0.04, 1, accuracy: 0.05)
-        // Print at half the paper's level comes out plainly darker.
-        XCTAssertLessThan(tone(0.5), 0.4)
-    }
-
     /// Faint strokes must read at least as well in every look as in the original: their
     /// step down from the paper beside them may not shrink.
     func testFaintStrokesSurviveEveryLook() {

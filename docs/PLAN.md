@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.41 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.40 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -227,18 +227,20 @@ single threshold; see HISTORY.md). Left: the page's shape at the gutter is
 still the depth's, not the print lines'; the two pages keep the gutter's
 shadow; more photo pixels on each page.
 
-**(e) A clean default look.** Not reached: the default is still Original.
-Fixed at 0.41: Clean colour's tone curve was steeper than the photo just under
-paper white, which deepened the paper's grain and the relief of creases. By
-Tesseract Clean now reads no worse than Original on books, sheets or mail
-(dev). The app's own reader (Vision, on the Mac) does not agree: it reads
-numbers worse under Clean on sheets and mail, and by eye Clean loses pale
-parts of pictures. Open, in order:
+**(e) A clean default look.** Not reached: the default is Original. Tried
+twice, in 0.32 and after 0.40 (HISTORY, "a new curve for Clean colour, not
+shipped"). By Tesseract, Clean read the test sheets worse because its tone
+curve is steeper than the photo just under paper white and deepens the paper's
+grain. A curve without that fault read better than Original by Tesseract on
+every kind, but the app's own reader (Vision, on the Mac) read numbers worse
+with it on sheets and mail, so it was withdrawn. The rule learnt: a look is
+judged by the app's reader on the Mac before it ships; Tesseract alone does not
+decide. Open, in order:
 
-1. Pale areas of photographs and pale colour tints are taken for shaded paper
-   and whitened. This is content lost, so it is the first thing to fix.
-2. Vision reads numbers worse under Clean on sheets and mail. The cause is not
-   known. Tesseract alone is not the judge for a default.
+1. Clean, old curve and new, whitens pale parts of photographs and pale tints
+   (with the old curve 41.9, 12.7 and 22.4 % of Original's ink on three dev
+   pages). This is content lost, so it is the first thing to fix.
+2. Why Vision reads numbers worse as the paper gets whiter and the ink darker.
 3. A yellow cast in gutter shadow, and hard shadows that are not lifted.
 
 **Later:**

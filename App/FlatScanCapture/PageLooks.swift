@@ -94,15 +94,14 @@ enum LookStore {
         return capture + "-" + which + look.rawValue + "-"
     }
 
-    /// The file for this look of this picture: named after the picture's size and
-    /// time, so a turned or redone page makes a new one, and after the kit's recipe
-    /// for looks, so one made by an older version of the app is made again.
+    /// The file for this look of this picture: named after the
+    /// picture's size and time, so a turned or redone page makes a new one.
     private static func cacheURL(captureFolder: URL, look: ScanLook, file: String) -> URL? {
         let picture = captureFolder.appendingPathComponent(file)
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: picture.path),
               let size = attributes[.size] as? NSNumber,
               let date = attributes[.modificationDate] as? Date else { return nil }
-        let stamp = "\(size.int64Value)-\(Int64(date.timeIntervalSince1970 * 1000))-r\(FlattenKit.pageLookRecipe)"
+        let stamp = "\(size.int64Value)-\(Int64(date.timeIntervalSince1970 * 1000))"
         let start = prefix(capture: cacheName(captureFolder), look: look, file: file)
         return root.appendingPathComponent(start + stamp + ".jpg")
     }

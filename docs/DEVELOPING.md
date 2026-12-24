@@ -480,8 +480,7 @@ Things to know before changing it:
   touched; the look's picture is made from `flattened.jpg` by FlattenKit's
   `applyPageLook` (`PageLook.swift`) off the main thread and kept in
   `Library/Caches/PageLooks/`, named after the flattened file's size and
-  time and the kit's recipe for looks (`pageLookRecipe`, raised when a look
-  comes out differently), so a turned or redone page makes it again. Original is the flattened
+  time, so a turned or redone page makes it again. Original is the flattened
   file itself, byte for byte. Text is read from `flattened.jpg` as before;
   the PDF lays that text over the look's picture (a look moves nothing).
   Black & white sets each pixel against the paper round it (a few noise

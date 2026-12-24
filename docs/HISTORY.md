@@ -3376,51 +3376,40 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
 - **Checked.** 529 kit tests pass on Linux, one new; `tools/test_page_scores.py` passes.
 - **Not run:** the phone, held-out, the Mac. The app's build is CI's.
 
-## 2026-12-24: Clean colour's curve fixed; the default stays Original (0.41)
+## 2026-12-24: a new curve for Clean colour, not shipped
 
-- **Fault.** Clean's tone curve (t^1.4 of the paper's level) was steeper than the photo just under paper white, so it deepened
-  the paper's grain and the relief of creases by up to 1.4 times. The print was not thinned and no ink was lost.
-- **How it was found.** Nine scans of test sheet B, twelve readings each, the same paper estimate, only the curve changed
-  (misread; all nine > without the crumpled one): Original 4.28 > 1.45; t^1.4 5.44 > 2.13; t^1.2 4.92 > 1.55; a straight line
-  4.59 > 1.29; a straight line made steeper only near white 4.90 > 1.64; darker ink but the photo's slope at white
-  3.43 > 0.82. So the steepness near white costs and darker ink helps.
-- **Change.** The curve is t - t(1 - t)^2: slope 1 at paper white, nowhere above t, print darker. No number in it is fitted.
-  Greyscale follows it. Black & white keeps t^1.4, since its threshold takes the grain out: with the new curve its faint
-  strokes came out paler, and a test said so. On five dev pages its output is the same bytes as before.
-- **Default not changed.** It was tried on this branch and put back. On dev the Mac read the pages with the app's own reader
-  (Vision) and looked at them by eye, and Clean failed both. Vision, Original > new Clean, by document: sheets misread equal,
-  numbers read 96.5 > 95.2 %; mail misread 0.46 > 0.51 %, numbers read 94.0 > 91.9; books misread 2.56 > 2.35 (better).
-  Numbers read is lower beyond noise on 10 pages (3 sheets, 5 mail, 2 books), and misread is worse beyond noise on the
-  receipts page and the page on an object. The cause is not known. Tesseract, below, does not show it, so Tesseract
-  alone is not the judge for a default.
-- **By eye, on the Mac.** Pale parts of full-page photos wash to white on two spreads (114130, 114430): content lost. A pale blue
-  panel turns white (100333). A strong yellow cast in a gutter's shadow (154222). No text lost.
-- **Kept pictures.** The app names the looks it keeps by the kit's recipe, so a Clean picture made by an older version is
-  made again.
-- **Reading, full dev run** (Tesseract, misread %, 60 pages with a reference; Original > old Clean > new Clean):
+A record of a trial (PR 166). Nothing in the app or the kit changed; the version stays 0.40.
+
+- **Asked for.** Why Clean colour reads the test sheets worse than Original, and whether it can be the default.
+- **Cause, by Tesseract.** Clean's tone curve, t^1.4 of the paper's level, is steeper than the photo just under paper white, so it
+  deepens the paper's grain and the relief of creases. Nine scans of test sheet B, twelve readings each, only the curve
+  changed, misread: Original 4.28 %; t^1.4 5.44; t^1.2 4.92; a straight line 4.59; a straight line made steeper only near
+  white 4.90; darker ink with the photo's slope at white 3.43.
+- **Tried.** The last of these, t - t(1 - t)^2, as the curve of Clean and Greyscale. Tesseract, full dev run, misread %,
+  Original > Clean as it is > Clean with the new curve:
 
 | Kind | by scan | by document |
 |---|---|---|
 | books (22 scans, 21 documents) | 11.0 > 6.7 > 6.2 | 10.8 > 6.2 > 5.8 |
 | test sheets (9, 5) | 4.5 > 5.6 > 3.9 | 6.9 > 8.7 > 6.2 |
 | mail (28, 10) | 12.0 > 11.6 > 11.4 | 12.0 > 11.8 > 11.5 |
-| all (60, 37) | 10.7 > 9.0 > 8.6 | 10.9 > 8.4 > 7.9 |
 
-- **Each document left out in turn:** new Clean stays better than Original on all three kinds (nearest: sheets by 0.5, mail
-  by 0.3). Mail was no longer worse with the old Clean either: the pictures have changed since 0.32.
-- **Not better everywhere.** Numbers read: books 69 > 76 %, sheets 66 > 69, mail 60.2 > 59.7 (by document). Reading order on the four
-  mail pages that have it is level (14.1). Read in halves (`pcer`) every kind is better, but the sheets' gain rests on
-  one document. The one page on an object read worse in the run (22 > 26) and better over 24 readings (24 > 20). One
-  pale blue advert reads worse (0 > 5 over 24 readings) with its text plain to the eye.
-- **A second reader**, not part of the tool (RapidOCR, 60 pages, two sizes, each page in three bands, spaces ignored; misread by
-  document, Original > new Clean): sheets 6.1 > 4.1, mail 14.0 > 13.8, books 5.4 > 5.6. On books that is a tie: the mean
-  difference by scan is 0.2 with a standard error of 0.2. So the sheets' gain is not Tesseract's alone; the books' gain is.
-- **Faint ink.** `look_scores.py` now has more faint strokes under half their depth: 5.1 % (1.9 at 0.32), under 2 % deep: 3.0 %
-  (1.2). It measures from the brightest grain beside a stroke, which the look clips. Measured from the mean paper beside
-  them, on every third dev page, faint strokes go from 6.3 to 6.6 % deep; 0.5 % of them fall under half and 0.1 % under 1 %.
-  Setting white at the paper's bright end instead loses almost none by either measure, but the sheets then read level with
-  Original (4.29 to 4.28) and the paper comes out greyer; not taken.
-- **Pictures.** Original's 262 dev files are the bytes of `tools/baselines/dev-kit-3f10bdb940fd.sha1`. Clean's have a list
-  of their own: `tools/baselines/dev-kit-5225329f5ce9-look-clean.sha1`.
-- **Checked.** 530 kit tests pass on Linux, one new (EvaluationIsolationTests among them).
-- **Not run:** old Clean against new Clean by Vision, held-out, the phone.
+- **Vision disagreed.** The Mac read the same dev pages with the app's own reader. By document, %, "-" where no figure was
+  recorded, "equal" where Original and the new curve read alike:
+
+| Kind | misread: Original | Clean as it is | new curve | numbers read: Original | Clean as it is | new curve |
+|---|---|---|---|---|---|---|
+| books | 2.56 | 2.49 | 2.35 | - | 86.4 | 86.8 |
+| test sheets | equal | - | equal | 96.5 | 95.7 | 95.2 |
+| mail | 0.46 | 0.49 | 0.51 | 94.0 | 93.4 | 91.9 |
+| other | - | 9.9 | 10.3 | - | 88.5 | 84.2 |
+
+  Against Clean as it is, the new curve reads fewer numbers, beyond noise, on 7 pages (a handwriting page 93.3 > 76.7, a mail
+  page 100 > 86.7); its misread is worse beyond noise on none. It fails "worse on no kind", so it was withdrawn, and the
+  default stays Original.
+- **Content lost, by eye and by measure.** Clean whitens pale parts of full-page photos (114130, 114430) and a pale blue panel
+  (100333). Share of Original's ink pushed to white, Clean as it is > new curve: 41.9 > 43.9 %, 12.7 > 13.5, 22.4 > 24.3. Also a
+  yellow cast in a gutter's shadow (154222). No text was lost.
+- **Rule learnt.** A look is judged by the app's reader on the Mac before it ships. Tesseract alone does not decide.
+- **Open.** The list is in PLAN, item (e).
+- **Not run:** held-out, the phone.
