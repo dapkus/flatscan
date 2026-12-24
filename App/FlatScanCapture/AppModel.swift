@@ -326,8 +326,19 @@ final class AppModel: ObservableObject {
                 self.flatten(captureFolder: folder, copyAfter: !CaptureLibrary.isUploaded(folder))
             }
             self.uploadPending()
+            #if DEBUG && targetEnvironment(simulator)
+            UIScreensSample.listenForSplitting(self)
+            #endif
         }
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    /// For the UI tests: what the screens are told when the flattener has made a page.
+    func simPageMade(capture: String) {
+        documents.pageFlattened(capture: capture, verdict: "good", succeeded: true, mark: "fine")
+        flattenGeneration += 1
+    }
+    #endif
 
     // MARK: Session lifecycle (main thread)
 

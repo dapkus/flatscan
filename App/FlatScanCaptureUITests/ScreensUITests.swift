@@ -54,6 +54,75 @@ final class ScreensUITests: XCTestCase {
                       textStyleCategory: .accessibilityExtraLarge)
     }
 
+    /// A book is cut into its two pages (and joined, and cut again, many times)
+    /// while the page screen is open and being swiped. On 0.35 and 0.36 the app
+    /// stopped: each page had a navigation bar of its own, and a page put in
+    /// mid-swipe left one bar with another's title.
+    func testPagesSplitWhileSwiping() {
+        sizeName = "splitting"
+        let signals = SimSignals(["split.done"])
+        app = XCUIApplication()
+        app.launchArguments = ["-uiScreens", "YES", "-uiScreensSplitting", "YES"]
+        app.launch()
+        let documentsButton = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Documents'")).firstMatch
+        waitUntilHittable(documentsButton, timeout: patience)
+        pause(1)
+        // The scan screen's strip opens the page screen.
+        tapFirstHittable(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page 2'")), what: "Page 2 in the strip")
+        guard app.staticTexts["Page 2 of 3"].waitForExistence(timeout: patience) else {
+            XCTFail("The book is not page 2 of 3 before it is cut. On screen: \(onScreen())")
+            return
+        }
+        pause(1)
+
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFNotificationName("com.dapkus.flatscan.sim.ask.split" as CFString), nil, nil, true)
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5))
+        pause(0.5)
+        // The app changes the book once in each swipe, 25 times in all.
+        let end = Date().addingTimeInterval(240)
+        var swipes = 0
+        while !signals.heard("split.done"), Date() < end {
+            // Two on, two back, so that every page is passed.
+            let onward = swipes % 4 < 2
+            (onward ? right : left).press(forDuration: 0.01, thenDragTo: onward ? left : right,
+                                          withVelocity: .fast, thenHoldForDuration: 0)
+            swipes += 1
+            guard app.state == .runningForeground else {
+                XCTFail("The app stopped at swipe \(swipes), while the book was being cut into its pages")
+                return
+            }
+            signals.wait(0.05)
+        }
+        print("Swipes while the book was cut and joined: \(swipes)")
+        XCTAssertTrue(signals.heard("split.done"), "The book was not cut and joined to the end")
+        XCTAssertGreaterThanOrEqual(swipes, 25, "Too few swipes to try the page screen")
+        pause(2)
+        shot("after")
+
+        // Whole again: one bar, whose title follows the page on screen.
+        let bars = app.navigationBars.matching(NSPredicate(format: "identifier BEGINSWITH 'Page '"))
+        for _ in 0..<4 {
+            guard let back = hittableNow(app.buttons.matching(labelled("Previous page"))), back.isEnabled else { break }
+            back.tap()
+            pause(1)
+        }
+        for number in 1...4 {
+            XCTAssertTrue(app.staticTexts["Page \(number) of 4"].waitForExistence(timeout: patience),
+                          "The title does not say page \(number) of 4. On screen: \(onScreen())")
+            XCTAssertEqual(bars.count, 1, "The page screen has \(bars.count) navigation bars on page \(number)")
+            if number < 4 {
+                tapFirstHittable(app.buttons.matching(labelled("Next page")), what: "Next page")
+                pause(1)
+            }
+        }
+        tapFirstHittable(app.navigationBars.buttons.matching(labelled("Done")), what: "the page's Done")
+        waitUntilHittable(documentsButton, timeout: patience)
+        XCTAssertTrue(documentsButton.isHittable, "Done did not close the page screen")
+        app.terminate()
+    }
+
     // MARK: The tour sideways
 
     /// The phone held sideways: the scan screen (the picture beside a column
