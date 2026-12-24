@@ -1335,7 +1335,7 @@ replayed outline. A change to which shapes pass cannot be replayed: the log has 
 no picture. The log now also keeps the camera's pose and each shape's world corners, for
 following the outline in the room later.
 
-From 0.37 the open book is the spread here too. Vision often gives the two pages of an open
+From 0.38 the open book is the spread here too. Vision often gives the two pages of an open
 book as two rectangles and no shape round both (its document finder's shape of the spread is
 refused where one corner sits on the gutter). `LiveOutline.spreads` is one more proposer: two
 shapes that passed, alike in size in the world (the smaller 0.6 of the larger or more), not
@@ -1645,7 +1645,7 @@ of it and the picture's scale. On dev, books: scale 240, photo 226 at the median
 it sets the size on paper; the app's Details say what the photo gave where that is under
 95 % of the scale.
 
-### One page of an open book: a side at a gutter (version 0.37; 4 dev pictures change)
+### One page of an open book: a side at a gutter (version 0.38; 4 dev pictures change)
 
 160135 came out as its left page (186 × 236 mm) with the whole spread in the photo. The spread was
 in the pool (345 × 227, overlap with the mark 0.93; its gutter a valley, 1.00), but the rules were sure

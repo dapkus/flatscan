@@ -20,7 +20,7 @@ public enum LiveOutlineLog {
     /// One shape Vision offered, as LiveOutline judged it.
     public struct Candidate: Codable, Equatable {
         /// The request it came from: "doc" (document segmentation) or "rect";
-        /// "union" (0.37 on) for the outline round two of the reading's
+        /// "union" (0.38 on) for the outline round two of the reading's
         /// shapes taken for the pages of an open book, which Vision did not
         /// offer (`of` names the two).
         public var r: String
@@ -89,7 +89,7 @@ public enum LiveOutlineLog {
         /// whether it touches the picture's edge (the "whole page" rule).
         public var shown: [Double]?
         public var edge: Bool?
-        /// True (0.37 on) when the outline shown is part of a larger shape of
+        /// True (0.38 on) when the outline shown is part of a larger shape of
         /// the last moments (LiveOutlineTracker.partOfLarger): no scan starts
         /// by itself on it. Absent otherwise.
         public var part: Bool?

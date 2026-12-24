@@ -887,7 +887,7 @@ enum OutlineWeight {
     /// The outline holds a smaller, lighter sheet lying on what its rim is (`holdsASheet`).
     static let holdsASheet = -0.15
     /// A side of the outline is a gutter (`sideAtAGutter`, the most of the four sides): the outline is
-    /// one page of an open book, and the sheet goes on beyond that side. (Version 0.37. On 160135 the
+    /// one page of an open book, and the sheet goes on beyond that side. (Version 0.38. On 160135 the
     /// page led the spread by 0.076; a page alone reads 1.0 here and the spread 0.06. Not fitted.)
     static let endsAtAGutter = -0.15
 

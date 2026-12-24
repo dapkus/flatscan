@@ -85,7 +85,7 @@ final class LiveOutlineTrackerTests: XCTestCase {
             XCTAssertEqual(tracker.shown, Self.spread)
         }
         // Long after Vision's spread was last seen, the two pages side by side are still
-        // the open book: the outline round both is followed (before 0.37 one page was taken).
+        // the open book: the outline round both is followed (before 0.38 one page was taken).
         time = 2.0
         tracker.offer(judged: pages, at: time - 0.34)
         tracker.offer(judged: pages, at: time - 0.17)

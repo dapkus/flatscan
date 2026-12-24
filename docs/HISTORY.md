@@ -3211,7 +3211,21 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
   files of the 136 scans, the 224 of `tools/baselines/dev-kit-56973b8a42fd.sha1` among them.
 - **Not run:** the phone, held-out. Version 0.36.
 
-## 2026-12-24: an open book is the spread, live and in the final outline (0.37)
+## 2026-12-24: one navigation bar for the page screen (0.37)
+
+- **Fault.** The app stopped on the phone (0.35) while pages were swiped, after a book had been
+  cut in two. Reproduced on 0.36 in the simulator, twice in two tries: a flattening ended, one
+  page became two, and a swipe was under way. UIKit's words: "Layout requested for visible
+  navigation bar … when the top item belongs to a different navigation bar".
+- **Cause.** Each page of the pager had a navigation stack, so a bar and a title, of its own.
+  Until books were cut, no page was ever put in while the pager was open.
+- **Changed.** The page screen has one stack and one bar, for the page on screen. More and Rotate
+  are handed to that page. A capture opened from Captures still has its own bar. The title
+  changes when a swipe settles; it no longer slides with the page.
+- **Checked.** `testPagesSplitWhileSwiping` cuts and joins the book 25 times, each during a
+  swipe (docs/DEVELOPING.md, "Screens in the simulator").
+
+## 2026-12-24: an open book is the spread, live and in the final outline (0.38)
 
 - **The report.** Six new dev scans of open books (155743, 155828, 155904, 155943, 160135,
   160153). The owner: the live outline often sits on one page, flips between page and spread,
@@ -3300,7 +3314,7 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
   the four above: 160135 (whole picture; its two pages are new), 160524, 131326 and 121334
   (whole picture and both pages each). The spread of 160135 has rougher edges than its one
   page had (ragged 1.1 to 5.3 mm, now the worst of the set). Reading scores are main's.
-  New list: `tools/baselines/dev-kit-a586e7c634fa.sha1`.
+  New list: `tools/baselines/dev-kit-eba30516c8ea.sha1`.
 - **Gutter marks.** 55 dev spreads have a gutter marked by eye. The cut is within the mark's
   tolerance on 39 on main and 38 here: 160524's outline moved (a wedge of table at the top
   is gone, background 2.4 to 0.6 %), the gutter now stands upright in the picture where the
@@ -3312,17 +3326,4 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
   the spread is still taken, but two pages side by side now give the spread; a replayed log
   lists the made shapes after Vision's own; the trace's `armed` column is found by name now
   that `part` follows it. `tools/test_page_scores.py` passes, 3 new.
-- **Not run:** the phone, held-out, the app's build (CI builds it). Version 0.37.
-## 2026-12-24: one navigation bar for the page screen (0.37)
-
-- **Fault.** The app stopped on the phone (0.35) while pages were swiped, after a book had been
-  cut in two. Reproduced on 0.36 in the simulator, twice in two tries: a flattening ended, one
-  page became two, and a swipe was under way. UIKit's words: "Layout requested for visible
-  navigation bar … when the top item belongs to a different navigation bar".
-- **Cause.** Each page of the pager had a navigation stack, so a bar and a title, of its own.
-  Until books were cut, no page was ever put in while the pager was open.
-- **Changed.** The page screen has one stack and one bar, for the page on screen. More and Rotate
-  are handed to that page. A capture opened from Captures still has its own bar. The title
-  changes when a swipe settles; it no longer slides with the page.
-- **Checked.** `testPagesSplitWhileSwiping` cuts and joins the book 25 times, each during a
-  swipe (docs/DEVELOPING.md, "Screens in the simulator").
+- **Not run:** the phone, held-out, the app's build (CI builds it). Version 0.38.

@@ -1,4 +1,4 @@
-# FlattenKit pictures of the dev set (142 cases), branch claude/spread-outline, version 0.37 (kit hash a586e7c634fa).
+# FlattenKit pictures of the dev set (142 cases), branch claude/spread-outline, version 0.38 (kit hash eba30516c8ea).
 # Linux, swift 6.0, release (docker swift:6.0-noble, tools/eval_loop.py --set dev).
 # Against main at 0.36 (kit d7804bd67d61, 260 files): 250 files are the same bytes. Four scans differ, each outline
 # nearer its mark: 160135 (one page of the spread before; now the spread, and its two pages are new files),
