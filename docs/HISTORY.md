@@ -3356,3 +3356,22 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
 - **Checked.** 528 kit tests pass on Linux, one new (EvaluationIsolationTests among them); `tools/test_page_scores.py`
   passes, one new.
 - **Not run:** the phone, held-out, the Mac. The app's build is CI's.
+
+## 2026-12-24: a thin lead counts only where the judge chose the outline (0.40)
+
+- **Fault.** `outline-close` ("the page's edges are uncertain") was the largest source of false alarms. It read the judge's
+  lead also where the rules were sure and their outline stood, and there the lead says little.
+- **Change.** The term asks who chose the outline (`outlineJudgeChose`, a new optional key of `flatten.json`). The limit, 0.06,
+  is as it was, and so is the rule for files saved before.
+- **Marks.** Six pages tagged "upside-down" were marked again on the pictures as the phone saves them: four are good, two
+  have a ragged edge.
+- **Verdict against the eye**, 142 dev scans (good by eye: marked good / doubted; doubted by eye: marked good / doubted):
+  70 / 27 and 14 / 31 before, 78 / 19 and 14 / 31 now; the same with each document left out in turn. Eight pages become
+  good, all good by eye.
+- **Withdrawn.** Counting only a rival with 0.5 % or more of the page's print in the difference: 73 / 24 and 14 / 31.
+- **Left.** Three pages good by eye still have this mark alone (134510, 134519, 121334).
+- **Pictures.** The full dev run (kit `b32174205559`) gives the same bytes as `tools/baselines/dev-kit-3f10bdb940fd.sha1`,
+  262 files; that list still holds. The verdict counts above are those of this run. Seven more pages lose the term but not
+  their grade: another term marks them.
+- **Checked.** 529 kit tests pass on Linux, one new; `tools/test_page_scores.py` passes.
+- **Not run:** the phone, held-out, the Mac. The app's build is CI's.

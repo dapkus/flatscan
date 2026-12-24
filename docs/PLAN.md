@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.39 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.40 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -184,10 +184,9 @@ made from evidence terms, not from any warning ([STAGES.md](STAGES.md), "The
 mark from evidence"). On the 126 dev scans marked by eye, false alarms fell
 from 41 to 13 and misses stayed at 15. On the 142 now marked, at 0.38: 27 false
 alarms, 16 misses; at 0.39 25 and 16, since "outside the photo" asks whether the
-page is seen on the photo's border. Next there: `outline-close`, 11 of the
-false alarms (STAGES.md section 7 has what was measured; a form that counts it
-only where the judge chose the outline clears seven and lets one page through whose
-one fault, upside down, was of the tool's old pictures). Still to do: the pages the eye doubts
+page is seen on the photo's border. With six pages marked again on upright
+pictures, 0.39 has 27 and 14 and 0.40 has 19 and 14: `outline-close` counts only
+where the judge chose the outline (STAGES.md section 7). Still to do: the pages the eye doubts
 and the mark passes. They are pages the right way round only after a half turn
 (the flattener does not know which way up the print is; the reader does), cast
 shadows in books, slightly ragged sides, smeared print on crumpled sheets. Each

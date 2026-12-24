@@ -280,6 +280,10 @@ public struct FlattenSummary: Codable, Equatable {
     /// one score would have taken another. Nil when no outline was found.
     public var outlineScore: Double? = nil
     public var outlineMargin: Double? = nil
+    /// True when the outline is the judge's own first choice, taken in place of the search rules'; false when
+    /// it is the rules' outline, or the two chose the same one. Nil when no outline was found, and in files
+    /// written before 0.40.
+    public var outlineJudgeChose: Bool? = nil
     /// The folds the depth fit found, along the sheet's axis (the same ones `creases` counts
     /// from the page's edge), each with the name of what found it.
     public var folds: [SheetFold]? = nil

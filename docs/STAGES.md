@@ -1569,7 +1569,8 @@ changes pictures; it is not done here.
 **The mark's limit.** `outline-close` (a lead under 0.06) fires on 17 dev pages: the eye doubts 10 and
 calls 7 good; the outline is wrong on 13. At 0.04 it fires on 14 (7 and 7; wrong on 10). The verdict
 against the eye is the same at both (the three more pages are marked by another term too), so with each
-document left out neither is chosen over the other. 0.06 stays.
+document left out neither is chosen over the other. 0.06 stays. Since 0.40 the lead counts only where the judge
+chose the outline (section 7).
 
 ### Books as pages (version 0.35; no whole picture changes)
 
@@ -1738,6 +1739,7 @@ and `tools/app_verdict` ask the kit for the terms each time (`FlattenSummary.evi
 | `blurred` | retake | photo edge width over 3.0 pixels | the photo is blurred |
 | `too-close` | retake | under 25 cm | the depth sensor is not to be trusted |
 | `edge-paint` | check | `edgePaint.share` 0.035 or more | the page's edge is ragged, slanted or cut short |
+| `outline-close` | check | the judge chose the outline and it leads the best different one by under 0.06 (0.40; before, whoever chose) | the page's edges are uncertain |
 | `few-readings` | check | a burst of 12 readings or more, fewer than 6 used | the page or phone was moving at the moment of the photo |
 | `soft`, `phone-moving`, `glare` | check | as before (`ScanQuality.swift`) | small print or faint print may be lost |
 | `hard-light`, `wrinkles` | told | as before | advice |
@@ -1830,7 +1832,7 @@ left out in turn, gives 29 to 30 mm; every dev verdict is the same at any limit 
 nicks a corner by a few millimetres, where there is margin, is no longer a retake. Files saved before 0.39 have no such
 number and keep the old rule.
 
-**`outline-close`: measured again, not changed.** On the 142 scans it fires on 23: the eye doubts 12 and calls
+**`outline-close`: measured again at 0.39, not changed then.** On the 142 scans it fires on 23: the eye doubts 12 and calls
 11 good. It alone marks 14 (counting 160135 as above): 4 doubted (100824, 130810, 130903, 160135), 10 good.
 Tried, each against the marks (hits, false alarms, misses, good by both; the term as it is: 33, 25, 16, 68):
 
@@ -1841,8 +1843,24 @@ Tried, each against the marks (hits, false alarms, misses, good by both; the ter
 | the same, share and lead both chosen | | 31, 24, 18, 69 |
 | only where the judge chose the outline, not the rules | 32, 18, 17, 75 | nothing to choose |
 
-A page the eye doubts must not become good, and each form lets one more through, so none is in the kit. The
-last is the best lead: where the rules are sure and theirs stands, the judge's lead over a rival says little
-(8 such pages have no other mark, 7 good by eye). The one it loses, 130810, is tagged only "upside-down", which was so
-of the evaluation tool's old picture and not of the phone's (EVAL_LOOP.md, "Which way up"). Once the pages with that
-tag are marked again on the pictures as the phone saves them, this form should be scored again.
+A page the eye doubts must not become good, and each form lets one more through, so none was taken. The
+last was the best lead: where the rules are sure and theirs stands, the judge's lead over a rival says little.
+The one page it lost, 130810, was tagged only "upside-down", which was so of the evaluation tool's old picture and not
+of the phone's (EVAL_LOOP.md, "Which way up").
+
+**`outline-close` counts only where the judge chose the outline (0.40).** The six pages with that tag were marked
+again on the pictures as the phone saves them (130810 and three others are good; 130903 and 170948 have a ragged edge),
+and the forms scored again. 142 dev scans, 88 documents:
+
+| Form | Good by eye: marked good / doubted | Doubted by eye: marked good / doubted |
+|---|---|---|
+| any thin lead (0.39) | 70 / 27 | 14 / 31 |
+| only a rival with 0.5 % or more of the page's print in the difference | 73 / 24 | 14 / 31 |
+| **only where the judge chose the outline** | **78 / 19** | **14 / 31** |
+| the form chosen with each document left out in turn | 78 / 19 | 14 / 31 |
+
+The same form is chosen with every document left out. Eight pages become good, all good by eye (094826, 114157, 154222,
+134532, 130810, 121354, 155743, 155943); none the eye doubts does. The term now fires on 8 pages, not 23; alone it marks 6:
+100824, 130903 and 160135, which the eye doubts, and 134510, 134519 and 121334, which are good. `outlineMargin` is recorded
+as before, and `outlineJudgeChose` says who chose; a file saved before 0.40 has no such key and keeps the old rule. The print
+form is withdrawn.

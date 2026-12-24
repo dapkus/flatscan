@@ -141,6 +141,23 @@ final class PageEvidenceTests: XCTestCase {
         XCTAssertEqual(s.evidence.map(\.name), ["no-page"])
     }
 
+    /// The judge's lead counts only where the judge chose the outline; a file that does not say who chose counts it.
+    func testAThinLeadCountsOnlyWhereTheJudgeChose() {
+        var s = summary()
+        s.outlineMargin = EvidenceLimits.outlineLead - 0.01
+        XCTAssertNil(s.outlineJudgeChose)
+        XCTAssertEqual(s.evidence.map(\.name), ["outline-close"])
+        s.outlineJudgeChose = true
+        XCTAssertEqual(s.evidence.map(\.name), ["outline-close"])
+        s.outlineJudgeChose = false
+        XCTAssertEqual(s.evidence.map(\.name), [])
+        XCTAssertEqual(s.verdict.grade, .good)
+        // Another fault of the page still marks it.
+        s.edgePaint = EdgePaintReport(share: 0.12, sides: [0.12, 0, 0, 0])
+        XCTAssertEqual(s.evidence.map(\.name), ["edge-paint"])
+        XCTAssertEqual(s.verdict.grade, .check)
+    }
+
     func testFewAgreeingReadingsMarkThePage() {
         var s = summary()
         // Most of a burst left out, but six or more agree round the photo: told by its warning only.

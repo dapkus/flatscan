@@ -140,6 +140,7 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
     summary.confidenceCuts = judged.cuts
     summary.outlineScore = outline.score.map { r3($0) }
     summary.outlineMargin = outline.margin.map { r3($0) }
+    summary.outlineJudgeChose = outline.judgeChose
     summary.folds = surface.folds
     if options.givenOutline != nil { summary.outlineSource = "given" }
     // How the page was captured, for the verdict (ScanQuality.swift).
