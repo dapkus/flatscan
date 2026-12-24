@@ -239,10 +239,15 @@ decide. Open, in order:
 
 1. Clean, old curve and new, whitens pale parts of photographs and pale tints
    (with the old curve 41.9, 12.7 and 22.4 % of Original's ink on three dev
-   pages). This is content lost, so it is the first thing to fix. Changed in
-   0.41 (HISTORY), awaiting the Mac's check: by Tesseract books and sheets read
-   better and mail a little worse. Left: a pale hatched disc (094301) and part
-   of a lilac panel (100333) are still too faint.
+   pages). This is content lost, so it is the first thing to fix. Shipped in
+   0.41 (HISTORY) after the Mac's check: with the new estimate 29.5, 4.8 and
+   16.7 %; no text lost by eye; Vision level on books and sheets. Mail by
+   Vision: numbers read 93.4 to 91.7 % by document, all from one page (094807)
+   that is unstable from run to run (spread 16) on a picture that looks the
+   same; order 2.2 to 2.4 % from one page (201103). Left: a pale hatched disc
+   (094301) and part of a lilac panel (100333) are still too faint; a light
+   cream veil is new at the top edge and gutter of 114130; 094807's unstable
+   numbers.
 2. Why Vision reads numbers worse as the paper gets whiter and the ink darker.
 3. A yellow cast in gutter shadow, and hard shadows that are not lifted.
 
