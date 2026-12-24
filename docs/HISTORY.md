@@ -3210,3 +3210,17 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
 - **Checked.** 521 kit tests pass on Linux, 12 new. The dev pictures are main's bytes: all 246
   files of the 136 scans, the 224 of `tools/baselines/dev-kit-56973b8a42fd.sha1` among them.
 - **Not run:** the phone, held-out. Version 0.36.
+
+## 2026-12-24: one navigation bar for the page screen (0.37)
+
+- **Fault.** The app stopped on the phone (0.35) while pages were swiped, after a book had been
+  cut in two. Reproduced on 0.36 in the simulator, twice in two tries: a flattening ended, one
+  page became two, and a swipe was under way. UIKit's words: "Layout requested for visible
+  navigation bar … when the top item belongs to a different navigation bar".
+- **Cause.** Each page of the pager had a navigation stack, so a bar and a title, of its own.
+  Until books were cut, no page was ever put in while the pager was open.
+- **Changed.** The page screen has one stack and one bar, for the page on screen. More and Rotate
+  are handed to that page. A capture opened from Captures still has its own bar. The title
+  changes when a swipe settles; it no longer slides with the page.
+- **Checked.** `testPagesSplitWhileSwiping` cuts and joins the book 75 times under a swiping
+  finger (docs/DEVELOPING.md, "Screens in the simulator").

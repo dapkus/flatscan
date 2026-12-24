@@ -110,6 +110,11 @@ argument `-uiScreens`, read only in Debug simulator builds
 (`UIScreensSample.swift`), gives it a made-up two-page document with a drawn
 page and invented text. Nothing of this is built for a phone.
 
+With `-uiScreensSplitting` as well, the sample's book starts whole as page 2, and
+when the UI test asks it is cut into its two pages and joined again, 75 times in
+about half a minute, while the test swipes between the pages
+(`testPagesSplitWhileSwiping`): a page may come or go at any point of a swipe.
+
 ## Simulated captures
 
 In a Debug build in the simulator, the launch argument `-simCapture <script>`

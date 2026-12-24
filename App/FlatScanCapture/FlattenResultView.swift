@@ -47,6 +47,92 @@ enum TextForm: String, CaseIterable, Identifiable {
     }
 }
 
+/// What the page screen's navigation bar can ask of a page.
+enum PageAction {
+    case processAgain
+    case rotate
+}
+
+/// One press in the bar of a pager, for the page then on screen.
+struct PageRequest: Equatable {
+    var pageID: String
+    var action: PageAction
+    /// Goes up with each press, so that the same one twice is two.
+    var number: Int
+}
+
+/// The page screen's navigation bar: More, Rotate and Done.
+struct PageToolbar: ToolbarContent {
+    let title: String
+    /// An accessibility text size.
+    let largeText: Bool
+    /// False when there is no scan to act on: Done alone.
+    let hasActions: Bool
+    let redoing: Bool
+    let turning: Bool
+    let ask: (PageAction) -> Void
+    let done: () -> Void
+
+    var body: some ToolbarContent {
+        if largeText {
+            // The bar's own title is cut to "ui-screens-s…" at these
+            // sizes: this one shrinks to fit instead.
+            ToolbarItem(placement: .principal) {
+                Text(title)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.4)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
+        if hasActions {
+            // Running the processing again is rare: it sits in this menu.
+            ToolbarItem(placement: .topBarLeading) {
+                Menu {
+                    Button("Process again") { ask(.processAgain) }
+                        .disabled(redoing)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("More")
+                .accessibilityIdentifier("moreMenu")
+            }
+            // Two items, not one HStack in one item: on iOS 26 the bar
+            // draws one shared glass capsule round everything in an item
+            // (and round neighbours in the same place), so the rotate icon
+            // and "Done" read as a single button. The fixed spacer between
+            // them splits the capsule in two.
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    ask(.rotate)
+                } label: {
+                    Image(systemName: "rotate.right")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .disabled(turning || redoing)
+                .accessibilityLabel("Rotate")
+                .accessibilityHint("Turns the page a quarter turn")
+                .accessibilityIdentifier("rotateButton")
+            }
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            }
+            #endif
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            // The main button: filled, in the app's tint.
+            Button("Done") { done() }
+                .buttonStyle(.borderedProminent)
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityIdentifier("resultDoneButton")
+        }
+    }
+}
+
 struct FlattenResultView: View {
     let captureFolder: URL
     /// The look the flattened page is shown in (a page of a document may have
@@ -65,6 +151,14 @@ struct FlattenResultView: View {
     /// a document) the choice is only a view.
     var choice: PictureChoice = .flattened
     var onChoose: ((PictureChoice) -> Void)? = nil
+    /// One page of a pager that has the navigation bar (`PageSheet`). A page
+    /// there must have no bar of its own: a page put in while another slides
+    /// left one bar holding another's title, and UIKit stops the app for that.
+    var inPager = false
+    /// What was last pressed in the pager's bar for this page.
+    var request: PageRequest? = nil
+    /// Tells the pager when a turn of the saved page begins and ends.
+    var onTurning: ((Bool) -> Void)? = nil
     private var flagged: Bool { note != nil }
 
     @EnvironmentObject private var model: AppModel
@@ -169,126 +263,23 @@ struct FlattenResultView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if landscape {
-                    // Sideways: the picture gets the width and the full
-                    // height; the choice, the status and the notes go in a
-                    // column beside it, which scrolls when they do not fit.
-                    HStack(spacing: 0) {
-                        pictureArea
-                        ScrollView {
-                            VStack(spacing: 8) {
-                                markNote
-                                mainAdjustButton
-                                picturePicker
-                                shapeHint
-                                choiceNote
-                                quietAdjustButton
-                                status
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal)
-                                detailsGroup
-                            }
-                            .padding(.vertical, 8)
+        Group {
+            if inPager {
+                // The pager has the navigation bar. The stack holds still what
+                // changes when the phone is turned, as NavigationStack does below.
+                VStack(spacing: 0) { page }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                NavigationStack {
+                    page
+                        .navigationTitle(screenTitle)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            PageToolbar(title: screenTitle, largeText: typeSize.isAccessibilitySize,
+                                        hasActions: true, redoing: redoing, turning: turning,
+                                        ask: { act($0) }, done: { dismiss() })
                         }
-                        // One point of padding keeps the column out of the bar's
-                        // space: its lines stop under the bar and are cut off
-                        // there, and do not pass beneath the floating rotate
-                        // and Done buttons, which sit over this column.
-                        .padding(.top, 1)
-                        .frame(width: typeSize.isAccessibilitySize ? 320 : 280)
-                    }
-                } else {
-                    VStack(spacing: 8) {
-                        markNote
-                        mainAdjustButton
-                        picturePicker
-                        pictureArea
-                        shapeHint
-                        choiceNote
-                        quietAdjustButton
-                        status
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal)
-                        detailsGroup
-                    }
                 }
-            }
-            .navigationTitle(screenTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if typeSize.isAccessibilitySize {
-                    // The bar's own title is cut to "ui-screens-s…" at these
-                    // sizes: this one shrinks to fit instead.
-                    ToolbarItem(placement: .principal) {
-                        Text(screenTitle)
-                            .font(.headline)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.4)
-                            .accessibilityAddTraits(.isHeader)
-                    }
-                }
-                // Running the processing again is rare: it sits in this menu.
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Button("Process again") { redo() }
-                            .disabled(redoing)
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("More")
-                    .accessibilityIdentifier("moreMenu")
-                }
-                // Two items, not one HStack in one item: on iOS 26 the bar
-                // draws one shared glass capsule round everything in an item
-                // (and round neighbours in the same place), so the rotate icon
-                // and "Done" read as a single button. The fixed spacer between
-                // them splits the capsule in two.
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        turn()
-                    } label: {
-                        Image(systemName: "rotate.right")
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .disabled(turning || redoing)
-                    .accessibilityLabel("Rotate")
-                    .accessibilityHint("Turns the page a quarter turn")
-                    .accessibilityIdentifier("rotateButton")
-                }
-                #if compiler(>=6.2)
-                if #available(iOS 26.0, *) {
-                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                }
-                #endif
-                ToolbarItem(placement: .topBarTrailing) {
-                    // The main button: filled, in the app's tint.
-                    Button("Done") { dismiss() }
-                        .buttonStyle(.borderedProminent)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .accessibilityIdentifier("resultDoneButton")
-                }
-            }
-            .sheet(item: $sharedPDF) { shared in
-                ActivityView(items: [shared.url])
-            }
-            .onAppear { reload() }
-            .task(id: lookKey) { loadLook() }
-            // In a document's pager, pages off screen let go of their pictures;
-            // they load again when swiped back.
-            .onDisappear {
-                display = FlattenDisplay()
-                lookImage = nil
-                loading = true
-            }
-            .onChange(of: model.flattenGeneration) { _, _ in reload() }
-            .onReceive(NotificationCenter.default.publisher(for: PageTurn.didChange)) { note in
-                // The page was turned, or its text read again the new way up.
-                if (note.object as? String) == name { reload() }
             }
         }
         // Outside the stack: what is inside changes when the phone is turned,
@@ -297,6 +288,83 @@ struct FlattenResultView: View {
             AdjustEdgesView(edges: edges,
                             use: { useOutline($0, edges: edges) },
                             useAutomatic: { useAutomaticOutline() })
+        }
+    }
+
+    /// Everything under the navigation bar.
+    private var page: some View {
+        Group {
+            if landscape {
+                // Sideways: the picture gets the width and the full
+                // height; the choice, the status and the notes go in a
+                // column beside it, which scrolls when they do not fit.
+                HStack(spacing: 0) {
+                    pictureArea
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            markNote
+                            mainAdjustButton
+                            picturePicker
+                            shapeHint
+                            choiceNote
+                            quietAdjustButton
+                            status
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal)
+                            detailsGroup
+                        }
+                        .padding(.vertical, 8)
+                    }
+                    // One point of padding keeps the column out of the bar's
+                    // space: its lines stop under the bar and are cut off
+                    // there, and do not pass beneath the floating rotate
+                    // and Done buttons, which sit over this column.
+                    .padding(.top, 1)
+                    .frame(width: typeSize.isAccessibilitySize ? 320 : 280)
+                }
+            } else {
+                VStack(spacing: 8) {
+                    markNote
+                    mainAdjustButton
+                    picturePicker
+                    pictureArea
+                    shapeHint
+                    choiceNote
+                    quietAdjustButton
+                    status
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal)
+                    detailsGroup
+                }
+            }
+        }
+        .sheet(item: $sharedPDF) { shared in
+            ActivityView(items: [shared.url])
+        }
+        .onAppear { reload() }
+        .task(id: lookKey) { loadLook() }
+        // In a document's pager, pages off screen let go of their pictures;
+        // they load again when swiped back.
+        .onDisappear {
+            display = FlattenDisplay()
+            lookImage = nil
+            loading = true
+        }
+        .onChange(of: model.flattenGeneration) { _, _ in reload() }
+        .onChange(of: request) { _, asked in
+            if let asked { act(asked.action) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: PageTurn.didChange)) { note in
+            // The page was turned, or its text read again the new way up.
+            if (note.object as? String) == name { reload() }
+        }
+    }
+
+    /// Does what was chosen in the navigation bar.
+    private func act(_ action: PageAction) {
+        switch action {
+        case .processAgain: redo()
+        case .rotate: turn()
         }
     }
 
@@ -835,9 +903,12 @@ struct FlattenResultView: View {
             quarterTurns = (quarterTurns + 1) % 4
             return
         }
+        guard !turning, !redoing else { return }
         turning = true
+        onTurning?(true)
         PageTurn.turnByHand(captureFolder: captureFolder, clockwise: true) { _ in
             turning = false
+            onTurning?(false)
         }
     }
 

@@ -175,12 +175,17 @@ struct PageSheet: View {
     @EnvironmentObject private var documents: DocumentSession
     @Environment(\.dismiss) private var dismiss
     @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var confirmingDelete = false
     /// The page on screen.
     @State private var pageID: String
     /// Where the page on screen sat, so that when it is deleted its
     /// neighbour takes its place.
     @State private var lastIndex = 0
+    /// The last press in the navigation bar, handed to the page it was for.
+    @State private var request: PageRequest?
+    /// Pages being turned now, by `thumbKey`.
+    @State private var turning: Set<String> = []
 
     init(target: PageTarget, onRescan: @escaping () -> Void) {
         self.target = target
@@ -191,14 +196,35 @@ struct PageSheet: View {
     var body: some View {
         if let pages = documents.document(target.documentID)?.pages, !pages.isEmpty {
             let index = pages.firstIndex { $0.id == pageID } ?? min(lastIndex, pages.count - 1)
-            TabView(selection: $pageID) {
-                ForEach(Array(pages.enumerated()), id: \.element.id) { at, page in
-                    content(page, title: "Page \(at + 1) of \(pages.count)")
-                        .tag(page.id)
+            let shown = pages[index]
+            let title = "Page \(index + 1) of \(pages.count)"
+            // One navigation bar, here, for the page on screen. With one in each
+            // page, a page put in mid-swipe (a book cut in two) stopped the app.
+            NavigationStack {
+                VStack(spacing: 0) {
+                    TabView(selection: $pageID) {
+                        ForEach(pages) { page in
+                            content(page)
+                                .tag(page.id)
+                        }
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    bar(pages, index: index)
+                }
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    PageToolbar(title: title, largeText: typeSize.isAccessibilitySize,
+                                hasActions: hasScan(shown),
+                                redoing: model.flatteningName == shown.capture,
+                                turning: turning.contains(shown.thumbKey),
+                                ask: { action in
+                                    request = PageRequest(pageID: shown.id, action: action,
+                                                          number: (request?.number ?? 0) + 1)
+                                },
+                                done: { dismiss() })
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .safeAreaInset(edge: .bottom) { bar(pages, index: index) }
             .onAppear { lastIndex = index }
             .onChange(of: pageID) { _, id in
                 if let at = pages.firstIndex(where: { $0.id == id }) { lastIndex = at }
@@ -207,6 +233,9 @@ struct PageSheet: View {
                 // The page on screen was deleted: show the one that took its place.
                 if !ids.isEmpty, !ids.contains(pageID) {
                     pageID = ids[min(lastIndex, ids.count - 1)]
+                } else if let at = ids.firstIndex(of: pageID) {
+                    // A page put in or taken out before it moved it.
+                    lastIndex = at
                 }
             }
         } else {
@@ -215,35 +244,39 @@ struct PageSheet: View {
         }
     }
 
+    /// The capture's own folder is what says the scan is still on the phone: a
+    /// page of a book is cut again, in a new folder, when its capture is made again.
+    private func hasScan(_ page: DocumentPage) -> Bool {
+        FileManager.default.fileExists(atPath: DocumentStore.captureFolder(page.capture).path)
+    }
+
+    /// One page. It has no navigation bar: the pager's is for the page on screen.
     @ViewBuilder
-    private func content(_ page: DocumentPage, title: String) -> some View {
+    private func content(_ page: DocumentPage) -> some View {
         let folder = page.folder
-        // The capture's own folder is what says the scan is still on the phone: a
-        // page of a book is cut again, in a new folder, when its capture is made again.
-        if FileManager.default.fileExists(atPath: DocumentStore.captureFolder(page.capture).path) {
+        let key = page.thumbKey
+        if hasScan(page) {
             FlattenResultView(captureFolder: folder,
                               look: documents.document(target.documentID)?.pageLook(page) ?? .original,
-                              title: title,
                               note: page.flag.level == .none ? nil
                                   : (page.flag.reason, page.flag.level == .poor),
                               choice: page.choice,
                               onChoose: { choice in
                                   let shown = PageTarget(documentID: target.documentID, pageID: page.id)
                                   documents.setPicture(choice, for: shown)
+                              },
+                              inPager: true,
+                              request: request?.pageID == page.id ? request : nil,
+                              onTurning: { on in
+                                  if on { turning.insert(key) } else { turning.remove(key) }
                               })
                 .id(page.thumbKey)
         } else {
-            NavigationStack {
-                Text("This page's scan is no longer on the phone. Scan it again, or delete the page.")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .padding()
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("Done") { dismiss() }
-                        }
-                    }
-            }
+            Text("This page's scan is no longer on the phone. Scan it again, or delete the page.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+                .padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
