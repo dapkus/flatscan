@@ -3413,3 +3413,39 @@ A record of a trial (PR 166). Nothing in the app or the kit changed; the version
 - **Rule learnt.** A look is judged by the app's reader on the Mac before it ships. Tesseract alone does not decide.
 - **Open.** The list is in PLAN, item (e).
 - **Not run:** held-out, the phone.
+
+## 2026-12-24: Clean keeps pale parts of photographs (0.41), awaiting the Mac's check
+
+Clean, Greyscale and Black & white change. The default stays Original. The app's own reader (Vision, on the Mac) has not
+read these pages yet and must before this is merged.
+
+- **Cause.** The paper's light (`estimatePaperLight`) takes pale parts of a picture for paper, and what is taken for paper is
+  divided to white. A pale part is bright enough to be a start of paper and is followed down the soft slopes inside the
+  picture; a picture that fades into its margin joins the margin there; and a pale piece bounded mostly by dark picture was
+  never judged, since the test counted that border as "not the lesser".
+- **Change.** The ground is cut at every level: a patch darker than a level with steps along 70 % of its outline is a printed
+  thing with all that is in it. A piece is also judged by its meeting with paper alone. A page-size piece is a page.
+- **Washout** (EVAL_LOOP.md), 138 dev pages, Clean before > now: 27 pages down, none up, mean 4.8 > 4.2. 114130 41.1 > 32.0,
+  114430 14.3 > 6.8, 100333 22.3 > 16.2, 094301 22.2 > 19.5, 121354 22.6 > 4.6, 114521 19.8 > 7.7. By eye the pale
+  hatched disc of 094301 is no better, and the lilac panel of 100333 comes back only in part.
+- **Reading, Tesseract**, misread %, the loop's five sizes, Clean before > now. Books and test sheets read better, mail
+  worse:
+
+| Kind | by scan | by document |
+|---|---|---|
+| books (22 scans, 21 documents) | 6.65 > 5.91 | 6.24 > 5.45 |
+| test sheets (9, 5) | 5.60 > 5.22 | 8.67 > 7.85 |
+| mail (28, 10) | 11.63 > 12.03 | 11.77 > 12.95 |
+
+  Numbers read, by document: books 76.2 > 76.7 %, test sheets 56.1 > 56.8, mail 61.2 > 59.8. Mail read at 21 sizes, misread:
+  11.80 > 12.08 and 12.23 > 12.95. Most of the loss is one page with ten words beside a photograph (094807), which
+  Tesseract loses at 5 of 21 sizes before and 8 of 21 now; the other 27 pages are about level by scan.
+- **Cost.** Shade left on pages: 1.9 > 2.5 % of paper cells more than 8 % off. Some of it is the photographs kept.
+- **Decision.** One page that Tesseract reads unsteadily does not hold back a fix for lost content. The app's reader decides.
+- **Dropped on the way.** Judging page-size pieces like any other (gutter shade and crumpled facets stay grey). Counting a
+  shift of tint as a step (the pale blue ground of 094807 was taken for a picture; misread 0.4 > 21.1).
+- **Pictures.** Original does not use this estimate. All 262 dev files of the final build (kit
+  `8374fc3bde9b`) are the same bytes as `tools/baselines/dev-kit-3f10bdb940fd.sha1`. Greyscale and Black & white use it and
+  change; washout falls in both on the six pages measured. They were not scored for reading.
+- **Checked.** 531 kit tests pass on Linux, two new; `tools/test_page_scores.py` passes, one new.
+- **Not run:** the app's own reader (Vision, on the Mac), the phone, held-out.

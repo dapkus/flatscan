@@ -20,13 +20,25 @@ import Foundation
 //      soft edges and are followed. A photo, a block of colour or grey and a pale
 //      printed tint begin with a step on level ground, which is not crossed. Where two
 //      pieces found so meet at such a step, the one that is darker (or further from the
-//      sheet's tint) along most of its outline is printed on the other, however wide.
+//      sheet's tint) along most of its outline, or most of the part of it that meets
+//      paper if that is a side of four or more, is printed on the other, however wide.
+//      Pale parts of a picture can pass all this: as bright as paper, and joined to the
+//      margin where the picture fades into it. So the ground is also cut at every
+//      level: a patch darker than a level, with steps along most of its whole outline
+//      (`printedOutline`), is a printed thing with all that is in it. A shadow's outline is a
+//      slope at every level, and a patch that runs off the picture is not judged.
+//      A piece as large as a page is a page: only a part of it is ever taken for a
+//      picture's, and only where the patch is mostly things that are not paper and the
+//      part is cut from the rest of its page mostly by steps. A crumpled sheet's facets
+//      and the shade beside a gutter fail that.
 //   4. What is not paper takes its level from the paper round it, ring by ring outward,
-//      so it is set against its paper and not divided away.
+//      so it is set against its paper and not divided away. Ink only takes light away:
+//      where it is brighter than that level, the paper there is at least as bright.
 //
 // What this cannot tell: a shadow with an edge sharper than about three cells (5 mm)
 // reads as something printed and is left as it is; a printed tint that fades in over
-// more than that reads as shade and is evened away.
+// more than that reads as shade and is evened away; so does the pale ground of a
+// photograph that runs off the page's edges.
 //
 // The light evening of the flattening itself (`evenShading`, Shading.swift) is not this
 // estimate: it models each panel of a folded page apart, from the fold model's creases,
@@ -54,6 +66,13 @@ enum PaperLightLimits {
     /// A piece of paper that meets brighter paper at a step along more than this share
     /// of its outline is something printed on that paper.
     static let enclosedShare = 0.5
+    /// A patch darker than its ground is a printed thing when at least this share of its
+    /// outline is a step. A picture may fade into its margin on one side of its four; a
+    /// shadow has a slope all round.
+    static let printedOutline = 0.7
+    /// A piece is judged by its meeting with paper alone when it is the lesser there along
+    /// at least this share of its outline: a side of four. A touch at a corner says nothing.
+    static let oneSide = 0.25
     /// A shadow darkens by at most this share from one cell to the next ...
     static let shadowStep = 0.08
     /// ... never below this share of the sheet's lit level ...
@@ -70,7 +89,8 @@ enum PaperLightLimits {
     /// However the light is tinted, paper's red and blue share stay within this of the
     /// lit sheet's. Further off is colour: a yellow panel, a highlighter band.
     static let mostTint = 0.3
-    /// The fewest cells that are not flat fill for there to be anything to estimate.
+    /// The fewest cells that are not flat fill for there to be anything to estimate, and
+    /// the fewest in a patch for its outline to say anything.
     static let leastCells = 16
     /// ... and changes the red or blue share of the light by at most this much a cell.
     static let shadowTint = 0.03
@@ -78,7 +98,10 @@ enum PaperLightLimits {
     /// paper and keeps its colour. So is paper whose green does not lie between its red
     /// and its blue: a lamp tints along warm to cool, pink or green paper does not.
     static let neutralPaper = 0.15
-    /// The paper is found when at least one cell in this many is paper ...
+    /// The paper is found when at least one cell in this many looks like paper, the pale
+    /// parts of pictures on it included (a page that is mostly a photograph still has its
+    /// margins). A single piece that large is a page, one of a book's two, and is never a
+    /// thing printed ...
     static let leastPaperShareInverse = 4
     /// ... and the sheet's bright level is at least this, grey levels: darker is not paper.
     static let darkestSheet = 100.0
@@ -331,26 +354,62 @@ func estimatePaperLight(_ image: RGB8Image, pixelsPerMeter ppm: Double) -> Paper
         pieces += 1
     }
     var lesser = [Int](repeating: 0, count: pieces), outline = [Int](repeating: 0, count: pieces)
+    // The same against paper alone: where a piece meets a picture its outline says nothing.
+    var lesserToPaper = [Int](repeating: 0, count: pieces), toPaper = [Int](repeating: 0, count: pieces)
+    var size = [Int](repeating: 0, count: pieces)
     for i in 0..<count where isPaper[i] {
         let x = i % gw, y = i / gw
+        size[piece[i]] += 1
         for (dx, dy) in four {
             let xx = x + dx, yy = y + dy
             guard xx >= 0, yy >= 0, xx < gw, yy < gh, isPaper[yy * gw + xx] else { outline[piece[i]] += 1; continue }
             let j = yy * gw + xx
             guard piece[j] != piece[i] else { continue }
             outline[piece[i]] += 1
+            if !grid.flat[j] { toPaper[piece[i]] += 1 }
             let step = change(j, i)
             if step < -levelStep || (step <= levelStep && tintOff(i) > tintOff(j) + PaperLightLimits.tintStep) {
                 lesser[piece[i]] += 1
+                if !grid.flat[j] { lesserToPaper[piece[i]] += 1 }
             }
         }
     }
-    for i in 0..<count where isPaper[i]
-        && Double(lesser[piece[i]]) > PaperLightLimits.enclosedShare * Double(outline[piece[i]]) {
-        isPaper[i] = false
+    // Paper, and the pale parts of pictures on it: what there is of light, untinted ground.
+    var looksLikePaper = 0
+    func isPage(_ p: Int) -> Bool { size[p] * PaperLightLimits.leastPaperShareInverse >= count }
+    /// Whether a piece is printed on the paper it meets, going by that meeting alone.
+    func besidePaper(_ p: Int) -> Bool {
+        size[p] >= PaperLightLimits.leastCells && !isPage(p)
+            && Double(lesserToPaper[p]) > PaperLightLimits.enclosedShare * Double(toPaper[p])
+            && Double(lesserToPaper[p]) >= PaperLightLimits.oneSide * Double(outline[p])
     }
+    let printed = printedPatches(level: lumBack, flat: grid.flat, gw: gw, gh: gh, litLevel: litLevel,
+                                 piece: piece, pages: (0..<pieces).filter(isPage), size: size) { i, j, dx, dy in
+        // Only a step in level bounds a dark patch: pale coloured ground whose tint drifts
+        // from cell to cell is still one level.
+        abs(change(i, j)) <= levelStep || goesOn(i, j, dx, dy) || goesOn(j, i, -dx, -dy)
+    }
+    for i in 0..<count where isPaper[i] {
+        let p = piece[i]
+        if Double(lesser[p]) > PaperLightLimits.enclosedShare * Double(outline[p]) { isPaper[i] = false; continue }
+        looksLikePaper += 1
+        if printed[i] || besidePaper(p) { isPaper[i] = false }
+    }
+    // The scraps along a printed thing's edge, too small to be judged, go with it.
+    var scrapOfPrint = [Bool](repeating: false, count: pieces)
+    for i in 0..<count where piece[i] >= 0 && size[piece[i]] < PaperLightLimits.leastCells {
+        let x = i % gw, y = i / gw
+        for (dx, dy) in [(0, 0)] + four {
+            let xx = x + dx, yy = y + dy
+            guard xx >= 0, yy >= 0, xx < gw, yy < gh else { continue }
+            let j = yy * gw + xx
+            if printed[j] || (piece[j] >= 0 && besidePaper(piece[j])) { scrapOfPrint[piece[i]] = true }
+        }
+    }
+    for i in 0..<count where isPaper[i] && scrapOfPrint[piece[i]] { isPaper[i] = false }
     // What is not paper takes the paper's level from the paper round it, ring by ring
     // outward from the paper, so it is set against its paper and not divided away.
+    let own = back
     var paperCells = 0
     var known = isPaper
     var ring: [Int] = []
@@ -380,13 +439,15 @@ func estimatePaperLight(_ image: RGB8Image, pixelsPerMeter ppm: Double) -> Paper
             ring = next
         }
     }
+    for c in 0..<3 { for i in 0..<count { back[c][i] = max(back[c][i], own[c][i]) } }
     back = back.map { gridRunningMean($0, gw, gh, radius: 1) }
 
     // The paper must be there, and light enough to be paper.
     var levels = (0..<count).map { lumOf(back, $0) }
     levels.sort()
     let sheetLevel = levels[min(count - 1, Int(Double(count) * 0.9))]
-    let found = paperCells * PaperLightLimits.leastPaperShareInverse >= count && sheetLevel >= PaperLightLimits.darkestSheet
+    let found = looksLikePaper * PaperLightLimits.leastPaperShareInverse >= count
+        && paperCells >= PaperLightLimits.leastCells && sheetLevel >= PaperLightLimits.darkestSheet
 
     // The sheet's colour: the middle of the brightest paper.
     var sheet = [0.0, 0.0, 0.0]
@@ -402,4 +463,79 @@ func estimatePaperLight(_ image: RGB8Image, pixelsPerMeter ppm: Double) -> Paper
         && sheet.allSatisfy { abs($0 / sheetLum - 1) <= PaperLightLimits.neutralPaper }
     return PaperLight(gridWidth: gw, gridHeight: gh, cell: cell, level: back, isPaper: isPaper, found: found,
                       sheet: sheet, neutral: neutral)
+}
+
+/// The cells inside a printed thing: a picture, a panel, a block of colour. At each level
+/// from above the lit sheet's down to the deepest shadow's, the cells darker than it fall
+/// into patches. A patch whose outline is steps for `printedOutline` of its length is a
+/// printed thing, with every pale part inside it. `joined` says whether the paper goes on
+/// between a cell and the next by (dx, dy), either way. The edge of the picture and flat
+/// fill are outline that is no step, so what runs off the page is not judged by this.
+/// `piece` is each cell's piece of what was followed as paper (-1: none); `pages` are the
+/// pieces as large as a page, of which only a picture's share is printed (below).
+private func printedPatches(level: [Double], flat: [Bool], gw: Int, gh: Int, litLevel: Double,
+                            piece: [Int], pages: [Int], size: [Int],
+                            joined: (Int, Int, Int, Int) -> Bool) -> [Bool] {
+    let count = gw * gh
+    let four = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+    // Between a cell and the one to its right, and the one below.
+    var goesRight = [Bool](repeating: false, count: count), goesDown = goesRight
+    for y in 0..<gh { for x in 0..<gw {
+        let i = y * gw + x
+        if x + 1 < gw { goesRight[i] = joined(i, i + 1, 1, 0) }
+        if y + 1 < gh { goesDown[i] = joined(i, i + gw, 0, 1) }
+    } }
+    var printed = [Bool](repeating: false, count: count)
+    var seen = [Int](repeating: 0, count: count)
+    var pass = 0
+    // One step of the paper's own unevenness at a time.
+    var cut = litLevel * (1 + PaperLightLimits.levelStep) * (1 + PaperLightLimits.levelStep)
+    while cut > PaperLightLimits.deepestShadow * litLevel {
+        pass += 1
+        for start in 0..<count where seen[start] != pass && level[start] < cut && !flat[start] {
+            var patch = [start], head = 0, steps = 0, outline = 0
+            seen[start] = pass
+            while head < patch.count {
+                let i = patch[head]
+                head += 1
+                let x = i % gw, y = i / gw
+                for (dx, dy) in four {
+                    let xx = x + dx, yy = y + dy
+                    guard xx >= 0, yy >= 0, xx < gw, yy < gh, !flat[yy * gw + xx] else { outline += 1; continue }
+                    let j = yy * gw + xx
+                    if level[j] < cut {
+                        if seen[j] != pass { seen[j] = pass; patch.append(j) }
+                    } else {
+                        outline += 1
+                        if !(dx != 0 ? goesRight[min(i, j)] : goesDown[min(i, j)]) { steps += 1 }
+                    }
+                }
+            }
+            guard patch.count >= PaperLightLimits.leastCells,
+                  Double(steps) >= PaperLightLimits.printedOutline * Double(outline) else { continue }
+            // A page's own paper in the patch stays paper when the patch holds most of the
+            // page, when the patch is mostly paper, or when no steps part it from the page.
+            var kept: [Int] = []
+            let notPaper = patch.reduce(0) { $0 + (piece[$1] < 0 ? 1 : 0) }
+            for p in pages {
+                var held = 0, cutOff = 0, meeting = 0
+                for i in patch where piece[i] == p {
+                    held += 1
+                    let x = i % gw, y = i / gw
+                    for (dx, dy) in four {
+                        let xx = x + dx, yy = y + dy
+                        guard xx >= 0, yy >= 0, xx < gw, yy < gh else { continue }
+                        let j = yy * gw + xx
+                        guard piece[j] == p, level[j] >= cut else { continue }
+                        meeting += 1
+                        if !(dx != 0 ? goesRight[min(i, j)] : goesDown[min(i, j)]) { cutOff += 1 }
+                    }
+                }
+                if held * 2 > size[p] || notPaper < held || cutOff * 2 < meeting { kept.append(p) }
+            }
+            for i in patch where !kept.contains(piece[i]) { printed[i] = true }
+        }
+        cut /= 1 + PaperLightLimits.levelStep
+    }
+    return printed
 }

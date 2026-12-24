@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.40 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.41 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -239,7 +239,10 @@ decide. Open, in order:
 
 1. Clean, old curve and new, whitens pale parts of photographs and pale tints
    (with the old curve 41.9, 12.7 and 22.4 % of Original's ink on three dev
-   pages). This is content lost, so it is the first thing to fix.
+   pages). This is content lost, so it is the first thing to fix. Changed in
+   0.41 (HISTORY), awaiting the Mac's check: by Tesseract books and sheets read
+   better and mail a little worse. Left: a pale hatched disc (094301) and part
+   of a lilac panel (100333) are still too faint.
 2. Why Vision reads numbers worse as the paper gets whiter and the ink darker.
 3. A yellow cast in gutter shadow, and hard shadows that are not lifted.
 
