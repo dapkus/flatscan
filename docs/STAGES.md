@@ -1646,6 +1646,47 @@ of it and the picture's scale. On dev, books: scale 240, photo 226 at the median
 it sets the size on paper; the app's Details say what the photo gave where that is under
 95 % of the scale.
 
+### The outer edge of a page (version 0.42; only the pages cut from spreads change)
+
+The outline of an open book is the whole book as it lies. Beyond the page that faces the camera it holds
+the page block (the stacked edges of the leaves beneath) and often a cover, 5 to 50 mm on a thick book. The
+outline, the whole picture and the gutter stay as they are; each *page* now ends at its own edge
+(`PageOfBook.swift`, called by `splitSpread` once a spread is cut).
+
+The model: the page's edge is a line from the page's head to its tail, near its outer side, with one paper
+inside it. Beyond it lie more such lines, the leaves' and the cover's; none lies inside it.
+
+- **Proposer.** The picture near the outer side is read in bands 5 mm high; of each band the middle
+  brightness along it is taken at each column, so rows of print do not count. The eight ways from head to
+  tail with the most step in brightness under them are the candidates; each may move 1 mm sideways from one
+  band to the next, since a flattened page that curls has an edge that is not quite straight.
+- **Evidence** (`PageEdgeEvidence`): `held` (share of the bands with the step), `ends` (the same at head and
+  tail: a box or a photo stops short), `step` (its size), and against: `far` (how deep in from the outline),
+  `printStarts` (text lines start at it: a column's margin), `printBeyond` (text lines cross it or lie just
+  beyond: a rule or a tinted box on the page).
+- **One score.** The page's edge is the innermost candidate that scores `cutScore` or more and no less than
+  `asGoodAsBest` under the best. With none, the page is left as wide as the outline has it.
+- **The cut** follows the line; beyond it is paint, as at the gutter. `SpreadReport.pageEdges` keeps the
+  edges in `flatten.json`, so the app cuts a saved picture the same way. A block left on a page is an ugly
+  margin; a cut inside the page loses print. The threshold was set for the second.
+
+Fitted (logistic) on the two outer sides of the 60 dev spreads that are cut, against edges marked by eye (the
+marks are not in the repository). The two limits were chosen on the same table; chosen afresh for each
+document left out as well, two sides of 120 are cut inside the page (one by a phone's shadow, one at a photo's side):
+
+| Outer sides, dev | fitted on all, as built | each document left out |
+|---|---|---|
+| marked with an edge: cut at it (within about 3 mm) | 72 of 87 | 70 of 87 |
+| ... cut at a leaf or cover further out: part of the block stays | 12 | 12 |
+| ... left as they were | 3 | 5 |
+| cut inside the page | 0 | 0 |
+| marked with no edge: left as they are | 15 of 15 | 15 of 15 |
+| edge too faint to mark: cut | 4 of 18 | 4 of 18 |
+
+**Not proven:** the marks are one reader's, made on the flattened picture, good to 2 or 3 mm; held-out scans;
+a printed photo that bleeds to head and tail with a side inside the page. A faint edge (white block, white page) is left.
+**Not changed:** the live outline, where the page block and the covers are still two drawings of one outline.
+
 ### One page of an open book: a side at a gutter (version 0.38; 4 dev pictures change)
 
 160135 came out as its left page (186 × 236 mm) with the whole spread in the photo. The spread was

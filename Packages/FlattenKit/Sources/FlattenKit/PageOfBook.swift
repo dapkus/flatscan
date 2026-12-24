@@ -1,0 +1,237 @@
+import Foundation
+
+// The outer edge of each page of an open book (docs/STAGES.md, "The outer edge of a page").
+//
+// The model. The outline of an open book is the whole book as it lies: beyond the page that faces the
+// camera it shows the page block (the stacked edges of the leaves beneath) and often the cover. The edge
+// of the facing page is a line from the page's head to its tail, near its outer side, with one paper
+// inside it. Beyond it lie more such lines, the leaves' own edges, and the cover's; none lies inside it.
+// So the page's edge is the innermost of the lines that are as good as the best. What else can look like
+// one is told by the print and by the page's ends: a column has lines of print starting at it, a rule on
+// the page has print crossing it or just beyond it, and a box or a photo stops short of the head or tail.
+//
+// The frame is that of the spread model (Spread.swift): candidates, the same evidence of each, one score.
+// Where no candidate reaches `cutScore` the page is left as wide as the outline has it: a page block left
+// on a page is an ugly margin, a cut inside the page loses what is printed there.
+
+/// Settled numbers of the page's outer edge. Lengths in millimetres of paper.
+enum PageOfBookLimits {
+    /// The picture is read at about this many pixels a millimetre.
+    static let readPixelsPerMM = 4.0
+    /// The edge is looked for within this share of the page's width from its outer side.
+    static let reachShare = 0.3
+    /// The page is read in bands this high from head to tail. Of each band the middle brightness along
+    /// it is taken at each column, so that rows of print, which cover less than half a band, do not count.
+    static let bandMM = 5.0
+    /// The step in brightness across a line is read over this much to either side of it, mm.
+    static let stepMM = 0.75
+    /// A line may move sideways by this much from one band to the next, mm: the flattened edge of a page
+    /// that curls is not quite straight.
+    static let wanderPerBandMM = 1.0
+    /// What a line loses, in levels, for each pixel it moves: of two ways as strong the straighter.
+    static let wanderCostLevels = 0.15
+    /// A step of this many levels (of 255) is a full step.
+    static let fullStepLevels = 12.0
+    /// A band holds the line when its step there is this many levels or more, and the way the line's is.
+    static let heldLevels = 1.5
+    /// The head and the tail of the page, where a box or a picture printed on it stops short, mm.
+    static let endMM = 20.0
+    /// This many lines are followed on each page, strongest first, and none nearer than this to another.
+    static let linesFollowed = 8
+    static let lineApartMM = 1.5
+    /// A line of print starts at the candidate when it ends within this of it, inside, mm.
+    static let printStartsMM = 3.0
+    /// Print this near the candidate, outside, is the page's own: a page block has none.
+    static let printBeyondMM = 10.0
+    /// The page block and cover of a thick book show this much beyond the page, mm.
+    static let deepBlockMM = 60.0
+    /// Nearer than this to the outline's side a line is the outline's own side, mm.
+    static let outlineSideMM = 3.0
+    /// A page is cut at a line that scores this or more: on the dev set no line inside a page did.
+    static let cutScore = 4.45
+    /// A line further in is as good as the best when it scores no less than this under it.
+    static let asGoodAsBest = 1.5
+    /// The cut lies this far inside the line, so that the line's own shadow goes with what is beyond, mm.
+    static let insideLineMM = 0.4
+    /// This many lines of print are print in full.
+    static let printFullLines = 3.0
+}
+
+/// What each term adds to the score of a candidate edge. Fitted (logistic) on both outer sides of the 60
+/// spreads of the dev set, each document left out in turn, against edges marked by eye: docs/STAGES.md.
+enum PageEdgeWeight {
+    static let held = 3.05
+    static let ends = 2.85
+    static let step = 2.4
+    static let far = -3.5
+    static let printStarts = -2.25
+    static let printBeyond = -3.6
+}
+
+/// What was measured of one candidate edge. Each term is 0 to 1.
+public struct PageEdgeEvidence: Codable, Equatable {
+    /// Share of the bands, head to tail, that hold the line.
+    public var held = 0.0
+    /// Share of the bands with any step there at the head and at the tail (`endMM` each), whichever is less.
+    public var ends = 0.0
+    /// The step in brightness across it, as a share of a full step.
+    public var step = 0.0
+    /// How far in from the outline's side it lies, as a share of the deepest page block.
+    public var far = 0.0
+    /// Lines of print that start at the line, as a share of print in full.
+    public var printStarts = 0.0
+    /// Lines of print that cross the line or lie just beyond it, as a share of print in full.
+    public var printBeyond = 0.0
+
+    var score: Double {
+        typealias W = PageEdgeWeight
+        return W.held * held + W.ends * ends + W.step * step + W.far * far + W.printStarts * printStarts + W.printBeyond * printBeyond
+    }
+}
+
+/// The outer edge of one page of a spread.
+public struct PageOuterEdge: Codable, Equatable {
+    /// Where the edge is, in pixels along the spread's axis from the picture's edge, at places evenly
+    /// spaced from the picture's first row (column) to its last, both ends included.
+    public var at: [Double]
+    public var evidence: PageEdgeEvidence
+    public var score: Double
+}
+
+/// The outer edge of each page of a split spread, or nil where the page is left as wide as the outline has it.
+func findPageEdges(_ picture: RGB8Image, mmPerPixel: Double, spread: SpreadReport) -> [PageOuterEdge?] {
+    pageEdgeCandidates(picture, mmPerPixel: mmPerPixel, spread: spread).map(choosePageEdge)
+}
+
+/// Of one page's candidates, given from the outer side inwards: the innermost of those as good as the best.
+func choosePageEdge(_ candidates: [PageOuterEdge]) -> PageOuterEdge? {
+    typealias L = PageOfBookLimits
+    guard let best = candidates.map(\.score).max(), best >= L.cutScore else { return nil }
+    return candidates.last { $0.score >= max(L.cutScore, best - L.asGoodAsBest) }
+}
+
+/// The picture near one page's outer side: small, grey, the side at column 0 and the page's head at row 0.
+private struct SideView {
+    var w: Int, h: Int
+    var lum: [Double]
+    /// The lines of print: where each starts and ends across the page, and how far down it is.
+    var print: [(x0: Double, x1: Double, y: Double)]
+}
+
+/// Every candidate outer edge of both pages of a split spread, each page's from its outer side inwards.
+func pageEdgeCandidates(_ picture: RGB8Image, mmPerPixel: Double, spread: SpreadReport) -> [[PageOuterEdge]] {
+    typealias L = PageOfBookLimits
+    guard spread.split, spread.gutter.count == 2 else { return [[], []] }
+    let f = max(1, Int((1 / mmPerPixel / L.readPixelsPerMM).rounded(.down)))
+    let small = boxDownsample(picture, factor: f)
+    let mm = mmPerPixel * Double(f), ppm = 1 / mm
+    let lum = LightMap(small).lum
+    let alongX = spread.axis == "x"
+    let extent = alongX ? small.width : small.height, span = alongX ? small.height : small.width
+    let print = tracePrint(small, mmPerPixel: mm, alongX: alongX, options: LineScoreOptions()).compactMap { l -> (x0: Double, x1: Double, y: Double)? in
+        guard let a = l.along.first, let b = l.along.last, !l.across.isEmpty else { return nil }
+        return (a * ppm, b * ppm, median(l.across) * ppm)
+    }
+    let middle = (spread.gutter[0] + spread.gutter[1]) / 2 / Double(f)
+    return [0, 1].map { page -> [PageOuterEdge] in
+        let pageWidth = page == 0 ? middle : Double(extent) - middle
+        let reach = Int(L.reachShare * pageWidth)
+        let w = min(Int(pageWidth), reach + Int(2 * L.stepMM * ppm) + 2)
+        guard reach > Int(4 * L.stepMM * ppm), Double(span) * mm > 8 * L.bandMM else { return [] }
+        var view = SideView(w: w, h: span, lum: [Double](repeating: 0, count: w * span), print: [])
+        for y in 0..<span { for x in 0..<w {
+            let a = page == 0 ? x : extent - 1 - x
+            let i = alongX ? y * small.width + a : a * small.width + y
+            view.lum[y * w + x] = lum[i]
+        } }
+        view.print = page == 0 ? print : print.map { (Double(extent - 1) - $0.x1, Double(extent - 1) - $0.x0, $0.y) }
+        let inside = L.insideLineMM * ppm
+        return candidates(view, mm: mm, reach: reach).map { c in
+            // Back to picture pixels: the bands' places carried to evenly spaced ones with the ends included.
+            var edge = c
+            edge.at = c.at.map { x in
+                let a = (x + 0.5 + inside) * Double(f)
+                return ((page == 0 ? a : Double(spread.extent) - a) * 10).rounded() / 10
+            }
+            return edge
+        }
+    }
+}
+
+/// The candidates of one side, from the outer side inwards; `at` in the view's columns.
+private func candidates(_ v: SideView, mm: Double, reach: Int) -> [PageOuterEdge] {
+    typealias L = PageOfBookLimits
+    let ppm = 1 / mm, w = v.w
+    let bands = max(8, Int(Double(v.h) * mm / L.bandMM))
+    let k = max(1, Int((L.stepMM * ppm).rounded()))
+    // The step inwards across each column, band by band: positive where the inside is the lighter.
+    var step = [[Double]](repeating: [Double](repeating: 0, count: w), count: bands)
+    for b in 0..<bands {
+        let rows = (v.h * b / bands)..<(v.h * (b + 1) / bands)
+        var profile = [Double](repeating: 0, count: w)
+        var column = [Double](repeating: 0, count: rows.count)
+        for x in 0..<w {
+            for (i, y) in rows.enumerated() { column[i] = v.lum[y * w + x] }
+            profile[x] = median(column)
+        }
+        for x in k..<(w - k) {
+            var inner = 0.0, outer = 0.0
+            for d in 1...k { inner += profile[x + d]; outer += profile[x - d] }
+            step[b][x] = (inner - outer) / Double(k)
+        }
+    }
+    // The lines: each the way from head to tail with the most step under it, and then the next one apart from it.
+    var left = step.map { row in row.indices.map { $0 < reach ? min(abs(row[$0]), L.fullStepLevels) : 0 } }
+    let wander = max(1, Int((L.wanderPerBandMM * ppm).rounded())), apart = max(1, Int((L.lineApartMM * ppm).rounded()))
+    var lines: [[Int]] = []
+    for _ in 0..<L.linesFollowed {
+        var best = left[0]
+        var from = [[Int]](repeating: [Int](repeating: 0, count: reach), count: bands)
+        for b in 1..<bands {
+            var next = [Double](repeating: 0, count: w)
+            for x in 0..<reach {
+                var top = -Double.infinity
+                for d in -wander...wander where x + d >= 0 && x + d < reach {
+                    let s = best[x + d] - L.wanderCostLevels * Double(abs(d))
+                    if s > top || (s == top && abs(d) < abs(from[b][x] - x)) { top = s; from[b][x] = x + d }
+                }
+                next[x] = top + left[b][x]
+            }
+            best = next
+        }
+        guard let last = (0..<reach).max(by: { best[$0] < best[$1] }), best[last] > 0 else { break }
+        var line = [Int](repeating: last, count: bands)
+        for b in stride(from: bands - 1, to: 0, by: -1) { line[b - 1] = from[b][line[b]] }
+        lines.append(line)
+        for b in 0..<bands { for x in max(0, line[b] - apart)...min(reach - 1, line[b] + apart) { left[b][x] = 0 } }
+    }
+    let edges = lines.map { line -> PageOuterEdge in
+        let steps = line.indices.map { step[$0][line[$0]] }
+        let way = median(steps) < 0 ? -1.0 : 1.0
+        var e = PageEdgeEvidence()
+        let holds = steps.map { $0 * way >= L.heldLevels ? 1.0 : 0.0 }
+        e.held = holds.reduce(0, +) / Double(bands)
+        let end = max(1, min(bands / 2, Int((L.endMM / L.bandMM).rounded())))
+        // Either way: a picture that runs to the page's foot may be darker than what lies beyond it.
+        let any = steps.map { abs($0) >= L.heldLevels ? 1.0 : 0.0 }
+        e.ends = min(any.prefix(end).reduce(0, +), any.suffix(end).reduce(0, +)) / Double(end)
+        e.far = min(1, median(line.map(Double.init)) * mm / L.deepBlockMM)
+        e.step = min(1, median(steps.map { abs($0) }) / L.fullStepLevels)
+        var starts = 0, beyond = 0
+        for s in v.print {
+            let g = Double(line[max(0, min(bands - 1, Int(s.y / Double(v.h) * Double(bands))))])
+            if s.x0 >= g - 1 * ppm, s.x0 <= g + L.printStartsMM * ppm { starts += 1 }
+            else if s.x0 < g, s.x1 >= g - L.printBeyondMM * ppm { beyond += 1 }
+        }
+        e.printStarts = min(1, Double(starts) / L.printFullLines)
+        e.printBeyond = min(1, Double(beyond) / L.printFullLines)
+        // From the middles of the bands to places with both ends included: as many, the two ends held.
+        let n = bands
+        let at = (0...n).map { i -> Double in
+            let a = line[max(0, i - 1)], b = line[min(n - 1, i)]
+            return Double(a + b) / 2
+        }
+        return PageOuterEdge(at: at, evidence: e, score: (e.score * 1000).rounded() / 1000)
+    }
+    return edges.filter { median($0.at) * mm >= L.outlineSideMM }.sorted { median($0.at) < median($1.at) }
+}

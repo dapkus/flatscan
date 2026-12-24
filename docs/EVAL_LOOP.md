@@ -123,6 +123,8 @@ is then thrown away. The summary starts with one line for each, and they are nev
   over the pages that have a reference.
 - `image`: on how many marked pages the outline is right, background kept, content cut, raggedness
   (median and worst: a mean hides the one page that lost its edge), and the marks made by eye.
+  `rag` is read on the whole picture; `prag` (scorer 12) is the same measure on the outer sides of the two pages cut
+  from a spread, which are what the person gets.
 
 The flatness of the test sheets (`sim` and the rest) stays in the table. Flattening a wholly blank
 sheet is not a use, and nothing scores it.
