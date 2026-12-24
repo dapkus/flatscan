@@ -3348,4 +3348,11 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
 - **Tried and withdrawn (all on `outline-close`, none in the kit).** Counting only a rival outline that shares under 0.8 of
   the area; only one with print in the difference; only where the judge chose the outline. Each clears false alarms and
   each lets at least one page the eye doubts be marked good (numbers in STAGES.md). The term stays as it was.
+- **Pictures.** The kit's are 0.38's: with `--turns 0` all 262 dev files (142 scans) are the same bytes. As the tool now
+  saves them 58 scans are the same files and 84 are the old picture turned (79 by one quarter, 5 by two), checked by
+  turning the old one; in five books the two pages change places. No reading, geometry or outline score moved by more
+  than 0.3 but one page's raggedness (083143, 1.9 to 2.2 mm: the measure, on a turned picture). New list:
+  `tools/baselines/dev-kit-3f10bdb940fd.sha1`.
+- **Checked.** 528 kit tests pass on Linux, one new (EvaluationIsolationTests among them); `tools/test_page_scores.py`
+  passes, one new.
 - **Not run:** the phone, held-out, the Mac. The app's build is CI's.
