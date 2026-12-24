@@ -3375,3 +3375,41 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
   their grade: another term marks them.
 - **Checked.** 529 kit tests pass on Linux, one new; `tools/test_page_scores.py` passes.
 - **Not run:** the phone, held-out, the Mac. The app's build is CI's.
+
+## 2026-12-24: a new curve for Clean colour, not shipped
+
+A record of a trial (PR 166). Nothing in the app or the kit changed; the version stays 0.40.
+
+- **Asked for.** Why Clean colour reads the test sheets worse than Original, and whether it can be the default.
+- **Cause, by Tesseract.** Clean's tone curve, t^1.4 of the paper's level, is steeper than the photo just under paper white, so it
+  deepens the paper's grain and the relief of creases. Nine scans of test sheet B, twelve readings each, only the curve
+  changed, misread: Original 4.28 %; t^1.4 5.44; t^1.2 4.92; a straight line 4.59; a straight line made steeper only near
+  white 4.90; darker ink with the photo's slope at white 3.43.
+- **Tried.** The last of these, t - t(1 - t)^2, as the curve of Clean and Greyscale. Tesseract, full dev run, misread %,
+  Original > Clean as it is > Clean with the new curve:
+
+| Kind | by scan | by document |
+|---|---|---|
+| books (22 scans, 21 documents) | 11.0 > 6.7 > 6.2 | 10.8 > 6.2 > 5.8 |
+| test sheets (9, 5) | 4.5 > 5.6 > 3.9 | 6.9 > 8.7 > 6.2 |
+| mail (28, 10) | 12.0 > 11.6 > 11.4 | 12.0 > 11.8 > 11.5 |
+
+- **Vision disagreed.** The Mac read the same dev pages with the app's own reader. By document, %, "-" where no figure was
+  recorded, "equal" where Original and the new curve read alike:
+
+| Kind | misread: Original | Clean as it is | new curve | numbers read: Original | Clean as it is | new curve |
+|---|---|---|---|---|---|---|
+| books | 2.56 | 2.49 | 2.35 | - | 86.4 | 86.8 |
+| test sheets | equal | - | equal | 96.5 | 95.7 | 95.2 |
+| mail | 0.46 | 0.49 | 0.51 | 94.0 | 93.4 | 91.9 |
+| other | - | 9.9 | 10.3 | - | 88.5 | 84.2 |
+
+  Against Clean as it is, the new curve reads fewer numbers, beyond noise, on 7 pages (a handwriting page 93.3 > 76.7, a mail
+  page 100 > 86.7); its misread is worse beyond noise on none. It fails "worse on no kind", so it was withdrawn, and the
+  default stays Original.
+- **Content lost, by eye and by measure.** Clean whitens pale parts of full-page photos (114130, 114430) and a pale blue panel
+  (100333). Share of Original's ink pushed to white, Clean as it is > new curve: 41.9 > 43.9 %, 12.7 > 13.5, 22.4 > 24.3. Also a
+  yellow cast in a gutter's shadow (154222). No text was lost.
+- **Rule learnt.** A look is judged by the app's reader on the Mac before it ships. Tesseract alone does not decide.
+- **Open.** The list is in PLAN, item (e).
+- **Not run:** held-out, the phone.

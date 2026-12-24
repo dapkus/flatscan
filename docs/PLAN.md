@@ -227,16 +227,21 @@ single threshold; see HISTORY.md). Left: the page's shape at the gutter is
 still the depth's, not the print lines'; the two pages keep the gutter's
 shadow; more photo pixels on each page.
 
-**(e) A clean default look.** Today the default is Original. Tried in 0.32
-and not shipped: with Clean colour as the default, Tesseract reads books
-better (misread 10.4% to 7.5%) but the printed test sheets worse (4.6% to
-5.3%) and mail worse by document (13.0% to 14.0%), so the rule "worse on no
-kind" is not met. What 0.32 did ship: the looks ask one estimate of the paper
-and its light (`PaperLight.swift`), which no longer takes a wide grey box, a
-pale printed tint or a coloured panel for shaded paper; and a way to measure a
-look (`flatscan-analyze --look`, `tools/look_scores.py`). Open: why clean
-white paper reads worse on the sheets; shadows with a sharp edge are not
-lifted; warm light leaves yellow patches where it was not followed.
+**(e) A clean default look.** Not reached: the default is Original. Tried
+twice, in 0.32 and after 0.40 (HISTORY, "a new curve for Clean colour, not
+shipped"). By Tesseract, Clean read the test sheets worse because its tone
+curve is steeper than the photo just under paper white and deepens the paper's
+grain. A curve without that fault read better than Original by Tesseract on
+every kind, but the app's own reader (Vision, on the Mac) read numbers worse
+with it on sheets and mail, so it was withdrawn. The rule learnt: a look is
+judged by the app's reader on the Mac before it ships; Tesseract alone does not
+decide. Open, in order:
+
+1. Clean, old curve and new, whitens pale parts of photographs and pale tints
+   (with the old curve 41.9, 12.7 and 22.4 % of Original's ink on three dev
+   pages). This is content lost, so it is the first thing to fix.
+2. Why Vision reads numbers worse as the paper gets whiter and the ink darker.
+3. A yellow cast in gutter shadow, and hard shadows that are not lifted.
 
 **Later:**
 
