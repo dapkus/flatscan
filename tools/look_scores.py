@@ -29,6 +29,13 @@ differ only by the look. The numbers, each before and after where it has both:
             middle ratio of their colour's strength after to before, and `lost`, the share that
             kept under half. Greyscale and Black & white lose it by design.
   white     share of the picture at full white after, %.
+  washed    the washout: the share of the flattened picture's ink that the look turns white, %.
+            Ink: pixels more than 10 % darker than the page's paper (the 80th percentile of its
+            luminance), or coloured (channels more than 40 levels apart). White: every channel at
+            240 or more. Paper in shade or in warm light counts as ink here, so on a page of text
+            most of it is light rightly evened: read it as a change between two builds, and look at
+            the pages where it is high (the twenty highest are listed; --before FILE, the --json of
+            another build, puts that build's figure beside each and counts the pages up and down).
 
 What it does not measure: wide pale marks (a light stamp, a grey box) against a shadow of the
 same depth, which brightness alone cannot tell apart; and sheet D's wedge, ramp and ladder of
@@ -61,6 +68,11 @@ BARE = 0.02             # paper under this depth is bare
 MADE_UP = 0.04          # bare paper over this depth after the look was brought out by it
 STRONG_COLOUR = 0.2     # a cell's colour strength, (max - min) / max of its channels
 COLOUR_CELL_MM = 1.5
+INK_DARKER = 0.10       # washout: ink is this far under the page's paper, as a share ...
+INK_COLOUR = 40         # ... or has its channels further apart than this, grey levels
+PAPER_PERCENTILE = 80   # washout: the page's paper is this percentile of its luminance
+WHITE_FROM = 240        # washout: turned white, every channel at this or more
+WORST = 20
 LOOKS = ("clean", "greyscale", "blackAndWhite")
 KINDS = ("book", "mail", "rest", "sheet")
 MAIL_GROUPS = ("mail-flat", "mail-curled", "mail-zigzag", "receipts", "handwriting")
@@ -95,6 +107,14 @@ def strokes(mask, dpi):
     long_enough = np.maximum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]) >= least
     long_enough[0] = False
     return long_enough[labels]
+
+
+def washout(before, after):
+    """The share of the ink of `before` that is white in `after`, %; None where there is no ink."""
+    lum = luminance(before)
+    ink = lum < (1 - INK_DARKER) * np.percentile(lum, PAPER_PERCENTILE)
+    ink |= before.max(axis=2).astype(int) - before.min(axis=2) > INK_COLOUR
+    return round(100 * float((after.min(axis=2)[ink] >= WHITE_FROM).mean()), 2) if ink.any() else None
 
 
 def ink_and_colour(before, after, dpi):
@@ -174,6 +194,9 @@ def one(job):
         row.update(shade)
         before, after = np.asarray(Image.open(flat).convert("RGB")), np.asarray(Image.open(made).convert("RGB"))
         row.update(ink_and_colour(before, after, dpi))
+        washed = washout(before, after)
+        if washed is not None:
+            row["washed"] = washed
         if keep:
             os.makedirs(keep, exist_ok=True)
             h = 1100
@@ -189,7 +212,8 @@ def one(job):
 
 COLUMNS = (("uneven_before", "uneven"), ("uneven_after", "after"), ("shaded", "shaded"), ("left", "left"), ("left8", "left8"),
            ("faint_before", "faint"), ("faint_after", "after"), ("faint_weaker", "weaker"), ("faint_gone", "gone"),
-           ("made_up", "made up"), ("colour_ratio", "colour"), ("colour_lost", "lost"), ("white", "white"))
+           ("made_up", "made up"), ("colour_ratio", "colour"), ("colour_lost", "lost"), ("white", "white"),
+           ("washed", "washed"))
 
 
 def by_document(rows):
@@ -228,6 +252,23 @@ def table(rows):
     return out
 
 
+def worst_washed(rows, was):
+    """The pages that lose most ink to white, the other build's figure beside each, and the changes."""
+    some = [r for r in rows if "washed" in r]
+    old = {r["case"]: r["washed"] for r in was if "washed" in r}
+    top = lambda r: max(r["washed"], old.get(r["case"], 0))
+    out = [f"washed, the {WORST} highest" + (" (before > now)" if old else "")]
+    for r in sorted(some, key=top, reverse=True)[:WORST]:
+        out.append(f"  {r['case'][-6:]}  {r['kind']:<6}" + (f"{old[r['case']]:6.1f} >" if r["case"] in old else "") + f"{r['washed']:6.1f}")
+    both = [r["washed"] - old[r["case"]] for r in some if r["case"] in old]
+    if both:
+        down, up = sum(d < -0.3 for d in both), sum(d > 0.3 for d in both)
+        out.append(f"  {down} pages down, {up} up, {len(both) - down - up} within 0.3; the most up {max(both):+.1f}")
+        out += [f"  up: {r['case'][-6:]} {old[r['case']]:.1f} > {r['washed']:.1f}" for r in some
+                if r["case"] in old and r["washed"] - old[r["case"]] > 0.3]
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--captures", required=True)
@@ -238,6 +279,7 @@ def main():
     ap.add_argument("--cases")
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--json", help="write every row here (private)")
+    ap.add_argument("--before", help="the --json of another build: its washout beside this one's")
     ap.add_argument("--keep", help="write a before-and-after picture per case here (private)")
     ap.add_argument("--each", action="store_true", help="one line per scan as well")
     a = ap.parse_args()
@@ -268,6 +310,7 @@ def main():
         for r in sorted(good, key=lambda r: r["case"]):
             print(line(r["case"][-24:], [r]))
     print("\n".join(table(good)))
+    print("\n".join(worst_washed(good, json.load(open(a.before))["rows"] if a.before else [])))
     for r in rows:
         if "error" in r:
             print(f"not measured: {r['case']}  {r['error']}")

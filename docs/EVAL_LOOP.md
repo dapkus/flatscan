@@ -260,6 +260,14 @@ ink; a wide pale mark cannot be told from shade by brightness. The drawn pages o
 `PageLookTests` are where faint strokes, a highlight, a photo, a wide grey box and a pale tint are known
 and must survive. What follows, the score on sheet D, is not built.
 
+**Washout.** The column `washed` is the share of the picture's ink that the look turns white, in percent. Ink is a
+pixel darker than 0.9 of the page's paper level (the 80th percentile of brightness), or one whose strongest and weakest
+channels lie more than 40 grey levels apart. White is every channel at 240 or more. The report names the twenty pages with
+the most, and with `--before FILE` (the `--json` of an earlier run) each page's figure before and now and how many went up
+or down. It is a measure of change, not of fault: shade on bare paper counts as ink too, and turning that white is the
+look's work, so a shaded page of text scores high and is right. Compare a page with itself, then look at it. Both builds
+need a scored Original run in OUT; without one the tool flattens the pages itself and the two are not the same pictures.
+
 
 The loop scores the flattened page as it comes out. What a person keeps may be one of the looks (Clean,
 Greyscale, Black & white: `PageLook.swift`), and a look is where faint ink would be lost. Sheet D is

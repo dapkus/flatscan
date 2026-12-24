@@ -216,6 +216,19 @@ class LookScores(unittest.TestCase):
         r = self.ls.ink_and_colour(self.page, after, 300)
         self.assertGreater(r["made_up"], 0.2)
 
+    def test_washout_is_the_share_of_ink_turned_white(self):
+        before = np.full((100, 100, 3), 220, dtype=np.uint8)
+        before[:10] = 40                                        # dark ink, 1000 pixels
+        before[10:20] = (220, 215, 160)                         # a pale colour, 1000 pixels
+        before[20:30] = 210                                     # paper a little darker: no ink
+        after = np.where(before >= 200, 255, before).astype(np.uint8)
+        self.assertEqual(self.ls.washout(before, after), 0)     # the colour's blue is still 160
+        after[10:20] = 250
+        self.assertEqual(self.ls.washout(before, after), 50)
+        rows = [{"case": "scan-1", "kind": "book", "washed": 5.0}, {"case": "scan-2", "kind": "mail", "washed": 1.0}]
+        was = [{"case": "scan-1", "washed": 9.0}, {"case": "scan-2", "washed": 1.1}]
+        self.assertIn("1 pages down, 0 up, 1 within 0.3", "\n".join(self.ls.worst_washed(rows, was)))
+
     def test_kinds_and_documents(self):
         self.assertEqual([self.ls.kind(i) for i in ({"sheet": "B", "group": "flat"}, {"sheet": "mail", "group": "book"},
                                                     {"sheet": "mail", "group": "receipts"}, {"sheet": "mail", "group": "small"})],

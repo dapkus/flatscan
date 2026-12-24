@@ -205,4 +205,102 @@ final class PaperLightTests: XCTestCase {
             XCTAssertGreaterThan(Int(c.0) - Int(c.2), 80, "the band lost its colour at \(x) mm: \(c)")
         }
     }
+
+    /// The pale parts of a photograph and a pale panel, on white paper with text under a
+    /// soft shade. The photograph's sky, left of a dark tree, is the paper's white at its top,
+    /// with no edge there, and falls smoothly to a pale grey; the photograph's other sides are
+    /// steps. The panel is
+    /// lilac, as bright as the paper, and runs off the page's top and right, beside a dark
+    /// picture. Clean keeps both and still whitens the paper, in the shade too.
+    func testPalePartsOfAPhotographAndAPalePanelAreKept() {
+        let w = Int(150 / mm), h = Int(120 / mm)
+        let photo = (x0: 12.0, y0: 12.0, x1: 62.0, y1: 70.0)
+        var seed: UInt64 = 23
+        func rand() -> Double {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Double(seed >> 11) / Double(1 << 53)
+        }
+        func inPhoto(_ x: Double, _ y: Double) -> Bool { x >= photo.x0 && x < photo.x1 && y >= photo.y0 && y < photo.y1 }
+        func inPanel(_ x: Double, _ y: Double) -> Bool { x >= 105 && y < 50 }
+        func isText(_ x: Double, _ y: Double) -> Bool {
+            y >= 80 && y < 112 && x >= 10 && x < 140 && y.truncatingRemainder(dividingBy: 5) < 2 && x.truncatingRemainder(dividingBy: 1.2) < 0.3
+        }
+        /// A soft shade across the text: down to 0.75 at its middle.
+        func shade(_ x: Double, _ y: Double) -> Double {
+            let u = max(0, 1 - abs(x - 110) / 25) * max(0, min(1, (y - 60) / 25))
+            return 1 - 0.25 * u * u * (3 - 2 * u)
+        }
+        var image = RGB8Image(width: w, height: h)
+        for py in 0..<h { for px in 0..<w {
+            let x = Double(px) * mm, y = Double(py) * mm
+            var c = (paperLevel, paperLevel, paperLevel)
+            if inPhoto(x, y) {
+                let down = (y - photo.y0) / (photo.y1 - photo.y0)
+                let level = paperLevel * (1 - 0.5 * down)
+                c = (level, level, level)
+                if x > 34 || y > 60 { c = (70, 60, 50) }
+            } else if inPanel(x, y) {
+                c = (paperLevel * 0.95, paperLevel * 0.93, min(255, paperLevel * 1.05))
+            } else if x >= 80, x < 105, y < 50 {
+                c = (60, 70, 90)
+            } else if isText(x, y) {
+                c = (30, 30, 30)
+            }
+            let l = shade(x, y), n = (rand() - 0.5) * 4
+            func v(_ p: Double) -> UInt8 { UInt8(max(0, min(255, (p * l + n).rounded()))) }
+            image.setPixel(px, py, (v(c.0), v(c.1), v(c.2)))
+        } }
+        let out = applyPageLook(.clean, to: image, pixelsPerMeter: ppm).image
+        func mean(_ im: RGB8Image, _ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) -> (Double, Double, Double) {
+            var s = (0.0, 0.0, 0.0), n = 0.0
+            for py in Int(y0 / mm)..<Int(y1 / mm) { for px in Int(x0 / mm)..<Int(x1 / mm) {
+                let p = im.pixel(px, py)
+                s.0 += Double(p.0); s.1 += Double(p.1); s.2 += Double(p.2); n += 1
+            } }
+            return (s.0 / n, s.1 / n, s.2 / n)
+        }
+        // The sky, 15 % and 30 % under the paper, stands at least as far under it.
+        XCTAssertLessThan(mean(out, 16, 28, 30, 31).1, 0.87 * 255, "the photograph's pale part was whitened")
+        XCTAssertLessThan(mean(out, 16, 45, 30, 48).1, 0.72 * 255, "the photograph's pale part was whitened")
+        // The panel keeps its lilac.
+        let panel = mean(out, 120, 15, 140, 35)
+        XCTAssertGreaterThan(panel.2 - panel.1, 15, "the panel lost its colour: \(panel)")
+        // Paper is white, in the light and in the middle of the shade.
+        XCTAssertGreaterThan(mean(out, 68, 20, 76, 60).1, 245)
+        XCTAssertLessThan(mean(image, 108, 113, 112, 118).1, 0.8 * paperLevel)
+        XCTAssertGreaterThan(mean(out, 108, 113, 112, 118).1, 245)
+    }
+
+    /// Pale ground whose tint shifts while its level hardly does is paper still: only a step
+    /// in level makes a dark patch a printed thing. Dark bars part the page in six panels. In
+    /// one a tall band is 2.5 % darker and a little bluer, by an edge at its sides and softly
+    /// at its ends, so it is one with the panel. It stays paper.
+    func testAShiftOfTintAloneIsNotAPrintedThing() {
+        let w = Int(150 / mm), h = Int(126 / mm)
+        var seed: UInt64 = 29
+        var image = RGB8Image(width: w, height: h)
+        for py in 0..<h { for px in 0..<w {
+            let x = Double(px) * mm, y = Double(py) * mm
+            // The paper's grain: without any, the ground is flat fill and not paper.
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            let n = Double(seed >> 32) / Double(1 << 32) * 3 - 1.5
+            var c = (200.0, 200.0, 200.0)
+            if x.truncatingRemainder(dividingBy: 52) >= 44 || (y >= 59 && y < 67) {
+                c = (50, 50, 50)
+            } else if x < 44 && y < 59 {
+                let band = x >= 15 && x < 29 ? max(0, min(1, (y - 4) / 8, (55 - y) / 8)) : 0
+                let level = 197 - 5 * band
+                c = (level * (1 - 0.03 * band), level, level * (1 + 0.06 * band))
+            }
+            func v(_ p: Double) -> UInt8 { UInt8(max(0, min(255, (p + n).rounded()))) }
+            image.setPixel(px, py, (v(c.0), v(c.1), v(c.2)))
+        } }
+        let light = estimatePaperLight(image, pixelsPerMeter: ppm)
+        XCTAssertTrue(light.found)
+        func at(_ x: Double, _ y: Double) -> Int {
+            Int(y / mm / Double(light.cell)) * light.gridWidth + Int(x / mm / Double(light.cell))
+        }
+        XCTAssertTrue(light.isPaper[at(8, 30)])
+        XCTAssertTrue(light.isPaper[at(22, 30)], "a shift of tint was taken for a picture")
+    }
 }
