@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.40 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.41 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -125,7 +125,7 @@ the page's edge is still the top quality problem.
   pixels.
 - Read with Apple Vision. Text as Layout (the default), Lines or Markdown;
   searchable PDF.
-- Multipage documents; four looks (Original by default, Clean colour,
+- Multipage documents; four looks (Clean colour by default, Original,
   Greyscale, Black & white); save PDF, JPEGs, PNGs, text or Markdown; share.
 - A page mark that says a page needs a look, and why.
 - **Adjust edges** by hand; each page shown and saved as Flattened, Plain or
@@ -227,16 +227,15 @@ single threshold; see HISTORY.md). Left: the page's shape at the gutter is
 still the depth's, not the print lines'; the two pages keep the gutter's
 shadow; more photo pixels on each page.
 
-**(e) A clean default look.** Today the default is Original. Tried in 0.32
-and not shipped: with Clean colour as the default, Tesseract reads books
-better (misread 10.4% to 7.5%) but the printed test sheets worse (4.6% to
-5.3%) and mail worse by document (13.0% to 14.0%), so the rule "worse on no
-kind" is not met. What 0.32 did ship: the looks ask one estimate of the paper
-and its light (`PaperLight.swift`), which no longer takes a wide grey box, a
-pale printed tint or a coloured panel for shaded paper; and a way to measure a
-look (`flatscan-analyze --look`, `tools/look_scores.py`). Open: why clean
-white paper reads worse on the sheets; shadows with a sharp edge are not
-lifted; warm light leaves yellow patches where it was not followed.
+**(e) A clean default look.** Done at 0.41: a new document starts in Clean
+colour. In 0.32 Clean read worse on the printed test sheets. The cause was its
+tone curve, steeper than the photo just under paper white, which deepened the
+paper's grain and the relief of creases. With the curve changed Clean reads no
+worse than Original on books, sheets or mail, by scan or by document
+(Tesseract, dev; HISTORY, 0.41). Not checked with the app's own reader, on
+held-out or on a phone. Open: pale parts of photos that fill a page are washed
+out to white; a shadow with a sharp edge is not lifted; warm light leaves
+yellow patches.
 
 **Later:**
 

@@ -3375,3 +3375,43 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
   their grade: another term marks them.
 - **Checked.** 529 kit tests pass on Linux, one new; `tools/test_page_scores.py` passes.
 - **Not run:** the phone, held-out, the Mac. The app's build is CI's.
+
+## 2026-12-24: Clean colour reads as well as Original, and is the default (0.41)
+
+- **Fault.** Clean's tone curve (t^1.4 of the paper's level) was steeper than the photo just under paper white, so it deepened
+  the paper's grain and the relief of creases by up to 1.4 times. The print was not thinned and no ink was lost.
+- **How it was found.** Nine scans of test sheet B, twelve readings each, the same paper estimate, only the curve changed
+  (misread; all nine > without the crumpled one): Original 4.28 > 1.45; t^1.4 5.44 > 2.13; t^1.2 4.92 > 1.55; a straight line
+  4.59 > 1.29; a straight line made steeper only near white 4.90 > 1.64; darker ink but the photo's slope at white
+  3.43 > 0.82. So the steepness near white costs and darker ink helps.
+- **Change.** The curve is t - t(1 - t)^2: slope 1 at paper white, nowhere above t, print darker. No number in it is fitted.
+  Greyscale follows it. Black & white keeps t^1.4, since its threshold takes the grain out: with the new curve its faint
+  strokes came out paler, and a test said so. On five dev pages its output is the same bytes as before.
+- **Default.** A new document starts in Clean colour. The look is saved in the document, so older documents stay as they were.
+  The app names the looks it keeps by the kit's recipe, so a Clean picture made by an older version is made again.
+- **Reading, full dev run** (Tesseract, misread %, 60 pages with a reference; Original > old Clean > new Clean):
+
+| Kind | by scan | by document |
+|---|---|---|
+| books (22 scans, 21 documents) | 11.0 > 6.7 > 6.2 | 10.8 > 6.2 > 5.8 |
+| test sheets (9, 5) | 4.5 > 5.6 > 3.9 | 6.9 > 8.7 > 6.2 |
+| mail (28, 10) | 12.0 > 11.6 > 11.4 | 12.0 > 11.8 > 11.5 |
+| all (60, 37) | 10.7 > 9.0 > 8.6 | 10.9 > 8.4 > 7.9 |
+
+- **Each document left out in turn:** new Clean stays better than Original on all three kinds (nearest: sheets by 0.5, mail
+  by 0.3). Mail was no longer worse with the old Clean either: the pictures have changed since 0.32.
+- **Not better everywhere.** Numbers read: books 69 > 76 %, sheets 66 > 69, mail 60.2 > 59.7 (by document). Reading order on the four
+  mail pages that have it is level (14.1). Read in halves (`pcer`) every kind is better, but the sheets' gain rests on
+  one document. The one page on an object read worse in the run (22 > 26) and better over 24 readings (24 > 20). One
+  pale blue advert reads worse (0 > 5 over 24 readings) with its text plain to the eye.
+- **Faint ink.** `look_scores.py` now has more faint strokes under half their depth: 5.1 % (1.9 at 0.32), under 2 % deep: 3.0 %
+  (1.2). It measures from the brightest grain beside a stroke, which the look clips. Measured from the mean paper beside
+  them, on every third dev page, faint strokes go from 6.3 to 6.6 % deep; 0.5 % of them fall under half and 0.1 % under 1 %.
+  Setting white at the paper's bright end instead loses almost none by either measure, but the sheets then read level with
+  Original (4.29 to 4.28) and the paper comes out greyer; not taken.
+- **By eye**, all 108 dev pages that are not test sheets, small, Original beside Clean: cleaner on nearly all. Faults that stay:
+  pale parts of photos that fill a page go white (two spreads); hard shadows and some yellow patches stay.
+- **Pictures.** Original's 262 dev files are the bytes of `tools/baselines/dev-kit-3f10bdb940fd.sha1`. Clean's have a list
+  of their own: `tools/baselines/dev-kit-5225329f5ce9-look-clean.sha1`.
+- **Checked.** 530 kit tests pass on Linux, one new (EvaluationIsolationTests among them).
+- **Not run:** the app's reader (Vision, Mac only), held-out, the phone.
