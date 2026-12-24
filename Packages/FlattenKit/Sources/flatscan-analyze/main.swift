@@ -31,6 +31,10 @@ flatscan-analyze: measure a FlatScan capture, or make a synthetic one.
                         time per stage. --still-index n picks the photo (default: the first).
                         Where the photo cannot be decoded (HEIC on Linux) a blank gradient
                         of its size stands in, which is enough for timing.
+      --turns n         with --lean: turn the pictures and their numbers n quarter turns
+                        clockwise, as the app saves them (1 for a phone held upright, and
+                        more when the print reads another way up). 0, the default, leaves
+                        them as the sensor has the photo
       --outline x,y,x,y,x,y,x,y
                         with --lean: the page's four corners in pixels of the photo, in
                         order round the page. Used as given; the edges are not looked for.
@@ -579,28 +583,29 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         for line in r.edgeLog where line.hasPrefix("parallax") { print("  \(line)") }
         if let pt = r.summary.timings.parallax { print(String(format: "  parallax took %.2f s", pt)) }
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
-        var flattenedShown = r.flattened, plainShown = r.plain
+        let saved = r.saved(quarterTurnsClockwise: int("--turns") ?? 0)
+        var flattenedShown = saved.flattened, plainShown = saved.plain
         if let look = lookAskedFor() {
             let perMeter = r.summary.dpi / 0.0254
-            let made = applyPageLook(look, to: r.flattened, pixelsPerMeter: perMeter)
+            let made = applyPageLook(look, to: saved.flattened, pixelsPerMeter: perMeter)
             flattenedShown = made.image
             print("  " + made.report.plainWords)
-            plainShown = r.plain.map { applyPageLook(look, to: $0, pixelsPerMeter: perMeter).image }
+            plainShown = saved.plain.map { applyPageLook(look, to: $0, pixelsPerMeter: perMeter).image }
         }
         try ImageFiles.save(flattenedShown, to: outDir.appendingPathComponent("flattened." + ImageFiles.outputExtension))
         if let p = plainShown { try ImageFiles.save(p, to: outDir.appendingPathComponent("plain." + ImageFiles.outputExtension)) }
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try enc.encode(r.summary).write(to: outDir.appendingPathComponent("flatten.json"))
+        try enc.encode(saved.summary).write(to: outDir.appendingPathComponent("flatten.json"))
         // A spread cut at its gutter: each page's picture and numbers beside the whole one's.
-        for (i, page) in r.pages.enumerated() {
+        for (i, page) in saved.pages.enumerated() {
             var shown = page.image
             if let look = lookAskedFor() { shown = applyPageLook(look, to: shown, pixelsPerMeter: r.summary.dpi / 0.0254).image }
             try ImageFiles.save(shown, to: outDir.appendingPathComponent("flattened-page\(i + 1)." + ImageFiles.outputExtension))
             try enc.encode(page.summary).write(to: outDir.appendingPathComponent("flatten-page\(i + 1).json"))
         }
         if let spread = r.spread { print("  spread: \(spread.why)") }
-        let s = r.summary, t = s.timings
+        let s = saved.summary, t = s.timings
         if flags["--outline-pool"] != nil {
             let compact = JSONEncoder()
             compact.outputFormatting = [.sortedKeys]

@@ -53,6 +53,47 @@ final class ScanQualityTests: XCTestCase {
         XCTAssertEqual(off?.reason, "the whole page is not in view; move back and scan again")
     }
 
+    /// The photo's border is read: an outline past it with only table there is not a cut page.
+    func testOnlyAPageSeenOnThePhotosBorderRunsOffIt() throws {
+        // Table everywhere, and paper with some print inside `page`, drawn as seen.
+        func photo(_ page: [Vec2]) -> RGB8Image {
+            var im = RGB8Image(width: 800, height: 600)
+            for y in 0..<600 { for x in 0..<800 {
+                var inside = true
+                for i in page.indices {
+                    let a = page[i], b = page[(i + 1) % page.count]
+                    if (b.x - a.x) * (Double(y) - a.y) - (b.y - a.y) * (Double(x) - a.x) < 0 { inside = false }
+                }
+                let ink = inside && y % 24 < 6 && (x / 7) % 3 == 0
+                let grain = UInt8((x * 7 + y * 13) % 11)
+                im.setPixel(x, y, inside ? (ink ? (60, 60, 60) : (225 + grain, 222 + grain, 215 + grain)) : (110 + grain, 80 + grain, 55 + grain))
+            } }
+            return im
+        }
+        let table = [Vec2(100, 80), Vec2(700, 90), Vec2(775, 540), Vec2(90, 550)]
+        // The page is whole; its outline is drawn past the photo at one corner, 30 pixels out.
+        let past: [[Double]] = [[100, 80], [740, 90], [830, 540], [90, 550]]
+        XCTAssertEqual(cornersOffPhoto(past, photoWidth: 800, photoHeight: 600), 1)
+        XCTAssertEqual(pageOnPhotoBorder(photo(table), outline: past, mmPerPixel: 0.4), 0)
+        XCTAssertNil(pageInViewConcern(cornersOffPhoto: 1, pageOnBorderMM: 0))
+        // An outline inside the photo is not looked at.
+        XCTAssertEqual(pageOnPhotoBorder(photo(table), outline: table.map { [$0.x, $0.y] }, mmPerPixel: 0.4), 0)
+        // The same outline, and the paper fills it: it runs off the photo from
+        // y = 370 (where it passes the middle of the outermost blocks) to 540.
+        let cut = photo(past.map { Vec2($0[0], $0[1]) })
+        let shown = pageOnPhotoBorder(cut, outline: past, mmPerPixel: 0.4)
+        XCTAssertEqual(shown, 170 * 0.4, accuracy: 4)
+        let off = try XCTUnwrap(pageInViewConcern(cornersOffPhoto: 1, pageOnBorderMM: shown))
+        XCTAssertEqual(off.grade, .retake)
+        XCTAssertEqual(off.reason, "the whole page is not in view; move back and scan again")
+        // Paper all over the photo: nothing else is seen along its border, so all of it is the page's.
+        let all: [[Double]] = [[-50, -50], [850, -50], [850, 650], [-50, 650]]
+        XCTAssertGreaterThan(pageOnPhotoBorder(photo(all.map { Vec2($0[0], $0[1]) }), outline: all, mmPerPixel: 0.4), 1000)
+        // Nonsense is not a cut.
+        XCTAssertEqual(pageOnPhotoBorder(cut, outline: [], mmPerPixel: 0.4), 0)
+        XCTAssertEqual(pageOnPhotoBorder(cut, outline: past, mmPerPixel: 0), 0)
+    }
+
     /// The readings of the fourteen pages of 2026-12-14 (see ScanQualityLimits).
     func testHardLightIsToldFromOrdinaryLightOnBentPaper() {
         // Flat and folded pages.

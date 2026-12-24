@@ -1734,7 +1734,7 @@ and `tools/app_verdict` ask the kit for the terms each time (`FlattenSummary.evi
 | Term | Role | Found when | Meaning |
 |---|---|---|---|
 | `no-page` | retake | `pageFound` is false | the picture is the photo, not the page |
-| `outside-photo` | retake | a corner of the page on or past the photo's border | part of the page is not in the photo |
+| `outside-photo` | retake | 20 mm or more of the photo's border shows the page (0.39; before, a corner of the outline on or past the border) | part of the page is not in the photo |
 | `blurred` | retake | photo edge width over 3.0 pixels | the photo is blurred |
 | `too-close` | retake | under 25 cm | the depth sensor is not to be trusted |
 | `edge-paint` | check | `edgePaint.share` 0.035 or more | the page's edge is ragged, slanted or cut short |
@@ -1802,3 +1802,47 @@ higher on some good pages); one mailer with a soft far end (sharpness by region 
 is the only such page on dev, so it could not be shown to help). The 13 false alarms: four soft photos of test sheets the eye calls good, five scans with few
 readings, and one each of paint, glare, too close and a corner on the border. Not checked: held-out
 (it has no marks by eye), the Mac, the phone.
+
+**`outside-photo` measured on the border (0.39).** The term used to count corners of the outline
+(`pageCorners`, after the unfolding) on or past the photo's border. Six dev scans had one, 6 to 68
+pixels out, and in none of them does the page marked by eye pass the border. The cause: an open
+book's lower pages fan out, the outline takes its side as one straight line round them, and the
+corner where two such lines meet lies past the frame, where the photo shows table. The term now reads
+the photo (`pageOnPhotoBorder`, ScanQuality.swift; `capture.pageOnPhotoBorderMM`). Along the
+border, inside the outline, each 8-pixel block is compared with the page a little further in and with what
+lies along the border outside the outline; it counts when it looks at least as much like the page. The
+sum, in millimetres of paper, is how much of the border the page crosses.
+
+| Scan | Eye | Corner past the border | Page on the border | 0.38 | 0.39 |
+|---|---|---|---|---|---|
+| 182405 book | good | 9 px | 0 mm | retake | good |
+| 121134 book | good | 34 px | 12 mm | retake | good |
+| 131326 book | good | 9 px | 0 mm | retake | check (`edge-paint`) |
+| 160135 book | look, ragged edge | 53 px | 9 mm | retake | check (`outline-close`) |
+| 123917 mail | poor, wrong object | 6 px | 9 mm | retake | check (`edge-paint`, `outline-close`) |
+| 171328 book | look, table kept | 68 px | 42 mm | retake | retake |
+
+No dev scan has a page that is truly cut, so the limit comes from cuts made by script: on 90 dev scans
+good by eye the photo's frame was moved in on each side in turn until the page's outermost corner lost
+a set length, and the same measure (a Python copy of it) was taken. With 12 mm lost, 99 % of 360 cuts show 20 mm or more; with 6 mm,
+95 %; with 3 mm, 85 %. Taking instead the length that 99 % of the 12 mm cuts reach, with each document
+left out in turn, gives 29 to 30 mm; every dev verdict is the same at any limit from 13 to 42. A cut that only
+nicks a corner by a few millimetres, where there is margin, is no longer a retake. Files saved before 0.39 have no such
+number and keep the old rule.
+
+**`outline-close`: measured again, not changed.** On the 142 scans it fires on 23: the eye doubts 12 and calls
+11 good. It alone marks 14 (counting 160135 as above): 4 doubted (100824, 130810, 130903, 160135), 10 good.
+Tried, each against the marks (hits, false alarms, misses, good by both; the term as it is: 33, 25, 16, 68):
+
+| Form | All | Each document left out |
+|---|---|---|
+| only a rival that shares under 0.8 of the area (0.9 now) | misses rise (100824, 130810, 160135 are let through) | not run |
+| only a rival with 0.5 % or more of the page's print in the difference | 33, 22, 16, 71 | 32, 22, 17, 71 (share chosen left out) |
+| the same, share and lead both chosen | | 31, 24, 18, 69 |
+| only where the judge chose the outline, not the rules | 32, 18, 17, 75 | nothing to choose |
+
+A page the eye doubts must not become good, and each form lets one more through, so none is in the kit. The
+last is the best lead: where the rules are sure and theirs stands, the judge's lead over a rival says little
+(8 such pages have no other mark, 7 good by eye). The one it loses, 130810, is tagged only "upside-down", which was so
+of the evaluation tool's old picture and not of the phone's (EVAL_LOOP.md, "Which way up"). Once the pages with that
+tag are marked again on the pictures as the phone saves them, this form should be scored again.

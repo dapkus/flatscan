@@ -304,20 +304,25 @@ enum Flattener {
             if result.summary.spread?.split != true { SpreadFiles.forgetChoice(in: captureFolder) }
             let flattenedURL = captureFolder.appendingPathComponent(FlattenFiles.flattened)
             let plainURL = captureFolder.appendingPathComponent(FlattenFiles.plain)
-            guard let flattenedData = jpegData(flattened.rotatedClockwise(), colorSpace: photo.colorSpace, dpi: result.summary.dpi) else {
-                throw FlattenerError.cannotEncode(FlattenFiles.flattened)
-            }
-            try flattenedData.write(to: flattenedURL, options: .atomic)
-            if let plain = result.plain {
-                guard let plainData = jpegData(plain.rotatedClockwise(), colorSpace: photo.colorSpace, dpi: result.summary.dpi) else {
-                    throw FlattenerError.cannotEncode(FlattenFiles.plain)
+            var summary: FlattenKit.FlattenSummary
+            do {
+                // As the phone is held: a quarter turn from the photo as the sensor has it.
+                // (In a scope of its own, so the turned pictures are let go before the reading.)
+                let saved = result.saved(quarterTurnsClockwise: 1)
+                guard let flattenedData = jpegData(saved.flattened, colorSpace: photo.colorSpace, dpi: result.summary.dpi) else {
+                    throw FlattenerError.cannotEncode(FlattenFiles.flattened)
                 }
-                try plainData.write(to: plainURL, options: .atomic)
-            } else {
-                try? FileManager.default.removeItem(at: plainURL)
+                try flattenedData.write(to: flattenedURL, options: .atomic)
+                if let plain = saved.plain {
+                    guard let plainData = jpegData(plain, colorSpace: photo.colorSpace, dpi: result.summary.dpi) else {
+                        throw FlattenerError.cannotEncode(FlattenFiles.plain)
+                    }
+                    try plainData.write(to: plainURL, options: .atomic)
+                } else {
+                    try? FileManager.default.removeItem(at: plainURL)
+                }
+                summary = saved.summary
             }
-
-            var summary = result.summary.turnedClockwise()
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(summary).write(to: captureFolder.appendingPathComponent(FlattenFiles.summary),
@@ -356,22 +361,17 @@ enum Flattener {
                     let turns = PageTurnGeometry.quarter(reading.totals.turnsClockwise)
                     if turns != 0, !state.isFinished {
                         progress("standing the page upright")
-                        var upright = flattened.rotatedClockwise()
-                        var uprightPlain = result.plain?.rotatedClockwise()
-                        for _ in 0..<turns {
-                            upright = upright.rotatedClockwise()
-                            uprightPlain = uprightPlain?.rotatedClockwise()
-                            summary = summary.turnedClockwise()
-                        }
-                        if let data = jpegData(upright, colorSpace: photo.colorSpace, dpi: result.summary.dpi),
+                        let stood = result.saved(quarterTurnsClockwise: 1 + turns)
+                        summary = stood.summary
+                        if let data = jpegData(stood.flattened, colorSpace: photo.colorSpace, dpi: result.summary.dpi),
                            (try? data.write(to: flattenedURL, options: .atomic)) != nil {
-                            if let uprightPlain,
+                            if let uprightPlain = stood.plain,
                                let plainData = jpegData(uprightPlain, colorSpace: photo.colorSpace, dpi: result.summary.dpi) {
                                 try? plainData.write(to: plainURL, options: .atomic)
                             }
                             try? encoder.encode(summary).write(to: captureFolder.appendingPathComponent(FlattenFiles.summary),
                                                                options: .atomic)
-                            uprightWhole = upright
+                            uprightWhole = stood.flattened
                             report = makeReport(summary)
                             report.details.insert(turns == 2 ? "The page was upside down and has been turned."
                                                              : "The page was on its side and has been turned.", at: 0)

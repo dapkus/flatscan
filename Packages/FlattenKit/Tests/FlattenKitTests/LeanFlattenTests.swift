@@ -122,6 +122,12 @@ final class LeanFlattenTests: XCTestCase {
         XCTAssertEqual(turned.heightPixels, upright.height)
         XCTAssertEqual(turned.widthMM, s.heightMM)
         XCTAssertEqual(turned.plainHeightPixels, plain.width)
+        let saved = r.saved(quarterTurnsClockwise: 1)
+        XCTAssertEqual(saved.flattened, upright)
+        XCTAssertEqual(saved.plain, plain.rotatedClockwise())
+        XCTAssertEqual(saved.summary, turned)
+        XCTAssertEqual(r.saved(quarterTurnsClockwise: 4).flattened, r.flattened)
+        XCTAssertEqual(r.saved(quarterTurnsClockwise: 0).summary, s)
     }
 
     func testQuarterTurnClockwise() throws {

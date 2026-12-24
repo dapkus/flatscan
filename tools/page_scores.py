@@ -48,11 +48,25 @@ RAG_DARKER = 45             # levels darker than the page's paper, in any colour
 RAG_SEEN = 0.75             # a side is measured when paper is met on this share of its stations
 
 
-def gutter_scores(spread, truth):
+def turned_back(spread, quarters):
+    """A spread's cut as it lies in the picture before `quarters` quarter turns clockwise (SpreadReport.turnedClockwise,
+    undone)."""
+    s = dict(spread)
+    for _ in range(quarters % 4):
+        a, b = s["gutter"]
+        s["gutter"] = [b, a] if s.get("axis", "x") == "y" else [s["extent"] - a, s["extent"] - b]
+        s["axis"] = "x" if s.get("axis", "x") == "y" else "y"
+    return s
+
+
+def gutter_scores(spread, truth, stood=0):
     """A spread's cut against the gutter marked by eye. `spread`: flatten.json's "spread" (axis, gutter at the
     picture's two ends in pixels, extent); `truth`: the case's gutter_truth.json, in percent of the picture's width
     at the top and bottom rows (top_pct, bottom_pct), or for a spread that lies sideways (axis "y") of its height
-    at the left and right columns (left_pct, right_pct). Gives {"off": the larger miss in percent, "tol", "right",
+    at the left and right columns (left_pct, right_pct). `stood`: the quarter turns clockwise the scored picture was
+    saved at, from the photo as the sensor has it. The mark was made on a picture saved at `truth["turns"]` of them;
+    a mark that does not say (all of them before scorer 11) was made on the unturned picture, unless only the
+    picture as saved has its axis. Gives {"off": the larger miss in percent, "tol", "right",
     "cut"}; "cut" False (and no "off") where the marked spread was not cut, or was cut along the other axis.
     None where there is no mark. The mark was made on one build's picture: where the outline moved, so did the
     percent, by up to the share of the picture the outline moved by."""
@@ -63,9 +77,14 @@ def gutter_scores(spread, truth):
     if any(e is None for e in ends):
         return None
     tol = truth.get("tol_pct", 0.6)
-    if not spread or not spread.get("split") or spread.get("axis", "x") != axis or not spread.get("extent"):
+    if not spread or not spread.get("split") or not spread.get("extent"):
         return {"cut": False, "tol": tol, "right": False}
-    off = max(abs(100 * g / spread["extent"] - e) for g, e in zip(spread["gutter"], ends))
+    as_marked = turned_back(spread, stood - truth.get("turns", 0))
+    if "turns" not in truth and as_marked.get("axis", "x") != axis:
+        as_marked = spread
+    if as_marked.get("axis", "x") != axis:
+        return {"cut": False, "tol": tol, "right": False}
+    off = max(abs(100 * g / spread["extent"] - e) for g, e in zip(as_marked["gutter"], ends))
     return {"cut": True, "off": round(off, 2), "tol": tol, "right": off <= tol + 1e-9}
 
 

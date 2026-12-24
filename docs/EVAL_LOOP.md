@@ -146,7 +146,8 @@ good, a **miss** one the app calls good and the eye does not, **quiet** good by 
 with no mark are not scored. A last table counts each sentence the app lists in Details, how often it
 was the one the verdict was made from, and how the eye judged those pages.
 
-Dev, 126 marked scans: 0.30 gave 32 hits, 41 false alarms, 15 misses, 38 good by both; 0.31 gives
+Dev, 142 marked scans: 0.38 gives 33 hits, 27 false alarms, 16 misses, 66 good by both; 0.39 gives 33, 25, 16
+and 68. Dev, 126 marked scans: 0.30 gave 32 hits, 41 false alarms, 15 misses, 38 good by both; 0.31 gives
 32, 13, 15 and 66. Do not tune a limit to move single pages: score a change of rule leaving each
 document out in turn (`cases/documents.json`), as STAGES.md section 7 does, and never against
 held-out, which has no marks by eye. The marks belong to the pictures of the kit named in them:
@@ -168,7 +169,9 @@ against it (`gutter_mark` in the row; `page_scores.gutter_scores`): the mark giv
 of the picture's width at the top and bottom rows (`top_pct`, `bottom_pct`), or, for a spread that lies
 sideways in the picture (`axis` "y"), of its height at the left and right columns (`left_pct`,
 `right_pct`); a cut within `tol_pct` of both is right, and a marked spread that was not cut, or was cut
-the other way, is not. The `image` line counts them; no flag is raised, because a mark was made on one
+the other way, is not. A mark made on a picture as the tool saves it since scorer 11 should say how that picture
+stood: `"turns"`, the `stood` of its row. A mark without it is read on the unturned picture (all marks made before), or, where
+only that has the mark's axis, on the picture as saved. The `image` line counts them; no flag is raised, because a mark was made on one
 build's picture: where the outline has moved since, the percent has moved with it (16 of the 55 dev
 marks are off their cut on main for that reason or a true miss; they have not been looked at one by
 one). FlattenKit never reads the file.
@@ -181,6 +184,20 @@ on the worst of the four sides. A side where paper is met on fewer than three qu
 takes deep shadow in a crumple at the border for table, and does not see a straight but wrong cut.
 On the dev set of 22 December the pages tagged `ragged-edge` by eye had a median of 1.9 mm and the others 1.2:
 it goes the eye's way, but one page's number does not settle it.
+
+## Which way up
+
+The kit's picture lies as the sensor has the photo. The phone saves it turned one quarter clockwise, for a phone
+held upright, and further if its reader finds the print another way up. The tool's pictures lay as the kit's until
+scorer 11, so mail and forms lay on their side, some books were upside down (five on dev by the phone's record), and the two pages of a book on its
+side came in the other order. Now the tool saves what the phone saves: it takes the turn the phone recorded for
+that scan (`quarterTurnsClockwise` in the `flatten.json` inside the capture; one turn where the phone sent none:
+130929 on dev) and passes it to `flatscan-analyze --turns`. The turning, the numbers with it and the cut into pages are
+one call in FlattenKit (`FlattenResult.saved(quarterTurnsClockwise:)`), which the app uses too. The row's `stood` is
+the turn. The pixels are the same, only turned; Tesseract's own rotation (`turn`) is counted from the picture as
+saved, and a baseline from before is carried over. Finding the way up needs the phone's reader, so a new scan
+without a phone's `flatten.json` is not righted here. Eye marks tagged `upside-down` before scorer 11 are of the
+tool's picture, not the phone's.
 
 ## By document
 

@@ -3327,3 +3327,25 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
   lists the made shapes after Vision's own; the trace's `armed` column is found by name now
   that `part` follows it. `tools/test_page_scores.py` passes, 3 new.
 - **Not run:** the phone, held-out, the app's build (CI builds it). Version 0.38.
+
+## 2026-12-24: "outside the photo" means the page crosses the photo's border (0.39)
+
+- **Fault.** `outside-photo` marked three books retake that are good by eye (182405, 121134, 131326) and gave
+  160135 a false reason. It counted outline corners past the border. The outline runs straight round a
+  book's fanned pages, so its corner lay 9 to 53 pixels past the frame where the photo shows table; the
+  pages marked by eye are all inside.
+- **Change.** The term reads the photo's border inside the outline and asks how much of it shows the page
+  (`pageOnPhotoBorder`); 20 mm or more is a page cut by the photo. The limit is from cuts made by script on 90
+  scans (99 % of cuts that lose 12 mm are found), not from the marks. STAGES.md section 7 has the table.
+- **Verdict against the eye**, 142 dev scans (good by eye: marked good / doubted; doubted by eye: marked good /
+  doubted): 66 / 27 and 16 / 33 before, 68 / 25 and 16 / 33 now. With the limit set by the same rule and each document
+  left out in turn: the same. No page the eye doubts became good. Two retakes became checks with other reasons
+  (160135, 123917), and so did 131326, which the ragged-edge term still marks.
+- **The tool's pictures stand as the phone's.** `tools/eval_loop.py` saved the kit's picture as the sensor has
+  it; now it is turned as the phone turned that scan, and a book's pages are cut after the turn, so 160153's come in
+  the phone's order. The turning is one call in FlattenKit, used by the app and the tool
+  (`FlattenResult.saved`). EVAL_LOOP.md, "Which way up".
+- **Tried and withdrawn (all on `outline-close`, none in the kit).** Counting only a rival outline that shares under 0.8 of
+  the area; only one with print in the difference; only where the judge chose the outline. Each clears false alarms and
+  each lets at least one page the eye doubts be marked good (numbers in STAGES.md). The term stays as it was.
+- **Not run:** the phone, held-out, the Mac. The app's build is CI's.

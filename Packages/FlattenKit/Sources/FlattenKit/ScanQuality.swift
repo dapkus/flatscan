@@ -40,9 +40,17 @@ public enum ScanQualityLimits {
     public static let movingBlurPixels = 4.0
 
     /// A corner of the page outside the photo, or on its border within this many of
-    /// its pixels, is off the photo: part of the page is cut off. A corner merely near
-    /// the border is a tightly framed page and is not a fault.
+    /// its pixels, is off the photo. Counted for the record, and what files written
+    /// before `CaptureQualityReport.pageOnPhotoBorderMM` are judged by.
     public static let cornerBorderPixels = 2.0
+    /// The page runs off the photo when it is seen on this much of the photo's border, in
+    /// millimetres of paper. An outline is drawn with straight sides round a book whose
+    /// pages fan out, so a corner of it can lie past the border with only table there. On
+    /// the dev scans the six outlines with a corner off the photo show 0, 0, 9, 9, 12 and
+    /// 42 mm, the first five of pages that are whole. With the photo cut by script so that a
+    /// page truly lost 12 mm, 99 % of the cuts show 20 mm or more; with 6 mm lost, 95 %
+    /// (docs/STAGES.md, section 7).
+    public static let pageOnBorderMM = 20.0
 
     /// Hard light on bent paper: this share of the blank paper is shaded off its
     /// surroundings, and the strongly shaded tenth of it by this many percent
@@ -83,6 +91,10 @@ public struct CaptureQualityReport: Codable, Equatable {
     /// Of the page's four corners in the photo: how many lie outside it, or on its
     /// border (`ScanQualityLimits.cornerBorderPixels`).
     public var cornersOffPhoto: Int? = nil
+    /// How much of the photo's border shows the page, in millimetres of paper
+    /// (`pageOnPhotoBorder`): where the page truly runs off the photo. Nil in files written
+    /// before it existed.
+    public var pageOnPhotoBorderMM: Double? = nil
 
     public init() {}
 }
@@ -125,11 +137,100 @@ public func cornersOffPhoto(_ corners: [[Double]], photoWidth: Int, photoHeight:
     return off
 }
 
-/// A page not wholly in the photo: a corner outside it, or on its border, is content
-/// lost. A corner merely near the border is not.
-public func pageInViewConcern(cornersOffPhoto: Int?) -> ScanConcern? {
+/// The photo's border is read in blocks of this many pixels.
+private let borderBlock = 8
+/// The page and what lies round it are read from this many blocks near a stretch of border...
+private let borderSamples = 40
+/// ...no farther from it than this, in millimetres of paper, and not at all from fewer than `borderFewest`.
+private let borderReachMM = 75.0
+private let borderFewest = 5
+/// What is read as the page lies this many blocks inside the outline (past the fanned
+/// edges of a book's other pages), and what is read as its surroundings this many outside it.
+private let borderPageDepth = 10.0
+private let borderGroundDepth = 3.0
+
+/// How much of the photo's border shows the page, in millimetres of paper. Only the border
+/// inside the outline (`outline`, a ring in pixels of the photo) can. Of that, a block of it
+/// counts when its colour is as near to the page's just inside as to what lies along the
+/// border outside the outline. An outline that passes the border with only table there
+/// gives 0; a page that runs on past the photo gives the length of its cut.
+func pageOnPhotoBorder(_ photo: RGB8Image, outline: [[Double]], mmPerPixel: Double) -> Double {
+    let ring = outline.filter { $0.count == 2 }.map { Vec2($0[0], $0[1]) }
+    let columns = photo.width / borderBlock, rows = photo.height / borderBlock
+    guard ring.count >= 3, columns > 0, rows > 0, mmPerPixel > 0, mmPerPixel.isFinite else { return 0 }
+    let block = Double(borderBlock)
+    /// Distance to the outline, positive inside it.
+    func depth(_ p: Vec2) -> Double {
+        var inside = false
+        var nearest = Double.infinity
+        for i in ring.indices {
+            let a = ring[i], b = ring[(i + 1) % ring.count]
+            let dx = b.x - a.x, dy = b.y - a.y
+            if (a.y > p.y) != (b.y > p.y), p.x < a.x + (p.y - a.y) * dx / dy { inside.toggle() }
+            let len2 = dx * dx + dy * dy
+            let t = len2 > 0 ? max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0
+            let ex = p.x - a.x - t * dx, ey = p.y - a.y - t * dy
+            nearest = min(nearest, (ex * ex + ey * ey).squareRoot())
+        }
+        return inside ? nearest : -nearest
+    }
+    typealias Seen = (at: Vec2, colour: (Double, Double, Double))
+    func look(_ column: Int, _ row: Int) -> Seen {
+        var r = 0, g = 0, b = 0
+        for y in row * borderBlock..<(row + 1) * borderBlock {
+            for x in column * borderBlock..<(column + 1) * borderBlock {
+                let i = (y * photo.width + x) * 3
+                r += Int(photo.pixels[i]); g += Int(photo.pixels[i + 1]); b += Int(photo.pixels[i + 2])
+            }
+        }
+        let n = Double(borderBlock * borderBlock)
+        return (centre(column, row), (Double(r) / n, Double(g) / n, Double(b) / n))
+    }
+    func centre(_ column: Int, _ row: Int) -> Vec2 { Vec2((Double(column) + 0.5) * block, (Double(row) + 0.5) * block) }
+
+    var border: [(Int, Int)] = []
+    for c in 0..<columns { border.append((c, 0)); if rows > 1 { border.append((c, rows - 1)) } }
+    if rows > 2 { for r in 1..<(rows - 1) { border.append((0, r)); if columns > 1 { border.append((columns - 1, r)) } } }
+    let placed = border.map { (cell: $0, depth: depth(centre($0.0, $0.1))) }
+    let within = placed.filter { $0.depth > 0 }.map { look($0.cell.0, $0.cell.1) }
+    guard !within.isEmpty else { return 0 }
+    let ground = placed.filter { $0.depth < -borderGroundDepth * block }.map { look($0.cell.0, $0.cell.1) }
+    var page: [Seen] = []
+    for r in stride(from: 0, to: rows, by: 4) {
+        for c in stride(from: 0, to: columns, by: 4) where depth(centre(c, r)) > borderPageDepth * block { page.append(look(c, r)) }
+    }
+    /// How far `s` is in colour from the samples round it: a fifth of the nearest ones are closer.
+    func apart(_ s: Seen, from samples: [Seen]) -> Double {
+        let reach = borderReachMM / mmPerPixel
+        var near: [(far: Double, apart: Double)] = []
+        for other in samples {
+            let dx = other.at.x - s.at.x, dy = other.at.y - s.at.y
+            let far = (dx * dx + dy * dy).squareRoot()
+            guard far < reach else { continue }
+            near.append((far, max(abs(other.colour.0 - s.colour.0), abs(other.colour.1 - s.colour.1), abs(other.colour.2 - s.colour.2))))
+        }
+        guard near.count >= borderFewest else { return .infinity }
+        near.sort { ($0.far, $0.apart) < ($1.far, $1.apart) }
+        let close = near.prefix(borderSamples).map(\.apart).sorted()
+        return close[close.count / 5]
+    }
+    let shown = within.filter { apart($0, from: page) <= apart($0, from: ground) }.count
+    return Double(shown) * block * mmPerPixel
+}
+
+/// A page not wholly in the photo: it is seen on the photo's border
+/// (`ScanQualityLimits.pageOnBorderMM`), so it goes on past it and content is lost. A corner
+/// near the border, or an outline drawn a little past it, is not that. Files written before
+/// the border was read have only the count of corners off the photo.
+public func pageInViewConcern(cornersOffPhoto: Int?, pageOnBorderMM: Double? = nil) -> ScanConcern? {
+    let reason = "the whole page is not in view; move back and scan again"
+    if let shown = pageOnBorderMM {
+        guard shown >= ScanQualityLimits.pageOnBorderMM else { return nil }
+        return ScanConcern(grade: .retake, reason: reason,
+                           sentence: "The whole page is not in view: it runs off the photo along \(Int((shown / 10).rounded())) cm of the photo's edge, so part of it is missing. Move back and scan again.")
+    }
     if let off = cornersOffPhoto, off > 0 {
-        return ScanConcern(grade: .retake, reason: "the whole page is not in view; move back and scan again",
+        return ScanConcern(grade: .retake, reason: reason,
                            sentence: "The whole page is not in view: \(off == 1 ? "a corner lies" : "\(off) corners lie") outside the photo, so part of the page is missing. Move back and scan again.")
     }
     return nil
@@ -286,7 +387,7 @@ extension FlattenSummary {
     /// Every reason to doubt how the page was captured, the worst first.
     public var captureConcerns: [ScanConcern] {
         var found: [ScanConcern] = []
-        if let c = pageInViewConcern(cornersOffPhoto: capture?.cornersOffPhoto) {
+        if let c = pageInViewConcern(cornersOffPhoto: capture?.cornersOffPhoto, pageOnBorderMM: capture?.pageOnPhotoBorderMM) {
             found.append(c)
         }
         if let c = sharpnessConcern(edgeWidthPixels: capture?.photoEdgeWidthPixels,
