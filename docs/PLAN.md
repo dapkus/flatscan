@@ -125,7 +125,7 @@ the page's edge is still the top quality problem.
   pixels.
 - Read with Apple Vision. Text as Layout (the default), Lines or Markdown;
   searchable PDF.
-- Multipage documents; four looks (Clean colour by default, Original,
+- Multipage documents; four looks (Original by default, Clean colour,
   Greyscale, Black & white); save PDF, JPEGs, PNGs, text or Markdown; share.
 - A page mark that says a page needs a look, and why.
 - **Adjust edges** by hand; each page shown and saved as Flattened, Plain or
@@ -227,15 +227,19 @@ single threshold; see HISTORY.md). Left: the page's shape at the gutter is
 still the depth's, not the print lines'; the two pages keep the gutter's
 shadow; more photo pixels on each page.
 
-**(e) A clean default look.** Done at 0.41: a new document starts in Clean
-colour. In 0.32 Clean read worse on the printed test sheets. The cause was its
-tone curve, steeper than the photo just under paper white, which deepened the
-paper's grain and the relief of creases. With the curve changed Clean reads no
-worse than Original on books, sheets or mail, by scan or by document
-(Tesseract, dev; HISTORY, 0.41). Not checked with the app's own reader, on
-held-out or on a phone. Open: pale parts of photos that fill a page are washed
-out to white; a shadow with a sharp edge is not lifted; warm light leaves
-yellow patches.
+**(e) A clean default look.** Not reached: the default is still Original.
+Fixed at 0.41: Clean colour's tone curve was steeper than the photo just under
+paper white, which deepened the paper's grain and the relief of creases. By
+Tesseract Clean now reads no worse than Original on books, sheets or mail
+(dev). The app's own reader (Vision, on the Mac) does not agree: it reads
+numbers worse under Clean on sheets and mail, and by eye Clean loses pale
+parts of pictures. Open, in order:
+
+1. Pale areas of photographs and pale colour tints are taken for shaded paper
+   and whitened. This is content lost, so it is the first thing to fix.
+2. Vision reads numbers worse under Clean on sheets and mail. The cause is not
+   known. Tesseract alone is not the judge for a default.
+3. A yellow cast in gutter shadow, and hard shadows that are not lifted.
 
 **Later:**
 

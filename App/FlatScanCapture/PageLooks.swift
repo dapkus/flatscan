@@ -19,10 +19,6 @@ enum ScanLook: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// The look a new document starts in. It is saved in the document, so documents made
-    /// before it (0.41), which have none saved, stay in Original.
-    static let forNewDocuments = ScanLook.clean
-
     /// A saved value, or Original when there is none.
     init(stored: String?) {
         self = stored.flatMap { ScanLook(rawValue: $0) } ?? .original

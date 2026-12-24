@@ -145,7 +145,7 @@ enum UIScreensSample {
                                       state: .done, verdict: "good", mark: "fine"), at: 1)
         }
         let document = ScanDocument(id: documentID, name: documentName, nameIsDefault: false,
-                                    created: Date(), pages: pages, look: ScanLook.forNewDocuments.rawValue)
+                                    created: Date(), pages: pages)
         DocumentStore.save(document)
         for page in pages {
             DocumentStore.makeThumbnail(documentID: documentID, key: page.thumbKey, folder: page.folder, turnsClockwise: 0)

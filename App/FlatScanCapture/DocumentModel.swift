@@ -108,8 +108,7 @@ struct ScanDocument: Codable, Identifiable, Equatable {
     var nameIsDefault: Bool = true
     var created: Date
     var pages: [DocumentPage] = []
-    /// The look every page takes unless it has its own; nil is Original. A new
-    /// document starts in `ScanLook.forNewDocuments`.
+    /// The look every page takes unless it has its own; nil is Original.
     var look: String? = nil
 
     /// Pages still being flattened.
@@ -132,8 +131,7 @@ struct ScanDocument: Codable, Identifiable, Equatable {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH.mm"
-        return ScanDocument(id: UUID().uuidString, name: "Scan " + formatter.string(from: now), created: now,
-                            look: ScanLook.forNewDocuments.rawValue)
+        return ScanDocument(id: UUID().uuidString, name: "Scan " + formatter.string(from: now), created: now)
     }
 }
 

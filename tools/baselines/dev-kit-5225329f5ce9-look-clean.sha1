@@ -1,5 +1,5 @@
 # Clean colour's pictures of the dev set (142 cases; tools/eval_loop.py --variant '--look clean'), branch claude/clean-default, version 0.41 (kit hash 5225329f5ce9).
-# Linux, swift 6.0, release (docker swift:6.0-noble), scorer 11. Clean colour is what a new document starts in.
+# Linux, swift 6.0, release (docker swift:6.0-noble), scorer 11.
 # The same kit's Original pictures are the bytes of dev-kit-3f10bdb940fd.sha1 (262 files); that list still holds.
 dc164e9f11c8a69653eca860a08279584eb85105  flat-arkit-20261211-201103/flattened.jpg
 b3bac9ec6c7f6f8d9086cd331d72a086ff574e24  flat-arkit-20261211-201151/flattened.jpg

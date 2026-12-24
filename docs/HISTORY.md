@@ -3376,7 +3376,7 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
 - **Checked.** 529 kit tests pass on Linux, one new; `tools/test_page_scores.py` passes.
 - **Not run:** the phone, held-out, the Mac. The app's build is CI's.
 
-## 2026-12-24: Clean colour reads as well as Original, and is the default (0.41)
+## 2026-12-24: Clean colour's curve fixed; the default stays Original (0.41)
 
 - **Fault.** Clean's tone curve (t^1.4 of the paper's level) was steeper than the photo just under paper white, so it deepened
   the paper's grain and the relief of creases by up to 1.4 times. The print was not thinned and no ink was lost.
@@ -3387,8 +3387,16 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
 - **Change.** The curve is t - t(1 - t)^2: slope 1 at paper white, nowhere above t, print darker. No number in it is fitted.
   Greyscale follows it. Black & white keeps t^1.4, since its threshold takes the grain out: with the new curve its faint
   strokes came out paler, and a test said so. On five dev pages its output is the same bytes as before.
-- **Default.** A new document starts in Clean colour. The look is saved in the document, so older documents stay as they were.
-  The app names the looks it keeps by the kit's recipe, so a Clean picture made by an older version is made again.
+- **Default not changed.** It was tried on this branch and put back. On dev the Mac read the pages with the app's own reader
+  (Vision) and looked at them by eye, and Clean failed both. Vision, Original > new Clean, by document: sheets misread equal,
+  numbers read 96.5 > 95.2 %; mail misread 0.46 > 0.51 %, numbers read 94.0 > 91.9; books misread 2.56 > 2.35 (better).
+  Numbers read is lower beyond noise on 10 pages (3 sheets, 5 mail, 2 books), and misread is worse beyond noise on the
+  receipts page and the page on an object. The cause is not known. Tesseract, below, does not show it, so Tesseract
+  alone is not the judge for a default.
+- **By eye, on the Mac.** Pale parts of full-page photos wash to white on two spreads (114130, 114430): content lost. A pale blue
+  panel turns white (100333). A strong yellow cast in a gutter's shadow (154222). No text lost.
+- **Kept pictures.** The app names the looks it keeps by the kit's recipe, so a Clean picture made by an older version is
+  made again.
 - **Reading, full dev run** (Tesseract, misread %, 60 pages with a reference; Original > old Clean > new Clean):
 
 | Kind | by scan | by document |
@@ -3412,9 +3420,7 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
   them, on every third dev page, faint strokes go from 6.3 to 6.6 % deep; 0.5 % of them fall under half and 0.1 % under 1 %.
   Setting white at the paper's bright end instead loses almost none by either measure, but the sheets then read level with
   Original (4.29 to 4.28) and the paper comes out greyer; not taken.
-- **By eye**, all 108 dev pages that are not test sheets, small, Original beside Clean: cleaner on nearly all. Faults that stay:
-  pale parts of photos that fill a page go white (two spreads); hard shadows and some yellow patches stay.
 - **Pictures.** Original's 262 dev files are the bytes of `tools/baselines/dev-kit-3f10bdb940fd.sha1`. Clean's have a list
   of their own: `tools/baselines/dev-kit-5225329f5ce9-look-clean.sha1`.
 - **Checked.** 530 kit tests pass on Linux, one new (EvaluationIsolationTests among them).
-- **Not run:** the app's reader (Vision, Mac only), held-out, the phone.
+- **Not run:** old Clean against new Clean by Vision, held-out, the phone.

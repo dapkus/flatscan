@@ -418,9 +418,8 @@ before: one capture, its result sheet, and it joins no document.
   last, so a run of scans stays in order. The order shown is the order
   saved and exported.
 - **Documents** (left of the shutter) lists past documents.
-- **Looks.** The document screen has a Look picker: Original,
-  Clean (paper to white, ink and colour kept; a new document starts in it),
-  Grey, B&W (for text). A document made before 0.41 stays as it was. It sets
+- **Looks.** The document screen has a Look picker: Original (the default),
+  Clean (paper to white, ink and colour kept), Grey, B&W (for text). It sets
   every page. Under an open page, the look button sets that page alone; the
   document's footer names pages with a look of their own, and choosing a
   look for the document resets them. Thumbnails, the page view, the PDF, the
