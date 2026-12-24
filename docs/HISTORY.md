@@ -3404,6 +3404,9 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
   mail pages that have it is level (14.1). Read in halves (`pcer`) every kind is better, but the sheets' gain rests on
   one document. The one page on an object read worse in the run (22 > 26) and better over 24 readings (24 > 20). One
   pale blue advert reads worse (0 > 5 over 24 readings) with its text plain to the eye.
+- **A second reader**, not part of the tool (RapidOCR, 60 pages, two sizes, each page in three bands, spaces ignored; misread by
+  document, Original > new Clean): sheets 6.1 > 4.1, mail 14.0 > 13.8, books 5.4 > 5.6. On books that is a tie: the mean
+  difference by scan is 0.2 with a standard error of 0.2. So the sheets' gain is not Tesseract's alone; the books' gain is.
 - **Faint ink.** `look_scores.py` now has more faint strokes under half their depth: 5.1 % (1.9 at 0.32), under 2 % deep: 3.0 %
   (1.2). It measures from the brightest grain beside a stroke, which the look clips. Measured from the mean paper beside
   them, on every third dev page, faint strokes go from 6.3 to 6.6 % deep; 0.5 % of them fall under half and 0.1 % under 1 %.
