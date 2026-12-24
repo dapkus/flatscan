@@ -48,6 +48,27 @@ RAG_DARKER = 45             # levels darker than the page's paper, in any colour
 RAG_SEEN = 0.75             # a side is measured when paper is met on this share of its stations
 
 
+def gutter_scores(spread, truth):
+    """A spread's cut against the gutter marked by eye. `spread`: flatten.json's "spread" (axis, gutter at the
+    picture's two ends in pixels, extent); `truth`: the case's gutter_truth.json, in percent of the picture's width
+    at the top and bottom rows (top_pct, bottom_pct), or for a spread that lies sideways (axis "y") of its height
+    at the left and right columns (left_pct, right_pct). Gives {"off": the larger miss in percent, "tol", "right",
+    "cut"}; "cut" False (and no "off") where the marked spread was not cut, or was cut along the other axis.
+    None where there is no mark. The mark was made on one build's picture: where the outline moved, so did the
+    percent, by up to the share of the picture the outline moved by."""
+    if not truth:
+        return None
+    axis = truth.get("axis", "x")
+    ends = [truth.get(k) for k in (("left_pct", "right_pct") if axis == "y" else ("top_pct", "bottom_pct"))]
+    if any(e is None for e in ends):
+        return None
+    tol = truth.get("tol_pct", 0.6)
+    if not spread or not spread.get("split") or spread.get("axis", "x") != axis or not spread.get("extent"):
+        return {"cut": False, "tol": tol, "right": False}
+    off = max(abs(100 * g / spread["extent"] - e) for g, e in zip(spread["gutter"], ends))
+    return {"cut": True, "off": round(off, 2), "tol": tol, "right": off <= tol + 1e-9}
+
+
 def paper_starts(strip, fill, paper, station, look):
     """`strip`: the picture turned so that the side runs along axis 1 and its border is row 0. For
     each station, the first row at which most of the station is paper: neither the flat colour
@@ -255,6 +276,9 @@ def two_scores(rows):
     marked = sum(1 for r in rows if r.get("marked_page"))
     if marked:
         image.append(f"outline right on {sum(v >= 100 * RIGHT_OVERLAP for v in over)} of {marked}")
+    gut = [r["gutter_mark"] for r in rows if r.get("gutter_mark")]
+    if gut:
+        image.append(f"spreads cut within the mark's tolerance {sum(g['right'] for g in gut)} of {len(gut)} marked gutters")
     image += mid("bg", "background kept") + mid("cut", "content cut") + mid("rag", "edges ragged", 2, " mm")
     eyes = [r["eye"] for r in rows if r.get("eye") in ("good", "look", "poor")]
     if eyes:

@@ -344,8 +344,17 @@ if flags["--outline-log"] != nil {
                 func line(_ label: String, _ log: LiveOutlineLog.File) -> String {
                     let start = LiveOutlineReplay.start(idle: trace.idle, log: log)
                     let when = start.seconds.map { String(format: "%.2f s", $0) } ?? "not within the readings"
-                    return String(format: "  start by itself, %@ outline: %@ (readings fed from %.2f s: %d, page check unmet on %d)",
-                                  label, when, start.from, start.rows, start.pageUnmet)
+                    func seconds(_ of: [String: Double]) -> String {
+                        of.sorted { $0.key < $1.key }.filter { $0.value >= 0.05 }
+                            .map { String(format: "%@ %.1f", $0.key, $0.value) }.joined(separator: ", ")
+                    }
+                    // The instructions of the last three seconds, each with when it came up.
+                    let last = start.seconds ?? 0
+                    let cues = start.cues.filter { $0.t >= last - 3 }
+                        .map { String(format: "%.1f %@", $0.t, $0.text ?? "none") }.joined(separator: " | ")
+                    return String(format: "  start by itself, %@ outline: %@ (readings fed from %.2f s: %d, page check unmet on %d; seconds unmet: %@; page: %@)\n    instructions: %@",
+                                  label, when, start.from, start.rows, start.pageUnmet,
+                                  seconds(start.unmetSeconds), seconds(start.pageUnmetSeconds), cues)
                 }
                 print(line("recorded", file))
                 print(line("replayed", again))

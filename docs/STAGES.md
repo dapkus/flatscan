@@ -1335,6 +1335,26 @@ replayed outline. A change to which shapes pass cannot be replayed: the log has 
 no picture. The log now also keeps the camera's pose and each shape's world corners, for
 following the outline in the room later.
 
+From 0.38 the open book is the spread here too. Vision often gives the two pages of an open
+book as two rectangles and no shape round both (its document finder's shape of the spread is
+refused where one corner sits on the gutter). `LiveOutline.spreads` is one more proposer: two
+shapes that passed, alike in size in the world (the smaller 0.6 of the larger or more), not
+lying on one another (under 0.2), and sharing a whole side (both its ends within 9 % of the
+picture) give the outline round both, unless a shape of Vision's already holds both. It is
+judged like any other shape: its area is the two together, its shape score the lower of the
+two. A made shape is rougher than Vision's own, so where Vision's spread is the outline
+followed and passed in the last 1.5 s the made one does not move it; it is followed where
+there is no such shape, or none for 1.5 s (before, one page was taken then). Of two drawings
+of the outline followed (a book's page block and its covers, both within 12 %) the nearer is
+taken, not the larger, so the outline does not hop between them as the second comes and
+goes. The tracker also says when the outline followed is part of a larger shape of the last
+1.5 s (`partOfLarger`: it lies 0.8 inside a shape that was followed, or was a reading's best,
+and is under 0.65 of its size in the world: one page, with the spread seen a moment ago).
+`ScanIdle` does not start a scan by itself after the 0.6 s hold on such an outline, shows
+"Hold still" in place of "Hold still to scan", and starts the hold over once it has settled;
+the wait is recorded as `settling`. The patient start (3 s still with a page outlined) is
+not held back, so an outline that stays so is still scanned. All of it replays from a log (`--replay` lists the made shapes as `union`).
+
 ### An outline given by hand, and the picture when there is no page (version 0.29; only the no-page pictures change)
 
 `FlattenOptions.givenOutline` holds four corners in pixels of the stored photo. It enters at
@@ -1624,6 +1644,37 @@ of it and the picture's scale. On dev, books: scale 240, photo 226 at the median
 273); other pages: scale 294, photo 262 (152 to 328). The scale stays in the files, since
 it sets the size on paper; the app's Details say what the photo gave where that is under
 95 % of the scale.
+
+### One page of an open book: a side at a gutter (version 0.38; 4 dev pictures change)
+
+160135 came out as its left page (186 × 236 mm) with the whole spread in the photo. The spread was
+in the pool (345 × 227, overlap with the mark 0.93; its gutter a valley, 1.00), but the rules were sure
+of the page (confidence 1.0), so the judge chose only if its first outline was a spread, and its first
+was the page: 2.287 against 2.211. The page's side at the gutter reads as a step down of 24 to 27 mm
+with full support (the page ends there, by depth), and the page agrees better with the other proposers;
+the spread leads on size alone. Nothing in the score said that the surface rises again beyond that
+side.
+
+A thirteenth evidence term says it: `endsAtAGutter`, weight -0.15, the most of the four sides'
+`sideAtAGutter`. A side is at a gutter along the share of it where the surface stands 3 mm or more
+above the valley's bottom on both sides (the shoulders 20 to 40 mm away, as for `gutterValley`), the
+lower shoulder rising at least half of what the higher does, and the bottom taken as the height a
+quarter of the 30 mm band lies below. One page of 160135 reads 1.0, its spread 0.06. The judge's first
+is then the spread, and `judge-spread` takes it as before; no rule was added.
+
+The two conditions beyond `gutterValley`'s own came from the first trial, which had neither and is
+withdrawn: with the lowest height as the bottom and no word on the shoulders, the fore-edge of a
+thick book read 0.7 to 0.9 (the depth dips at the foot of a tall step, and the table stands a little
+above the dip) and so did a side of two flat sheets. End to end that trial fixed 160135 and lost two
+books (185514 right to wrong, 97.2 to 94.8; 155828 93.9 to 91.7). A book open near one cover, one side
+a few sheets thick, is not seen by the term and comes out as before.
+
+Dev, end to end, outline right (overlap 0.95 or more): 104 to 105 of 142; none right to wrong. Four
+outlines move, all toward the mark: 160135 51.6 to 95.6 (cut 47.7 to 1.6 %; now cut in two pages),
+160524 96.4 to 97.7, 121334 95.6 to 96.5, 131326 93.8 to 94.0. With each document left out in turn the
+count never falls: the four are four documents, and without 160135's the count stays 104 of 141. The
+weight was not fitted: one scan asks for it (a lead of 0.076 over values of 1.0 and 0.06: it needs more than -0.08 there), so held-out books decide
+whether it stands. 155904, one page alone in the photo with the gutter at its side, keeps its outline.
 
 ### Steps 2 to 6
 

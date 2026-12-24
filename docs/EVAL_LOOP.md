@@ -163,6 +163,16 @@ they see the bend of a curled page's side, since the mark is four corners. The p
 is not quite the paper's: a far edge counts for a little less than a near one. A page not found has no
 outline to compare; it is listed apart and is in no median (it counts as wrong in the `image` line).
 
+Where a case has a gutter marked by eye (`cases/<case>/gutter_truth.json`), the cut of its spread is set
+against it (`gutter_mark` in the row; `page_scores.gutter_scores`): the mark gives the gutter in percent
+of the picture's width at the top and bottom rows (`top_pct`, `bottom_pct`), or, for a spread that lies
+sideways in the picture (`axis` "y"), of its height at the left and right columns (`left_pct`,
+`right_pct`); a cut within `tol_pct` of both is right, and a marked spread that was not cut, or was cut
+the other way, is not. The `image` line counts them; no flag is raised, because a mark was made on one
+build's picture: where the outline has moved since, the percent has moved with it (16 of the 55 dev
+marks are off their cut on main for that reason or a true miss; they have not been looked at one by
+one). FlattenKit never reads the file.
+
 `rag` is measured in the finished picture. At every millimetre along each side, find where paper starts:
 past the flat colour painted outside the page, and past anything more than 45 levels darker than the
 page's paper, up to 15 mm in. Fit a straight line through those places; `rag` is the RMS distance from it,

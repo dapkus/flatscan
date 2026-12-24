@@ -84,12 +84,21 @@ final class LiveOutlineTrackerTests: XCTestCase {
             XCTAssertEqual(Log.why(choice, showing: true), "insidePage")
             XCTAssertEqual(tracker.shown, Self.spread)
         }
-        // Long after the spread itself was last seen, a page is what there is.
+        // Long after Vision's spread was last seen, the two pages side by side are still
+        // the open book: the outline round both is followed (before 0.38 one page was taken).
         time = 2.0
         tracker.offer(judged: pages, at: time - 0.34)
         tracker.offer(judged: pages, at: time - 0.17)
-        tracker.offer(judged: pages, at: time)
+        let late = tracker.offer(judged: pages, at: time)
         XCTAssertTrue(tracker.showing(at: time))
+        XCTAssertEqual(late.chosen, 2)
+        XCTAssertEqual(late.judged[2].unionOf, [0, 1])
+        XCTAssertGreaterThan(abs(LiveOutline.signedArea(tracker.shown!)), 0.4)
+        XCTAssertFalse(tracker.partOfLarger(at: time))
+        // One page alone, long after: a page is what there is.
+        let onePage = [Self.passed(Self.leftPage, area: Self.pageArea)]
+        for step in 1...12 { tracker.offer(judged: onePage, at: time + 0.17 * Double(step)) }
+        XCTAssertTrue(tracker.showing(at: time + 0.17 * 12))
         XCTAssertLessThan(abs(LiveOutline.signedArea(tracker.shown!)), 0.3)
     }
 
@@ -196,9 +205,16 @@ final class LiveOutlineTrackerTests: XCTestCase {
         XCTAssertEqual(again.events, file.events)
         for (read, old) in zip(again.reads, file.reads) {
             XCTAssertEqual(read.shown, Log.flat(Self.spread), "t \(read.t)")
-            XCTAssertEqual(read.cands.map(\.q), old.cands.map(\.q))
+            // Vision's shapes as they were logged; after them, where the two pages were
+            // offered without their spread, the outline round both (made here, never picked
+            // while Vision's own spread is the outline followed and passed lately).
+            XCTAssertEqual(read.cands.filter { $0.r != "union" }.map(\.q), old.cands.map(\.q))
+            XCTAssertNotEqual(read.pick.map { read.cands[$0].r }, "union", "t \(read.t)")
             XCTAssertEqual(read.edge, false)
         }
+        XCTAssertEqual(again.reads[1].cands.last?.r, "union")
+        XCTAssertEqual(again.reads[1].cands.last?.of, [0, 1])
+        XCTAssertFalse(again.reads[0].cands.contains { $0.r == "union" }, "Vision gave the spread itself")
         XCTAssertEqual(again.reads[1].why, "insidePage")
         XCTAssertEqual(again.reads[11].why, "rival")
         XCTAssertNil(again.reads[11].pick)
@@ -268,6 +284,190 @@ final class LiveOutlineTrackerTests: XCTestCase {
         XCTAssertEqual(reading.extentShare, 0.8, accuracy: 1e-6)
         XCTAssertFalse(reading.touchesEdge)
         XCTAssertTrue(LiveOutlineReplay.reading(shown: Log.flat(Self.box(0.01, 0.1, 0.85, 0.9)), edgeMargin: 0.02).touchesEdge)
+    }
+
+    // MARK: The two pages of an open book
+
+    /// 160135: Vision gave each page of the open book and never the spread.
+    /// The outline round the two is put up as one more shape and is the one
+    /// followed, from the first reading; with one page missing at a reading
+    /// it stands.
+    func testTwoPagesSideBySideGiveTheSpread() {
+        let left = Self.passed(Self.leftPage, area: Self.pageArea)
+        let right = Self.passed(Self.rightPage, area: Self.pageArea, shape: 0.9)
+        let made = LiveOutline.spreads(among: [left, right])
+        XCTAssertEqual(made.count, 1)
+        let round = Self.box(0.19, 0.20, 0.87, 0.90)
+        // The four outer corners (the two pages' own, so the top is the line between them).
+        let want = [Vec2(0.19, 0.27), Vec2(0.87, 0.20), Vec2(0.87, 0.90), Vec2(0.19, 0.90)]
+        XCTAssertLessThan(LiveOutline.largestCornerMove(LiveOutline.aligned(made[0].corners, to: want), want), 1e-9)
+        XCTAssertGreaterThan(LiveOutline.share(of: made[0].corners, inside: round), 0.999)
+        XCTAssertEqual(made[0].areaSquareMeters, 2 * Self.pageArea, accuracy: 1e-12)
+        XCTAssertEqual(made[0].shape, 0.9)
+        XCTAssertEqual(made[0].unionOf, [0, 1])
+        XCTAssertTrue(made[0].acceptable)
+
+        var tracker = LiveOutlineTracker()
+        let first = tracker.offer(judged: [left, right], at: 0)
+        XCTAssertEqual(first.judged.count, 3)
+        XCTAssertEqual(first.chosen, 2, "the outline round both pages, the larger, is the one taken")
+        XCTAssertEqual(Log.candidates(first, requests: ["rect", "rect"], confidences: [1, 1]).map(\.r), ["rect", "rect", "union"])
+        XCTAssertEqual(Log.candidates(first, requests: ["rect", "rect"], confidences: [1, 1])[2].of, [0, 1])
+        // One page alone at the next readings: something on the outline followed, which stands.
+        let alone = tracker.offer(judged: [left], at: 0.17)
+        XCTAssertTrue(alone.keptOuter)
+        XCTAssertFalse(tracker.partOfLarger(at: 0.17))
+        XCTAssertGreaterThan(abs(LiveOutline.signedArea(tracker.shown!)), 0.4)
+    }
+
+    /// What is no open book gives no such shape: two shapes apart, a sheet
+    /// beside a card (unlike in size), one shape on another, and two pages
+    /// whose spread Vision offered itself.
+    func testNoSpreadFromShapesThatAreNotTwoPages() {
+        let left = Self.passed(Self.leftPage, area: Self.pageArea)
+        let right = Self.passed(Self.rightPage, area: Self.pageArea)
+        let apart = Self.passed(Self.box(0.66, 0.20, 0.97, 0.90), area: Self.pageArea)
+        XCTAssertTrue(LiveOutline.spreads(among: [left, apart]).isEmpty, "a gap between them")
+        let card = Self.passed(Self.rightPage, area: 0.5 * Self.pageArea)
+        XCTAssertTrue(LiveOutline.spreads(among: [left, card]).isEmpty, "unlike in size in the world")
+        let onIt = Self.passed(Self.box(0.19, 0.27, 0.52, 0.80), area: 0.9 * Self.pageArea)
+        XCTAssertTrue(LiveOutline.spreads(among: [left, onIt]).isEmpty, "one lies on the other")
+        let whole = Self.passed(Self.spread, area: Self.spreadArea)
+        XCTAssertTrue(LiveOutline.spreads(among: [left, right, whole]).isEmpty, "Vision's own spread holds both")
+        var refused = right
+        refused.acceptable = false
+        XCTAssertTrue(LiveOutline.spreads(among: [left, refused]).isEmpty, "a shape that did not pass is no page")
+        XCTAssertTrue(LiveOutline.spreads(among: [left]).isEmpty)
+        // A single sheet, offered twice a little apart (Vision's two finders): no growth.
+        let again = Self.passed(Self.leftPage.map { Vec2($0.x + 0.01, $0.y + 0.01) }, area: Self.pageArea)
+        XCTAssertTrue(LiveOutline.spreads(among: [left, again]).isEmpty)
+    }
+
+    /// Of two drawings of the one outline followed (a book's page block and
+    /// its covers, a few percent of the picture apart) the nearer is taken,
+    /// reading after reading: the larger is not preferred between them, so
+    /// the outline does not hop as the second comes and goes.
+    func testTwoDrawingsOfOneOutlineDoNotTradePlaces() {
+        var tracker = LiveOutlineTracker()
+        let block = Self.passed(Self.spread, area: Self.spreadArea)
+        let covers = Self.passed(Self.box(0.16, 0.21, 0.89, 0.94), area: 1.25 * Self.spreadArea)
+        tracker.offer(judged: [block], at: 0)
+        var time = 0.0
+        for index in 0..<8 {
+            time += 0.17
+            let choice = tracker.offer(judged: index % 2 == 0 ? [block, covers] : [block], at: time)
+            XCTAssertEqual(choice.chosen, 0, "t \(time)")
+            XCTAssertEqual(tracker.shown, Self.spread)
+            XCTAssertFalse(tracker.partOfLarger(at: time), "a page block inside its covers is no page of a spread")
+        }
+    }
+
+    /// The outline followed is part of a larger shape of the last moments:
+    /// the spread was followed, was lost for a moment, and one page was taken;
+    /// or one page is followed and the spread is a reading's best, not yet
+    /// followed. Not once the spread is long gone.
+    func testOnePageWithTheSpreadSeenLatelyIsPartOfLarger() {
+        let page = Self.passed(Self.leftPage, area: Self.pageArea)
+        let spread = Self.passed(Self.spread, area: Self.spreadArea)
+        var tracker = LiveOutlineTracker()
+        tracker.offer(judged: [spread], at: 0)
+        XCTAssertFalse(tracker.partOfLarger(at: 0))
+        tracker.offer(judged: [], at: 0.17)
+        tracker.offer(judged: [], at: 0.33)
+        tracker.offer(judged: [], at: 0.5)
+        XCTAssertFalse(tracker.showing(at: 0.5))
+        XCTAssertEqual(tracker.offer(judged: [page], at: 0.67).chosen, 0)
+        XCTAssertTrue(tracker.partOfLarger(at: 0.67), "the spread was outlined 0.67 s ago")
+        tracker.offer(judged: [page], at: 1.0)
+        XCTAssertTrue(tracker.partOfLarger(at: 1.0))
+        tracker.offer(judged: [page], at: 1.4)
+        tracker.offer(judged: [page], at: 1.6)
+        XCTAssertFalse(tracker.partOfLarger(at: 1.6), "1.5 s on, the page is what there is")
+
+        var other = LiveOutlineTracker()
+        other.offer(judged: [page], at: 0)
+        XCTAssertFalse(other.partOfLarger(at: 0))
+        let seen = other.offer(judged: [page, spread], at: 0.17)
+        XCTAssertTrue(seen.rivalSeen)
+        XCTAssertTrue(other.partOfLarger(at: 0.17), "the spread is on offer and not yet followed")
+        other.offer(judged: [page, spread], at: 0.33)
+        XCTAssertFalse(other.partOfLarger(at: 0.33), "the spread is the outline followed now")
+    }
+
+    /// "Start by itself" does not start after the short hold on an outline
+    /// that is part of a larger shape of the last moments, and the hold
+    /// starts over once it is not: with the flag on a reading in the middle of the hold, the scan
+    /// starts a hold's length after that reading and not before.
+    func testNoStartByItselfOnPartOfALargerShape() {
+        func reading(_ time: Double, part: Bool) -> FrameReading {
+            FrameReading(timestamp: time, trackingNormal: true, exposure: 0.008, focalVideoPixels: 1380,
+                         motion: MotionSample(timestamp: time, angularDegreesPerSecond: 0.5, translationMMPerSecond: 2),
+                         depth: ScanDepthReading(validShare: 0.98, medianMeters: 0.32, planeResidualMM: 1.5),
+                         light: LightReading(meanLuma: 150, blownShare: 0),
+                         outline: OutlineReading(found: true, areaShare: 0.56, touchesEdge: false, extentShare: 0.8,
+                                                 partOfLarger: part),
+                         stillScale: 2.1, softFocus: false, resolutionCueSeconds: 0, nearLatched: false)
+        }
+        func started(partAt: ClosedRange<Double>?) -> (time: Double?, cues: Set<String>) {
+            var idle = ScanIdle(tuning: ScanRuleTuning())
+            idle.setAutoStart(true)
+            var cues: Set<String> = []
+            for index in 0..<40 {
+                let time = Double(index) * 0.1
+                let part = partAt?.contains(time) ?? false
+                let out = idle.update(reading(time, part: part), pageSeen: true)
+                if part { cues.insert(out.screen.cue ?? "") }
+                if out.start { return (time, cues) }
+            }
+            return (nil, cues)
+        }
+        let hold = ScanRuleTuning().autoStartSeconds
+        let plain = started(partAt: nil)
+        XCTAssertEqual(plain.time ?? -1, hold, accuracy: 0.11)
+        let late = started(partAt: 0.25...0.95)
+        XCTAssertEqual(late.time ?? -1, 1.0 + hold, accuracy: 0.11, "the hold starts over when the outline has settled")
+        XCTAssertEqual(late.cues, ["Hold still"], "no start is promised meanwhile")
+        // An outline that stays part of a larger shape is still scanned, by the patient start.
+        XCTAssertEqual(started(partAt: 0...10).time ?? -1, ScanRuleTuning().autoStartFallbackSeconds, accuracy: 0.11)
+        // The record of the wait names it, and the trace keeps it.
+        var idle = ScanIdle(tuning: ScanRuleTuning())
+        idle.setAutoStart(true)
+        _ = idle.update(reading(0, part: true), pageSeen: true)
+        _ = idle.update(reading(0.1, part: true), pageSeen: true)
+        XCTAssertEqual(idle.wait.unmetSeconds["settling"] ?? 0, 0.1, accuracy: 1e-9)
+        let rows = ScanTrace(start: 0, idle: idle.recent, scan: ScanTrace.Recorder(limit: 1), stillRows: [], autoStartOn: true).idle
+        XCTAssertTrue(ScanTrace.reading(rows[0]).outline?.partOfLarger == true)
+        XCTAssertFalse(ScanTrace.reading(Array(rows[0].dropLast())).outline?.partOfLarger == true, "a row from before the column")
+    }
+
+    /// A replayed log played again is itself: the outlines round two pages
+    /// are taken out and made again, not doubled.
+    func testAReplayOfAReplayIsTheSame() {
+        var reads: [Log.Read] = []
+        func candidate(_ corners: [Vec2], area: Double) -> Log.Candidate {
+            var item = Log.Candidate(r: "rect", q: Log.flat(corners))
+            item.area = area
+            item.shape = 1
+            item.score = 1
+            return item
+        }
+        for index in 0..<12 {
+            var cands = [candidate(Self.leftPage, area: Self.pageArea)]
+            if index % 3 != 2 { cands.append(candidate(Self.rightPage, area: Self.pageArea)) }
+            reads.append(Log.Read(t: Double(index) * 0.17, o: "portrait", req: "doc+rect", cands: cands, pick: 0,
+                                  why: "only", shown: Log.flat(Self.leftPage), edge: false))
+        }
+        let file = Log.File(edgeMargin: 0.02, reads: reads, events: [], dropped: 0)
+        let once = LiveOutlineReplay.run(file)
+        XCTAssertEqual(once.reads[0].cands.map(\.r), ["rect", "rect", "union"])
+        XCTAssertEqual(once.reads[0].pick, 2)
+        XCTAssertEqual(once.reads[2].cands.count, 1)
+        XCTAssertEqual(once.reads[2].why, "insidePage")
+        for read in once.reads {
+            XCTAssertGreaterThan(abs(LiveOutline.signedArea(LiveOutlineSummary.points(read.shown ?? []))), 0.4, "t \(read.t): the spread is shown")
+            XCTAssertNil(read.part)
+        }
+        XCTAssertEqual(LiveOutlineReplay.run(once), once)
     }
 
     func testReplayCostPerReadingIsSmall() {

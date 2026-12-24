@@ -36,12 +36,23 @@ public enum LiveOutlineReplay {
         for index in file.reads.indices {
             var read = file.reads[index]
             guard read.why != "failed" else { continue }
+            // What Vision offered; the outlines round two pages are made again by the tracker.
+            read.cands.removeAll { $0.r == "union" }
             let choice = tracker.offer(judged: read.cands.map(judged), at: read.t)
             let showing = tracker.showing(at: read.t)
+            for made in choice.judged[read.cands.count...] {
+                var item = LiveOutlineLog.Candidate(r: "union", q: LiveOutlineLog.flat(made.corners))
+                item.of = made.unionOf
+                item.area = LiveOutlineLog.round(made.areaSquareMeters, 10000)
+                item.shape = LiveOutlineLog.round(made.shape, 100)
+                item.score = 0
+                read.cands.append(item)
+            }
             for at in read.cands.indices where read.cands[at].score != nil {
                 read.cands[at].score = LiveOutlineLog.round(choice.scores[at], 100)
                 read.cands[at].move = LiveOutlineLog.round(choice.moveFactors[at], 100)
             }
+            read.part = showing && tracker.partOfLarger(at: read.t) ? true : nil
             read.pick = choice.chosen
             read.why = LiveOutlineLog.why(choice, showing: showing)
             let shown = showing ? tracker.shown : nil
@@ -58,7 +69,7 @@ public enum LiveOutlineReplay {
     }
 
     /// What the scan's rules are told of an outline shown (8 numbers), or of none.
-    public static func reading(shown: [Double]?, edgeMargin: Double) -> OutlineReading {
+    public static func reading(shown: [Double]?, edgeMargin: Double, part: Bool = false) -> OutlineReading {
         guard let shown, shown.count == 8 else {
             return OutlineReading(found: false, areaShare: 0, touchesEdge: false)
         }
@@ -67,7 +78,8 @@ public enum LiveOutlineReplay {
         let ys = corners.map(\.y)
         let extent = max((xs.max() ?? 0) - (xs.min() ?? 0), (ys.max() ?? 0) - (ys.min() ?? 0))
         return OutlineReading(found: true, areaShare: Float(abs(LiveOutline.signedArea(corners))),
-                              touchesEdge: touchesEdge(corners, margin: edgeMargin), extentShare: Float(extent))
+                              touchesEdge: touchesEdge(corners, margin: edgeMargin), extentShare: Float(extent),
+                              partOfLarger: part)
     }
 
     public struct Start: Equatable {
@@ -80,6 +92,12 @@ public enum LiveOutlineReplay {
         /// Readings fed with the page check unmet.
         public var pageUnmet: Int
         public var rows: Int
+        /// What the wait was for, as the scan records it (`ScanWait`):
+        /// seconds unmet by check, and the page check's by reason.
+        public var unmetSeconds: [String: Double] = [:]
+        public var pageUnmetSeconds: [String: Double] = [:]
+        /// The instruction over the readings fed: each change, with its time.
+        public var cues: [LiveOutlineLog.Event] = []
     }
 
     /// The capture's recorded readings before the scan (`scan.trace.idle`) fed
@@ -112,17 +130,22 @@ public enum LiveOutlineReplay {
             if reading.timestamp - read.t > freshSeconds || read.why == "failed" {
                 reading.outline = nil
             } else {
-                reading.outline = Self.reading(shown: read.shown, edgeMargin: log.edgeMargin)
+                reading.outline = Self.reading(shown: read.shown, edgeMargin: log.edgeMargin, part: read.part == true)
             }
             if result.rows == 0 { result.from = reading.timestamp }
             result.rows += 1
             let out = idle.update(reading, pageSeen: reading.outline?.found == true)
             if !out.screen.met.contains(.page) { result.pageUnmet += 1 }
+            if out.screen.cue != result.cues.last?.text {
+                result.cues.append(LiveOutlineLog.Event(t: LiveOutlineLog.round(reading.timestamp, 100), kind: "hint", text: out.screen.cue))
+            }
             if out.start {
                 result.seconds = reading.timestamp
                 break
             }
         }
+        result.unmetSeconds = idle.wait.unmetSeconds
+        result.pageUnmetSeconds = idle.wait.pageUnmetSeconds
         return result
     }
 }

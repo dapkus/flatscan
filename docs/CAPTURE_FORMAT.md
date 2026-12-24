@@ -228,7 +228,9 @@ The app also writes these. Readers may use them but must not need them.
   `armed` column: 0 while waiting, after the last scan, for a new page (from
   version 0.6: out of view for a second, the picture inside the outline
   changed, the outline moved and settled, or the phone moved and came back;
-  FlattenKit's PageChangeWatch).
+  FlattenKit's PageChangeWatch). The `part` column (from version 0.38, the last; rows
+  from before it are shorter): 1 where the outline was part of a larger shape seen in
+  the last moments (one page of a spread), when no scan starts by itself.
 - `scan.wait` (ARKit, from version 0.6): the wait before the scan, from the
   page first outlined (after the last scan) to the start or the tap.
   `seconds` is that time; `unmetSeconds` the seconds of it each start
@@ -236,7 +238,8 @@ The app also writes these. Readers may use them but must not need them.
   `depth` (the checks; before version 0.10 `depth` was counted unmet whenever
   `page` was, so the two read the same; now it is depth alone: normal
   tracking and 60 % of the map valid), `armed` (a scan had just ended; waiting for another
-  page), `approaching` (the phone still coming closer); `breaks` how many
+  page), `approaching` (the phone still coming closer), `settling` (from 0.38: the outline
+  was part of a larger shape seen in the last moments); `breaks` how many
   times a new set of conditions went unmet; `started` "auto" (the page check
   held 0.6 s, short breaks forgiven), "fallback" (the phone still with a page
   outlined for 3 s) or absent (a tap); `rearmedBy`, after the last scan, what
@@ -349,7 +352,11 @@ The app also writes these. Readers may use them but must not need them.
   frame (x, y, z of each, metres to the millimetre), so that an outline can be followed in the
   room when a log is replayed. From 0.36 `pick` is the shape the outline shown was taken from
   at that reading (none where it stood without one), and `why` may be "rival": another shape
-  was the reading's best, not yet for long enough to be followed. `events` holds the instruction's changes (`hint`), the auto-start state
+  was the reading's best, not yet for long enough to be followed. From 0.38 `cands` may end with
+shapes made here, not Vision's: `r` "union", the outline round two pages of an open book, with
+`of` (the two shapes it was made of, by their place in `cands`), `q`, `area`, `shape`, `move` and
+`score`; and a reading has `part` true where the outline shown was part of a larger shape of
+the last moments (no scan starts by itself then). `events` holds the instruction's changes (`hint`), the auto-start state
   (`auto`: off, armed, waiting, fired) and the end (`end`, with the outline held). Geometry and
   numbers only: no pixels, nothing read from the page. Recorded only; the flattener does not
   read it. Old captures, the simulator's first frames and scans with the outline off lack it.

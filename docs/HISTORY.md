@@ -3224,3 +3224,106 @@ better Clean colour. Not shipped: Clean as the default (it does not pass "reads 
   changes when a swipe settles; it no longer slides with the page.
 - **Checked.** `testPagesSplitWhileSwiping` cuts and joins the book 25 times, each during a
   swipe (docs/DEVELOPING.md, "Screens in the simulator").
+
+## 2026-12-24: an open book is the spread, live and in the final outline (0.38)
+
+- **The report.** Six new dev scans of open books (155743, 155828, 155904, 155943, 160135,
+  160153). The owner: the live outline often sits on one page, flips between page and spread,
+  and "spent more time switching between outlines before finally capturing even though the
+  one was fairly steady". On 160135 the scan started by itself 0.65 s after an outline
+  appeared, on one page, and the final outline was that page (186 × 236 mm) with the whole
+  spread in view.
+- **Causes.**
+  - *Final outline, 160135.* The spread was in the pool (overlap with the mark 0.93), but the
+    rules were sure of the left page and the judge's own first was the page too (2.287 to
+    2.211): its side at the gutter counts as a full edge by depth (a step down of 24 to 27 mm)
+    and nothing said the surface rises again beyond it. So `judge-spread` never fired.
+  - *Live, 160135.* Vision gave the two pages as two rectangles at every reading and its
+    document shape of the spread was refused each time (one corner on the gutter: shape 0.08
+    to 0.10). No spread was ever on offer, so the tracker had nothing to hold. The previous
+    scan had ended 1.25 s before; the page check was met throughout on the page, so the
+    0.6 s hold ran straight through.
+  - *Live, the switching.* On 155943, 160153 and 121354 two drawings of the same book
+    alternate (the page block from the document finder, the covers from the rectangle
+    finder, a few percent apart). Both count as the outline followed, and the larger was
+    taken whenever it was offered, so the outline hopped between them.
+- **Changed, final outline.** A thirteenth evidence term of the judge, `endsAtAGutter` (-0.15):
+  a side of the outline lies along a valley whose two sides stand alike above it (STAGES.md,
+  "One page of an open book"). No rule added; the judge's first on 160135 is now the spread
+  and the existing choice takes it.
+- **Changed, live.** (STAGES.md, "The live outline is not a stage".) A proposer makes the
+  outline round two pages that Vision gave apart (`LiveOutline.spreads`). Of two drawings of
+  the outline followed, the nearer is taken, not the larger. The tracker says when the
+  outline followed is part of a larger shape seen in the last 1.5 s, and `ScanIdle` does not
+  start after the 0.6 s hold then: it shows "Hold still", not "Hold still to scan", and the
+  hold starts over once the outline has settled (the patient start, 3 s still with a page
+  outlined, is not held back). All in FlattenKit; the app passes the flag through
+  (`PageFinder`, `OutlineLogBook`). The log gains `union` shapes and `part`; the trace a
+  `part` column; the wait a `settling` reason.
+- **Final outline, dev, end to end** (142 scans; right is an overlap of 0.95 or more with the
+  mark): 104 to 105 right, none right to wrong. Four outlines move, each toward its mark:
+  160135 51.6 to 95.6 % (content cut 47.7 to 1.6 %; now cut into its two pages, 59 to 60
+  spreads cut), 160524 96.4 to 97.7, 121334 95.6 to 96.5, 131326 93.8 to 94.0. They are four
+  documents: with each document left out in turn the count never falls, and without
+  160135's it is 104 of 141 both ways. 155904 (one page alone in the photo) is unchanged.
+  No single sheet's outline moved.
+- **Live, replayed** (`flatscan-analyze --outline-log --replay`, all 15 dev logs; readings
+  before the scan; recorded → the 0.36 tracker → now). A shape counts as the spread at 0.72
+  or more of the final outline's size in the world, so a book's page block often counts as
+  a page.
+
+  | | readings | spread | page | none | spread/page changes | moves > 12 % | moves > 5 % | at the start, vs the mark |
+  |---|---|---|---|---|---|---|---|---|
+  | open books (10) | 477 | 131 → 131 → 161 | 223 → 223 → 193 | 85 → 94 → 94 | 39 → 27 → 26 | 75 → 26 → 25 | 117 → 65 → 59 | 0.81 → 0.86 → 0.91 |
+  | one page in view (155904) | 60 | 60 → 60 → 60 | 0 | 0 | 0 | 0 | 4 → 5 → 5 | 0.94 → 0.94 → 0.94 |
+  | folded form (3), brochure (1) | 96 | 94 → 93 → 93 | 2 → 3 → 3 | 0 | 2 → 2 → 2 | 10 → 6 → 6 | 12 → 7 → 6 | 0.96 → 0.96 → 0.96 |
+
+  160135: the spread at 7 of 7 readings (one page at 7 of 7 before), 0.51 → 0.94 against the
+  mark at the start. 160153: the spread at 23 of 60 readings (8). 185528: 16 of 18 (11).
+  The outline was held back as part of a larger shape at 15 book readings and at none on
+  the single sheets.
+- **The start by itself, replayed.** The same moment on 12 of the 15, the four single sheets
+  among them (0.05 s before the recorded start on each). 160135: no start within its 0.65 s
+  of readings where 0.36 starts on the page; the instruction is "Move back to show the whole
+  page" (a corner of the spread is 1 % from the picture's edge, in the mark too). 155943: a
+  start 0.07 s before the recorded one where the 0.36 replay has none. 121354: no start within
+  the readings where the 0.36 replay starts 0.08 s before the recorded one: following the page
+  block, steadier and a little smaller than the covers, "Move closer" (the page's pixels) came
+  up 0.5 s before. That is a cost of the steadier choice on a book near that limit; the limit
+  itself is not changed here. A replay cannot show a shorter wait: the person moved as the old
+  hints asked. `--replay` now prints what the wait was for and the last instructions.
+- **Sideways pages: measured, nothing to fix.** 160153 and the folded forms (152701, 162210,
+  162257) are upright in the files the phone saved: the page pictures are portrait, the
+  reader's quick look found 615 words at no turn against 4 and 7 at the quarter turns
+  (116, 108 and 110 against 12 at most on the forms), and no turn was recorded. They lie
+  sideways only in the eval loop's pictures, which are the kit's own (the sensor's raster):
+  the app always turns that one quarter for a phone held upright. The gutter mark of 160153
+  is therefore along `y`; `tools/eval_loop.py` now reads both forms of
+  `gutter_truth.json` and counts the cuts within tolerance.
+- **Tried and withdrawn.** The term with the valley's lowest height as its bottom and no
+  condition on the shoulders: it read a thick book's fore-edge and two flat sheets as
+  gutters, fixed 160135 and lost two books (185514 97.2 to 94.8, right to wrong; 155828 93.9
+  to 91.7). The made spread followed at once in place of Vision's own: in the tracker's test
+  of a flickering log the outline shown wandered 3 % of the picture between the two. A first sharing limit of 6 % of the picture
+  for the two pages' common side: it missed 5 of 10 readings on 160135 (9 % takes them; no
+  other pair of like shapes comes nearer than 11 %).
+- **Rests on little.** The term's weight on one scan (160135); the two pages' sharing limit
+  on ten logs; the single sheets on four logs of two documents. Two loose sheets laid edge
+  to edge would be outlined live as one (the final outline is not affected).
+- **Pictures.** Of main's 260 dev files (142 scans), 250 are the same bytes. Four scans change,
+  the four above: 160135 (whole picture; its two pages are new), 160524, 131326 and 121334
+  (whole picture and both pages each). The spread of 160135 has rougher edges than its one
+  page had (ragged 1.1 to 5.3 mm, now the worst of the set). Reading scores are main's.
+  New list: `tools/baselines/dev-kit-eba30516c8ea.sha1`.
+- **Gutter marks.** 55 dev spreads have a gutter marked by eye. The cut is within the mark's
+  tolerance on 39 on main and 38 here: 160524's outline moved (a wedge of table at the top
+  is gone, background 2.4 to 0.6 %), the gutter now stands upright in the picture where the
+  mark, made on the old picture, slants; by eye the cut lies on the gutter at both ends. The
+  mark wants making again on the new picture. The four marked new spreads are within
+  tolerance on both; 160135 has no gutter mark yet.
+- **Checked.** 527 kit tests pass on Linux, 6 new (EvaluationIsolationTests among the 527).
+  Three older tests were changed with the behaviour they describe: one page alone long after
+  the spread is still taken, but two pages side by side now give the spread; a replayed log
+  lists the made shapes after Vision's own; the trace's `armed` column is found by name now
+  that `part` follows it. `tools/test_page_scores.py` passes, 3 new.
+- **Not run:** the phone, held-out, the app's build (CI builds it). Version 0.38.

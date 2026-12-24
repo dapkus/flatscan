@@ -171,10 +171,11 @@ final class PageFinder {
             }
             let showing = tracker.showing(at: timestamp)
             let shown = showing ? self.outline : nil
+            let part = tracker.partOfLarger(at: timestamp)
             self.lock.unlock()
             // The log, off the lock: what Vision offered, how each shape was
             // judged, what was chosen and why, and what the screen shows.
-            self.log.addReading(found: found.forLog, choice: choice, showing: showing, shown: shown,
+            self.log.addReading(found: found.forLog, choice: choice, showing: showing, shown: shown, part: part,
                                 rectanglesOnly: rectangles, camera: cameraToWorld, at: timestamp)
         }
     }
@@ -224,7 +225,8 @@ final class PageFinder {
             return (outline, OutlineReading(found: true, areaShare: Float(outline.areaShare),
                                             touchesEdge: outline.touchesEdge,
                                             extentShare: Float(extent),
-                                            imageCorners: imageCorners, thumb: thumb))
+                                            imageCorners: imageCorners, thumb: thumb,
+                                            partOfLarger: tracker.partOfLarger(at: timestamp)))
         }
         return (nil, OutlineReading(found: false, areaShare: 0, touchesEdge: false))
     }
