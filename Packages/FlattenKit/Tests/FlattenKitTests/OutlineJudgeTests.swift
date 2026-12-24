@@ -168,6 +168,7 @@ final class OutlineJudgeTests: XCTestCase {
         let pool = try XCTUnwrap(r.outlinePools.first { $0.gaveTheOutline })
         XCTAssertEqual(score, try XCTUnwrap(pool.chosen).score, accuracy: 0.0006)
         XCTAssertEqual(margin, try XCTUnwrap(pool.margin), accuracy: 0.0006)
+        XCTAssertEqual(s.outlineJudgeChose, pool.judgeChose)
         XCTAssertEqual(r.outlinePools.filter { $0.gaveTheOutline }.count, 1)
 
         let data = try JSONEncoder().encode(s)
@@ -175,9 +176,11 @@ final class OutlineJudgeTests: XCTestCase {
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertNotNil(object.removeValue(forKey: "outlineScore"))
         XCTAssertNotNil(object.removeValue(forKey: "outlineMargin"))
+        XCTAssertNotNil(object.removeValue(forKey: "outlineJudgeChose"))
         let old = try JSONDecoder().decode(FlattenSummary.self, from: JSONSerialization.data(withJSONObject: object))
         XCTAssertNil(old.outlineScore)
         XCTAssertNil(old.outlineMargin)
+        XCTAssertNil(old.outlineJudgeChose)
         XCTAssertEqual(old.pageCorners, s.pageCorners)
 
         // With the page search off there is no outline and nothing to score.
@@ -186,6 +189,7 @@ final class OutlineJudgeTests: XCTestCase {
                                       options: options, depth: { maps[$0.index] })
         XCTAssertNil(bare.summary.outlineScore)
         XCTAssertNil(bare.summary.outlineMargin)
+        XCTAssertNil(bare.summary.outlineJudgeChose)
         XCTAssertTrue(bare.outlinePools.isEmpty)
     }
 

@@ -28,6 +28,8 @@ struct PageOutline {
     /// when there is no outline, or no other candidate to compare it with.
     var score: Double? = nil
     var margin: Double? = nil
+    /// `OutlinePool.judgeChose` of the search that gave the outline; nil when none did.
+    var judgeChose: Bool? = nil
     /// The judge's terms for the sides of an outline given as four points of the world, read in the picture of
     /// the search that gave the page's outline (OutlineSides.swift); nil when no search gave one.
     var sideScore: (([Vec3]) -> Double)? = nil
@@ -47,7 +49,7 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
     var cutRegion: PageRegion?
     var edgeDebug: RGB8Image?
     var edgeTime = 0.0
-    var outlineScore: Double?, outlineMargin: Double?
+    var outlineScore: Double?, outlineMargin: Double?, judgeChose: Bool?
     var sideScore: (([Vec3]) -> Double)?
     if options.edgeSearchFailed { pageLookedFor = true }
     if let corners = options.givenOutline {
@@ -185,6 +187,7 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                             runLog.outlinePools[i].gaveTheOutline = true
                             outlineScore = runLog.outlinePools[i].chosen?.score
                             outlineMargin = runLog.outlinePools[i].margin
+                            judgeChose = runLog.outlinePools[i].judgeChose
                         }
                     } else {
                         runLog.edgeLog.append("the outline holds too few depth readings (\(cut.count)); not used")
@@ -215,5 +218,5 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
     runLog.timings.region = runLog.lap()
     return PageOutline(coarse: coarsePage, page: page, debug: edgeDebug, lookedFor: pageLookedFor,
                        edgeSeconds: edgeTime, searchFailed: options.edgeSearchFailed,
-                       score: outlineScore, margin: outlineMargin, sideScore: sideScore)
+                       score: outlineScore, margin: outlineMargin, judgeChose: judgeChose, sideScore: sideScore)
 }

@@ -147,7 +147,8 @@ with no mark are not scored. A last table counts each sentence the app lists in 
 was the one the verdict was made from, and how the eye judged those pages.
 
 Dev, 142 marked scans: 0.38 gives 33 hits, 27 false alarms, 16 misses, 66 good by both; 0.39 gives 33, 25, 16
-and 68. Dev, 126 marked scans: 0.30 gave 32 hits, 41 false alarms, 15 misses, 38 good by both; 0.31 gives
+and 68. With six pages marked again on upright pictures, 0.39 gives 31, 27, 14 and 70, and 0.40 gives 31, 19, 14 and 78.
+Dev, 126 marked scans: 0.30 gave 32 hits, 41 false alarms, 15 misses, 38 good by both; 0.31 gives
 32, 13, 15 and 66. Do not tune a limit to move single pages: score a change of rule leaving each
 document out in turn (`cases/documents.json`), as STAGES.md section 7 does, and never against
 held-out, which has no marks by eye. The marks belong to the pictures of the kit named in them:
