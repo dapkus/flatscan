@@ -372,7 +372,9 @@ The words on the screen go from one of the two straight to the other only
 once the new one has stood 0.4 s. "Move closer" for a page small by area is
 not said when the page already spans 80 % of the view one way. While "Move
 back a little" stands a scan does not end "good"; one that stays too near
-ends at the time limit with `near` under `missing`. The
+ends at the time limit with `near` under `missing`. From 0.43 the
+80 % is of the whole sheet or book, by the widest drawing of its outline in the
+last 1.5 s, not of the one drawing followed (STAGES.md). The
 aim is a page that fills the view, no nearer than 25 cm: about 300 dpi at
 25 cm, 250 at 30, 215 at 35. Each photo records its distance and pixels to
 the millimeter. `scan` records the

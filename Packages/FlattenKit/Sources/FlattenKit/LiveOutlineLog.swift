@@ -93,6 +93,11 @@ public enum LiveOutlineLog {
         /// the last moments (LiveOutlineTracker.partOfLarger): no scan starts
         /// by itself on it. Absent otherwise.
         public var part: Bool?
+        /// How much of the view the sheet or book spans, as the scan's rules
+        /// were told (0.43 on; LiveOutlineTracker.extentShare): `shown`'s own
+        /// larger side, or a wider drawing of the same outline from the last
+        /// moments. Absent with no outline.
+        public var extent: Double?
         /// What keeping this record cost on the phone, microseconds.
         public var us: Int?
         /// Where the camera was (0.36 on): the top three rows of its

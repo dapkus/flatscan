@@ -1355,6 +1355,18 @@ and is under 0.65 of its size in the world: one page, with the spread seen a mom
 the wait is recorded as `settling`. The patient start (3 s still with a page outlined) is
 not held back, so an outline that stays so is still scanned. All of it replays from a log (`--replay` lists the made shapes as `union`).
 
+From 0.43 the room left for "Move closer" is the whole book's, not that of the drawing followed. The
+scan's rules ask for closer only while the page spans under 0.80 of the view (`extentShare`), since a page
+that spans more would leave the view. On a thick book the document finder's shape, which is mostly the
+one followed, often cuts a corner off the page block and spans 0.70 to 0.77 where the book spans 0.82;
+the rectangle finder's, round the covers, spans it all but comes and goes.
+`LiveOutlineTracker.extentShare` gives the widest of the drawings of the outline followed (itself, and
+every shape of Vision's within the 12 % that makes it that outline) over the last 1.5 s. Each is remembered by its span in
+metres and seen again from where the phone is now, so a phone drawing back is not held to what it saw from
+nearer; a larger thing under a sheet (a mat, a laptop) is another shape and does not count. The outline
+shown, its area and the edge test are as before. The log keeps the value (`extent`), and the
+trace's `extent` is the same number.
+
 ### An outline given by hand, and the picture when there is no page (version 0.29; only the no-page pictures change)
 
 `FlattenOptions.givenOutline` holds four corners in pixels of the stored photo. It enters at
@@ -1685,7 +1697,8 @@ document left out as well, two sides of 120 are cut inside the page (one by a ph
 
 **Not proven:** the marks are one reader's, made on the flattened picture, good to 2 or 3 mm; held-out scans;
 a printed photo that bleeds to head and tail with a side inside the page. A faint edge (white block, white page) is left.
-**Not changed:** the live outline, where the page block and the covers are still two drawings of one outline.
+**Not changed:** the live outline, where the page block and the covers are still two drawings of one outline
+(from 0.43 "Move closer" takes the wider: "The live outline is not a stage").
 
 ### One page of an open book: a side at a gutter (version 0.38; 4 dev pictures change)
 

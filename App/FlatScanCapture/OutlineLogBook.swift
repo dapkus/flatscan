@@ -21,11 +21,12 @@ final class OutlineLogBook {
                                                    edgeMargin: ScanTuning.outlineEdgeMargin)
 
     /// One reading of the finder. `found`: the shapes Vision offered, nil when it
-    /// failed. `shown`: the outline on the screen after it, if any. `camera`:
-    /// where the camera was (its camera-to-world matrix). Finder's queue.
+    /// failed. `shown`: the outline on the screen after it, if any; `extent`: how much
+    /// of the view it spans, as the rules are told. `camera`: where the camera was (its
+    /// camera-to-world matrix). Finder's queue.
     func addReading(found: [PageFinder.Shape]?, choice: LiveOutline.Choice?, showing: Bool,
-                    shown: PageOutline?, part: Bool, rectanglesOnly: Bool, camera: simd_float4x4,
-                    at time: TimeInterval) {
+                    shown: PageOutline?, part: Bool, extent: Double, rectanglesOnly: Bool,
+                    camera: simd_float4x4, at time: TimeInterval) {
         let began = DispatchTime.now().uptimeNanoseconds
         var candidates: [LiveOutlineLog.Candidate] = []
         var why = "failed"
@@ -42,6 +43,7 @@ final class OutlineLogBook {
                                        cands: candidates, pick: choice?.chosen, why: why,
                                        shown: corners.map(LiveOutlineLog.flat), edge: shown?.touchesEdge)
         if shown != nil, part { read.part = true }
+        if shown != nil { read.extent = LiveOutlineLog.round(extent, 10000) }
         // Row by row: the turn, then the position.
         let c = camera.columns
         read.cam = LiveOutlineLog.pose(rows: [c.0.x, c.1.x, c.2.x, c.3.x, c.0.y, c.1.y, c.2.y, c.3.y,

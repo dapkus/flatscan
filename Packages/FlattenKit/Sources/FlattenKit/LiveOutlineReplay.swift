@@ -53,6 +53,7 @@ public enum LiveOutlineReplay {
                 read.cands[at].move = LiveOutlineLog.round(choice.moveFactors[at], 100)
             }
             read.part = showing && tracker.partOfLarger(at: read.t) ? true : nil
+            read.extent = showing ? LiveOutlineLog.round(tracker.extentShare(at: read.t), 10000) : nil
             read.pick = choice.chosen
             read.why = LiveOutlineLog.why(choice, showing: showing)
             let shown = showing ? tracker.shown : nil
@@ -69,16 +70,16 @@ public enum LiveOutlineReplay {
     }
 
     /// What the scan's rules are told of an outline shown (8 numbers), or of none.
-    public static func reading(shown: [Double]?, edgeMargin: Double, part: Bool = false) -> OutlineReading {
+    /// `extent`: how much of the view it spans, where the log says (0.43 on), else the outline's own.
+    public static func reading(shown: [Double]?, edgeMargin: Double, part: Bool = false,
+                               extent: Double? = nil) -> OutlineReading {
         guard let shown, shown.count == 8 else {
             return OutlineReading(found: false, areaShare: 0, touchesEdge: false)
         }
         let corners = LiveOutlineSummary.points(shown)
-        let xs = corners.map(\.x)
-        let ys = corners.map(\.y)
-        let extent = max((xs.max() ?? 0) - (xs.min() ?? 0), (ys.max() ?? 0) - (ys.min() ?? 0))
         return OutlineReading(found: true, areaShare: Float(abs(LiveOutline.signedArea(corners))),
-                              touchesEdge: touchesEdge(corners, margin: edgeMargin), extentShare: Float(extent),
+                              touchesEdge: touchesEdge(corners, margin: edgeMargin),
+                              extentShare: Float(extent ?? LiveOutline.extent(corners)),
                               partOfLarger: part)
     }
 
@@ -130,7 +131,8 @@ public enum LiveOutlineReplay {
             if reading.timestamp - read.t > freshSeconds || read.why == "failed" {
                 reading.outline = nil
             } else {
-                reading.outline = Self.reading(shown: read.shown, edgeMargin: log.edgeMargin, part: read.part == true)
+                reading.outline = Self.reading(shown: read.shown, edgeMargin: log.edgeMargin, part: read.part == true,
+                                               extent: read.extent)
             }
             if result.rows == 0 { result.from = reading.timestamp }
             result.rows += 1

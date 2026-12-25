@@ -102,6 +102,93 @@ final class LiveOutlineTrackerTests: XCTestCase {
         XCTAssertLessThan(abs(LiveOutline.signedArea(tracker.shown!)), 0.3)
     }
 
+    // A thick open book as Vision's two finders draw it (121354's shape): one at the page
+    // block, a corner cut off, and one at the covers. One outline, two drawings of it.
+    static let block = [Vec2(0.20, 0.18), Vec2(0.85, 0.18), Vec2(0.88, 0.92), Vec2(0.11, 0.92)]
+    static let covers = [Vec2(0.14, 0.17), Vec2(0.88, 0.17), Vec2(0.95, 0.94), Vec2(0.06, 0.94)]
+    /// Metres to the picture's width, so both drawings are at one distance.
+    static func seen(_ corners: [Vec2], metersPerPicture: Double) -> LiveOutline.Judged {
+        passed(corners, area: abs(LiveOutline.signedArea(corners)) * metersPerPicture * metersPerPicture)
+    }
+
+    /// The room left to come closer is the whole book's, whichever drawing is followed.
+    func testTheSpanIsTheWidestDrawingsOfTheOutlineFollowed() {
+        var tracker = LiveOutlineTracker()
+        let block = Self.seen(Self.block, metersPerPicture: 0.38)
+        let covers = Self.seen(Self.covers, metersPerPicture: 0.38)
+        XCTAssertEqual(tracker.extentShare(at: 0), 0)
+        tracker.offer(judged: [block], at: 0)
+        XCTAssertEqual(tracker.extentShare(at: 0), 0.77, accuracy: 1e-9)
+        // The block stays the outline shown; the span is the covers'.
+        tracker.offer(judged: [block, covers], at: 0.17)
+        XCTAssertEqual(tracker.shown, Self.block)
+        XCTAssertEqual(tracker.extentShare(at: 0.17), 0.89, accuracy: 1e-9)
+        // Vision leaves the covers out of a few readings: still the same book.
+        for step in 2...8 { tracker.offer(judged: [block], at: 0.17 * Double(step)) }
+        XCTAssertEqual(tracker.extentShare(at: 0.17 * 8), 0.89, accuracy: 1e-9)
+        // Not for ever.
+        for step in 9...11 { tracker.offer(judged: [block], at: 0.17 * Double(step)) }
+        XCTAssertEqual(tracker.extentShare(at: 0.17 * 11), 0.77, accuracy: 1e-9)
+    }
+
+    /// The covers were seen, then the phone drew back: the book is smaller in the view, and
+    /// the span with it, so "Move closer" is not held off by what was seen from nearer.
+    func testTheSpanShrinksAsThePhoneDrawsBack() {
+        var tracker = LiveOutlineTracker()
+        tracker.offer(judged: [Self.seen(Self.block, metersPerPicture: 0.38),
+                               Self.seen(Self.covers, metersPerPicture: 0.38)], at: 0)
+        func shrunk(_ corners: [Vec2], _ by: Double) -> [Vec2] {
+            corners.map { Vec2(0.5 + ($0.x - 0.5) * by, 0.5 + ($0.y - 0.5) * by) }
+        }
+        var time = 0.0
+        for by in [0.95, 0.9, 0.85, 0.8, 0.8, 0.8, 0.8] {
+            time += 0.17
+            tracker.offer(judged: [Self.seen(shrunk(Self.block, by), metersPerPicture: 0.38 / by)], at: time)
+        }
+        XCTAssertEqual(tracker.extentShare(at: time), 0.89 * 0.8, accuracy: 0.002)
+    }
+
+    /// A larger thing under the sheet (a desk mat, a laptop) is another shape, not a drawing of
+    /// the sheet: the sheet still has room. Nor does a book put down in another's place inherit
+    /// its span.
+    func testTheSpanIsNotThatOfAnotherShape() {
+        var tracker = LiveOutlineTracker()
+        let sheet = Self.seen(Self.box(0.30, 0.30, 0.70, 0.70), metersPerPicture: 0.5)
+        let mat = Self.seen(Self.box(0.05, 0.10, 0.95, 0.90), metersPerPicture: 0.5)
+        tracker.offer(judged: [sheet], at: 0)
+        var weakMat = mat
+        weakMat.shape = 0.35
+        tracker.offer(judged: [sheet, weakMat], at: 0.17)
+        XCTAssertEqual(tracker.extentShare(at: 0.17), 0.40, accuracy: 1e-9)
+        tracker.offer(judged: [mat], at: 0.34)
+        tracker.offer(judged: [mat], at: 0.51)
+        XCTAssertEqual(tracker.extentShare(at: 0.51), 0.90, accuracy: 1e-9)
+        tracker.offer(judged: [sheet], at: 2.5)
+        XCTAssertEqual(tracker.extentShare(at: 2.5), 0.40, accuracy: 1e-9)
+    }
+
+    /// 121354's last moments: 31.6 cm, 9.2 photo pixels to the millimeter, the page block 0.77
+    /// of the view and the covers 0.89. "Move closer" would push the book off the view.
+    func testNoMoveCloserForABookWhoseCoversFillTheView() {
+        var tracker = LiveOutlineTracker()
+        let block = Self.seen(Self.block, metersPerPicture: 0.38)
+        func cue(at time: Double) -> String? {
+            var reading = FrameReading(timestamp: time, trackingNormal: true, exposure: 0.008, focalVideoPixels: 1385,
+                                       motion: nil, depth: ScanDepthReading(validShare: 0.98, medianMeters: 0.316,
+                                                                            planeResidualMM: 4),
+                                       light: nil, outline: nil, stillScale: 2.1)
+            reading.outline = LiveOutlineReplay.reading(shown: tracker.shown.map(Log.flat), edgeMargin: 0.02,
+                                                        extent: tracker.extentShare(at: time))
+            return ScanRules.pageState(reading, tuning: ScanRuleTuning()).cue
+        }
+        tracker.offer(judged: [block], at: 0)
+        XCTAssertEqual(cue(at: 0), "Move closer")
+        tracker.offer(judged: [block, Self.seen(Self.covers, metersPerPicture: 0.38)], at: 0.17)
+        XCTAssertNil(cue(at: 0.17))
+        tracker.offer(judged: [block], at: 0.34)
+        XCTAssertNil(cue(at: 0.34))
+    }
+
     /// 121334: the phone drew back, so the spread lay inside its own earlier
     /// outline, smaller in the picture and as large as ever in the world. That
     /// is the page moved, not something on it: it is followed, not held off.

@@ -206,7 +206,8 @@ The app also writes these. Readers may use them but must not need them.
   over its middle), `validShare`, `residualMM` (distance from one plane),
   `outline` (null: the page finder had no answer; 0: it looked and saw no
   page; else the outline's share of the view), `extent` (the outline's larger
-  side as a share of the view), `edge` (1: a corner at the view's edge),
+  side as a share of the view; from 0.43 the widest drawing of that outline in the last
+  1.5 s, `LiveOutlineTracker.extentShare`), `edge` (1: a corner at the view's edge),
   `degPerS` and `mmPerS` (the phone's motion), `exposure`, `focal` (video
   pixels), `stillScale` (photo width over video width), `luma` and `blown`
   (light), `soft` (1: the lens was hunting or the picture soft), `near` (1:
@@ -356,7 +357,9 @@ The app also writes these. Readers may use them but must not need them.
 shapes made here, not Vision's: `r` "union", the outline round two pages of an open book, with
 `of` (the two shapes it was made of, by their place in `cands`), `q`, `area`, `shape`, `move` and
 `score`; and a reading has `part` true where the outline shown was part of a larger shape of
-the last moments (no scan starts by itself then). `events` holds the instruction's changes (`hint`), the auto-start state
+the last moments (no scan starts by itself then). From 0.43 a reading has `extent`: how much
+of the view the page spans, as the scan's rules were told (`shown`'s larger side, or a wider
+drawing of the same outline from the last 1.5 s). `events` holds the instruction's changes (`hint`), the auto-start state
   (`auto`: off, armed, waiting, fired) and the end (`end`, with the outline held). Geometry and
   numbers only: no pixels, nothing read from the page. Recorded only; the flattener does not
   read it. Old captures, the simulator's first frames and scans with the outline off lack it.

@@ -3480,3 +3480,48 @@ Only the pages cut from spreads change. Outline, gutter, whole picture and every
 - **Open.** On 12 marked sides part of the block stays, on 3 all of it. Live, the page block and the covers are still two
   drawings, and "Move closer" still depends on which is followed.
 - **Not run:** the app's own reader (Vision, on the Mac), the phone, held-out.
+
+## 2026-12-25: "Move closer" asks about the whole book, not the drawing followed (0.43)
+
+- **The report.** On a thick open book the live view says "Move closer" when the framing is fine (121354).
+- **Diagnosis.** The message there is the fine-print one: under 10 photo pixels to the millimeter (9.2 at 31.6 cm) while
+  the outline spans under 0.80 of the view (0.82 to clear). The pixels are the same whichever outline is followed; the span is
+  not. The document finder's shape cuts a corner off the page block and spans 0.77 to 0.82, the rectangle finder's, round the
+  covers, 0.88 to 0.89; the mark by eye spans 0.86. Since 0.38 the first is followed. So it is the *narrower* drawing that
+  trips it, not the one that takes in the covers: measuring the top pages alone would say it more often. The judge of the final
+  outline (2.407 to 2.416 on this scan) has no part in it: nothing of it runs live.
+- **How common.** On five of the ten open books with a log it asks on readings where the mark leaves no room (121334, 121354,
+  155943, 185514, 185528). Around the start the outline followed is 0.04 to 0.09 of the view narrower than the mark on four of
+  them; on 185514 only before.
+- **Changed.** `LiveOutlineTracker.extentShare`: the widest of Vision's drawings of the outline followed over the last 1.5 s,
+  by its span in metres, seen from where the phone is now (STAGES.md). The limits and the rules are not touched, no number is new
+  and nothing is fitted. The outline shown is the same at every reading.
+- **Replayed**, all 15 dev logs, before (0.42) > now. "Full": the marked outline, put at each reading's distance, spans 0.80 or more;
+  "room": less. Readings that ask for closer, before the scan / in its first 1.5 s:
+
+  | scan | asked where full | asked where room | starts by itself, s from the recorded start |
+  |---|---|---|---|
+  | 121354 | 5 / 0 > 0 / 0 | 31 / 0 > 31 / 0 | none > -0.28 |
+  | 121334 | 23 / 90 > 9 / 0 | 2 / 0 > 2 / 0 | -0.05 > -1.45 |
+  | 155943 | 5 / 59 > 0 / 0 | 20 / 0 > 15 / 0 | -0.07 > -0.77 |
+  | 185514 | 18 / 0 > 2 / 0 | none | -0.45 > -0.95 |
+  | 185528 | 23 / 80 > 7 / 0 | none | none > -0.37 |
+  | 155828 | none | 25 / 90 > 17 / 0 | -0.35 > -0.85 |
+  | 121134 | 6 / 0 > 6 / 0 | 64 / 0 > 64 / 0 | -0.03 > -0.03 |
+  | 155904 | none | 16 / 0 > 16 / 0 | none > none |
+  | the other seven (three books, folded form, brochure) | none | none | as before |
+
+  No scan newly asks. No start is later; six are earlier or come at all.
+- **The cost, 155828.** Its mark spans 0.78, a hair under the limit, and the covers 0.80. It still asks before the scan (1.7 s, was
+  2.5), no longer in it. A mark is good to about 0.02, so it cannot say which is right. No other scan with room loses the message.
+- **Not covered.** 45 more dev scans keep the readings before the scan but not Vision's shapes; 37 of them said "Move closer".
+  12 of the 82 older ones, with neither, said it too. None can be replayed with this change. 130903 is one of them; 160135 has a
+  log and asks at no reading, before or now.
+- **Tried and not taken.** The same with the ratio of the two drawings, taken at one reading, on the drawing followed: that drawing
+  jitters, and the span came out up to 0.08 over the mark. The middle of the last drawings, not the widest: nearer the mark
+  (0.02 off against 0.03) but 121334 and 185514 asked again. Leaving out the made outline round two pages where it is the one
+  followed: 185528 asked at 22 readings, not 7.
+- **Pictures.** Full dev run, kit `cc9c59d456aa`: all 262 files of the 142 scans are the bytes of
+  `tools/baselines/dev-kit-1b92d65500bb.sha1`. Outline right 105, spreads cut 60, gutters in tolerance 40 of 56, as before.
+- **Checked.** 540 kit tests pass on Linux, four new.
+- **Not run:** the phone, held-out, the app's own reader (Vision, on the Mac).
