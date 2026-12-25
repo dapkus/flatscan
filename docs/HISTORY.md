@@ -3600,3 +3600,45 @@ A record of a trial. Nothing in the app or the kit changed; the version stays 0.
 - **Pictures.** All 262 files of the 142 older scans are the bytes of `tools/baselines/dev-kit-911cff1af691.sha1`. The new list has 281:
   `tools/baselines/dev-kit-1bf82abbad66.sha1`.
 - **Not run:** held-out, the app's own reader (Vision, on the Mac), the phone.
+
+## 2026-12-25: "Move closer" remembers the book when the outline changes (0.46)
+
+- **The report.** On scans made with 0.43 the message still came before the scan: 1.7 s on 212942, 1.7 s on 213002.
+- **213002: false.** The fine-print rule: 31 cm, 9.2 to 9.4 pixels to the millimeter, span read as 0.799 to 0.819, about 0.83 by the
+  mark. The tracker took a new outline, which emptied the 1.5 s of drawings, and one narrow drawing (0.799) set the message off; the
+  0.82 to clear then held it. A wide drawing had been on offer 0.16 s before.
+- **212942: three causes, none of them the fine-print rule.**
+  1. 0.4 s with no outline: Vision gave no reading for 1.75 s as the camera started, and depth alone read 60 to 68 cm (limit 55). Stays.
+  2. 0.9 s by area: 48 falling to 36 cm, area 0.22 to 0.24, span 0.67 to 0.76 (0.55 to 0.74 by the mark). True: the phone was still coming
+     in. Stays; the message is not silenced while the phone approaches.
+  3. 0.4 s by area: one page was followed in place of the spread (area 0.20, span 0.61). Wrong outline; gone.
+- **Changed.** `LiveOutlineTracker`: a new outline starts with the drawings of it seen in the last 1.5 s; one page of a spread seen then has the
+  spread's span; a spread made of two pages and not followed counts as seen (STAGES.md). The rules and limits are not touched and no number is new.
+- **Replayed**, all 22 dev logs, 0.45 > now. Seconds of "Move closer" before the recorded start; "false": the marked outline, put at each
+  reading's distance, spans 0.80 or more. The start by itself is at the same time on every log.
+
+  | scan | said | of it false | starts by itself, s from the recorded start |
+  |---|---|---|---|
+  | 213002 | 1.8 > 0 | 1.8 > 0 | -0.05 |
+  | 212942 | 1.7 > 1.3 | 0 (0.4 on the wrong outline > 0) | -0.05 |
+  | 160221 | 0.5 > 0.1 | 0.5 > 0.1 | none |
+  | 185514 | 0.2 > 0 | 0.1 > 0 | -0.95 |
+  | 185528 | 0.7 > 0.7 | 0.7 > 0.7 | -0.37 |
+  | 121334 | 1.1 > 1.1 | 0.9 > 0.9 | -1.45 |
+  | 160637 | 0.8 > 0.8 | 0.8 > 0.8 | -1.08 |
+  | 121134 | 6.6 > 6.6 | 0.4 > 0.4 | -0.03 |
+  | 121354 | 3.1 > 3.1 | 0 | -0.28 |
+  | 155828 | 1.5 > 1.5 | 0 | -0.85 |
+  | 155904 | 1.6 > 1.6 | 0 | none |
+  | 155943 | 1.5 > 1.5 | 0 | -0.77 |
+  | 152701, 162210, 162257, 122326, 155743, 160135, 160153, 160612, 213018, 213029 | 0 | 0 | as before |
+
+  The outline shown is the same at every reading, and no log newly has the message.
+- **Still false:** 185528, 121334, 160637, 121134 and 160221. On the first three the drawings are 0.01 to 0.05 of the view narrower
+  than the mark, and no wider one was on offer. A mark is good to about 0.02, and the distance is the depth's median.
+- **The cost.** A small sheet taken just after a larger shape round it can wait up to 1.5 s for the message. In tests a small sheet far off, and a
+  small spread far off, get it at once, and a phone that drew back within 1 s.
+- **Tool.** `--replay` prints every instruction before the scan. Before, it left out the wait for a new page, so 213002 read 0 s.
+- **Pictures.** Full dev run, kit `af3117a0137b`: all 281 files of the 149 scans are the bytes of `tools/baselines/dev-kit-1bf82abbad66.sha1`.
+- **Checked.** 552 kit tests pass on Linux, five new.
+- **Not run:** the phone, held-out, the app's own reader (Vision, on the Mac).
