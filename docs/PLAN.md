@@ -185,17 +185,26 @@ mark from evidence"). On the 126 dev scans marked by eye, false alarms fell
 from 41 to 13 and misses stayed at 15. On the 142 now marked, at 0.38: 27 false
 alarms, 16 misses; at 0.39 25 and 16, since "outside the photo" asks whether the
 page is seen on the photo's border. With six pages marked again on upright
-pictures, 0.39 has 27 and 14 and 0.40 has 19 and 14: `outline-close` counts only
-where the judge chose the outline (STAGES.md section 7). Still to do: the 14 pages the eye doubts
-and the mark passes. Looked at one by one after 0.43: cast shadow on an open
-book (4), a ragged edge or scraps at the edge under the limit (4), smeared print
-on a crumpled sheet (2), a soft part (1), two marks that look out of date
-(152701, 162257: "sideways", upright since 0.39) and one unclear (143837). A
-text-orientation measure was weighed and not built: it would catch one miss and
-newly mark two pages the eye calls good, so a half turn is not a fault to mark;
-if it matters, turn the page by the reader instead. Shadows and edges need
-measures that do not exist yet. Then check on held-out, once it has
-marks by eye.
+pictures, 0.39 has 27 and 14 and 0.40 has 19 and 14: `outline-close` counts only where
+the judge chose the outline (STAGES.md section 7). Two marks that were out of date (152701,
+162257: "sideways", upright since 0.39) were made again and are good. **Now, at 0.43:** of 99
+pages good by eye 80 are marked good and 19 are false alarms; of 43 the eye doubts 31 are
+caught and 12 missed. The 12: cast shadow on an open book (4), a fault at the edge (4: 143058,
+083143, 170948, 171421), smeared print on a crumpled sheet (2), a soft part (1), and 143837
+(1: upside down, wavy squares).
+
+Weighed and not built:
+
+- *Which way up the print is.* It would catch one miss and newly mark two pages the eye calls
+  good, so a half turn is not a fault to mark; if it matters, turn the page by the reader instead.
+- *What lies along the picture's border* (HISTORY, 2026-12-25, "no better edge term"). No
+  measure of ragged paint, table or dark specks parts the four edge misses from good pages:
+  pages the eye calls good have the same scraps. Before another try, mark by eye again, side by
+  side, the pages with scraps at the edge, and say how much is a fault; or take the scraps out
+  of the picture, which needs no limit.
+
+Shadows still need a measure that does not exist. Then check on held-out, once it has marks by
+eye.
 
 **(b) Repair the test set and what the evaluation scores.** Weigh results by
 the two uses above. Books are 48 of the 121 dev cases. Report by group and by
