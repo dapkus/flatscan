@@ -170,7 +170,10 @@ public struct OutlineReading: Equatable {
     public var found: Bool
     public var areaShare: Float
     public var touchesEdge: Bool
-    /// The larger of the outline's width and height, as a share of the view.
+    /// The larger of the page's width and height, as a share of the view: the
+    /// outline's, or that of a wider drawing of the same outline seen in the
+    /// last moments (LiveOutlineTracker.extentShare). What would leave the
+    /// view first if the phone came closer.
     public var extentShare: Float = 0
     /// The page's corners in the camera picture as the sensor delivers it,
     /// 0…1 each way from its top-left, in order round the page. For choosing

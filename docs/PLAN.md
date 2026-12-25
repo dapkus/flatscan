@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.42 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.43 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -265,8 +265,9 @@ decide. Open, in order:
 - **Motion polish.**
 - **The live outline, next.** 0.36 follows one outline over time; 0.38 makes
   the spread of two pages Vision gave apart (HISTORY). Left: one corner of a
-  page wanders; a book's page block and its covers are two drawings of one
-  outline, and which is followed decides "Move closer" near its limit; follow
+  page wanders; the drawing of a thick book that is followed often cuts a
+  corner off it (since 0.43 "Move closer" no longer depends on that, but what
+  is shown does); follow
   the outline in the room (the log keeps the pose and world corners from
   0.36); replay which shapes pass (needs depth in the log).
 - **Real cast shadows:** tell a shadow from grey print by colour, grain or

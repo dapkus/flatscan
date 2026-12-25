@@ -172,11 +172,12 @@ final class PageFinder {
             let showing = tracker.showing(at: timestamp)
             let shown = showing ? self.outline : nil
             let part = tracker.partOfLarger(at: timestamp)
+            let extent = tracker.extentShare(at: timestamp)
             self.lock.unlock()
             // The log, off the lock: what Vision offered, how each shape was
             // judged, what was chosen and why, and what the screen shows.
             self.log.addReading(found: found.forLog, choice: choice, showing: showing, shown: shown, part: part,
-                                rectanglesOnly: rectangles, camera: cameraToWorld, at: timestamp)
+                                extent: extent, rectanglesOnly: rectangles, camera: cameraToWorld, at: timestamp)
         }
     }
 
@@ -217,14 +218,12 @@ final class PageFinder {
             return (nil, nil)
         }
         if let outline, tracker.showing(at: timestamp) {
-            // The larger of the outline's width and height: the same share
-            // of the view as of the picture, whichever way up the view stands.
-            let xs = outline.corners.map(\.x)
-            let ys = outline.corners.map(\.y)
-            let extent = max((xs.max() ?? 0) - (xs.min() ?? 0), (ys.max() ?? 0) - (ys.min() ?? 0))
+            // The larger of the page's width and height, by the widest of the
+            // drawings of this outline seen lately: the same share of the
+            // view as of the picture, whichever way up the view stands.
             return (outline, OutlineReading(found: true, areaShare: Float(outline.areaShare),
                                             touchesEdge: outline.touchesEdge,
-                                            extentShare: Float(extent),
+                                            extentShare: Float(tracker.extentShare(at: timestamp)),
                                             imageCorners: imageCorners, thumb: thumb,
                                             partOfLarger: tracker.partOfLarger(at: timestamp)))
         }
