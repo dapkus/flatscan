@@ -3734,3 +3734,8 @@ still on the crease. No version change: the app writes and shows what it did.
 - **The other marks.** `outline_truth.json` is four places in the photo: not biased. `rag` and `prag` have no marks. The marks by eye are of one kit's picture, and
   say so. Found on the way: nine outline marks (162210, 162257, 122326, 155828, 155904, 155943, 160153, 185514, 185528) name `image_0000.jpg`
   where another photo is flattened, and the tool compares them without a word.
+- **Filed, and the baseline (Mac session, captures 9e8533d and 3bd11d4).** 51 of the converted marks were on the crease by eye; eleven were made again: the six
+  above, 182835, 182010, 130903, 171421, and 172012 (in the shaded band beside the left page's edge, as 171822 was). Rule where the left page overhangs: the crease
+  is at that page's visible edge. Main 52eefc7: **45 of 62**. 171822 now misses by 15.0 mm and 172012 by 4.45 (3.9 allowed); both had passed on a mark that shared
+  the cut's error. The nine outline marks now name the photo that is flattened; their corners were 30 to 130 pixels loose and were placed again by eye. Outline
+  right on **110 of 149** (111 by the loose marks; 122326, 155828, 155904, 160153 miss).
