@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.43 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.45 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -187,7 +187,7 @@ alarms, 16 misses; at 0.39 25 and 16, since "outside the photo" asks whether the
 page is seen on the photo's border. With six pages marked again on upright
 pictures, 0.39 has 27 and 14 and 0.40 has 19 and 14: `outline-close` counts only where
 the judge chose the outline (STAGES.md section 7). Two marks that were out of date (152701,
-162257: "sideways", upright since 0.39) were made again and are good. **Now, at 0.43:** of 99
+162257: "sideways", upright since 0.39) were made again and are good. **Now, at 0.45:** of 99
 pages good by eye 80 are marked good and 19 are false alarms; of 43 the eye doubts 31 are
 caught and 12 missed. The 12: cast shadow on an open book (4), a fault at the edge (4: 143058,
 083143, 170948, 171421), smeared print on a crumpled sheet (2), a soft part (1), and 143837
@@ -200,8 +200,12 @@ Weighed and not built:
 - *What lies along the picture's border* (HISTORY, 2026-12-25, "no better edge term"). No
   measure of ragged paint, table or dark specks parts the four edge misses from good pages:
   pages the eye calls good have the same scraps. Before another try, mark by eye again, side by
-  side, the pages with scraps at the edge, and say how much is a fault; or take the scraps out
-  of the picture, which needs no limit.
+  side, the pages with scraps at the edge, and say how much is a fault. Since 0.45 most of the
+  scraps are taken out of the picture (`EdgeScraps.swift`; STAGES.md, "The last of the table at the
+  edge"): much less is left on 143058 and 171421, little changes on 170948, and 083143 is another fault
+  (the paint cuts into the foot). The marks by eye are of the older pictures; make these four
+  again. Left: glare brighter than the paper (162312), and grey strips in shade, which stay on
+  purpose, since blank paper there looks the same.
 
 Shadows still need a measure that does not exist. Then check on held-out, once it has marks by
 eye.

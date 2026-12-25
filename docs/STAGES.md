@@ -1700,6 +1700,25 @@ a printed photo that bleeds to head and tail with a side inside the page. A fain
 **Not changed:** the live outline, where the page block and the covers are still two drawings of one outline
 (from 0.43 "Move closer" takes the wider: "The live outline is not a stage").
 
+### The last of the table at the edge (version 0.45; 138 of 142 dev pictures change, all along the edge)
+
+`cleanRim` reads one line of pixels at a time and knows one table colour a side, no more than 0.4 mm of
+blur and 1.5 mm of grey. Where a shadow, a cover, a second surface or a wide blur lies against the paper it
+stops short, and streaks, specks and a thin dark line stay. `clearEdgeScraps` (`EdgeScraps.swift`, the end of
+`findTrimAndCleanRim`) asks the same question of areas, in cells of about 0.17 mm along the edge:
+
+- **What is table:** a cell with a colour seen outside the edge within 10 mm, unlike the paper, that hangs
+  together with the outside; and the blur that follows it inwards, up to 2 mm.
+- **What must lie behind it:** even, bare paper of the page's tint. A photo or a panel that runs to the edge has
+  none, and stays. Past 1.5 mm nothing goes where the picture steps at the trimmed edge, and what has
+  no colour must run along the edge.
+- **What keeps blank paper whole:** the piece must be table beside the paper *right behind it* (paper that
+  falls into shade has the table's greys too); the edge it leaves must be even (0.1 mm, or a tenth
+  of the depth taken); and it may not end in a notch cut out of a shaded strip.
+
+The limits are named in `EdgeScrapLimits`. They were set by hand on the dev scans, not fitted, and not
+tried with documents left out. **Not handled:** glare brighter than the paper (162312), and grey strips in shade.
+
 ### One page of an open book: a side at a gutter (version 0.38; 4 dev pictures change)
 
 160135 came out as its left page (186 × 236 mm) with the whole spread in the photo. The spread was

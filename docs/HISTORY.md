@@ -3559,3 +3559,30 @@ A record of a trial. Nothing in the app or the kit changed; the version stays 0.
   "The shape of both pages". To look at only: the page is still saved and shared as its own flattened picture, and Rotate is off
   there. Each is offered only if the spread has it. Plain and Adjust edges stay on the joined spread. Flattened pictures unchanged.
 - **Not run:** the phone.
+
+## 2026-12-25: the last of the table goes from the page's edge (0.45)
+
+- **Asked for.** Take scraps of table, dark specks and thin dark lines along the edge out of the finished picture, at the cause.
+- **Cause.** One for most: the trim and the rim's cleaning compare single lines of pixels with one table colour a side and
+  stop at 0.4 mm of blur. 143058 and 162257: a blur of 1 to 2 mm. 170948: the foot found at 190 of 457 places, its shadow half
+  cleaned. 171421: strips of a cover. 134532: a side laid 3 to 10 mm outside the paper. 161909, 162312: cover and glare.
+  083143 is another fault (the paint cuts into the foot) and is not touched.
+- **Done.** `clearEdgeScraps`, the end of the rim's cleaning (STAGES.md, "The last of the table at the edge"). No option.
+- **Scraps left**, mm² within 1.5 mm of the paint, before > now: 143058 91 > 27, 162257 152 > 36, 171421 259 > 66, 134532 171 > 79,
+  161909 151 > 121, 170948 72 > 64, 162312 75 > 70, 083143 40 > 37.
+- **A first build was not taken.** It cleaned more (143058 to 7, 162257 to 4) but bit ragged holes in blank paper in shade (201103, 201151,
+  172012, 172105, 182043, 201413, 171822), was 0.28 s slower at the median and lost a true doubt (100333). Newly painted area that
+  looked like the paper behind it, all dev: 592 mm² then, 47 now, and what is left is edge line, table and page block. The price is
+  scraps in shade that stay.
+- **Looked at.** Every newly painted place of about 1 mm² or more: 681 in the whole pictures, 217 in the cut pages of the spreads that
+  changed by 5 mm² or more. No print, photo or drawing is lost. Three cut pages change in width: 171421's first now ends at its own edge, not
+  the cover's (7 mm narrower); two by 0.2 mm.
+- **Scores**, full dev run, kit `911cff1af691`. Outline right 105, spreads cut 60, gutters in tolerance 40 of 56; good marked good 80, false alarms
+  19, caught 31, missed 12: all as before. Tesseract misread 10.7 > 10.8 % (by document 10.8 > 11.0), halves read too 8.6 > 8.7, numbers 65.9 > 65.8
+  (67.3 > 67.0); 13 pages better, 12 worse, 35 the same. 083208 and 083800, where the words come out most differently: the print's
+  pixels hardly change, and as many words are found line by line; Tesseract cuts the page into other blocks.
+- **Time.** 0.18 s more at the median of eight scans, 0.31 at most (Linux, best of four).
+- **Pictures.** 258 of 262 files differ from `tools/baselines/dev-kit-1b92d65500bb.sha1`. New list:
+  `tools/baselines/dev-kit-911cff1af691.sha1`.
+- **Checked.** 547 kit tests pass on Linux, seven new.
+- **Not run:** the app's own reader (Vision, on the Mac), the phone, held-out. The limits are set by hand, not with documents left out.
