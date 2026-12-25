@@ -3642,3 +3642,50 @@ A record of a trial. Nothing in the app or the kit changed; the version stays 0.
 - **Pictures.** Full dev run, kit `af3117a0137b`: all 281 files of the 149 scans are the bytes of `tools/baselines/dev-kit-1bf82abbad66.sha1`.
 - **Checked.** 552 kit tests pass on Linux, five new.
 - **Not run:** the phone, held-out, the app's own reader (Vision, on the Mac).
+
+## 2026-12-25: what "few readings" is worth, and one depth reading against a stack (not built)
+
+Asked because 212942 and 213029, good by eye, are marked check only for `few-readings` (a burst of 12 or more, fewer than 6 used).
+Nothing changed: no form tried keeps the 33 catches. 149 dev scans, kit `af3117a0137b`, Linux.
+
+- **Raised on 19 scans:** 9 good by eye, 10 doubted. It alone marks 14, each another document: **9 false alarms** (084110, 143550, 155315, 114130,
+  160645, 182835, 130929, 212942, 213029) and **5 catches** (114405, 114430, 114521, 160524, 172247). With one reading used 5 and 2; with
+  4 or 5 used 4 and 3. The size of the movement does not part them: the catches show 0.37 to 0.48 mm, most false alarms more.
+- **The catches look indirect.** Tags: shadow 2, ragged edge 2, not-paper-kept 1; none says "not flat". On 114430 and 114521 the ragged edge is
+  still there with every reading stacked. Still, the eye doubts 5 of these 14 and 12 of the 95 pages with no mark.
+- **Where the readings go.** None of the 19 lost one in `StackDepth.swift`. `checkPageMotion` flags the burst (over 2.0 times and 0.3 mm; 0.8 mm
+  with the phone travelling) and `FitFolds.swift` keeps a window round the photo, or one reading. On 212942 and 213029 the window
+  (9 and 11 readings) was flagged at 2.27 and 2.18 times; 114521, a catch, at 2.12, so no ratio frees those two and holds it.
+- **Tried.** The first row is worked out from the terms; the other three were built and run on the scans concerned (10, 19 and 19), the rest
+  taken as unmoved. A fourth build, the 0.8 mm floor on the whole burst, was stopped early and has no result.
+
+  | change | good marked good | false alarms | caught | also |
+  |---|---|---|---|---|
+  | none | 83 | 21 | 33 | |
+  | the term told only | 92 | 12 | 28 | loses all five |
+  | a window under 0.8 mm is taken | 85 | 19 | 31 | loses 114521, 160524; 212942 gets `edge-paint` (0.061); outline right 111 > 109 (155315, 212942) |
+  | a window of 6 where it was smaller | 89 | 15 | 30 | loses 114405, 114430, 172247; 182835 overlap 97.5 > 89.8; 083800 misread 28 > 40 % |
+  | every reading stacked | 90 | 14 | 28 | loses all five; 182835 has no page (retake); 212942 gets `edge-paint` |
+
+- **The same page both ways.** The 130 dev scans that use 6 readings or more, made again from the one nearest the photo:
+
+  | measure | scans | stack | one reading |
+  |---|---|---|---|
+  | outline right | 130 | 101 | 106 |
+  | the same, books | 60 | 44 | 48 |
+  | `prag`, median mm | 55 | 0.90 | 0.74 |
+  | `cer`, mean % | 54 | 10.0 | 10.3 |
+  | `pcer`, mean % | 54 | 8.1 | 8.8 |
+  | `key`, mean % | 53 | 66.6 | 67.7 |
+  | `sim`, mean mm | 18 | 1.32 | 1.32 |
+  | `local30`, mean mm | 18 | 0.206 | 0.199 |
+  | `bend`, mean mm | 106 | 0.116 | 0.106 |
+  | gutter in tolerance | 49 | 35 | 19 (biased, below) |
+
+- **What it shows:** by these measures one reading is not clearly worse than a stack. **What it does not:** that stacking is of no use
+  (reading is a little worse without it, the differences are small and were not tested), nor anything about pages that really moved, since most
+  of these bursts were steady. `sim` and `local30` are test sheets only; no book's flatness was measured.
+- **The gutter score is biased.** A gutter mark is a percent of the picture's width in an earlier build's picture, so a change of page width
+  counts as a miss. With the wider window 212942, 213029 and 160524 scored 0.95 to 1.47 % off (tolerance 0.6), and by eye the cut was at the
+  gutter on all three.
+- **Not run:** held-out, the Mac's reader, the phone, the kit tests (no code changed).

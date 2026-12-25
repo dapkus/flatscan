@@ -209,6 +209,22 @@ Weighed and not built:
   again. Left: glare brighter than the paper (162312), and grey strips in shade, which stay on
   purpose, since blank paper there looks the same.
 
+- *Dropping `few-readings`, or stacking more readings* (HISTORY, 2026-12-25, "what few readings is
+  worth"). Alone it makes 9 of the 21 false alarms, 212942 and 213029 among them, and holds 5 of the 33
+  catches, by way of other faults: shadow 2, ragged edge 2, not-paper-kept 1. No form tried kept all 33.
+  It can become told-only once terms exist for shadow in books, raggedness under the paint limit, and
+  extra material kept.
+
+Follow-ups from that trial, not done:
+
+- *Wording.* "The phone or the page moved, so one depth reading was used" and "the page may not be quite
+  flat" say more than the evidence carries. The check sees that readings disagree, not that something
+  moved (on 160524 the phone stayed within 1 mm), and pages made from one reading did not measure clearly
+  less flat (test sheets and line bend; not tested on pages that really moved).
+- *Open question: the window's check.* `checkPageMotion` needs 8 readings. A window of 4 to 7 round the photo is
+  taken unchecked; one of 8 or more is checked, and a near miss drops the page to one reading (windows of 9 to
+  14 on 212942, 213029, 155315, 114521). Taking those windows lost catches, so this is not a fix.
+
 Shadows still need a measure that does not exist. Then check on held-out, once it has marks by
 eye.
 
@@ -217,6 +233,8 @@ the two uses above. Books are 72 of the 149 dev cases. Report by group and by
 document, so that no one kind or document carries the mean. Refresh the Mac
 baselines. Score what the person gets: the app's own reader, the pictures by
 eye, the outline against its marks.
+Tie the gutter marks to the photo before any upstream depth work: they are a percent of an earlier build's
+picture width, so the gutter score is biased against any change of page width.
 
 **(c) One paper mask, and finish the outline by one score.** Replace the many
 readings of "is this paper" with one. Then let the judge choose for more
