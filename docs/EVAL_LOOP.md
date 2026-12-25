@@ -161,23 +161,11 @@ after a change that moves pictures, mark those pages again before trusting this 
 `ovl`, `bg` and `cut` compare two four-cornered shapes **in the photo**: `pageCorners` of `flatten.json`
 and the page marked in `outline_truth.json`, by the overlap of `tools/outline_judge.py`. They are not
 measured in the finished picture, because `flatten.json` does not record how the photo's points map to
-it. So they do not see what happens after the outline: the trim, which moves each side by up to about a
+it. The mark is the photo's and no build's, so a change of the picture's size does not move it. So they do not see what happens after the outline: the trim, which moves each side by up to about a
 centimetre and paints what it takes for table white, or a curled corner kept past the outline. Nor do
 they see the bend of a curled page's side, since the mark is four corners. The photo's area
 is not quite the paper's: a far edge counts for a little less than a near one. A page not found has no
 outline to compare; it is listed apart and is in no median (it counts as wrong in the `image` line).
-
-Where a case has a gutter marked by eye (`cases/<case>/gutter_truth.json`), the cut of its spread is set
-against it (`gutter_mark` in the row; `page_scores.gutter_scores`): the mark gives the gutter in percent
-of the picture's width at the top and bottom rows (`top_pct`, `bottom_pct`), or, for a spread that lies
-sideways in the picture (`axis` "y"), of its height at the left and right columns (`left_pct`,
-`right_pct`); a cut within `tol_pct` of both is right, and a marked spread that was not cut, or was cut
-the other way, is not. A mark made on a picture as the tool saves it since scorer 11 should say how that picture
-stood: `"turns"`, the `stood` of its row. A mark without it is read on the unturned picture (all marks made before), or, where
-only that has the mark's axis, on the picture as saved. The `image` line counts them; no flag is raised, because a mark was made on one
-build's picture: where the outline has moved since, the percent has moved with it (16 of the 55 dev
-marks are off their cut on main for that reason or a true miss; they have not been looked at one by
-one). FlattenKit never reads the file.
 
 `rag` is measured in the finished picture. At every millimetre along each side, find where paper starts:
 past the flat colour painted outside the page, and past anything more than 45 levels darker than the
@@ -187,6 +175,50 @@ on the worst of the four sides. A side where paper is met on fewer than three qu
 takes deep shadow in a crumple at the border for table, and does not see a straight but wrong cut.
 On the dev set of 22 December the pages tagged `ragged-edge` by eye had a median of 1.9 mm and the others 1.2:
 it goes the eye's way, but one page's number does not settle it.
+
+## The gutter
+
+Where a case has a gutter marked by eye (`cases/<case>/gutter_truth.json`), the cut of its spread is set against it
+(`gutter_mark` in the row; `page_scores.gutter_scores`), and the `image` line counts the cuts within tolerance. A marked
+spread that was not cut, or was cut the other way, is a miss. No flag is raised. FlattenKit never reads the file.
+
+**The mark is made on the photo**, so it belongs to the scan and to no build:
+
+```json
+{"photo": "image_0003.jpg", "width": 4032, "height": 3024,
+ "points": [[2101.4, 452.0], [2166.9, 2489.3]],
+ "tol_mm": 2.4,
+ "note": "marked by eye on the photo",
+ "previous": {"top_pct": 52.9, "bottom_pct": 53.2, "tol_pct": 1.0}}
+```
+
+- `photo`: the still that is flattened, `bestStillIndex` in the capture's `capture.json`. Another photo of the burst was taken from another place, and a mark on
+  it is not read.
+- `points`: two places on the crease, near its two ends, in pixels of that file as it is stored: not turned, cropped or scaled; x to the
+  right, y down, from the top left. Either order. Put them on the paper, some 5 % of the crease in from each end: past the paper the photo shows the table, which lies
+  deeper. Where one page curls over the crease, mark the line at which the two pages meet in the photo.
+- `tol_mm`: how far off a cut is as good, in millimetres on the page (2.4 when it is left out). More where the crease has no one place:
+  a spiral binding, a gutter lost in shade.
+- `previous`: the mark this one replaced, if any.
+
+**The score.** For a spread it cuts, the analyser also writes `cut-in-photo.json` (`FlattenEval/CutInPhoto.swift`; the app does not have it): a grid on
+the page round the cut, 33 rows from end to end and every 2 mm to 50 mm on either side (`acrossMM`), with the place of each node in the photo (`places`),
+taken there through the same layout, net and camera the picture was made with. The tool reads the grid backwards, from each marked place in the photo to
+its place on the page: `ends` is how far it lies from the cut, in mm, positive towards the second page (right, or lower, in the photo as stored),
+and `off` the larger of the two. The width of the picture and which way up it was saved do not come into it. A build's own scale does, and its
+shape of the paper by the gutter: a millimetre is that build's millimetre. So on a cut far off the crease the number itself differs from build to build; on a cut near it,
+hardly. The straightening of sides and of print lines, after the net, is left out of the grid; the first does not reach across a gutter.
+
+**The tolerance.** The older marks allow 0.6 % of the picture's width. The 62 marked pictures are 320 to 480 mm wide, median 394.5:
+0.6 % of that is 0.006 x 394.5 = 2.37, so 2.4 mm. The wider ones are turned the same way: 1.0 % is 3.9 mm, 1.5 % 5.9, 1.8 % 7.1, 2.0 % 7.9.
+
+**The older mark** is a percent of one build's picture: of its width at the top and bottom rows (`top_pct`, `bottom_pct`), or, for a spread that lies
+sideways (`axis` "y"), of its height at the left and right columns (`left_pct`, `right_pct`), with `tol_pct`. It is still read, in percent, where the file has no `points`, and from `previous` where the build
+scored is older than `cut-in-photo.json` (`--repo`). It is biased: when the picture gains a centimetre on one side, every percent moves, and a cut still
+on the crease counts as a miss. A mark made on a picture as the tool saves it since scorer 11 should say how that picture stood: `"turns"`, the `stood` of
+its row. Without it the mark is read on the unturned picture or, where only that has the mark's axis, on the picture as saved. Do not make new ones.
+
+`prag` and `rag` have no marks: they are read from the finished picture alone. The marks by eye (`eye_mark.json`) are of one kit's picture and say so.
 
 ## Which way up
 
@@ -322,7 +354,8 @@ Under `--out` (outside this repository; the default is a scratch folder):
 - for a book cut at its gutter, `flattened-page1.jpg`, `flattened-page2.jpg` and `flatten-page1.json`, `flatten-page2.json` beside them. The reading
   scores (`cer`, `pcer`, `ocer`, `key`) are then of the two pages, each read alone and in reading order (the turn is judged on the whole);
   the row holds `pages` (2), `gutter` (% of the width, at each end) and `app_pages` (the app's verdict of each page). `flatscan-analyze
-  --spread-log` also writes `spread.json`: every candidate gutter with its evidence, for fitting the weights.
+  --spread-log` also writes `spread.json`: every candidate gutter with its evidence, for fitting the weights. `cut-in-photo.json` is where the
+  cut falls in the photo ("The gutter")
 - `results/` every run's table and JSON, and `latest.json`
 - `baselines/NAME.json`
 

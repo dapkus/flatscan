@@ -3689,3 +3689,48 @@ Nothing changed: no form tried keeps the 33 catches. 149 dev scans, kit `af3117a
   counts as a miss. With the wider window 212942, 213029 and 160524 scored 0.95 to 1.47 % off (tolerance 0.6), and by eye the cut was at the
   gutter on all three.
 - **Not run:** held-out, the Mac's reader, the phone, the kit tests (no code changed).
+
+## 2026-12-25: the gutter score belongs to the scan, not to a build (evaluation only)
+
+A gutter mark was a percent of the picture's width in the build it was made on. A build that made the page wider missed its marks with the cut
+still on the crease. No version change: the app writes and shows what it did.
+
+- **The mark** is now two places on the crease in the untouched photo, with a tolerance in millimetres on the page (EVAL_LOOP.md, "The gutter").
+- **The cut goes to the photo.** `flatscan-analyze` writes `cut-in-photo.json` for each spread it cuts: a grid on the page round the cut, with the
+  place of each node in the photo, by the layout, net and camera of the picture (`FlattenEval/CutInPhoto.swift`). The tool reads the marked places back
+  through it. Nothing written before was enough: `flatten.json` holds neither net nor layout.
+- **Tried first: one scale at the cut** (pixels of photo per millimetre). Wrong far from it, since paper turning down into the gutter is seen ever more
+  narrowly: 161909, 8.8 mm off, read as 18.4. Hence the grid. Where a page curls over the gutter a place in the photo is several on the page; the
+  one nearest the cut counts, within 3 pixels.
+- **62 marks converted**, none with a near build. Each names its kit; the four (`d6ed6b83ba97` 50 marks, `cc9c59d456aa` 6, `d7804bd67d61` 4, `eba30516c8ea` 2) were
+  rebuilt and the marked line taken to the photo by that build's own mapping. The 52 pictures that have a byte list are the same bytes. On main, where
+  58 of 60 cuts can be set against the older miss times the width, the two agree within 0.25 mm (the 59th, 182431, lies on such a curl: 2.0 for 0.4 at one end).
+- **Tolerance:** 0.6 % of the marked pictures' median width, 394.5 mm, is 2.4 mm.
+- **Main, both ways:** 45 of 62 by the older mark, 46 by the new. One changes: 162334, 1.87 % for 1.5, now 5.75 mm for 5.9. Its picture is narrower than most
+  (338 mm), so its 1.5 % was 5.1 mm, and 5.9 is that of a typical one.
+- **The bias is gone.** The same 62 on builds made for this only, by an edit of `FitFolds.swift` not kept, and on 0.36:
+
+  | build | width moved over 1 mm | older mark | new mark |
+  |---|---|---|---|
+  | main (0.46) | | 45 | 46 |
+  | a window under 0.8 mm is taken | 4 | 42 | 46 |
+  | every reading stacked | 22 | 37 | 46 |
+  | one reading for all | 49 | 28 | 47 |
+  | 0.36 (`d7804bd67d61`) | 2 | 44 | 45 |
+
+  The larger miss, main > window > every reading:
+
+  | scan | width, mm | older, % | new, mm |
+  |---|---|---|---|
+  | 212942 | 395 > 413 > 405 | 0.29 > 0.95 > 1.17 (0.6) | 0.9 > 0.8 > 1.0 (2.4) |
+  | 213029 | 378 > 386 > 385 | 0.17 > 1.39 > 1.49 (0.6) | 0.6 > 1.2 > 0.4 (2.4) |
+  | 160524 | 403 > 406 > 404 | 0.20 > 1.47 > 1.20 (1.0) | 0.8 > 0.7 > 0.9 (3.9) |
+
+  By eye, the cut drawn on the photo: at the crease on all nine. Of twelve others looked at, the eight that pass by the new mark are at it; of the four that miss, three are
+  beside it (171935 with every reading, 171328 and 130929 with one) and 162312's mark is wrong.
+- **It still moves where the cut does.** "One reading" gains and loses single scans both ways; 47 for 46 says nothing for it.
+- **What the photo shows of the old marks.** Six are not where the pages meet, and are to be made again: 171822, 162312, 162334, 161909, 171155, 171328. On 171822 the cut is
+  as far off (about 6 mm) and passes.
+- **The other marks.** `outline_truth.json` is four places in the photo: not biased. `rag` and `prag` have no marks. The marks by eye are of one kit's picture, and
+  say so. Found on the way: nine outline marks (162210, 162257, 122326, 155828, 155904, 155943, 160153, 185514, 185528) name `image_0000.jpg`
+  where another photo is flattened, and the tool compares them without a word.
