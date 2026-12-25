@@ -59,12 +59,12 @@ Other flags: `--repo DIR` builds another checkout's kit; `--summary` prints grou
 
 ## The sets
 
-- `dev` (default, 126 cases): every printed test sheet not held out (including the build-50
+- `dev` (default, 149 cases): every printed test sheet not held out (including the build-50
   sweep scans, groups `thirds-sweep` and `crumpled-sweep`), and the real scans listed in `MAIL`:
   flat, curled and zigzag mail, receipts, handwriting, and the groups `on-object` (paper on a 3D
   object), `booklet`, `book` (open books, thick and thin) and `small` (cards, notes, a coaster).
 - `quick`: ten dev cases, one or two per condition. For a fast look while working.
-- `heldout` (84 cases): every second capture of each test sheet, and the real scans listed in
+- `heldout` (106 cases): every second capture of each test sheet, and the real scans listed in
   `MAIL_HELDOUT`. **For final checks only.** Do not tune on it, and do not look at its pictures
   to decide what to build. Run it once a change is finished, and report it apart from dev.
 - `all`: both.
@@ -386,4 +386,4 @@ Mac results are cached apart from Linux ones (the build key ends in `-mac`), and
 
 The last recorded Mac baselines are `mac-main-c0057a9` (dev, 71 cases) and
 `mac-main-7bf0a13-heldout` (held-out, 33 cases). Both are old: the sets now hold
-126 and 84, and a run against them lists the rest as new.
+149 and 106, and a run against them lists the rest as new.
