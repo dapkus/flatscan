@@ -843,6 +843,10 @@ final class ScreensUITests: XCTestCase {
         shot("book-page")
         XCTAssertTrue(app.staticTexts["Page 3 of 4"].waitForExistence(timeout: patience),
                       "The book's first page is not page 3 of 4 (\(sizeName) text)")
+        // At the accessibility sizes the choices are a menu: left to the default size.
+        if !largeText {
+            checkWholeBookViews()
+        }
         if let join = firstHittable(app.buttons.matching(identifier: "joinPages")) {
             join.tap()
             pause(2)
@@ -865,6 +869,24 @@ final class ScreensUITests: XCTestCase {
         }
         tapFirstHittable(app.navigationBars.buttons.matching(labelled("Done")), what: "the book page's Done")
         pause(1.5)
+    }
+
+    /// A page of the book offers the photo and the shape of both pages, to
+    /// look at only: a line says whose they are, nothing says the page is now
+    /// saved as the photo, and Rotate has nothing to turn.
+    private func checkWholeBookViews() {
+        XCTAssertNotNil(firstHittable(app.buttons.matching(labelled("Shape"))),
+                        "No Shape on a book page (\(sizeName) text)")
+        tapFirstHittable(app.buttons.matching(labelled("Photo")), what: "Photo, on a book page")
+        XCTAssertTrue(app.staticTexts["The photo of both pages."].waitForExistence(timeout: patience),
+                      "The book page's Photo does not say it is of both pages (\(sizeName) text)")
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "pictureChoiceNote").firstMatch.exists,
+                       "Looking at the photo changed what the book page is saved as (\(sizeName) text)")
+        XCTAssertFalse(app.buttons["rotateButton"].firstMatch.isEnabled,
+                       "Rotate can be pressed on the photo of both pages (\(sizeName) text)")
+        shot("book-photo")
+        tapFirstHittable(app.buttons.matching(labelled("Flattened")), what: "Flattened, on the book page")
+        pause(1)
     }
 
     /// After Join and Split: the book's second page still has the look of its

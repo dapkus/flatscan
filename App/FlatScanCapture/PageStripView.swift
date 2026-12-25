@@ -186,6 +186,8 @@ struct PageSheet: View {
     @State private var request: PageRequest?
     /// Pages being turned now, by `thumbKey`.
     @State private var turning: Set<String> = []
+    /// Book pages showing the photo or shape of both pages, by `thumbKey`.
+    @State private var wholeBook: Set<String> = []
 
     init(target: PageTarget, onRescan: @escaping () -> Void) {
         self.target = target
@@ -217,7 +219,7 @@ struct PageSheet: View {
                     PageToolbar(title: title, largeText: typeSize.isAccessibilitySize,
                                 hasActions: hasScan(shown),
                                 redoing: model.flatteningName == shown.capture,
-                                turning: turning.contains(shown.thumbKey),
+                                turning: turning.contains(shown.thumbKey) || wholeBook.contains(shown.thumbKey),
                                 ask: { action in
                                     request = PageRequest(pageID: shown.id, action: action,
                                                           number: (request?.number ?? 0) + 1)
@@ -269,6 +271,9 @@ struct PageSheet: View {
                               request: request?.pageID == page.id ? request : nil,
                               onTurning: { on in
                                   if on { turning.insert(key) } else { turning.remove(key) }
+                              },
+                              onWholeBook: { on in
+                                  if on { wholeBook.insert(key) } else { wholeBook.remove(key) }
                               })
                 .id(page.thumbKey)
         } else {

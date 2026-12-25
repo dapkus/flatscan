@@ -159,6 +159,9 @@ struct FlattenResultView: View {
     var request: PageRequest? = nil
     /// Tells the pager when a turn of the saved page begins and ends.
     var onTurning: ((Bool) -> Void)? = nil
+    /// Tells the pager when a page of a book shows the whole book's photo or
+    /// shape, where Rotate has nothing it can turn.
+    var onWholeBook: ((Bool) -> Void)? = nil
     private var flagged: Bool { note != nil }
 
     @EnvironmentObject private var model: AppModel
@@ -202,9 +205,12 @@ struct FlattenResultView: View {
     /// a cut spread (SpreadPages.swift), the capture folder that holds it.
     private var capture: URL { SpreadFiles.captureFolder(ofPage: captureFolder) }
     /// One page of a cut spread: it has its flattened picture and its text. The
-    /// plain picture, the photo, the shape and the edges are the whole capture's,
-    /// and are on the whole spread ("Join pages").
+    /// photo and the shape are the whole capture's, and are shown here to look
+    /// at only. The plain picture and the edges are on the whole spread
+    /// ("Join pages").
     private var isSpreadPage: Bool { SpreadFiles.isPageFolder(captureFolder) }
+    /// The photo or the shape of both pages is on a book page's screen.
+    private var showsWholeBook: Bool { isSpreadPage && (picture == .photo || picture == .shape) }
     private var name: String { capture.lastPathComponent }
 
     private var screenTitle: String { title ?? name }
@@ -222,7 +228,7 @@ struct FlattenResultView: View {
             switch one {
             case .shape: return display.shape != nil
             case .plain: return display.noPagePicture == nil && !isSpreadPage
-            case .photo: return display.noPagePicture != "photo" && !isSpreadPage
+            case .photo: return display.noPagePicture != "photo" && (!isSpreadPage || display.photo != nil)
             case .flattened, .text: return true
             }
         }
@@ -241,13 +247,14 @@ struct FlattenResultView: View {
     }
 
     /// The choice made by hand. Text and Shape are views of the flattened page
-    /// and choose nothing.
+    /// and choose nothing; so is Photo on a page of a book, where the photo is
+    /// of both pages.
     private func choose(_ one: FlattenPicture) {
         picture = one
         switch one {
         case .flattened: onChoose?(.flattened)
         case .plain: onChoose?(.plain)
-        case .photo: onChoose?(.photo)
+        case .photo: if !isSpreadPage { onChoose?(.photo) }
         case .text, .shape: break
         }
     }
@@ -276,7 +283,7 @@ struct FlattenResultView: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             PageToolbar(title: screenTitle, largeText: typeSize.isAccessibilitySize,
-                                        hasActions: true, redoing: redoing, turning: turning,
+                                        hasActions: true, redoing: redoing, turning: turning || showsWholeBook,
                                         ask: { act($0) }, done: { dismiss() })
                         }
                 }
@@ -351,6 +358,7 @@ struct FlattenResultView: View {
             loading = true
         }
         .onChange(of: model.flattenGeneration) { _, _ in reload() }
+        .onChange(of: showsWholeBook, initial: true) { _, shows in onWholeBook?(shows) }
         .onChange(of: request) { _, asked in
             if let asked { act(asked.action) }
         }
@@ -425,23 +433,31 @@ struct FlattenResultView: View {
         .accessibilityIdentifier("pictureChoice")
     }
 
-    /// A page shown as Plain or Photo is saved so too: said in one line.
+    /// A page shown as Plain or Photo is saved so too: said in one line. On a
+    /// page of a book, Photo and Shape are of both pages: said instead.
     @ViewBuilder
     private var choiceNote: some View {
-        if onChoose != nil, picture == .plain || picture == .photo {
-            Text(picture == .plain ? "This page is saved and shared as Plain, without searchable text."
-                                   : "This page is saved and shared as the photo, without searchable text.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                // As the note at the top: at the accessibility text sizes the
-                // picture must keep its room.
-                .lineLimit(typeSize.isAccessibilitySize ? 2 : nil)
-                .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.6 : 1)
-                .fixedSize(horizontal: false, vertical: !typeSize.isAccessibilitySize)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal)
+        if showsWholeBook {
+            noteLine(picture == .photo ? "The photo of both pages." : "The shape of both pages.")
+                .accessibilityIdentifier("wholeBookNote")
+        } else if onChoose != nil, picture == .plain || picture == .photo {
+            noteLine(picture == .plain ? "This page is saved and shared as Plain, without searchable text."
+                                       : "This page is saved and shared as the photo, without searchable text.")
                 .accessibilityIdentifier("pictureChoiceNote")
         }
+    }
+
+    private func noteLine(_ words: String) -> some View {
+        Text(words)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            // As the note at the top: at the accessibility text sizes the
+            // picture must keep its room.
+            .lineLimit(typeSize.isAccessibilitySize ? 2 : nil)
+            .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.6 : 1)
+            .fixedSize(horizontal: false, vertical: !typeSize.isAccessibilitySize)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal)
     }
 
     /// No page was found, or none could be made: the way to mend it, at the top.
@@ -482,7 +498,8 @@ struct FlattenResultView: View {
             textPane
                 .frame(maxWidth: .infinity, minHeight: pictureMinHeight, maxHeight: .infinity)
         } else if picture == .shape, let shape = display.shape {
-            ShapePane(shape: shape, picture: display.flattened)
+            // Printed on the whole book's shape goes the whole book's picture.
+            ShapePane(shape: shape, picture: isSpreadPage ? display.wholeFlattened : display.flattened)
                 .frame(maxWidth: .infinity, minHeight: pictureMinHeight, maxHeight: .infinity)
         } else {
             ZStack {
@@ -795,6 +812,7 @@ struct FlattenResultView: View {
             }
             return "Plain: the same photo corrected as one flat plane, as an ordinary scanner would."
         case .photo:
+            if isSpreadPage { return "Photo: both pages, as taken. To look at only." }
             return display.photoTurns == 0 ? "Photo: as taken."
                 : "Photo: as taken, turned to match the page."
         case .text:
@@ -804,7 +822,9 @@ struct FlattenResultView: View {
             case .plain: return "Text: what the phone read on the flattened picture. The PDF shows Plain, without this text."
             case .photo: return "Text: what the phone read on the flattened picture. The PDF shows the photo, without this text."
             }
-        case .shape: return "Shape: the paper's fitted surface in space, at its real size and height. Drag to turn it, pinch to zoom, double-tap to reset."
+        case .shape:
+            if isSpreadPage { return "Shape: both pages' fitted surface in space, at its real size and height." }
+            return "Shape: the paper's fitted surface in space, at its real size and height. Drag to turn it, pinch to zoom, double-tap to reset."
         }
     }
 
