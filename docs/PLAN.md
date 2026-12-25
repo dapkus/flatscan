@@ -143,7 +143,8 @@ are not sure of theirs (0.33); elsewhere the rules choose. On the 126 dev
 scans, against marks by eye (overlap 0.95 or more, Linux): right on 93 at 0.34
 (91 at 0.33, 84 at 0.32), 92 with each document left out; no page on two (eight). A trial with
 the rules deleted (draft PR 154) was right on 92 but lost four right outlines
-and failed four tests, so the rules stay ([STAGES.md](STAGES.md) section 6).
+and failed four tests, so the rules stay ([STAGES.md](STAGES.md) section 6). **Now, at 0.45 on 149 dev
+scans:** right on 111, no page on three (160221, a book, is new); spreads cut 66; gutters in tolerance 45 of 62.
 
 **Off, behind switches:** parallax from the other photos (app "Sharpen
 creases", CLI `--parallax`), `--mesh-opt` settings. "Start by itself" is off unless
@@ -155,7 +156,7 @@ sign-in; choosing a page size on export; a quick pass before the fine one.
 
 **Testing.** FlattenKit has unit tests on Linux and macOS (508 passed on Linux
 at 0.29). CI builds the app and tours its screens in the simulator, with a
-simulated scan. The [evaluation loop](EVAL_LOOP.md) has 121 dev and 84
+simulated scan. The [evaluation loop](EVAL_LOOP.md) has 149 dev and 106
 held-out cases. Its Mac baselines are old (71 dev cases, 33 held-out). HISTORY
 records no held-out or phone run for the latest changes (0.23 to 0.29).
 
@@ -187,9 +188,10 @@ alarms, 16 misses; at 0.39 25 and 16, since "outside the photo" asks whether the
 page is seen on the photo's border. With six pages marked again on upright
 pictures, 0.39 has 27 and 14 and 0.40 has 19 and 14: `outline-close` counts only where
 the judge chose the outline (STAGES.md section 7). Two marks that were out of date (152701,
-162257: "sideways", upright since 0.39) were made again and are good. **Now, at 0.45:** of 99
-pages good by eye 80 are marked good and 19 are false alarms; of 43 the eye doubts 31 are
-caught and 12 missed. The 12: cast shadow on an open book (4), a fault at the edge (4: 143058,
+162257: "sideways", upright since 0.39) were made again and are good. At 0.45 the 142 had 80 good marked
+good, 19 false alarms, 31 caught and 12 missed. **Now, at 0.45 on 149** (seven open books added): of 104
+pages good by eye 83 are marked good and 21 are false alarms (the new two: 212942, 213029); of 45 the eye
+doubts 33 are caught and 12 missed. The 12: cast shadow on an open book (4), a fault at the edge (4: 143058,
 083143, 170948, 171421), smeared print on a crumpled sheet (2), a soft part (1), and 143837
 (1: upside down, wavy squares).
 
@@ -211,7 +213,7 @@ Shadows still need a measure that does not exist. Then check on held-out, once i
 eye.
 
 **(b) Repair the test set and what the evaluation scores.** Weigh results by
-the two uses above. Books are 48 of the 121 dev cases. Report by group and by
+the two uses above. Books are 72 of the 149 dev cases. Report by group and by
 document, so that no one kind or document carries the mean. Refresh the Mac
 baselines. Score what the person gets: the app's own reader, the pictures by
 eye, the outline against its marks.

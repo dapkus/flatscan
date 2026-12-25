@@ -3586,3 +3586,17 @@ A record of a trial. Nothing in the app or the kit changed; the version stays 0.
   `tools/baselines/dev-kit-911cff1af691.sha1`.
 - **Checked.** 547 kit tests pass on Linux, seven new.
 - **Not run:** the app's own reader (Vision, on the Mac), the phone, held-out. The limits are set by hand, not with documents left out.
+
+## 2026-12-25: seven more open books in the dev set, 149 cases (no version change)
+
+- **Added** to `tools/eval_loop.py`, group `book`: dev 20261223-160221, -160612, -160637 and 20261224-212942, -213002, -213018, -213029;
+  held out 20261223-160228, -160628, -160740 and 20261224-212956, -213012, -213022. The held-out ones were not opened. Dev is now 149
+  cases (72 books), held-out 106. The kit and the app are not touched.
+- **The seven**, on main `b8ac5f7` (0.45, kit `1bf82abbad66`): outline right on 6 (overlap 95.2 to 97.9 %; 160221: no page found); six
+  spreads cut, five at the marked gutter (160637 is off by 0.67, 0.6 allowed). The mark: of five good by eye three are marked good and two
+  "check" (212942, 213029); the two the eye doubts are caught (160221 retake, 160637 check). The same as the Mac reported.
+- **All dev, 142 > 149.** Outline right 105 > 111; spreads cut 60 > 66; gutters in tolerance 40 of 56 > 45 of 62. The mark: good marked
+  good 80 > 83, false alarms 19 > 21, caught 31 > 33, missed 12 > 12. The new ones have no reference text, so the reading numbers stay.
+- **Pictures.** All 262 files of the 142 older scans are the bytes of `tools/baselines/dev-kit-911cff1af691.sha1`. The new list has 281:
+  `tools/baselines/dev-kit-1bf82abbad66.sha1`.
+- **Not run:** held-out, the app's own reader (Vision, on the Mac), the phone.
