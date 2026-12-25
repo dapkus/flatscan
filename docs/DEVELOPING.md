@@ -438,6 +438,9 @@ before: one capture, its result sheet, and it joins no document.
   says which); the text files still hold its text. Looks apply to Flattened and
   Plain; the photo stays as taken. A capture opened from Captures is no page of
   a document: there the choice is only a view.
+  A page of a book cut in two offers Flattened, and Photo and Shape of both
+  pages (the whole spread's, to look at only: nothing is chosen and Rotate is
+  off). Plain and Adjust edges are on the whole spread ("Join pages").
 - **Adjust edges**, under an open page: the photo with the page's outline, four
   corners to drag, and a magnified view of the spot. Done makes the page again
   inside that outline, in the background; Reset, then Done, goes back to the

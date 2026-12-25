@@ -3550,3 +3550,12 @@ A record of a trial. Nothing in the app or the kit changed; the version stays 0.
 - **`edge-paint` stays.** Its three false alarms (162334, 083624, 131326) are at 0.083, 0.063 and 0.037, among true ones; no higher limit
   clears them without losing pages.
 - **Not run:** no kit build and no new dev run, since no code changed; held-out, the phone, the Mac.
+
+## 2026-12-25: Photo and Shape back on a book's pages (0.44)
+
+- **Asked for.** Since 0.37 every open book is cut in two, so the photo and the shape were seen only after "Join pages". The owner
+  liked seeing both.
+- **Done.** A page of a cut spread offers Photo and Shape again: those of the whole spread, with a line "The photo of both pages" or
+  "The shape of both pages". To look at only: the page is still saved and shared as its own flattened picture, and Rotate is off
+  there. Each is offered only if the spread has it. Plain and Adjust edges stay on the joined spread. Flattened pictures unchanged.
+- **Not run:** the phone.

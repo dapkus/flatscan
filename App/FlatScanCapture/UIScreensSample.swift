@@ -121,6 +121,9 @@ enum UIScreensSample {
         try? fm.createDirectory(at: spread, withIntermediateDirectories: true)
         try? spreadImage().jpegData(compressionQuality: 0.85)?.write(to: spread.appendingPathComponent(FlattenFiles.flattened))
         try? Data(spreadSummaryJSON.utf8).write(to: spread.appendingPathComponent(FlattenFiles.summary))
+        // Its photo and shape, which its two pages show too.
+        try? spreadImage().jpegData(compressionQuality: 0.85)?.write(to: spread.appendingPathComponent("image_000.jpg"))
+        PageShapeFile.writeSample(in: spread)
         // The whole spread's own text, as the flattener reads it before the cut.
         if let data = try? JSONEncoder().encode(reading(page: 3)) {
             try? data.write(to: spread.appendingPathComponent(TextFiles.ocr))

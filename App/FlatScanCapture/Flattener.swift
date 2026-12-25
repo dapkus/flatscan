@@ -53,6 +53,9 @@ struct FlattenDisplay {
     var flattened: UIImage?
     var plain: UIImage?
     var photo: UIImage?
+    /// On a page of a cut spread: the whole spread's flattened picture, to print
+    /// on its shape. Nil for any other page.
+    var wholeFlattened: UIImage?
     var report: FlattenReport?
     /// The text read from the flattened picture, if it has been read.
     var text: TextReading?
@@ -512,25 +515,36 @@ enum Flattener {
                 display.report = report
                 stillFile = report.stillFile
             }
-            // One page of a cut spread has no photo of its own: the page screen
-            // offers it the flattened page and its text only.
+            // One page of a cut spread has no photo or shape of its own: the
+            // page screen shows it those of the whole spread.
             if SpreadFiles.isPageFolder(captureFolder) {
-                DispatchQueue.main.async { completion(display) }
-                return
-            }
-            if stillFile == nil, let capture = try? FlattenKit.Capture(folder: captureFolder) {
-                stillFile = capture.manifest.stills.first?.imageFile
-            }
-            if let stillFile {
-                display.photo = photoForDisplay(captureFolder.appendingPathComponent(stillFile))
-            }
-            // The photo file is shown if it is there and reads, whatever
-            // capture.json says of it (a photo whose record was left out).
-            if display.photo == nil {
-                display.photo = firstPhotoFile(in: captureFolder).flatMap { photoForDisplay($0) }
+                let whole = SpreadFiles.captureFolder(ofPage: captureFolder)
+                let facts = savedFacts(in: whole)
+                // The photo is turned as the whole spread is, not as this page.
+                if let facts { display.savedTurns = facts.turns }
+                display.photo = photo(in: whole, named: facts?.stillFile)
+                display.shape = PageShapeFile.load(captureFolder: whole)
+                display.wholeFlattened = UIImage(contentsOfFile: whole.appendingPathComponent(FlattenFiles.flattened).path)
+            } else {
+                display.photo = photo(in: captureFolder, named: stillFile)
             }
             DispatchQueue.main.async { completion(display) }
         }
+    }
+
+    /// The capture's photo for the screen: the one named, else the one
+    /// capture.json lists first, else any photo file there.
+    private static func photo(in captureFolder: URL, named name: String?) -> UIImage? {
+        var stillFile = name
+        if stillFile == nil, let capture = try? FlattenKit.Capture(folder: captureFolder) {
+            stillFile = capture.manifest.stills.first?.imageFile
+        }
+        if let stillFile, let image = photoForDisplay(captureFolder.appendingPathComponent(stillFile)) {
+            return image
+        }
+        // The photo file is shown if it is there and reads, whatever
+        // capture.json says of it (a photo whose record was left out).
+        return firstPhotoFile(in: captureFolder).flatMap { photoForDisplay($0) }
     }
 
     /// The photo with this name, or the capture's first when it is not there.
