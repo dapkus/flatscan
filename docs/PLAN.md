@@ -233,8 +233,14 @@ the two uses above. Books are 72 of the 149 dev cases. Report by group and by
 document, so that no one kind or document carries the mean. Refresh the Mac
 baselines. Score what the person gets: the app's own reader, the pictures by
 eye, the outline against its marks.
-Tie the gutter marks to the photo before any upstream depth work: they are a percent of an earlier build's
-picture width, so the gutter score is biased against any change of page width.
+The gutter marks were a percent of an earlier build's picture width, so the score was biased against any change of
+page width. Built (HISTORY, 2026-12-25, "the gutter score belongs to the scan"): a mark is two places on the crease in
+the untouched photo, the analyser says where its cut falls there, and the miss is in millimetres on the page
+([EVAL_LOOP.md](EVAL_LOOP.md), "The gutter"). The 62 dev marks are converted. Left: they are to be looked at on the
+photo and filed in the captures repository, and six made again (171822, 162312, 162334, 161909, 171155, 171328);
+until then the tool reads the old ones and the bias stands.
+Outline marks are places in the photo already; the raggedness numbers have no marks.
+Nine outline marks name another photo of the burst than the one flattened, and the tool does not check it: to be looked at.
 
 **(c) One paper mask, and finish the outline by one score.** Replace the many
 readings of "is this paper" with one. Then let the judge choose for more

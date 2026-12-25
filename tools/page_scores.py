@@ -59,15 +59,81 @@ def turned_back(spread, quarters):
     return s
 
 
-def gutter_scores(spread, truth, stood=0):
-    """A spread's cut against the gutter marked by eye. `spread`: flatten.json's "spread" (axis, gutter at the
+GUTTER_TOL_MM = 2.4         # a photo mark that gives no tol_mm: 0.6 % of a typical dev spread (docs/EVAL_LOOP.md)
+
+
+MARK_PIXELS = 3.0           # how well a place on the crease can be marked on a photo 4032 pixels wide (0.4 mm of flat page)
+
+
+def off_the_cut(cut, mark):
+    """How far a place in the photo lies from a spread's cut, in millimetres on the page, straight across the
+    cut; positive towards the second page. `cut`: cut-in-photo.json, which gives the photo's place of a grid on the
+    page round the cut. For every twentieth of a millimetre across, the line that runs along the cut at that distance is
+    drawn in the photo (past the grid's ends its last pieces are carried on), and the mark lies where that line passes
+    through it. Where paper curls over the gutter, one place in the photo is several on the page, and just past the
+    curl's edge it is another altogether: every distance at which the line comes nearest and within `MARK_PIXELS`
+    counts, and the one closest to the cut is taken. None where no line comes so near."""
+    places, across = np.asarray(cut["places"], float), np.asarray(cut["acrossMM"], float)
+    fine = np.linspace(across[0], across[-1], int(round((across[-1] - across[0]) * 20)) + 1)
+    k = np.clip(np.searchsorted(across, fine, side="right") - 1, 0, len(across) - 2)
+    share = ((fine - across[k]) / (across[k + 1] - across[k]))[None, :, None]
+    lines = places[:, k] * (1 - share) + places[:, k + 1] * share                   # row, distance across, x and y
+    start, run = lines[:-1], lines[1:] - lines[:-1]
+    to_mark = np.asarray(mark, float) - start
+    t = (to_mark * run).sum(axis=2) / np.maximum((run ** 2).sum(axis=2), 1e-12)
+    low, high = np.zeros((len(t), 1)), np.ones((len(t), 1))
+    low[0], high[-1] = -np.inf, np.inf
+    miss = to_mark - np.clip(t, low, high)[..., None] * run
+    near = np.concatenate([[np.inf], np.hypot(miss[..., 0], miss[..., 1]).min(axis=0), [np.inf]])
+    at = fine[(near[1:-1] <= near[:-2]) & (near[1:-1] <= near[2:]) & (near[1:-1] <= MARK_PIXELS * cut["width"] / 4032)]
+    return float(at[np.abs(at).argmin()]) if len(at) else None
+
+
+def photo_gutter_scores(spread, truth, cut):
+    """As `gutter_scores`, for a mark made on the photo: `points`, two places on the crease in pixels of the
+    untouched photo, and `tol_mm`. Each is set against the cut there, in millimetres on the page; "ends" gives
+    both misses, "off" the larger (left out where a mark cannot be placed beside the cut: a miss). None where the
+    cut was not taken back to this photo."""
+    tol = truth.get("tol_mm", GUTTER_TOL_MM)
+    if not spread or not spread.get("split"):
+        return {"cut": False, "tol": tol, "unit": "mm", "right": False}
+    if not cut or cut.get("photo") != truth.get("photo"):
+        return None
+    sx, sy = cut["width"] / truth["width"], cut["height"] / truth["height"]
+    a, b = ([x * sx, y * sy] for x, y in truth["points"])
+    # Cut along the other axis: the two lines are nearer to square than to parallel.
+    middle = cut["acrossMM"].index(0)
+    (x0, y0), (x1, y1) = cut["places"][0][middle], cut["places"][-1][middle]
+    ux, uy, vx, vy = x1 - x0, y1 - y0, b[0] - a[0], b[1] - a[1]
+    if abs(ux * vx + uy * vy) < abs(ux * vy - uy * vx):
+        return {"cut": False, "tol": tol, "unit": "mm", "right": False}
+    ends = [off_the_cut(cut, p) for p in (a, b)]
+    if None in ends:
+        return {"cut": True, "tol": tol, "unit": "mm", "right": False}      # too far from the cut to be measured
+    off = max(abs(e) for e in ends)
+    return {"cut": True, "off": round(off, 2), "ends": [round(e, 2) for e in ends], "tol": tol, "unit": "mm", "right": off <= tol + 1e-9}
+
+
+def gutter_scores(spread, truth, stood=0, cut=None):
+    """A spread's cut against the gutter marked by eye. `truth`: the case's gutter_truth.json. A mark made on the
+    photo (`points`) is scored in millimetres on the page through `cut`, the run's cut-in-photo.json; where the
+    build wrote none (a kit from before it), the percent mark kept under "previous" is scored, or nothing.
+    A mark in percent of one build's picture is scored by `percent_gutter_scores`."""
+    if truth and truth.get("points"):
+        g = photo_gutter_scores(spread, truth, cut)
+        return g if g is not None else percent_gutter_scores(spread, truth.get("previous"), stood)
+    return percent_gutter_scores(spread, truth, stood)
+
+
+def percent_gutter_scores(spread, truth, stood=0):
+    """The older mark, in percent of a picture. `spread`: flatten.json's "spread" (axis, gutter at the
     picture's two ends in pixels, extent); `truth`: the case's gutter_truth.json, in percent of the picture's width
     at the top and bottom rows (top_pct, bottom_pct), or for a spread that lies sideways (axis "y") of its height
     at the left and right columns (left_pct, right_pct). `stood`: the quarter turns clockwise the scored picture was
     saved at, from the photo as the sensor has it. The mark was made on a picture saved at `truth["turns"]` of them;
     a mark that does not say (all of them before scorer 11) was made on the unturned picture, unless only the
-    picture as saved has its axis. Gives {"off": the larger miss in percent, "tol", "right",
-    "cut"}; "cut" False (and no "off") where the marked spread was not cut, or was cut along the other axis.
+    picture as saved has its axis. Gives {"off": the larger miss in percent, "tol",
+    "right", "cut"}; "cut" False (and no "off") where the marked spread was not cut, or was cut along the other axis.
     None where there is no mark. The mark was made on one build's picture: where the outline moved, so did the
     percent, by up to the share of the picture the outline moved by."""
     if not truth:
@@ -307,7 +373,11 @@ def two_scores(rows):
         image.append(f"outline right on {sum(v >= 100 * RIGHT_OVERLAP for v in over)} of {marked}")
     gut = [r["gutter_mark"] for r in rows if r.get("gutter_mark")]
     if gut:
-        image.append(f"spreads cut within the mark's tolerance {sum(g['right'] for g in gut)} of {len(gut)} marked gutters")
+        far = [g["off"] for g in gut if g.get("unit") == "mm" and "off" in g]
+        older = sum(g.get("unit") != "mm" for g in gut)
+        image.append(f"spreads cut within the mark's tolerance {sum(g['right'] for g in gut)} of {len(gut)} marked gutters"
+                     + (f" (off by median {median(far):.1f}, worst {max(far):.1f} mm)" if far else "")
+                     + (f" ({older} by the older mark, in percent)" if 0 < older < len(gut) else ""))
     image += mid("bg", "background kept") + mid("cut", "content cut") + mid("rag", "edges ragged", 2, " mm") + mid("prag", "a book's pages' outer edges ragged", 2, " mm")
     eyes = [r["eye"] for r in rows if r.get("eye") in ("good", "look", "poor")]
     if eyes:

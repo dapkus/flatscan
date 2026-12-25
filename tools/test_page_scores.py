@@ -94,6 +94,85 @@ class Gutter(unittest.TestCase):
         self.assertIsNone(ps.gutter_scores(None, {"note": "no ends"}))
 
 
+class GutterOnThePhoto(unittest.TestCase):
+    """A mark made on the untouched photo, against the cut as the analyser takes it back there."""
+    SPREAD = {"axis": "x", "split": True, "extent": 4000, "gutter": [2000, 2000]}
+
+    def cut(self, at=2000.0, lean=0.0, bow=0.0, per_mm=9.0, first=400, last=2600, n=33):
+        """A cut down a photo at x = `at`, leaning and bowing, seen a little smaller towards its foot."""
+        across, places = list(range(-50, 51, 2)), []
+        for i in range(n):
+            t = i / (n - 1)
+            x = at + lean * t + bow * 4 * t * (1 - t)
+            places.append([[x + mm * per_mm * (1 - 0.1 * t), first + (last - first) * t] for mm in across])
+        return {"photo": "image_0001.jpg", "width": 4032, "height": 3024, "acrossMM": across, "places": places}
+
+    def mark(self, *points, **more):
+        return dict({"photo": "image_0001.jpg", "width": 4032, "height": 3024, "points": [list(p) for p in points], "tol_mm": 2.4}, **more)
+
+    def test_the_miss_is_in_millimetres_on_the_page(self):
+        g = ps.gutter_scores(self.SPREAD, self.mark((2018, 400), (1990.28, 2600)), 0, self.cut())
+        self.assertEqual((g["cut"], g["right"], g["unit"], g["ends"], g["off"]), (True, True, "mm", [2.0, -1.2], 2.0))
+        self.assertFalse(ps.gutter_scores(self.SPREAD, self.mark((2027, 400), (2000, 2600)), 0, self.cut())["right"])
+
+    def test_the_marks_place_along_the_cut_and_order_do_not_matter(self):
+        cut = self.cut(lean=100, bow=30)
+        for t in (-0.02, 0.03, 0.31, 0.5, 0.97, 1.02):
+            x, y = 2000 + 100 * t + 120 * t * (1 - t), 400 + 2200 * t
+            self.assertAlmostEqual(ps.off_the_cut(cut, (x, y)), 0, delta=0.05)
+            self.assertAlmostEqual(ps.off_the_cut(cut, (x + 9 * (1 - 0.1 * t) * 3, y)), 3, delta=0.05)
+        a, b = (2010, 460), (2095, 2550)
+        self.assertEqual(ps.gutter_scores(self.SPREAD, self.mark(a, b), 0, cut)["off"],
+                         ps.gutter_scores(self.SPREAD, self.mark(b, a), 0, cut)["off"])
+
+    def test_paper_seen_ever_more_narrowly_towards_the_gutter(self):
+        """A page turning down into the crease: a step of one scale from the cut would say 20 mm and more."""
+        cut = self.cut()
+        squeezed = [(2000 + 9 * abs(mm) * mm / 50) for mm in cut["acrossMM"]]
+        cut["places"] = [[[x, row[0][1]] for x in squeezed] for row in cut["places"]]
+        self.assertAlmostEqual(ps.off_the_cut(cut, (2000 + 9 * 20 * 20 / 50, 1000)), 20, delta=0.05)
+        self.assertAlmostEqual(ps.off_the_cut(cut, (2000 - 9 * 10 * 10 / 50, 1010)), -10, delta=0.05)
+
+    def test_a_page_that_curls_over_the_gutter(self):
+        """From the cut the photo's place goes 9 pixels right, back 12, and on: a mark one pixel past the curl's edge is at
+        the edge, 2 mm off, and not 8 mm off where the page comes out from under it."""
+        cut = self.cut()
+        def x(mm):
+            return 2000 + (9 * mm if mm <= 0 else 4.5 * mm if mm <= 2 else 9 - 3 * (mm - 2) if mm <= 6 else -3 + 9 * (mm - 6))
+        cut["places"] = [[[x(mm), row[0][1]] for mm in cut["acrossMM"]] for row in cut["places"]]
+        self.assertAlmostEqual(ps.off_the_cut(cut, (2010, 1000)), 2, delta=0.06)
+        self.assertAlmostEqual(ps.off_the_cut(cut, (2030, 1000)), 6 + 33 / 9, delta=0.06)
+        self.assertIsNone(ps.off_the_cut(cut, (3000, 1000)))
+        self.assertEqual(ps.gutter_scores(self.SPREAD, self.mark((3000, 450), (3000, 2500)), 0, cut),
+                         {"cut": True, "tol": 2.4, "unit": "mm", "right": False})
+
+    def test_a_wider_picture_or_another_way_up_changes_nothing(self):
+        """What the older mark got wrong: the picture gains 8 mm on one side and the cut stays on the crease."""
+        old = {"top_pct": 50, "bottom_pct": 50, "tol_pct": 0.6}
+        wider = dict(self.SPREAD, extent=4080, gutter=[2080, 2080])
+        self.assertTrue(ps.gutter_scores(self.SPREAD, old)["right"])
+        self.assertFalse(ps.gutter_scores(wider, old)["right"])
+        mark = self.mark((2000, 450), (2000, 2500), previous=old)
+        for spread, stood in ((self.SPREAD, 0), (wider, 0), (dict(wider, axis="y"), 1)):
+            g = ps.gutter_scores(spread, mark, stood, self.cut())
+            self.assertEqual((g["right"], g["off"]), (True, 0))
+
+    def test_cut_the_other_way_or_not_at_all(self):
+        across = self.mark((700, 1500), (3300, 1510))
+        self.assertEqual(ps.gutter_scores(self.SPREAD, across, 0, self.cut()), {"cut": False, "tol": 2.4, "unit": "mm", "right": False})
+        self.assertFalse(ps.gutter_scores(None, self.mark((2000, 450), (2000, 2500)), 0, None)["cut"])
+
+    def test_a_build_that_does_not_say_where_it_cut(self):
+        """The percent mark kept under "previous" is read, and nothing where there is none; so is a cut in another photo."""
+        old = {"top_pct": 50, "bottom_pct": 50}
+        points = (2000, 450), (2000, 2500)
+        elsewhere = dict(self.cut(), photo="image_0000.jpg")
+        for cut in (None, elsewhere):
+            g = ps.gutter_scores(self.SPREAD, self.mark(*points, previous=old), 0, cut)
+            self.assertEqual((g["right"], g.get("unit")), (True, None))
+            self.assertIsNone(ps.gutter_scores(self.SPREAD, self.mark(*points), 0, cut))
+
+
 class Raggedness(unittest.TestCase):
     DPI = 101.6                                         # four pixels a millimetre
 

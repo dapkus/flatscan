@@ -618,6 +618,13 @@ if flags["--lean"] != nil || wantTarget || wantLines {
         if flags["--spread-log"] != nil, let spread = r.spread {
             try enc.encode(spread).write(to: outDir.appendingPathComponent("spread.json"))
         }
+        // Where the cut falls in the photo, for scoring it against a mark made there.
+        if let cut = CutInPhoto(of: r, still: still, width: image!.width, height: image!.height,
+                                pixelCenterOffset: options.pixelCenterOffset) {
+            let compact = JSONEncoder()
+            compact.outputFormatting = [.sortedKeys]
+            try compact.encode(cut).write(to: outDir.appendingPathComponent("cut-in-photo.json"))
+        }
         if let path = flags["--edge-debug"] {
             for line in r.edgeLog { print("  edges: \(line)") }
             if let d = r.edgeDebug {

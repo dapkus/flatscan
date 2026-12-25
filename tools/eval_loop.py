@@ -100,6 +100,7 @@ SAYS = {"app": ("good", "check", "retake"), "eye": ("good", "look", "poor")}
 NOT_JUDGED = ("sec", "phone")                                          # the machine's load, or the phone's build, moves them
 READING = ("cer", "ocer", "rows", "key", "vcer", "vocer", "vrows", "vcer0", "vkey")      # numbers with a spread over five readings
 PAGE_FILES = tuple(f"flattened-page{i}.{ext}" for i in (1, 2) for ext in ("ppm", "png", "jpg")) + ("flatten-page1.json", "flatten-page2.json")
+CUT_FILE = "cut-in-photo.json"     # where a spread's cut falls in the photo, by the analyser
 TESSERACT = ("cer", "pcer", "ocer", "rows", "key")                             # the ones that depend on the rotation Tesseract read at
 
 
@@ -413,7 +414,7 @@ def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stam
             return row
     row = {"case": case, **info, "flags": [], "stamp": stamp, "turn_hint": turn_hint, "stood": stood}
     still = json.load(open(os.path.join(folder, "capture.json"))).get("evalStillIndex", 0)
-    for f in ("flatten.json", "flattened.ppm", "plain.ppm", "flattened.png", "plain.png", *PAGE_FILES):
+    for f in ("flatten.json", "flattened.ppm", "plain.ppm", "flattened.png", "plain.png", CUT_FILE, *PAGE_FILES):
         if os.path.exists(os.path.join(rundir, f)):
             os.remove(os.path.join(rundir, f))
     t = time.time()
@@ -532,7 +533,9 @@ def annotate(row, captures, folder, rundir, verdict_tool, documents):
             row.update({"ovl": o["overlap"], "bg": o["bg"], "cut": o["cut"]})
     gutter = os.path.join(there, "gutter_truth.json")
     if os.path.exists(gutter):
-        g = ps.gutter_scores(json.load(open(summary)).get("spread"), json.load(open(gutter)), row.get("stood", 0))
+        cut = os.path.join(rundir, CUT_FILE)
+        cut = json.load(open(cut)) if os.path.exists(cut) else None
+        g = ps.gutter_scores(json.load(open(summary)).get("spread"), json.load(open(gutter)), row.get("stood", 0), cut)
         if g:
             row["gutter_mark"] = g
     if verdict_tool:
