@@ -1,7 +1,7 @@
 # FlattenKit pictures of the dev set (142 cases), branch claude/edge-scraps, version 0.45 (kit hash 911cff1af691).
 # Linux, swift 6.0, release (docker swift:6.0-noble, tools/eval_loop.py --set dev, scorer 12).
 # Against dev-kit-1b92d65500bb.sha1: 258 of 262 files differ, all along the page's edge, where table, cover and shadow
-# are now painted over. The kit as merged differs from 911cff1af691 in comments only.
+# are now painted over. The kit as merged gives the same bytes: one expression rewritten for the Mac's compiler, and comments.
 9324a0b0e7b0a720f34df0f502e9b810b7f61f71  flat-arkit-20261211-201103/flattened.jpg
 ad6c597bde5c4fb93d7c725246ff011df0cdb3f1  flat-arkit-20261211-201151/flattened.jpg
 80ef49d6b7dc0c84b85ab21dc13a6201b0c830bb  flat-arkit-20261211-201227/flattened.jpg

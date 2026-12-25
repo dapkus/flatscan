@@ -198,10 +198,15 @@ func clearEdgeScraps(_ image: inout RGB8Image, before: RGB8Image, trim: PageTrim
     let cleaned = cleanedCells
 
     // The page's brightness and its paper's tint, where it is well inside.
-    let well = stride(from: 0, to: n, by: 31).filter { inset[$0] < far && inset[$0] > cells(0.005) }
-        .map { (r[$0] + g[$0] + b[$0], $0) }.sorted { $0.0 < $1.0 }
+    var well: [(light: Float, at: Int)] = []
+    let wellFrom = cells(0.005)
+    for q in stride(from: 0, to: n, by: 31) where inset[q] < far && inset[q] > wellFrom {
+        let light: Float = r[q] + g[q] + b[q]
+        well.append((light, q))
+    }
+    well.sort { $0.light < $1.light }
     guard well.count >= 50 else { return [] }
-    let pageLight = Double(well[well.count * 3 / 4].0)
+    let pageLight = Double(well[well.count * 3 / 4].light)
     var tint = (Float(0), Float(0), Float(0))
     for (_, q) in well[(well.count * 3 / 4)...] { tint.0 += r[q]; tint.1 += g[q]; tint.2 += b[q] }
     let tintSum = max(1, tint.0 + tint.1 + tint.2)
