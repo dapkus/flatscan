@@ -3525,3 +3525,28 @@ Only the pages cut from spreads change. Outline, gutter, whole picture and every
   `tools/baselines/dev-kit-1b92d65500bb.sha1`. Outline right 105, spreads cut 60, gutters in tolerance 40 of 56, as before.
 - **Checked.** 540 kit tests pass on Linux, four new.
 - **Not run:** the phone, held-out, the app's own reader (Vision, on the Mac).
+
+## 2026-12-25: no better edge term for the mark (not built)
+
+A record of a trial. Nothing in the app or the kit changed; the version stays 0.43.
+
+- **Asked for.** Four pages the eye doubts for their edge are marked good (143058, 083143, 170948, 171421). Is there one measure of
+  the finished picture's border that catches two or more of them, with no page good by eye newly marked, and could replace `edge-paint`?
+- **The marks now.** Three were made again (captures `0543e06`): 152701 and 162257 are good, 143837 is upside down with wavy squares.
+  142 dev scans, good by eye: marked good / doubted 80 / 19; doubted by eye: marked good / doubted 12 / 31.
+- **What is at the edge.** 143058: scraps of table and a thin dark line along the top. 083143: no table; the paint cuts into the foot in
+  square steps. 170948: a row of small dark specks at the foot, table at the top corners. 171421: scraps of table at the top corners, a dark
+  strip on the left. Three different faults, and small: `edgePaint` 0.012, 0.027, 0.009 and 0.019, limit 0.035.
+- **Why they do not part.** Good pages have the same: 162312 has like specks at the foot and table at the gutter, 134532 and
+  161909 have scraps of table. At `edgePaint`'s own numbers 33, 5, 44 and 13 of the 80 good pages stand at or above the four.
+- **Measured**, by script on the pictures of kit `cc9c59d456aa`: per side, the share of the border with table or dark before the paper and how
+  deep it goes in mm; area and number of scraps, by three darknesses and by colour; loose islands in the paint; steps, turns and
+  roughness of the page's outline at 2, 5 and 10 mm; `rag`, `prag`, `bg`. 74 numbers, with their versions per mm of edge. None alone
+  catches two of the four with no new false alarm. Taken apart, loose sheets and books, still none.
+- **One pair does, and was not believed.** 30 or more dark scraps and a loose island: 143058 (31 scraps) and 171421 (51), good pages up to 29,
+  and the same with each document left out. But it is the best of 2,701 pairs; the same search splits two of four *good* pages, drawn
+  at random, from the rest in 49 % of 300 draws; and with the grid, darkness, least area and depth moved a little it holds at
+  21 of 135 settings. It would be a limit fitted to one page by two scraps.
+- **`edge-paint` stays.** Its three false alarms (162334, 083624, 131326) are at 0.083, 0.063 and 0.037, among true ones; no higher limit
+  clears them without losing pages.
+- **Not run:** no kit build and no new dev run, since no code changed; held-out, the phone, the Mac.
