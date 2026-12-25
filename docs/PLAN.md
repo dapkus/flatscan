@@ -144,7 +144,7 @@ scans, against marks by eye (overlap 0.95 or more, Linux): right on 93 at 0.34
 (91 at 0.33, 84 at 0.32), 92 with each document left out; no page on two (eight). A trial with
 the rules deleted (draft PR 154) was right on 92 but lost four right outlines
 and failed four tests, so the rules stay ([STAGES.md](STAGES.md) section 6). **Now, at 0.45 on 149 dev
-scans:** right on 111, no page on three (160221, a book, is new); spreads cut 66; gutters in tolerance 45 of 62.
+scans:** right on 110 by the marks of 25 Dec (111 before nine were made again), no page on three (160221, a book, is new); spreads cut 66; gutters in tolerance 45 of 62 by the marks on the photo.
 
 **Off, behind switches:** parallax from the other photos (app "Sharpen
 creases", CLI `--parallax`), `--mesh-opt` settings. "Start by itself" is off unless
@@ -236,9 +236,11 @@ eye, the outline against its marks.
 The gutter marks were a percent of an earlier build's picture width, so the score was biased against any change of
 page width. Built (HISTORY, 2026-12-25, "the gutter score belongs to the scan"): a mark is two places on the crease in
 the untouched photo, the analyser says where its cut falls there, and the miss is in millimetres on the page
-([EVAL_LOOP.md](EVAL_LOOP.md), "The gutter"). The 62 dev marks are converted. Left: they are to be looked at on the
-photo and filed in the captures repository, and six made again (171822, 162312, 162334, 161909, 171155, 171328);
-until then the tool reads the old ones and the bias stands.
+([EVAL_LOOP.md](EVAL_LOOP.md), "The gutter"). The 62 dev marks are converted, looked at on the photo by the Mac session, and filed
+(captures 9e8533d); eleven were made again by eye. Where the left page overhangs, the crease is at that page's visible
+edge. **Baseline on main 52eefc7: 45 of 62.** Worst: 114430 (18.8 mm), 171822 (15.0), 162334 (9.4); 170924 and 182010 are
+not cut. Nine outline marks named the wrong photo and had loose corners; made again by eye (captures 3bd11d4), outline
+right on 110 of 149 (111 by the loose marks).
 Outline marks are places in the photo already; the raggedness numbers have no marks.
 Nine outline marks name another photo of the burst than the one flattened, and the tool does not check it: to be looked at.
 
