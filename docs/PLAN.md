@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.47 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.48 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -145,6 +145,7 @@ scans, against marks by eye (overlap 0.95 or more, Linux): right on 93 at 0.34
 the rules deleted (draft PR 154) was right on 92 but lost four right outlines
 and failed four tests, so the rules stay ([STAGES.md](STAGES.md) section 6). **Now, at 0.45 on 149 dev
 scans:** right on 110 by the marks of 25 Dec (111 before nine were made again), no page on three (160221, a book, is new); spreads cut 66; gutters in tolerance 45 of 62 by the marks on the photo.
+At 0.48: spreads cut 67, gutters in tolerance 56 of 62.
 
 **Off, behind switches:** parallax from the other photos (app "Sharpen
 creases", CLI `--parallax`), `--mesh-opt` settings. "Start by itself" is off unless
@@ -240,8 +241,8 @@ page width. Built (HISTORY, 2026-12-25, "the gutter score belongs to the scan"):
 the untouched photo, the analyser says where its cut falls there, and the miss is in millimetres on the page
 ([EVAL_LOOP.md](EVAL_LOOP.md), "The gutter"). The 62 dev marks are converted, looked at on the photo by the Mac session, and filed
 (captures 9e8533d); eleven were made again by eye. Where the left page overhangs, the crease is at that page's visible
-edge. **Baseline on main 52eefc7: 45 of 62.** Worst: 114430 (18.8 mm), 171822 (15.0), 162334 (9.4); 170924 and 182010 are
-not cut. Nine outline marks named the wrong photo and had loose corners; made again by eye (captures 3bd11d4), outline
+edge. Main 52eefc7 had 45 of 62. **Since 0.48: 56 of 62** (55 with each document left out). Left: 170948 (14.2 mm), 171822 (5.9), 172012 (5.2), 170924 (4.1), 121952 (4.0),
+and 182010, not cut. Nine outline marks named the wrong photo and had loose corners; made again by eye (captures 3bd11d4), outline
 right on 110 of 149 (111 by the loose marks).
 Outline marks are places in the photo already; the raggedness numbers have no marks.
 Nine outline marks name another photo of the burst than the one flattened, and the tool does not check it: to be looked at.
@@ -262,8 +263,8 @@ the reading of the edges, which is now made once).
 
 **(d) Books as pages, and more real resolution.** Built at 0.35: an open book
 is cut at its gutter into two pages (`Stages/SplitSpread.swift`; STAGES.md,
-"Books as pages"). Of 51 dev spreads 49 are cut, 47 at the gutter marked by
-eye, and none of 73 other pages, with each document left out in turn. Each
+"Books as pages"). Since 0.48 the cut follows the line that runs from head to tail:
+of 62 marked dev spreads 61 are cut, 56 at the marked gutter (60 and 55 with each document left out), and none of 76 other pages. Each
 page is a page of the document with its own text, verdict and looks; "Join
 pages" shows the spread whole again. The picture's details now say what the
 photo gave (books about 225 DPI, drawn at 240; sheets about 260, drawn at
@@ -273,7 +274,9 @@ whole, 10.5 as pages: one page read alone loses its print to that reader's
 single threshold; see HISTORY.md). Since 0.42 a
 page also ends at its own outer edge, not at the page block or the cover beyond
 it (STAGES.md, "The outer edge of a page"); the outline and the whole picture
-still take in the whole book. Left: the page's shape at the gutter is
+still take in the whole book. Left: where a page curls over the gutter, the far side of the
+shade it throws is a stronger line than its own edge, and the cut goes there (four dev scans); a cut that
+bends with the crease; the page's shape at the gutter is
 still the depth's, not the print lines'; the two pages keep the gutter's
 shadow; more photo pixels on each page.
 

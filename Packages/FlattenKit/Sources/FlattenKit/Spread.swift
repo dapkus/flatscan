@@ -5,14 +5,16 @@ import Foundation
 //
 // The model. A spread is two pages of one height that meet along a gutter. The gutter runs
 // across the picture's short side, near its middle. Along it the paper lies in a valley, the
-// picture shows one line the whole height with a page's own light on each side, and the print of
-// both pages runs towards it and stops short at an inner margin. A sheet that was folded in two
-// differs by its print: it runs across the fold, or along it.
+// picture shows one line from the paper's head to its tail, and the print of both pages runs
+// towards it and stops short at an inner margin. A photo, a box or a rule printed on a page ends
+// before the paper does. A sheet that was folded in two differs by its print: it runs across the
+// fold, or along it.
 //
-// The frame is that of the outline judge (OutlineJudge.swift): proposers put forward gutter
-// lines, each candidate is measured by the same evidence terms, one score orders them, and the
-// first is the gutter if its score reaches `SpreadLimits.splitScore`. Nothing here knows any
-// book or test sheet. The flattened picture is never changed: the pages are cut from it.
+// The frame is that of the outline judge (OutlineJudge.swift): candidates, the same evidence of
+// each, one score, and the first is the gutter if its score reaches `SpreadLimits.splitScore`.
+// The candidates are the strongest lines that run from the picture's head to its tail, followed the
+// way the outer edge of a page is (PageOfBook.swift). Nothing here knows any book or test sheet.
+// The flattened picture is never changed: the pages are cut from it.
 
 /// Settled numbers of the spread model. Lengths in millimetres of paper.
 enum SpreadLimits {
@@ -22,40 +24,22 @@ enum SpreadLimits {
     static let gutterOffMiddleShare = 0.15
     /// The head and tail of the picture are left out by this share: the gutter runs out there.
     static let endSkipShare = 0.08
-    /// The gutter is followed in this many bands from head to tail.
+    /// The valley is read in this many bands from head to tail.
     static let bands = 12
-    /// A proposer's place in a band may be this far from its line through all bands and still count, mm.
-    static let bandSlackMM = 2.5
     /// The paper at a gutter lies this far or more under the paper to both sides, mm (the judge's `gutterValleyDeepMM`).
     static let valleyDeepMM = 3.0
     /// The paper to either side is read between these distances from the line, mm (the judge's `gutterShoulderMM`).
     static let shoulderMM = 20.0...40.0
     /// The valley's bottom is looked for this far either side of a line, mm: depth places a gutter no closer.
     static let valleyReachMM = 8.0
-    /// The corridor between two pages' print: a column belongs to it where under this share of it is ink, in all bands but one.
-    static let clearInkShare = 0.02
-    /// The picture's line is looked for this far either side of a line that depth or the print proposed, mm.
-    static let lineNearMM = 10.0
-    /// The picture's line at a gutter: the step in brightness across it is read this far either side, mm.
-    static let lineReachMM = 1.0
-    /// A step of this many levels (of 255), held in the middle band of the bands, is a full line.
+    /// This many lines from head to tail are weighed, strongest first.
+    static let linesFollowed = 4
+    /// A step in brightness of this many levels (of 255) across a line is a full step.
     static let lineFullLevels = 60.0
-    /// A band holds the line when its step there is this many levels or more.
-    static let lineHeldLevels = 8.0
-    /// The picture's line proposer puts forward this many lines at most, no two nearer than `lineApartMM`.
-    static let linesProposed = 4
-    static let lineApartMM = 4.0
-    /// A valley this deep at the line itself is a full valley, mm; it is read this far either side, mm.
-    static let valleyFullMM = 15.0
-    static let valleyAtLineMM = 3.0
     /// The inner margins: print that ends this far from the line is a full margin on its side, mm.
     static let marginFullMM = 8.0
     /// A side's margin is read from the ends of this many lines of print or more; fewer do not say.
     static let marginLines = 3
-    /// The paper's brightness on each side of the line is read between these distances from it, mm,
-    /// and a difference of `sideStepFullLevels` is a full step from one page to the other.
-    static let sideStepMM = 2.0...5.0
-    static let sideStepFullLevels = 40.0
     /// A line of print belongs to a page's side of the gutter when it ends within this of the line, mm.
     static let printNearMM = 45.0
     /// A line of print crosses the gutter when it runs this far past it on both sides, mm.
@@ -64,19 +48,16 @@ enum SpreadLimits {
     static let printFullLines = 6.0
     /// This many lines across the gutter are print that runs across it in full.
     static let crossFullLines = 3.0
-    /// The weights of the terms of `SpreadEvidence`: a logistic fit of "this candidate is the gutter" on the
-    /// dev scans' gutters marked by eye (51 spreads, 73 other pages), rounded to 0.05. Each document left out
-    /// in turn, no weight moved by more than 0.3.
+    /// The weights of the terms of `SpreadEvidence`, and the score the first candidate needs for the picture to be split. Fitted
+    /// together on the dev scans: on a spread the lines within the mark's tolerance are to outscore the other lines and the threshold, on
+    /// any other page the threshold is to outscore every line. Results, and with each document left out in turn: docs/STAGES.md.
+    /// `printCrosses` is not fitted: no crease of a dev spread has print across it, and one other dev page has. It is set so that a sheet
+    /// with print across its fold is left whole however deep the fold is and however strong its line.
     static let weights: [String: Double] = [
-        "valley": 1.75, "valleyDepth": 1.0, "line": 1.2, "lineHeld": 1.2, "margin": 2.05, "sideStep": 0.9,
-        "printBoth": 0.45, "printCrosses": -1.35, "printAlong": -0.85, "offMiddle": -1.35,
+        "valley": 5.4, "line": 6.05, "lineEnds": 6.45, "margin": 3.45,
+        "printBoth": 2.0, "printCrosses": -9.5, "printAlong": -4.5,
     ]
-    /// The score the first candidate needs for the picture to be split. The fit's own threshold is 4.35; the
-    /// highest other page on dev scored 3.9 and the lowest rightly placed spread 4.8, and the threshold is
-    /// set in that gap nearer the spreads, since a sheet cut in two costs more than a spread left whole.
-    /// With each document left out in turn: 49 of 51 spreads split, 47 of them at the marked gutter, and
-    /// none of 73 other pages.
-    static let splitScore = 4.6
+    static let splitScore = 10.75
 }
 
 /// What was measured of one candidate gutter line. Each term is 0 to 1.
@@ -85,30 +66,23 @@ public struct SpreadEvidence: Codable, Equatable {
     public var valley = 0.0
     /// The valley's depth, mm (median over the bands; 0 with no depth).
     public var valleyMM = 0.0
-    /// The valley's depth at the line itself, as a share of `valleyFullMM`.
-    public var valleyDepth = 0.0
-    /// The picture's own line along the candidate: its step in brightness, as a share of a full line.
+    /// The picture's own line along the candidate: the step in brightness across it, as a share of a full step, the mean from head to tail.
     public var line = 0.0
-    /// Share of the bands that hold that line.
-    public var lineHeld = 0.0
+    /// The same over the last stretch at the head or at the tail, whichever is less: what is printed on a page stops short there.
+    public var lineEnds = 0.0
     /// The inner margins: how far each page's print ends from the line, as a share of `marginFullMM`,
     /// the two sides counting half each. A side with too little print to say counts nothing.
     public var margin = 0.0
-    /// How much the paper's brightness differs between the two sides of the line, as a share of `sideStepFullLevels`.
-    public var sideStep = 0.0
     /// Lines of print that end short of the line, on the side with fewer, as a share of a full page.
     public var printBoth = 0.0
     /// Lines of print that run across the line, as a share of `crossFullLines`.
     public var printCrosses = 0.0
     /// Share of the picture's print (by length) that runs along the line and not towards it.
     public var printAlong = 0.0
-    /// How far the line is from the middle, as a share of `gutterOffMiddleShare`.
-    public var offMiddle = 0.0
 
     public var terms: [(name: String, value: Double)] {
-        [("valley", valley), ("valleyDepth", valleyDepth), ("line", line), ("lineHeld", lineHeld),
-         ("margin", margin), ("sideStep", sideStep), ("printBoth", printBoth),
-         ("printCrosses", printCrosses), ("printAlong", printAlong), ("offMiddle", offMiddle)]
+        [("valley", valley), ("line", line), ("lineEnds", lineEnds), ("margin", margin),
+         ("printBoth", printBoth), ("printCrosses", printCrosses), ("printAlong", printAlong)]
     }
 
     public var score: Double {
@@ -116,9 +90,21 @@ public struct SpreadEvidence: Codable, Equatable {
     }
 }
 
+extension SpreadEvidence {
+    /// A scan saved before 0.48 has no `lineEnds`, and its `line` was measured another way; its cut is kept as it was saved.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func value(_ key: CodingKeys) throws -> Double { try c.decodeIfPresent(Double.self, forKey: key) ?? 0 }
+        valley = try value(.valley); valleyMM = try value(.valleyMM)
+        line = try value(.line); lineEnds = try value(.lineEnds)
+        margin = try value(.margin)
+        printBoth = try value(.printBoth); printCrosses = try value(.printCrosses); printAlong = try value(.printAlong)
+    }
+}
+
 /// One candidate gutter: a straight line from the picture's head to its tail.
 public struct GutterCandidate: Codable, Equatable {
-    /// What put it forward: "valley", "crease", "line", "corridor" or "middle"; with "+line", the picture's line near that.
+    /// What put it forward: "line", a line of the picture from head to tail. (Scans saved before 0.48 name others.)
     public var source: String
     /// Where it meets the picture's first and last row (or column, for axis "y"), pixels along the axis.
     public var start: Double
@@ -219,35 +205,8 @@ private struct SpreadView {
     }
 }
 
-/// A straight line through (y, x) points, robust to a few bands that strayed: least squares, then
-/// again without the points further off than `slack`. Nil with under half the points left.
-private func lineThrough(_ pts: [(y: Double, x: Double)], slack: Double) -> (a: Double, b: Double, kept: Int)? {
-    func fit(_ p: [(y: Double, x: Double)]) -> (a: Double, b: Double)? {
-        guard p.count >= 2 else { return nil }
-        let n = Double(p.count)
-        let my = p.reduce(0) { $0 + $1.y } / n, mx = p.reduce(0) { $0 + $1.x } / n
-        var syy = 0.0, syx = 0.0
-        for q in p { syy += (q.y - my) * (q.y - my); syx += (q.y - my) * (q.x - mx) }
-        guard syy > 0 else { return nil }
-        let a = syx / syy
-        return (a, mx - a * my)
-    }
-    guard pts.count >= 4 else { return nil }
-    // Start from the median place, level: a few wild bands do not tilt it.
-    let mid = median(pts.map(\.x))
-    var keep = pts.filter { abs($0.x - mid) <= 4 * slack }
-    guard var f = fit(keep) else { return nil }
-    for _ in 0..<3 {
-        keep = pts.filter { abs(f.a * $0.y + f.b - $0.x) <= slack }
-        guard keep.count * 2 >= pts.count, let g = fit(keep) else { return nil }
-        f = g
-    }
-    return (f.a, f.b, keep.count)
-}
-
-/// Looks for the gutter of a spread in a flattened picture. `creases` are the sharp folds of the
-/// depth fit, each as two points on it in picture pixels. Nil for a picture too small to say.
-func findSpread(_ picture: RGB8Image, mmPerPixel: Double, heights: HeightGrid?, creases: [(Vec2, Vec2)]) -> SpreadReport? {
+/// Looks for the gutter of a spread in a flattened picture. Nil for a picture too small to say, or with no line at all.
+func findSpread(_ picture: RGB8Image, mmPerPixel: Double, heights: HeightGrid?) -> SpreadReport? {
     let L = SpreadLimits.self
     let f = max(1, Int((1 / mmPerPixel / L.readPixelsPerMM).rounded(.down)))
     var small = boxDownsample(picture, factor: f)
@@ -275,21 +234,11 @@ func findSpread(_ picture: RGB8Image, mmPerPixel: Double, heights: HeightGrid?, 
     let bandMid = bandRows.map { 0.5 * Double($0.lowerBound + $0.upperBound) }
     let xa = Int((0.5 - L.gutterOffMiddleShare) * Double(w)), xb = Int((0.5 + L.gutterOffMiddleShare) * Double(w))
 
-    // In each band and column: the step in brightness across the column, the share of ink, the paper's height.
-    var step = [[Double]](repeating: [Double](repeating: 0, count: w), count: nb)
-    var inkShare = [[Double]](repeating: [Double](repeating: 0, count: w), count: nb)
+    // The paper's height in each band and column.
     var height = [[Double?]](repeating: [Double?](repeating: nil, count: w), count: nb)
-    for b in 0..<nb {
-        let rows = bandRows[b], n = Double(rows.count)
-        for x in 1..<(w - 1) {
-            var e = 0.0, k = 0.0
-            for y in rows {
-                e += abs(view.lum[y * w + x + 1] - view.lum[y * w + x - 1])
-                if view.ink[y * w + x] { k += 1 }
-            }
-            step[b][x] = e / n; inkShare[b][x] = k / n
-        }
-        if heights != nil {
+    if heights != nil {
+        for b in 0..<nb {
+            let rows = bandRows[b]
             for x in 0..<w {
                 var hs: [Double] = []
                 for y in stride(from: rows.lowerBound, to: rows.upperBound, by: max(1, rows.count / 4)) {
@@ -330,45 +279,55 @@ func findSpread(_ picture: RGB8Image, mmPerPixel: Double, heights: HeightGrid?, 
         return (a, b, median(l.across))
     }
 
-    /// The evidence of the line x = a·y + b (view pixels).
-    func measure(a: Double, b: Double) -> SpreadEvidence {
+    // The picture's lines from head to tail, strongest first: each with its place in every band, and the straight line through those.
+    typealias Follow = PageOfBookLimits
+    let lineBands = max(8, Int(Double(h) * mm / Follow.bandMM))
+    let reach = max(1, Int((Follow.stepMM * ppm).rounded()))
+    let apart = max(1, Int((Follow.lineApartMM * ppm).rounded()))
+    let columns = max(0, xa - 2 * apart)..<min(w, xb + 2 * apart + 1)
+    let step = paperSteps(view.lum, w: w, h: h, bands: lineBands, reach: reach, columns: columns)
+        .map { row in row.map { min(abs($0), L.lineFullLevels) } }
+    let lines = strongestWays(step, columns: xa..<(xb + 1), count: L.linesFollowed, wander: max(1, Int((Follow.wanderPerBandMM * ppm).rounded())),
+                              wanderCost: Follow.wanderCostLevels, apart: apart)
+    // A line is told by the paper to either side of it, which places it only as well as that paper is wide. Its place in a band is
+    // where the brightness changes the most from one column to the next, near enough to be the same line.
+    let sharp = paperSteps(view.lum, w: w, h: h, bands: lineBands, reach: 1, columns: columns).map { row in row.map { abs($0) } }
+    func place(_ line: [Int], band b: Int) -> Double {
+        let near = max(0, line[b] - apart)...min(w - 1, line[b] + apart)
+        let most = near.map { sharp[b][$0] }.max() ?? 0
+        let there = near.filter { sharp[b][$0] == most }
+        return Double(there.reduce(0, +)) / Double(max(1, there.count))
+    }
+    /// The straight line x = a·y + b (view pixels) through a line's places, by least squares.
+    func straight(_ line: [Int]) -> (a: Double, b: Double) {
+        let ys = line.indices.map { (Double($0) + 0.5) * Double(h) / Double(lineBands) }
+        let xs = line.indices.map { place(line, band: $0) }
+        let my = ys.reduce(0, +) / Double(lineBands), mx = xs.reduce(0, +) / Double(lineBands)
+        var syy = 0.0, syx = 0.0
+        for (y, x) in zip(ys, xs) { syy += (y - my) * (y - my); syx += (y - my) * (x - mx) }
+        let a = syx / syy
+        return (a, mx - a * my)
+    }
+
+    /// The evidence of a line of the picture, and of the straight line x = a·y + b through it, where the cut would be.
+    func measure(_ line: [Int], a: Double, b: Double) -> SpreadEvidence {
         var e = SpreadEvidence()
-        var deep = 0, depths: [Double] = [], known = 0
-        var steps: [Double] = [], atLine: [Double] = [], sides: [Double] = []
-        let tight = max(1, Int((L.valleyAtLineMM * ppm).rounded()))
-        let s0 = max(1, Int((L.sideStepMM.lowerBound * ppm).rounded())), s1 = max(s0 + 1, Int((L.sideStepMM.upperBound * ppm).rounded()))
-        let reach = Int((L.valleyReachMM * ppm).rounded())
-        let lr = max(1, Int((L.lineReachMM * ppm).rounded()))
+        let steps = line.indices.map { step[$0][line[$0]] / L.lineFullLevels }
+        let end = max(1, min(lineBands / 2, Int((Follow.endMM / Follow.bandMM).rounded())))
+        e.line = steps.reduce(0, +) / Double(lineBands)
+        e.lineEnds = min(steps.prefix(end).reduce(0, +), steps.suffix(end).reduce(0, +)) / Double(end)
+        // The valley's bottom near the line.
+        var deep = 0, depths: [Double] = []
+        let valleyReach = Int((L.valleyReachMM * ppm).rounded())
         for i in 0..<nb {
             let x = Int((a * bandMid[i] + b).rounded())
-            guard x - lr >= 1, x + lr < w - 1 else { continue }
-            // The valley's bottom near the line.
-            var best: Double? = nil
-            for dx in stride(from: -reach, through: reach, by: 2) {
-                if let v = valleyAt(i, x + dx) { best = max(best ?? -.infinity, v) }
-            }
-            if let v = best {
-                known += 1; depths.append(v)
-                if v >= L.valleyDeepMM { deep += 1 }
-            }
-            var here: Double? = nil
-            for dx in -tight...tight { if let v = valleyAt(i, x + dx) { here = max(here ?? -.infinity, v) } }
-            if let v = here { atLine.append(v) }
-            if x - s1 >= 0, x + s1 < w {
-                var l = 0.0, r = 0.0
-                for y in bandRows[i] { for dx in s0...s1 { l += view.lum[y * w + x - dx]; r += view.lum[y * w + x + dx] } }
-                sides.append(abs(l - r) / Double(bandRows[i].count * (s1 - s0 + 1)))
-            }
-            var s = 0.0
-            for dx in -lr...lr { s = max(s, step[i][x + dx]) }
-            steps.append(s)
+            let near = stride(from: -valleyReach, through: valleyReach, by: 2).compactMap { valleyAt(i, x + $0) }
+            guard let v = near.max() else { continue }
+            depths.append(v)
+            if v >= L.valleyDeepMM { deep += 1 }
         }
-        e.valley = known > 0 ? Double(deep) / Double(nb) : 0
-        e.valleyMM = (median(depths) * 10).rounded() / 10
-        e.line = min(1, median(steps) / L.lineFullLevels)
-        e.lineHeld = Double(steps.filter { $0 >= L.lineHeldLevels }.count) / Double(nb)
-        e.valleyDepth = atLine.isEmpty ? 0 : min(1, max(0, median(atLine)) / L.valleyFullMM)
-        e.sideStep = sides.isEmpty ? 0 : min(1, median(sides) / L.sideStepFullLevels)
+        e.valley = Double(deep) / Double(nb)
+        e.valleyMM = depths.isEmpty ? 0 : (median(depths) * 10).rounded() / 10
         var left = 0, right = 0, crossing = 0
         var gapLeft: [Double] = [], gapRight: [Double] = []
         for s in spans {
@@ -384,111 +343,28 @@ func findSpread(_ picture: RGB8Image, mmPerPixel: Double, heights: HeightGrid?, 
         e.printBoth = min(1, Double(min(left, right)) / L.printFullLines)
         e.printCrosses = min(1, Double(crossing) / L.crossFullLines)
         e.printAlong = printAlong
-        let midX = a * 0.5 * Double(h) + b
-        e.offMiddle = min(1, abs(midX / Double(w) - 0.5) / L.gutterOffMiddleShare)
         func r3(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
-        e.valley = r3(e.valley); e.line = r3(e.line); e.printBoth = r3(e.printBoth)
-        e.valleyDepth = r3(e.valleyDepth); e.lineHeld = r3(e.lineHeld); e.margin = r3(e.margin); e.sideStep = r3(e.sideStep)
-        e.printCrosses = r3(e.printCrosses); e.printAlong = r3(e.printAlong); e.offMiddle = r3(e.offMiddle)
+        e.valley = r3(e.valley); e.line = r3(e.line); e.lineEnds = r3(e.lineEnds); e.margin = r3(e.margin)
+        e.printBoth = r3(e.printBoth); e.printCrosses = r3(e.printCrosses); e.printAlong = r3(e.printAlong)
         return e
-    }
-
-    // The proposers. Each gives a line x = a·y + b, or nothing.
-    var proposed: [(source: String, a: Double, b: Double)] = []
-    let slack = L.bandSlackMM * ppm
-    /// A line through the place each band puts first, near the line x = a·y + b.
-    func followed(a: Double = 0, _ b: Double, reachMM: Double, _ value: (Int, Int) -> Double?) -> (a: Double, b: Double)? {
-        let r = Int((reachMM * ppm).rounded())
-        var pts: [(y: Double, x: Double)] = []
-        for i in 0..<nb {
-            var best: (v: Double, x: Int)? = nil
-            let start = Int((a * bandMid[i] + b).rounded())
-            guard max(xa, start - r) <= min(xb, start + r) else { continue }
-            for x in max(xa, start - r)...min(xb, start + r) {
-                if let v = value(i, x), v > (best?.v ?? -.infinity) { best = (v, x) }
-            }
-            if let p = best { pts.append((bandMid[i], Double(p.x))) }
-        }
-        return lineThrough(pts, slack: slack).map { ($0.a, $0.b) }
-    }
-    /// The column where a per-band measure, taken as its median over the bands, is highest.
-    func bestColumn(_ value: (Int, Int) -> Double?) -> Int? {
-        var best: (v: Double, x: Int)? = nil
-        for x in xa...xb {
-            let vs = (0..<nb).compactMap { value($0, x) }
-            guard vs.count * 2 >= nb else { continue }
-            let m = median(vs)
-            if m > (best?.v ?? -.infinity) { best = (m, x) }
-        }
-        return best?.x
-    }
-    // The valley of the heights.
-    if heights != nil, let x = bestColumn({ valleyAt($0, $1) }),
-       let l = followed(Double(x), reachMM: L.valleyReachMM, { valleyAt($0, $1) }) {
-        proposed.append(("valley", l.a, l.b))
-    }
-    // The sharp folds of the depth fit.
-    for c in creases {
-        var p = c.0, q = c.1
-        if transposed { p = Vec2(p.y, p.x); q = Vec2(q.y, q.x) }
-        p = Vec2(p.x / Double(f), p.y / Double(f)); q = Vec2(q.x / Double(f), q.y / Double(f))
-        guard abs(q.y - p.y) > 1 else { continue }
-        let a = (q.x - p.x) / (q.y - p.y), b = p.x - a * p.y
-        let midX = a * 0.5 * Double(h) + b
-        if midX >= Double(xa), midX <= Double(xb) { proposed.append(("crease", a, b)) }
-    }
-    // The picture's own line: the strongest step in brightness that holds from head to tail.
-    func smoothedStep(_ b: Int, _ x: Int) -> Double? { x >= 1 && x < w - 1 ? (step[b][x - 1] + step[b][x] + step[b][x + 1]) / 3 : nil }
-    var stepColumn = [Double](repeating: 0, count: w)
-    for x in xa...xb { stepColumn[x] = median((0..<nb).compactMap { smoothedStep($0, x) }) }
-    var taken: [Int] = []
-    let apart = max(1, Int((L.lineApartMM * ppm).rounded()))
-    while taken.count < L.linesProposed {
-        var best: (v: Double, x: Int)? = nil
-        for x in xa...xb where stepColumn[x] > (best?.v ?? 0) && !taken.contains(where: { abs($0 - x) < apart }) { best = (stepColumn[x], x) }
-        guard let p = best else { break }
-        taken.append(p.x)
-        if let l = followed(Double(p.x), reachMM: 3 * L.lineReachMM, smoothedStep) { proposed.append(("line", l.a, l.b)) }
-    }
-    // The corridor with no print: the widest run of columns clear in nearly every band.
-    var clearColumn = [Bool](repeating: false, count: w)
-    for x in xa...xb {
-        var n = 0
-        for b in 0..<nb where inkShare[b][x] < L.clearInkShare { n += 1 }
-        clearColumn[x] = n >= nb - 1
-    }
-    var run: (from: Int, to: Int)? = nil, widest: (from: Int, to: Int)? = nil
-    for x in xa...(xb + 1) {
-        if x <= xb, clearColumn[x] {
-            run = (run?.from ?? x, x)
-        } else if let r = run {
-            if r.to - r.from > (widest.map { $0.to - $0.from } ?? -1) { widest = r }
-            run = nil
-        }
-    }
-    if let c = widest { proposed.append(("corridor", 0, 0.5 * Double(c.from + c.to))) }
-    // The outline's middle.
-    proposed.append(("middle", 0, 0.5 * Double(w)))
-    // Depth and the print place a gutter to a centimetre; the picture's line near each of their lines places it.
-    for p in proposed where p.source != "line" {
-        if let l = followed(a: p.a, p.b, reachMM: L.lineNearMM, smoothedStep) { proposed.append((p.source + "+line", l.a, l.b)) }
     }
 
     let extent = transposed ? picture.height : picture.width
     let span = Double(transposed ? picture.width : picture.height)
-    var candidates: [GutterCandidate] = proposed.map { p in
-        let e = measure(a: p.a, b: p.b)
+    var candidates: [GutterCandidate] = lines.map { line in
+        let p = straight(line)
+        let e = measure(line, a: p.a, b: p.b)
         // Back to picture pixels: where the line meets the first and last row.
         let start = (p.b + 0.5) * Double(f), end = (p.a * (span / Double(f)) + p.b + 0.5) * Double(f)
-        return GutterCandidate(source: p.source, start: (start * 10).rounded() / 10, end: (end * 10).rounded() / 10,
+        return GutterCandidate(source: "line", start: (start * 10).rounded() / 10, end: (end * 10).rounded() / 10,
                                evidence: e, score: (e.score * 1000).rounded() / 1000)
     }
-    // Best first; a tie goes to the proposer named first.
+    // Best first; a tie goes to the stronger line.
     candidates = candidates.enumerated().sorted { $0.element.score != $1.element.score ? $0.element.score > $1.element.score : $0.offset < $1.offset }.map(\.element)
     guard let first = candidates.first else { return nil }
     let split = first.score >= L.splitScore
     let why = split
-        ? String(format: "a gutter at %.0f%% of the picture (%@): score %.2f", 100 * (first.start + first.end) / 2 / Double(extent), first.source, first.score)
+        ? String(format: "a gutter at %.0f%% of the picture: score %.2f", 100 * (first.start + first.end) / 2 / Double(extent), first.score)
         : String(format: "no gutter: the best line scores %.2f, under %.2f", first.score, L.splitScore)
     return SpreadReport(split: split, axis: transposed ? "y" : "x", extent: extent, gutter: [first.start, first.end],
                         score: first.score, source: first.source, evidence: first.evidence, why: why, candidates: candidates)

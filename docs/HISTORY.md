@@ -3775,3 +3775,47 @@ still on the crease. No version change: the app writes and shows what it did.
 - **Pictures.** All 281 files are the bytes of `tools/baselines/dev-kit-1bf82abbad66.sha1`; that list still holds.
 - **Checked.** 564 kit tests pass on Linux, nine new; `tools/test_page_scores.py` passes.
 - **Not run:** held-out, the Mac's reader, the phone. The app's build is CI's.
+
+## 2026-12-25: the cut follows the line that runs from head to tail (0.48)
+
+- **Asked for.** On main 17 of the 62 marked dev spreads were not cut within the mark's tolerance. Find why, by cause, and put the cut on the crease more often.
+- **Diagnosed** by the cut and the mark drawn on the photo and the picture, and by the miss of every candidate line that was weighed:
+  1. **A line in tolerance was a candidate and another won: 12.** 114430, 120328, 171347, 172012, 172214, 162135, 162334, 134555, 160637, 182431, 182734, 130903. On most of
+     them the crease can be plainly seen. The winner was a place from the depth, the picture's middle or the edge of a photo, by the terms that are as good a few
+     millimetres off (`margin`, `valley`). The term for the line was full at 60 levels in one pixel in the median band, whether or not the line went on to the page's ends.
+  2. **No candidate was in tolerance: 5.** 121952, 170924, 170948, 171822, 182010. Each band's strongest column was taken by itself, so the line fell between the
+     crease, a printed box, the coils of a spiral binding and the shade's far side.
+- **One measure mends both:** the line from head to tail with the most step under it, followed from band to band, over bands' middle brightness. The strongest such line, with no
+  other evidence, is within tolerance on 53 to 56 of the 62 for a step read over 0.5 or 0.75 mm and capped at 40 to 80 levels; one of the first three on 57 or 58. The page's outer edge was already found this way (0.42).
+- **Changed** (`Spread.swift`; STAGES.md, "Books as pages"). The candidates are the four strongest such lines. Gone: the proposers from the depth's valley, the fold model's crease, the
+  corridor, the middle and the four columns, the step that moved each onto a line near it, and the terms `valleyDepth`, `lineHeld`, `sideStep` and `offMiddle`. New: `lineEnds`.
+  Seven terms for ten. The following of a line is one function for the gutter and the page's outer edge. A scan saved before 0.48 is read and cut as it was.
+- **Dev, 149 scans**, kit `768be00f71ed`, against main abf10a9 (`d9bd08238f39`):
+
+  | | 0.47 | 0.48 |
+  |---|---|---|
+  | gutters in tolerance, of 62 | 45 | 56 |
+  | median miss, mm; within 1 mm | 0.63; 35 | 0.60; 43 |
+  | worst miss, mm | 18.8 | 14.2 |
+  | spreads cut | 66 | 67 (170924) |
+  | outline right, of 149 | 110 | 110 |
+  | good marked good, false alarms, caught, missed | 83, 21, 36, 9 | 83, 21, 36, 9 |
+  | misread on the 19 cut books with a text, %; halves read too | 9.65; 6.16 | 9.48; 6.38 |
+  | numbers read; out of order, % | 74.7; 12.4 | 74.0; 12.1 |
+
+  The reading numbers are Tesseract's and move by 114130, 120419 and 171421, up and down: no gain or loss in reading is shown.
+- **Each scan whose result changed**, mm: 114430 18.8 > 0.55, 162334 9.4 > 0.95, 120328 6.45 > 1.9, 172214 4.3 > 0.1, 162135 4.25 > 3.1 (3.9 allowed), 130903 3.8 > 1.05,
+  182734 2.85 > 0.25, 171347 2.75 > 2.35, 134555 2.65 > 1.4, 160637 2.6 > 0.9, 182431 2.5 > 0.3. None of the 45 is lost.
+  Nearer their limit than before: 171155 0.6 > 2.2, 171421 0.1 > 1.4.
+- **Still wrong:** 171822 14.95 > 5.85, 121952 7.75 > 4.0 (3.9 allowed), 172012 4.45 > 5.2, 170924 not cut > 4.1, 170948 6.6 > 14.15 (worse), 182010 not cut. In the picture's margins by eye on those looked
+  at (170948, 171822, 172012, 170924, 121952): no print is cut. 170924's pages come out "check" and "good".
+- **Each document left out:** 55 in tolerance, 66 cut, no other page cut. Each day of scanning left out: 54, 65, none.
+- **Found by a kit test, not by the dev set:** the first fit cut a made-up sheet with a strong fold and print across it. The dev set has one page with print
+  across a fold, so `printCrosses` is set by that reasoning and not fitted.
+- **A first build took the line's place from the 0.75 mm step.** It had 56 too, but the median miss rose to 1.0 mm, since that step is as strong anywhere beside a thin dark slit.
+  Taking the sharpest column near the line put that right.
+- **Tried, not built:** a cut that bends with the line: one more in tolerance (57 for 56 with nothing but the strongest line), for a new saved format.
+- **Pictures.** No whole picture changes, and no file of a scan that is not a cut spread. The two pages of all 66 spreads cut before differ, and 170924 has two new ones. New list: `tools/baselines/dev-kit-768be00f71ed.sha1`.
+- **Time:** the search for the gutter 0.08 > 0.09 s a scan on this machine (ten scans, best of three), of about 5.6 s in all.
+- **Checked.** 570 kit tests pass on Linux, six new.
+- **Not run:** held-out, the Mac's reader, the phone. The marks are one reader's.
