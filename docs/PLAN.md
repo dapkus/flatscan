@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.45 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.46 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -286,7 +286,11 @@ decide. Open, in order:
   the spread of two pages Vision gave apart (HISTORY). Left: one corner of a
   page wanders; the drawing of a thick book that is followed often cuts a
   corner off it (since 0.43 "Move closer" no longer depends on that, but what
-  is shown does); follow
+  is shown does; since 0.46 a new outline keeps the drawings of it already seen,
+  and one page of a spread has the spread's span); "Move closer" is still said
+  falsely, by the marks, on 185528 (0.7 s), 121334 (0.9), 160637 (0.8), 121134
+  (0.4) and 160221 (0.1): on the first three the drawings are mostly up to 0.05
+  of the view narrower than the mark; follow
   the outline in the room (the log keeps the pose and world corners from
   0.36); replay which shapes pass (needs depth in the log).
 - **Real cast shadows:** tell a shadow from grey print by colour, grain or

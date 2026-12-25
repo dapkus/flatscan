@@ -807,6 +807,9 @@ public struct LiveOutlineTracker {
     /// The drawings of the outline followed over the last moments: how far each spans in the
     /// world, metres (its extent in the picture, by its own scale), and when (`extentShare`).
     private var drawings: [(meters: Double, seen: Double)] = []
+    /// Every shape of Vision's that passed in the last moments, whichever outline was followed
+    /// then: a new outline taken starts with the drawings of it already seen (`take`).
+    private var passed: [(corners: [Vec2], area: Double, seen: Double)] = []
     /// The outline followed was last seen as a shape made here (the outline
     /// round two pages, `LiveOutline.spreads`), not as a shape of Vision's.
     private var followedIsMade = false
@@ -830,6 +833,7 @@ public struct LiveOutlineTracker {
         rival = nil
         lately = []
         drawings = []
+        passed = []
         followedIsMade = false
     }
 
@@ -846,6 +850,10 @@ public struct LiveOutlineTracker {
         let judged = offered + LiveOutline.spreads(among: offered, tuning: tuning)
         lately.removeAll { time - $0.seen > tuning.insideHoldSeconds || time < $0.seen }
         drawings.removeAll { time - $0.seen > tuning.insideHoldSeconds || time < $0.seen }
+        passed.removeAll { time - $0.seen > tuning.insideHoldSeconds || time < $0.seen }
+        for shape in offered where shape.acceptable {
+            passed.append((shape.corners, shape.areaSquareMeters, time))
+        }
         let followed = showing(at: time) ? chosen : nil
         if followed == nil { rival = nil }
         var choice = LiveOutline.choose(judged: judged, shown: followed, tuning: tuning)
@@ -871,7 +879,11 @@ public struct LiveOutlineTracker {
                 // pages are something on it and it stands where it is; the made shape is followed
                 // once Vision's has not passed for `insideHoldSeconds`, or was never there.
                 if judged[index].unionOf != nil, !followedIsMade,
-                   let lastOuterSeen, time - lastOuterSeen <= tuning.insideHoldSeconds { continue }
+                   let lastOuterSeen, time - lastOuterSeen <= tuning.insideHoldSeconds {
+                    // Not followed, but seen: should one page be taken next, it is part of this.
+                    lately.append((corners, judged[index].areaSquareMeters, time))
+                    continue
+                }
                 // Of two shapes that are both the outline followed, the nearer in shape and place:
                 // the larger is preferred among different outlines, not between two drawings of one.
                 func near(_ at: Int) -> Double { judged[at].shape * choice.moveFactors[at] }
@@ -933,7 +945,12 @@ public struct LiveOutlineTracker {
         lastSeen = time
         lastOuterSeen = time
         rival = nil
+        // Drawings of this outline were on offer before it was taken (as the rival, or before a
+        // short loss): what they showed of its size still holds.
         drawings = []
+        for shape in passed where isDrawing(shape.corners, of: corners) {
+            noteDrawing(shape.corners, area: shape.area, at: shape.seen)
+        }
         lately.append((corners, area, time))
     }
 
@@ -942,29 +959,47 @@ public struct LiveOutlineTracker {
     /// other, and the one drawing often cuts a corner off the book.
     private mutating func noteDrawings(_ offered: [LiveOutline.Judged], at time: Double) {
         guard let chosen else { return }
-        func note(_ corners: [Vec2], _ area: Double) {
-            guard let scale = LiveOutline.metersPerPicture(corners, areaSquareMeters: area) else { return }
-            drawings.append((LiveOutline.extent(corners) * scale, time))
+        noteDrawing(chosen, area: chosenAreaSquareMeters, at: time)
+        for shape in offered where shape.acceptable && isDrawing(shape.corners, of: chosen) {
+            noteDrawing(shape.corners, area: shape.areaSquareMeters, at: time)
         }
-        note(chosen, chosenAreaSquareMeters)
-        for shape in offered where shape.acceptable
-            && LiveOutline.largestCornerMove(LiveOutline.aligned(shape.corners, to: chosen), chosen) <= tuning.sameOutlineMove {
-            note(shape.corners, shape.areaSquareMeters)
-        }
+    }
+
+    private mutating func noteDrawing(_ corners: [Vec2], area: Double, at time: Double) {
+        guard let meters = Self.spanMeters(corners, area: area) else { return }
+        drawings.append((meters, time))
+    }
+
+    /// How far a shape spans in the world, metres: its extent in the picture, by its own scale.
+    private static func spanMeters(_ corners: [Vec2], area: Double) -> Double? {
+        guard let scale = LiveOutline.metersPerPicture(corners, areaSquareMeters: area) else { return nil }
+        return LiveOutline.extent(corners) * scale
+    }
+
+    /// Whether a shape is the outline at `corners` seen again.
+    private func isDrawing(_ shape: [Vec2], of corners: [Vec2]) -> Bool {
+        LiveOutline.largestCornerMove(LiveOutline.aligned(shape, to: corners), corners) <= tuning.sameOutlineMove
     }
 
     /// How much of the view the sheet or book spans, by the larger of its width and height:
     /// the widest of the drawings of the outline followed in the last moments
     /// (`insideHoldSeconds`), as large as it would look from where the phone is now, and never
-    /// less than the outline shown. This is what would leave the view first if the phone came
+    /// less than the outline shown. Where the outline followed is one page of a spread seen in
+    /// those moments (`partOfLarger`), the spread's span counts: it is the book that would be
+    /// cut off, not the page. This is what would leave the view first if the phone came
     /// closer, so it, and not whichever drawing is followed, says whether there is room for
     /// "Move closer" (ScanDistance). 0 with no outline.
     public func extentShare(at time: Double) -> Double {
         guard showing(at: time), let shown, let chosen else { return 0 }
         let own = LiveOutline.extent(shown)
-        guard let scale = LiveOutline.metersPerPicture(chosen, areaSquareMeters: chosenAreaSquareMeters),
-              let widest = drawings.filter({ time - $0.seen <= tuning.insideHoldSeconds && time >= $0.seen })
-                .map(\.meters).max() else { return own }
+        guard let scale = LiveOutline.metersPerPicture(chosen, areaSquareMeters: chosenAreaSquareMeters) else { return own }
+        var spans: [Double] = drawings
+            .filter { time - $0.seen <= tuning.insideHoldSeconds && time >= $0.seen }
+            .map(\.meters)
+        for larger in largerShapes(at: time) {
+            if let meters = Self.spanMeters(larger.corners, area: larger.area) { spans.append(meters) }
+        }
+        guard let widest = spans.max() else { return own }
         return max(own, widest / scale)
     }
 
@@ -996,8 +1031,13 @@ public struct LiveOutlineTracker {
     /// a moment ago). The outline has not settled: a scan should not start
     /// by itself on it (ScanIdle).
     public func partOfLarger(at time: Double) -> Bool {
-        guard showing(at: time), let chosen else { return false }
-        return lately.contains { larger in
+        !largerShapes(at: time).isEmpty
+    }
+
+    /// The shapes of the last moments that the outline followed is part of (`partOfLarger`).
+    private func largerShapes(at time: Double) -> [(corners: [Vec2], area: Double, seen: Double)] {
+        guard showing(at: time), let chosen else { return [] }
+        return lately.filter { larger in
             time - larger.seen <= tuning.insideHoldSeconds && time >= larger.seen
                 && chosenAreaSquareMeters < tuning.partAreaShare * larger.area
                 && LiveOutline.share(of: chosen, inside: larger.corners) >= tuning.insideOverlapShare

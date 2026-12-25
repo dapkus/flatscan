@@ -189,6 +189,125 @@ final class LiveOutlineTrackerTests: XCTestCase {
         XCTAssertNil(cue(at: 0.34))
     }
 
+    /// What the scan screen says of the tracker's outline: a phone held still over a page `meters` off.
+    private static func cue(_ tracker: LiveOutlineTracker, at time: Double, meters: Float) -> String? {
+        var reading = FrameReading(timestamp: time, trackingNormal: true, exposure: 0.008, focalVideoPixels: 1385,
+                                   motion: nil,
+                                   depth: ScanDepthReading(validShare: 0.98, medianMeters: meters, planeResidualMM: 4),
+                                   light: nil, outline: nil, stillScale: 2.1)
+        reading.outline = LiveOutlineReplay.reading(shown: tracker.shown.map(Log.flat), edgeMargin: 0.02,
+                                                    part: tracker.partOfLarger(at: time),
+                                                    extent: tracker.extentShare(at: time))
+        return ScanRules.pageState(reading, tuning: ScanRuleTuning()).cue
+    }
+
+    /// 213002: the book moved in the view, its covers were on offer for one reading while the old
+    /// outline still stood, then the page block was taken as a new outline. What the covers showed
+    /// a moment before still holds: no "Move closer" from the one narrow drawing.
+    func testANewOutlineKeepsTheDrawingsOfItSeenJustBefore() {
+        var tracker = LiveOutlineTracker()
+        let before = Self.seen(Self.box(0.03, 0.02, 0.70, 0.70), metersPerPicture: 0.38)
+        let block = Self.seen(Self.block, metersPerPicture: 0.38)
+        let covers = Self.seen(Self.covers, metersPerPicture: 0.38)
+        tracker.offer(judged: [before], at: 0)
+        XCTAssertTrue(tracker.offer(judged: [covers], at: 0.17).rivalSeen)
+        XCTAssertEqual(tracker.offer(judged: [block], at: 0.34).chosen, 0)
+        XCTAssertEqual(tracker.shown, Self.block)
+        XCTAssertEqual(tracker.extentShare(at: 0.34), 0.89, accuracy: 1e-9)
+        XCTAssertNil(Self.cue(tracker, at: 0.34, meters: 0.316))
+        // Not for ever, as for an outline followed all along.
+        for step in 3...11 { tracker.offer(judged: [block], at: 0.17 * Double(step)) }
+        XCTAssertEqual(tracker.extentShare(at: 0.17 * 11), 0.77, accuracy: 1e-9)
+    }
+
+    /// 212942: the spread was outlined, then one page of it for a few readings. The room left is
+    /// the book's, not the page's.
+    func testOnePageOfASpreadSeenLatelyHasTheSpreadsSpan() {
+        var tracker = LiveOutlineTracker()
+        let spread = Self.seen(Self.box(0.08, 0.25, 0.92, 0.85), metersPerPicture: 0.4)
+        let page = Self.seen(Self.box(0.08, 0.25, 0.49, 0.85), metersPerPicture: 0.4)
+        tracker.offer(judged: [spread], at: 0)
+        for time in [0.17, 0.34, 0.51] { tracker.offer(judged: [], at: time) }
+        tracker.offer(judged: [page], at: 0.68)
+        XCTAssertEqual(tracker.shown, page.corners)
+        XCTAssertTrue(tracker.partOfLarger(at: 0.68))
+        XCTAssertEqual(tracker.extentShare(at: 0.68), 0.84, accuracy: 1e-9)
+        XCTAssertNil(Self.cue(tracker, at: 0.68, meters: 0.345))
+        // The page stays what there is: then it is small in the view, and there is room.
+        for step in 5...11 { tracker.offer(judged: [page], at: 0.17 * Double(step)) }
+        XCTAssertEqual(tracker.extentShare(at: 0.17 * 11), 0.60, accuracy: 1e-9)
+        XCTAssertEqual(Self.cue(tracker, at: 0.17 * 11, meters: 0.345), "Move closer")
+    }
+
+    /// The outline round two pages that Vision's own spread kept from being followed was seen all
+    /// the same: a page taken next is part of it.
+    func testAMadeSpreadNotFollowedStillCountsAsTheLargerShape() {
+        var tracker = LiveOutlineTracker()
+        let pages = [Self.passed(Self.leftPage, area: Self.pageArea), Self.passed(Self.rightPage, area: Self.pageArea)]
+        // The spread was seen lower in the view, so the page does not lie on it; only the made one holds it.
+        let lower = Self.passed(Self.box(0.20, 0.36, 0.85, 0.99), area: Self.spreadArea)
+        tracker.offer(judged: [lower], at: 0)
+        tracker.offer(judged: pages, at: 0.17)
+        XCTAssertEqual(tracker.shown, lower.corners)
+        for time in [0.34, 0.51, 0.68] { tracker.offer(judged: [], at: time) }
+        tracker.offer(judged: [pages[0]], at: 0.85)
+        XCTAssertEqual(tracker.shown, Self.leftPage)
+        XCTAssertTrue(tracker.partOfLarger(at: 0.85))
+    }
+
+    /// "Move closer" is said at once where it is true: a small sheet far off, seen for the first time
+    /// or in another place, and one page of an open book whose spread is itself small in the view.
+    func testMoveCloserIsStillSaidOfAPageSmallAndFar() {
+        let sheet = Self.seen(Self.box(0.32, 0.30, 0.68, 0.70), metersPerPicture: 0.6)
+        var tracker = LiveOutlineTracker()
+        tracker.offer(judged: [sheet], at: 0)
+        XCTAssertEqual(Self.cue(tracker, at: 0, meters: 0.5), "Move closer")
+        // The phone drew back fast from a view the sheet filled: said by the first reading that takes it.
+        var back = LiveOutlineTracker()
+        back.offer(judged: [Self.seen(Self.box(0.05, 0.05, 0.95, 0.95), metersPerPicture: 0.24)], at: 0)
+        XCTAssertNil(Self.cue(back, at: 0, meters: 0.29))
+        var said: Double?
+        for step in 1...6 where said == nil {
+            let time = 0.17 * Double(step)
+            back.offer(judged: [sheet], at: time)
+            if Self.cue(back, at: time, meters: 0.5) == "Move closer" { said = time }
+        }
+        XCTAssertLessThanOrEqual(said ?? 99, 1.0)
+        // A small book far off: its page is part of the spread, and the spread has room too.
+        var book = LiveOutlineTracker()
+        book.offer(judged: [Self.seen(Self.box(0.22, 0.30, 0.78, 0.70), metersPerPicture: 0.6)], at: 0)
+        for time in [0.17, 0.34, 0.51] { book.offer(judged: [], at: time) }
+        book.offer(judged: [Self.seen(Self.box(0.22, 0.30, 0.49, 0.70), metersPerPicture: 0.6)], at: 0.68)
+        XCTAssertTrue(book.partOfLarger(at: 0.68))
+        XCTAssertEqual(Self.cue(book, at: 0.68, meters: 0.5), "Move closer")
+    }
+
+    /// `instructions` feeds every reading, from while the recorded scan waited for a new page too.
+    func testTheInstructionsOfAReplayTakeInTheWaitForANewPage() {
+        var row = [Double?](repeating: nil, count: ScanTrace.columns.count)
+        func set(_ name: String, _ value: Double) { row[ScanTrace.columns.firstIndex(of: name)!] = value }
+        set("meters", 0.5); set("validShare", 0.98); set("residualMM", 1.5); set("exposure", 0.008)
+        set("focal", 1380); set("stillScale", 2.1); set("tracking", 1); set("armed", 0)
+        var rows: [[Double?]] = []
+        for index in 0..<10 {
+            set("t", -1 + Double(index) * 0.1)
+            rows.append(row)
+        }
+        let small = Log.Read(t: -1.1, o: "portrait", req: "doc+rect", cands: [], pick: nil, why: "only",
+                             shown: Log.flat(Self.box(0.3, 0.3, 0.7, 0.7)), edge: false)
+        var wide = small
+        wide.t = -0.6
+        wide.extent = 0.9
+        let log = Log.File(edgeMargin: 0.02, reads: [small, wide], events: [], dropped: 0)
+        XCTAssertEqual(LiveOutlineReplay.start(idle: rows, log: log).rows, 0)
+        let cues = LiveOutlineReplay.instructions(idle: rows, log: log)
+        XCTAssertEqual(cues.first?.text, "Move closer")
+        XCTAssertEqual(cues.first?.t ?? 0, -1, accuracy: 1e-9)
+        XCTAssertEqual(cues.count, 2)
+        XCTAssertNotEqual(cues.last?.text, "Move closer")
+        XCTAssertEqual(cues.last?.t ?? 0, -0.5, accuracy: 0.11)
+    }
+
     /// 121334: the phone drew back, so the spread lay inside its own earlier
     /// outline, smaller in the picture and as large as ever in the world. That
     /// is the page moved, not something on it: it is followed, not held off.

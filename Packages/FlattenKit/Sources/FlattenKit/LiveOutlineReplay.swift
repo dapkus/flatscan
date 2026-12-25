@@ -123,17 +123,7 @@ public enum LiveOutlineReplay {
         var result = Start(seconds: nil, from: 0, pageUnmet: 0, rows: 0)
         var at = 0
         for row in rows[min(first, rows.count)...] {
-            var reading = ScanTrace.reading(row)
-            guard let earliest = log.reads.first?.t, reading.timestamp >= earliest + answerSeconds else { continue }
-            while at + 1 < log.reads.count, log.reads[at + 1].t + answerSeconds <= reading.timestamp { at += 1 }
-            let read = log.reads[at]
-            reading.resolutionCueSeconds = 0
-            if reading.timestamp - read.t > freshSeconds || read.why == "failed" {
-                reading.outline = nil
-            } else {
-                reading.outline = Self.reading(shown: read.shown, edgeMargin: log.edgeMargin, part: read.part == true,
-                                               extent: read.extent)
-            }
+            guard let reading = fed(row, log: log, at: &at, answerSeconds: answerSeconds, freshSeconds: freshSeconds) else { continue }
             if result.rows == 0 { result.from = reading.timestamp }
             result.rows += 1
             let out = idle.update(reading, pageSeen: reading.outline?.found == true)
@@ -149,5 +139,43 @@ public enum LiveOutlineReplay {
         result.unmetSeconds = idle.wait.unmetSeconds
         result.pageUnmetSeconds = idle.wait.pageUnmetSeconds
         return result
+    }
+
+    /// The instruction shown over all the capture's recorded readings before the scan, with the
+    /// replayed outline: each change, with its time. `start` leaves out the readings from while
+    /// the recorded scan was waiting for a new page; the screen spoke then too, so this feeds
+    /// every one, with "Start by itself" off (it does not change what the distance hints say).
+    public static func instructions(idle rows: [[Double?]], log: LiveOutlineLog.File,
+                                    tuning: ScanRuleTuning = ScanRuleTuning(),
+                                    answerSeconds: Double = 0.03, freshSeconds: Double = 0.8) -> [LiveOutlineLog.Event] {
+        var idle = ScanIdle(tuning: tuning)
+        var cues: [LiveOutlineLog.Event] = []
+        var at = 0
+        for row in rows {
+            guard let reading = fed(row, log: log, at: &at, answerSeconds: answerSeconds, freshSeconds: freshSeconds) else { continue }
+            let cue = idle.update(reading, pageSeen: reading.outline?.found == true).screen.cue
+            if cue != cues.last?.text {
+                cues.append(LiveOutlineLog.Event(t: LiveOutlineLog.round(reading.timestamp, 1000), kind: "hint", text: cue))
+            }
+        }
+        return cues
+    }
+
+    /// One recorded reading with the outline of `log` that the screen had then, or nil from
+    /// before the log's first reading. `at` is the log's reading in use, moved on as time goes.
+    private static func fed(_ row: [Double?], log: LiveOutlineLog.File, at: inout Int,
+                            answerSeconds: Double, freshSeconds: Double) -> FrameReading? {
+        var reading = ScanTrace.reading(row)
+        guard let earliest = log.reads.first?.t, reading.timestamp >= earliest + answerSeconds else { return nil }
+        while at + 1 < log.reads.count, log.reads[at + 1].t + answerSeconds <= reading.timestamp { at += 1 }
+        let read = log.reads[at]
+        reading.resolutionCueSeconds = 0
+        if reading.timestamp - read.t > freshSeconds || read.why == "failed" {
+            reading.outline = nil
+        } else {
+            reading.outline = Self.reading(shown: read.shown, edgeMargin: log.edgeMargin, part: read.part == true,
+                                           extent: read.extent)
+        }
+        return reading
     }
 }

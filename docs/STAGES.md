@@ -1367,6 +1367,14 @@ nearer; a larger thing under a sheet (a mat, a laptop) is another shape and does
 shown, its area and the edge test are as before. The log keeps the value (`extent`), and the
 trace's `extent` is the same number.
 
+From 0.46 two gaps in that are closed, with no new number. A new outline taken used to start with no
+drawings, so one narrow one decided; it now starts with every shape of Vision's of the last 1.5 s that lies
+within the 12 % of it. And where the outline followed is one page of a spread of those moments
+(`partOfLarger`), the span is the spread's; a spread made of two pages and not followed, because Vision's
+own stood, counts as seen. The cost: a small sheet taken just after a larger shape round it (a mat) can
+wait up to 1.5 s for the message. `--replay` also prints every instruction before the scan
+(`LiveOutlineReplay.instructions`), from while it waited for a new page too.
+
 ### An outline given by hand, and the picture when there is no page (version 0.29; only the no-page pictures change)
 
 `FlattenOptions.givenOutline` holds four corners in pixels of the stored photo. It enters at

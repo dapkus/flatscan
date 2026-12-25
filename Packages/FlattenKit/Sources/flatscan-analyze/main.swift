@@ -362,6 +362,10 @@ if flags["--outline-log"] != nil {
                 }
                 print(line("recorded", file))
                 print(line("replayed", again))
+                // Every instruction before the scan, from while it waited for a new page too.
+                let all = LiveOutlineReplay.instructions(idle: trace.idle, log: again)
+                print("  all instructions, replayed outline: "
+                      + all.map { String(format: "%.2f %@", $0.t, $0.text ?? "none") }.joined(separator: " | "))
             }
         } catch {
             print("\(name): cannot read \(LiveOutlineLog.fileName): \(error)")
