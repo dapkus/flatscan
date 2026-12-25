@@ -1099,7 +1099,8 @@ private struct TrimFound {
 }
 
 /// Step one of `finishPagePicture`: finds the paper's edge, notes the overhang, and cleans
-/// the last of the table along the edge. Moved whole out of it, in the same order.
+/// the last of the table along the edge (`cleanRim`, then `clearEdgeScraps`). Moved whole
+/// out of it, in the same order.
 private func findTrimAndCleanRim(_ image: inout RGB8Image, work: FlattenLayout, quad: [Vec2],
                                  trimOptions: TrimOptions, straighten: EdgeStraightenOptions?,
                                  background: (UInt8, UInt8, UInt8)?, done: inout PageFinish) -> TrimFound {
@@ -1138,12 +1139,19 @@ private func findTrimAndCleanRim(_ image: inout RGB8Image, work: FlattenLayout, 
     // It is given the paper's colour there, so that the light is evened as over paper,
     // and the fill's colour afterwards.
     var rim: [Int] = []
+    let before = image
     if let t = trim { rim = cleanRim(&image, trim: t, pixelsPerMeter: work.pixelsPerMeter) }
     // What other than paper the rim's cleaning left just inside the edge, before the
     // light is evened.
     if straighten != nil, let t = trim {
         tableInside = notPaperInsideEdge(image, trim: t, look: EdgeStraightenLimits.tableLook * work.pixelsPerMeter, rim: EdgeStraightenLimits.rim * work.pixelsPerMeter,
                                          pixelsPerMeter: work.pixelsPerMeter)
+    }
+    // What the cleaning left of the table, stripes and specks and what lies in shadow. After the
+    // question above, so that the sides are laid as they were.
+    if let t = trim {
+        rim += clearEdgeScraps(&image, before: before, trim: t, rim: rim, background: background,
+                               reachIn: trimOptions.reachIn, pixelsPerMeter: work.pixelsPerMeter)
     }
     return TrimFound(trim: trim, offPhoto: offPhoto, beyond: beyond, rim: rim, tableInside: tableInside)
 }
