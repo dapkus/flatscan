@@ -14,6 +14,21 @@ import page_scores as ps  # noqa: E402
 PAGE = {"kind": "sheet", "width": 400, "height": 300, "corners": [[100, 50], [300, 50], [300, 250], [100, 250]]}
 
 
+class PagesOfASpread(unittest.TestCase):
+    def test_only_the_outer_sides_of_the_pages_are_read(self):
+        # 10 pixels a millimetre. The first page's outer side is straight and its gutter side is not; the second
+        # page's outer side goes in and out by 2 mm.
+        first = np.random.default_rng(1).integers(225, 240, (600, 400, 3), np.uint8)
+        second = first.copy()
+        for y in range(600):
+            first[y, 400 - (y // 100 % 2) * 40:] = 255
+            second[y, 400 - (y // 100 % 2) * 40:] = 255
+        r = ps.outer_raggedness([first, second], 254)
+        self.assertLess(r["sides"][0] or 0, 0.1)
+        self.assertGreater(r["sides"][1], 1.0)
+        self.assertEqual(r["prag"], r["sides"][1])
+
+
 class Outline(unittest.TestCase):
     def test_the_marked_page_itself(self):
         self.assertEqual(ps.outline_scores(PAGE["corners"], (400, 300), PAGE), {"overlap": 100, "bg": 0, "cut": 0})

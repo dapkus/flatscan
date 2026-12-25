@@ -37,7 +37,7 @@ APP_READER_SOURCES = ["App/FlatScanCapture/TextReader.swift", "App/FlatScanCaptu
                       "App/FlatScanCapture/LineRecovery.swift", "tools/app_reader/main.swift",
                       "tools/app_reader/AppStubs.swift",
                       "Packages/FlattenKit/Sources/FlattenKit/ReadingOrder.swift"]
-SCORER = 11                       # bump when the scoring changes, so old cached scores are not reused
+SCORER = 12                       # bump when the scoring changes, so old cached scores are not reused
 SWIFT_IMAGE = "swift:6.0-noble"
 # The app flattens with FlattenOptions.app (FlattenCapture.swift): sheetMesh, 300 dpi, 10 million pixels.
 # These flags say the same to the analyser; change them together.
@@ -94,8 +94,8 @@ QUICK = "141413 142125 142630 143058 143550 144735 144808 083115 083612 084054".
 # name, unit, lower is better, floor below which a change is "no change"
 GEOMETRY = [("sim", 0.03), ("hom", 0.03), ("local30", 0.03), ("p95", 0.06), ("step", 0.3)]
 COLUMNS = ["sim", "hom", "local30", "p95", "found", "step", "cer", "pcer", "ocer", "rows", "key", "vcer", "vocer", "vrows", "vcer0", "vkey", "bend",
-           "ovl", "bg", "cut", "rag", "sec", "phone"]
-LOWER_BETTER = {"sim", "hom", "local30", "p95", "step", "cer", "pcer", "ocer", "vcer", "vocer", "vcer0", "bend", "bg", "cut", "rag", "sec", "phone"}
+           "ovl", "bg", "cut", "rag", "prag", "sec", "phone"]
+LOWER_BETTER = {"sim", "hom", "local30", "p95", "step", "cer", "pcer", "ocer", "vcer", "vocer", "vcer0", "bend", "bg", "cut", "rag", "prag", "sec", "phone"}
 SAYS = {"app": ("good", "check", "retake"), "eye": ("good", "look", "poor")}
 NOT_JUDGED = ("sec", "phone")                                          # the machine's load, or the phone's build, moves them
 READING = ("cer", "ocer", "rows", "key", "vcer", "vocer", "vrows", "vcer0", "vkey")      # numbers with a spread over five readings
@@ -491,8 +491,13 @@ def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stam
         row["rag"], row["rag_sides"] = rag["rag"], rag["sides"]
     row["wall_score"] = round(time.time() - t, 1)
     shown.save(os.path.join(rundir, "flattened.jpg"), quality=90)
-    for i, p in enumerate(pages):
-        Image.open(p).convert("RGB").save(os.path.join(rundir, f"flattened-page{i + 1}.jpg"), quality=90)
+    page_pictures = [Image.open(p).convert("RGB") for p in pages]
+    if page_pictures and row["page_found"]:
+        outer = page_scores.outer_raggedness(page_pictures, dpi, s["spread"].get("axis", "x"))
+        row["prag"], row["prag_sides"] = outer["prag"], outer["sides"]
+        row["page_edges"] = [e is not None for e in s["spread"].get("pageEdges") or [None, None]]
+    for i, p in enumerate(page_pictures):
+        p.save(os.path.join(rundir, f"flattened-page{i + 1}.jpg"), quality=90)
     for f in ("flattened.ppm", "plain.ppm", "flattened.png", "plain.png", *(f for f in PAGE_FILES if f.endswith((".ppm", ".png")))):
         if os.path.exists(os.path.join(rundir, f)):
             os.remove(os.path.join(rundir, f))
@@ -814,7 +819,7 @@ def threshold(name, a, b):
         return 0.03
     if name in ("ovl", "bg", "cut"):
         return 0.5
-    if name == "rag":
+    if name in ("rag", "prag"):
         return 0.1
     if name == "found":
         return 4
@@ -892,7 +897,7 @@ def mean_delta(name, st):
 def table(results, base, show_cases=True):
     lines = []
     W = {"sim": 7, "hom": 7, "local30": 8, "p95": 7, "found": 6, "step": 6, "cer": 12, "pcer": 7, "ocer": 12, "rows": 6, "key": 5, "vcer": 12, "vocer": 12, "vrows": 6, "vcer0": 12,
-         "vkey": 5, "bend": 7, "ovl": 7, "bg": 6, "cut": 6, "rag": 6, "sec": 6, "phone": 7}
+         "vkey": 5, "bend": 7, "ovl": 7, "bg": 6, "cut": 6, "rag": 6, "prag": 6, "sec": 6, "phone": 7}
     says = [(k, w) for k, w in (("app", 10), ("eye", 10)) if any(r.get(k) for r in results.values())]
     shown = [c for c in COLUMNS if any(r.get(c) is not None for r in results.values())
              or any(r.get(c) is not None for r in (base or {}).values())]

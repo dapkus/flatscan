@@ -146,6 +146,9 @@ public struct SpreadReport: Codable, Equatable {
     /// Every candidate weighed, best first. For a developer and for fitting the weights by script
     /// (`flatscan-analyze --spread-log`); nil in `flatten.json`.
     public var candidates: [GutterCandidate]?
+    /// The outer edge of each page, in the order of the pages, where the page ends short of the outline (a
+    /// page block or a cover shows beyond it: PageOfBook.swift); nil for a page as wide as the outline has it.
+    public var pageEdges: [PageOuterEdge?]? = nil
 
     /// The same after the picture is turned a quarter turn clockwise (`RGB8Image.rotatedClockwise`):
     /// a gutter that ran down the picture runs across it, with its ends changed over and the pages in the
@@ -166,6 +169,15 @@ public struct SpreadReport: Codable, Equatable {
             let g = turn(c.start, c.end)
             t.start = g[0]; t.end = g[1]
             return t
+        }
+        if let edges = pageEdges, edges.count == 2 {
+            let turned = edges.map { e -> PageOuterEdge? in
+                guard let e else { return nil }
+                var t = e
+                t.at = axis == "x" ? e.at.reversed() : e.at.map { Double(height) - $0 }
+                return t
+            }
+            r.pageEdges = axis == "x" ? turned : turned.reversed()
         }
         return r
     }
@@ -490,9 +502,10 @@ public struct SpreadPage {
 
 /// The two pages of a spread, cut from its picture at the gutter: first the one on the low side of the
 /// axis (the left page of a picture the right way up; the top one when the gutter runs across). Each
-/// page is the picture up to the gutter line; where the line leans, what lies past it is painted the
-/// colour the picture is painted outside its page (white when it has none). Nothing of the picture is
-/// left out: every pixel is in one page or the other. Empty unless `spread.split`, and when `picture`
+/// page is the picture from its outer edge, where one was found (`pageEdges`), or else from the picture's
+/// border, up to the gutter line; where a line leans, what lies past it is painted the colour the picture
+/// is painted outside its page (white when it has none). Every pixel between the pages' outer edges is in
+/// one page or the other, and what lies beyond them stays in the whole picture. Empty unless `spread.split`, and when `picture`
 /// is not the size the report was made for.
 public func cutSpreadPages(_ picture: RGB8Image, _ spread: SpreadReport) -> [RGB8Image] {
     cutSpread(picture, spread).map(\.page)
@@ -509,20 +522,38 @@ func cutSpread(_ picture: RGB8Image, _ spread: SpreadReport) -> [(page: RGB8Imag
     let g0 = spread.gutter[0], g1 = spread.gutter[1]
     /// The gutter's place along the axis at row (column) `i`.
     func gutter(_ i: Int) -> Double { g0 + (g1 - g0) * (Double(i) + 0.5) / Double(span) }
+    /// A page's outer edge at each row (column), whole pixels: `side` where the page has none of its own.
+    func outer(_ page: Int, side: Int) -> [Int] {
+        guard let edges = spread.pageEdges, edges.count == 2, let at = edges[page]?.at, at.count >= 2 else {
+            return [Int](repeating: side, count: span)
+        }
+        return (0..<span).map { i in
+            let p = (Double(i) + 0.5) / Double(span) * Double(at.count - 1), k = min(at.count - 2, Int(p))
+            return max(0, min(spread.extent, Int((at[k] + (at[k + 1] - at[k]) * (p - Double(k))).rounded())))
+        }
+    }
     let low = max(1, min(spread.extent - 1, Int(min(g0, g1).rounded(.down))))
     let high = max(low, min(spread.extent - 1, Int(max(g0, g1).rounded(.up))))
-    let firstStrip = alongX ? picture.cropped(x: 0, y: 0, width: high, height: picture.height)
-                            : picture.cropped(x: 0, y: 0, width: picture.width, height: high)
-    let secondStrip = alongX ? picture.cropped(x: low, y: 0, width: picture.width - low, height: picture.height)
-                             : picture.cropped(x: 0, y: low, width: picture.width, height: picture.height - low)
+    let firstOuter = outer(0, side: 0), secondOuter = outer(1, side: spread.extent)
+    // Each page's strip: from the outermost place of its outer edge to the innermost of the gutter.
+    let start = min(low - 1, firstOuter.min() ?? 0), end = max(high + 1, secondOuter.max() ?? spread.extent)
+    let firstStrip = alongX ? picture.cropped(x: start, y: 0, width: high - start, height: picture.height)
+                            : picture.cropped(x: 0, y: start, width: picture.width, height: high - start)
+    let secondStrip = alongX ? picture.cropped(x: low, y: 0, width: end - low, height: picture.height)
+                             : picture.cropped(x: 0, y: low, width: picture.width, height: end - low)
     var first = firstStrip, second = secondStrip
     let paint = borderPaint(picture) ?? 0xFFFFFF
     let colour = (UInt8(paint >> 16 & 0xFF), UInt8(paint >> 8 & 0xFF), UInt8(paint & 0xFF))
     for i in 0..<span {
         // A pixel belongs to the page its middle lies in.
         let g = max(low, min(high, Int(gutter(i).rounded())))
-        for a in g..<high { alongX ? first.setPixel(a, i, colour) : first.setPixel(i, a, colour) }
-        for a in low..<g { alongX ? second.setPixel(a - low, i, colour) : second.setPixel(i, a - low, colour) }
+        func blank(_ page: inout RGB8Image, _ range: Range<Int>, from: Int) {
+            for a in range { alongX ? page.setPixel(a - from, i, colour) : page.setPixel(i, a - from, colour) }
+        }
+        blank(&first, g..<high, from: start)
+        blank(&first, start..<max(start, min(high, firstOuter[i])), from: start)
+        blank(&second, low..<g, from: low)
+        blank(&second, min(end, max(low, secondOuter[i]))..<end, from: low)
     }
     return [(first, firstStrip), (second, secondStrip)]
 }

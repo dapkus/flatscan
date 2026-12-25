@@ -3449,3 +3449,34 @@ read these pages yet and must before this is merged.
   change; washout falls in both on the six pages measured. They were not scored for reading.
 - **Checked.** 531 kit tests pass on Linux, two new; `tools/test_page_scores.py` passes, one new.
 - **Not run:** the app's own reader (Vision, on the Mac), the phone, held-out.
+
+## 2026-12-24: a book's pages end at their own outer edge (0.42)
+
+Only the pages cut from spreads change. Outline, gutter, whole picture and every other scan are as they were.
+
+- **Diagnosis.** On a thick book the outline takes in the page block. 160135: neither the proposers nor the judge is at
+  fault. The pool holds the page's edge and the judge's choice lay on it (0 to 1 mm off on the left, 1 to 13 on the right);
+  then the fine net moved the sides out by 11 and 25 mm, onto the block, whose paper is the page's colour. 121354: the
+  judge. The right outline is in the pool and loses by a hair, 2.407 to 2.416, and the net then moves the sides on by 6 to 12
+  mm. 130903: the block too; the outlines near the page score 2.09 against 2.32. 170948 does not share the cause: scraps of
+  the table along its foot.
+- **Why not the outline.** The outlines marked by eye take in the block on nearly every thick book, 5 to 10 % of the area, so
+  an outline on the page's edge counts as wrong there; and a book's cover, if wanted, is in the whole picture. The page is what
+  the person gets, so it is the page that is cut.
+- **Depth cannot place the edge.** The height slopes smoothly over page edge and block (a clear step on one of the sides
+  looked at). The picture can: STAGES.md, "The outer edge of a page".
+- **Full dev run, 142 cases, before > now.** Outline right 105 > 105; spreads cut 60 > 60; gutters in tolerance 40 of 56 >
+  40; no case changes in any of these. 88 outer sides of 55 books cut, none inside a page by the marks. Outer sides of the
+  pages, straying from a line (`prag`, new in scorer 12), worst side: 160135 4.87 > 1.14 mm, 121354 1.45 > 0.90, 130903 1.76 >
+  1.65, 170948 0.73 as before; all books, median 1.43 > 0.90, worst 4.87 > 3.05 (114521, where a printed photo runs to the edge).
+  `rag`, read on the whole picture, cannot change: 160135 stays at 5.26.
+  Pages with more paint inside their border than the app's mark allows (`edgePaint` over 0.035): 16 > 4 of 120.
+- **Reading, Tesseract**, 18 books: misread 9.90 > 9.80 %, halves read too 6.92 > 6.49, numbers read 71.6 > 74.1, out of
+  order 12.8 > 13.0. One book is worse beyond noise: 154222, misread 23 > 55 % while its halves read as before (13.9 >
+  14.1): Tesseract's layout of a dark page, no print is lost.
+- **Pictures.** 88 files change against `tools/baselines/dev-kit-3f10bdb940fd.sha1`, all of them pages of spreads; the new list is
+  `tools/baselines/dev-kit-1b92d65500bb.sha1`. The flatten takes 0.2 to 0.4 s longer on a book here.
+- **Checked.** 536 kit tests pass on Linux, five new; `tools/test_page_scores.py` passes, one new.
+- **Open.** On 12 marked sides part of the block stays, on 3 all of it. Live, the page block and the covers are still two
+  drawings, and "Move closer" still depends on which is followed.
+- **Not run:** the app's own reader (Vision, on the Mac), the phone, held-out.

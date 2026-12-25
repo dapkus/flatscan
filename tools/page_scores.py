@@ -141,6 +141,16 @@ def raggedness(picture, dpi):
     return {"rag": max(have) if have else None, "sides": sides}
 
 
+def outer_raggedness(pages, dpi, axis="x"):
+    """The same for the two pages cut from a spread, the pictures the person gets: how far each page's own outer
+    side strays, mm. `pages`: the first and the second; `axis` as in flatten.json's "spread" ("x": side by side).
+    `prag` is the worse of the two, `sides` both. The gutter's side is not read: it is a cut, not an edge."""
+    outer = (2, 3) if axis == "x" else (0, 1)
+    sides = [raggedness(p, dpi)["sides"][k] for p, k in zip(pages, outer)]
+    have = [s for s in sides if s is not None]
+    return {"prag": max(have) if have else None, "sides": sides}
+
+
 # (A change to `raggedness` must come with a new SCORER in eval_loop.py: its number is kept with
 # the cached run. Everything below is worked out afresh for every table.)
 
@@ -298,7 +308,7 @@ def two_scores(rows):
     gut = [r["gutter_mark"] for r in rows if r.get("gutter_mark")]
     if gut:
         image.append(f"spreads cut within the mark's tolerance {sum(g['right'] for g in gut)} of {len(gut)} marked gutters")
-    image += mid("bg", "background kept") + mid("cut", "content cut") + mid("rag", "edges ragged", 2, " mm")
+    image += mid("bg", "background kept") + mid("cut", "content cut") + mid("rag", "edges ragged", 2, " mm") + mid("prag", "a book's pages' outer edges ragged", 2, " mm")
     eyes = [r["eye"] for r in rows if r.get("eye") in ("good", "look", "poor")]
     if eyes:
         image.append(f"by eye {eyes.count('good')} good, {eyes.count('look')} look, {eyes.count('poor')} poor")
@@ -311,7 +321,7 @@ def worst(rows, name, digits=1, n=5):
     return ", ".join(f"{r['case'][-6:]} {r[name]:.{digits}f}" for r in have)
 
 
-BY_DOCUMENT = (("cer", 1), ("pcer", 1), ("key", 1), ("vcer", 1), ("vkey", 1), ("ovl", 1), ("bg", 1), ("cut", 1), ("rag", 2),
+BY_DOCUMENT = (("cer", 1), ("pcer", 1), ("key", 1), ("vcer", 1), ("vkey", 1), ("ovl", 1), ("bg", 1), ("cut", 1), ("rag", 2), ("prag", 2),
                ("sim", 2), ("bend", 2), ("sec", 1))
 
 

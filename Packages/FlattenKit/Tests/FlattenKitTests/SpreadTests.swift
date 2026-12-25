@@ -221,6 +221,93 @@ final class SpreadTests: XCTestCase {
         XCTAssertEqual(r.axis, "x")
     }
 
+    // MARK: the pages' outer edges
+
+    /// The open book of `picture`, with its page block beside each page: the pages end `leftMM` and `rightMM`
+    /// from the picture's sides, bowed by 2 mm, and beyond them lie the leaves' edges, grey with light lines.
+    private func thickBook(leftMM: Double, rightMM: Double, gutter: Double) -> RGB8Image {
+        var image = picture(print: .towardsGutter, line: { _ in gutter })
+        // The print starts well inside the page.
+        for y in 0..<image.height {
+            let ym = (Double(y) + 0.5) * mmPerPixel, bow = 2 * Maths.sin(.pi * ym / heightMM)
+            for x in 0..<image.width {
+                let xm = (Double(x) + 0.5) * mmPerPixel
+                let beyond = max(leftMM - bow - xm, xm - (widthMM - rightMM + bow))
+                if beyond > -20, xm < 60 || xm > widthMM - 60 { image.setPixel(x, y, (238, 238, 238)) }
+                if beyond > 0 {
+                    let v: UInt8 = beyond.truncatingRemainder(dividingBy: 4) > 3.5 ? 225 : 185
+                    image.setPixel(x, y, (v, v, v))
+                }
+            }
+        }
+        return image
+    }
+
+    func testThePagesOfAThickBookEndAtTheirOwnEdgesNotAtTheBlocks() throws {
+        let image = thickBook(leftMM: 22, rightMM: 14, gutter: 176)
+        var r = report(gutter: [176 / mmPerPixel, 176 / mmPerPixel], extent: image.width)
+        let edges = findPageEdges(image, mmPerPixel: mmPerPixel, spread: r)
+        XCTAssertEqual(edges.count, 2)
+        let left = try XCTUnwrap(edges[0]), right = try XCTUnwrap(edges[1])
+        print("PAGE EDGES: \(left.score) \(left.evidence) / \(right.score) \(right.evidence)")
+        XCTAssertEqual(left.at[0] * mmPerPixel, 22, accuracy: 1.2)
+        XCTAssertEqual(left.at[left.at.count / 2] * mmPerPixel, 20, accuracy: 1.2)
+        XCTAssertEqual(widthMM - right.at[0] * mmPerPixel, 14, accuracy: 1.2)
+        XCTAssertEqual(widthMM - right.at[right.at.count / 2] * mmPerPixel, 12, accuracy: 1.2)
+        // The pages hold nothing of the block: all but the odd pixel at the edge is paper, print or paint.
+        r.pageEdges = edges
+        for page in cutSpreadPages(image, r) {
+            var block = 0
+            for y in 0..<page.height { for x in 0..<page.width where page.pixel(x, y).0 == 185 { block += 1 } }
+            XCTAssertLessThan(Double(block), 0.002 * Double(page.width * page.height))
+        }
+    }
+
+    func testAPageThatFillsItsOutlineIsLeftAsWideAsItIs() {
+        // Print in columns that start on one line down the page, and nothing beyond the page.
+        let image = picture(print: .towardsGutter, line: { _ in 176 })
+        let r = report(gutter: [176 / mmPerPixel, 176 / mmPerPixel], extent: image.width)
+        XCTAssertEqual(findPageEdges(image, mmPerPixel: mmPerPixel, spread: r), [nil, nil])
+    }
+
+    func testABoxPrintedOnThePageIsNotItsEdge() {
+        // A tinted box 30 mm in from each outer side, from 25 mm under the head to 25 mm above the tail.
+        var image = RGB8Image(width: Int(widthMM / mmPerPixel), height: Int(heightMM / mmPerPixel), fill: (238, 238, 238))
+        for y in Int(25 / mmPerPixel)..<Int((heightMM - 25) / mmPerPixel) {
+            for x in Int(30 / mmPerPixel)..<Int((widthMM - 30) / mmPerPixel) { image.setPixel(x, y, (200, 205, 220)) }
+        }
+        let r = report(gutter: [170 / mmPerPixel, 170 / mmPerPixel], extent: image.width)
+        XCTAssertEqual(findPageEdges(image, mmPerPixel: mmPerPixel, spread: r), [nil, nil])
+    }
+
+    func testTheInnermostOfTheLinesAsGoodAsTheBestIsThePagesEdge() {
+        func edge(_ at: Double, _ score: Double) -> PageOuterEdge { PageOuterEdge(at: [at, at], evidence: PageEdgeEvidence(), score: score) }
+        let least = PageOfBookLimits.cutScore, near = PageOfBookLimits.asGoodAsBest
+        XCTAssertNil(choosePageEdge([]))
+        XCTAssertNil(choosePageEdge([edge(10, least - 0.1)]))
+        XCTAssertEqual(choosePageEdge([edge(10, least + 3), edge(20, least + 3 - near + 0.1), edge(30, least + 3 - near - 0.1)])?.at, [20, 20])
+        XCTAssertEqual(choosePageEdge([edge(10, least + 0.2), edge(20, least - 0.1)])?.at, [10, 10])
+    }
+
+    func testPagesWithTheirOwnEdgesTurnWithThePicture() {
+        var image = numbered(width: 300, height: 200)
+        var r = report(gutter: [140, 160], extent: 300)
+        r.pageEdges = [PageOuterEdge(at: [20, 30, 24], evidence: PageEdgeEvidence(), score: 5), nil]
+        var pages = cutSpreadPages(image, r)
+        XCTAssertEqual(pages.map(\.width), [140, 160])
+        for turn in 1...4 {
+            r = r.turnedClockwise(height: image.height)
+            image = image.rotatedClockwise()
+            let turned = pages.map { $0.rotatedClockwise() }
+            pages = r.axis == "x" ? turned.reversed() : turned
+            let cut = cutSpreadPages(image, r)
+            XCTAssertEqual(cut.map(\.width), pages.map(\.width), "turn \(turn)")
+            XCTAssertEqual(cut.map(\.pixels), pages.map(\.pixels), "turn \(turn)")
+        }
+        XCTAssertEqual(r.pageEdges?[0]?.at, [20, 30, 24])
+        XCTAssertNil(r.pageEdges?[1])
+    }
+
     // MARK: a page's numbers
 
     func testAPageHasItsOwnSizeAndNoOutline() throws {

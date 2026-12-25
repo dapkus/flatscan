@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.41 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.42 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -223,7 +223,10 @@ photo gave (books about 225 DPI, drawn at 240; sheets about 260, drawn at
 294). The app's reader (Vision, Mac) reads the 18 cut books better as pages:
 misread 2.6 % to 0.9, out of order 7.0 to 2.4. Tesseract does not (8.5 %
 whole, 10.5 as pages: one page read alone loses its print to that reader's
-single threshold; see HISTORY.md). Left: the page's shape at the gutter is
+single threshold; see HISTORY.md). Since 0.42 a
+page also ends at its own outer edge, not at the page block or the cover beyond
+it (STAGES.md, "The outer edge of a page"); the outline and the whole picture
+still take in the whole book. Left: the page's shape at the gutter is
 still the depth's, not the print lines'; the two pages keep the gutter's
 shadow; more photo pixels on each page.
 
