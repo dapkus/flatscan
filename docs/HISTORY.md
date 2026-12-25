@@ -3739,3 +3739,39 @@ still on the crease. No version change: the app writes and shows what it did.
   is at that page's visible edge. Main 52eefc7: **45 of 62**. 171822 now misses by 15.0 mm and 172012 by 4.45 (3.9 allowed); both had passed on a mark that shared
   the cut's error. The nine outline marks now name the photo that is flattened; their corners were 30 to 130 pixels loose and were placed again by eye. Outline
   right on **110 of 149** (111 by the loose marks; 122326, 155828, 155904, 160153 miss).
+
+## 2026-12-25: a shadow lying across an open book marks the page (0.47)
+
+- **Asked for.** Measures of the faults that `few-readings` catches by luck (shadow, ragged edge, extra material kept), so that it can become told
+  only. One was found: the cast shadow. `few-readings` stays as it was.
+- **What it measures** (`CastShadow.swift`; STAGES.md section 7). A book's own shade runs along the gutter, a hand's shadow does not. With the
+  middle level at each distance from the gutter taken away, the share of a page's bare paper where the light changes by more than 3 % over 6 mm
+  along the gutter; 7 % or more on the worse page marks the spread, and in the app the page it lies on. It says "A shadow lies across the page."
+- **Verdict against the eye**, full dev run, 149 scans, kit `40a2285f4ad0` (the kit merged differs from it in one comment):
+
+  | | good marked good | false alarms | caught | missed |
+  |---|---|---|---|---|
+  | 0.46 | 83 | 21 | 33 | 12 |
+  | 0.47 | 83 | 21 | 36 | 9 |
+  | the limit chosen again with each document left out | 83 | 21 | 36 | 9 |
+  | 0.47 with `few-readings` told only (not taken) | 92 | 12 | 31 | 14 |
+
+  Three scans change, all good > check, all tagged shadow: 171935, 172105, 172214.
+- **Was it luck?** In the script it was tried in, the same three were found, none false, with the settings and the limit both chosen without the document scored
+  (162 settings: the margins, the printed step, the change, whole spread or worse page). The best of the 162 on five good spreads drawn at random parts three of
+  them from the rest in 2 of 1,000 draws. Not all settings do as well: with the worse page 45 of 81 give three and none false, 15 raise one false alarm, seven
+  of them on a page already marked.
+- **Its weakness.** The three are of one book in one sitting. Good pages have the same shadow, fainter (212942, 172012, 171856, at 0.061 to 0.065 for a limit of 0.07).
+  It needs other books and other light before it is called proven.
+- **Tried first for shadow, no use:** how uneven the paper is, in any direction (12 to 60 mm round, steepness, spread of levels; 0.73 by rank at best, none over all good
+  pages). Printed pictures, tints and crumples are more uneven than any shadow. A first form also put 114430 and 114521 on top, for their printed photographs:
+  a catch for a wrong reason again, so a page of pictures now gives no number.
+- **Ragged edge under the paint limit: nothing.** `prag` puts 114521 (3.05 mm) and 114430 (1.77) over every good spread (1.62 at most), but 114521's side is straight: the
+  measure took a dark photograph for the edge. 114430's does waver, and so do 120419 and 130810, good by eye. Teeth and notches in the paint narrower than 2, 4 and 8 mm, in the exact
+  paint: 0.60 to 0.64 by rank; at best 21 good pages stand at or above 114521 and 50 at or above 114430.
+- **Extra material kept: nothing.** How much of the picture lies outside the pages' own edges: eight of the first ten are good by eye. Dark
+  material that touches the border: 160524 is under all good pages, 160637 under 38 of them at the best darkness.
+- **So `few-readings` cannot be told only yet:** it would lose 114405, 114430, 114521, 160524 and 172247, five for the three won.
+- **Pictures.** All 281 files are the bytes of `tools/baselines/dev-kit-1bf82abbad66.sha1`; that list still holds.
+- **Checked.** 564 kit tests pass on Linux, nine new; `tools/test_page_scores.py` passes.
+- **Not run:** held-out, the Mac's reader, the phone. The app's build is CI's.

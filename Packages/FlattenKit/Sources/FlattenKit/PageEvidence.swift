@@ -154,6 +154,10 @@ public enum EvidenceLimits {
     /// That window is grown to six readings at least when it can be. Fewer in use means the
     /// page or the phone was moving at the moment of the photo.
     public static let agreeingReadings = 6
+    /// `CastShadowReport.share` at or over which a page is marked for a shadow lying across it. On the dev scans of
+    /// 25 December three spreads stand over it, all doubted by eye for their shadow (0.083 the least); the most on one
+    /// good by eye is 0.065 (docs/STAGES.md, section 7).
+    public static let castShadowShare = 0.07
 }
 
 extension FlattenSummary {
@@ -226,6 +230,13 @@ extension FlattenSummary {
                                       reason: "the phone or the page moved, so \(said)",
                                       markReason: PageMarkReason.moved,
                                       sentence: warning(startingWith: "The depth readings disagree", otherwise: plain)))
+        }
+        // The shadow of a hand or a phone across an open book (CastShadow.swift).
+        if pageFound != false, let share = castShadow?.share, share >= EvidenceLimits.castShadowShare {
+            let plain = "A shadow lies across the page, perhaps of a hand or the phone. The words under it may be harder to read. If they are, scan again with the light from another side."
+            terms.append(EvidenceTerm(name: "cast-shadow", role: .check,
+                                      reason: "a shadow lies across the page",
+                                      markReason: PageMarkReason.shadow, sentence: plain))
         }
         terms += concerns.filter { $0.grade != .retake && !$0.advisory }.map(term)
         terms += concerns.filter { $0.advisory }.map(term)

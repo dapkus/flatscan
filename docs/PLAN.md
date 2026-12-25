@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.46 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.47 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -212,8 +212,8 @@ Weighed and not built:
 - *Dropping `few-readings`, or stacking more readings* (HISTORY, 2026-12-25, "what few readings is
   worth"). Alone it makes 9 of the 21 false alarms, 212942 and 213029 among them, and holds 5 of the 33
   catches, by way of other faults: shadow 2, ragged edge 2, not-paper-kept 1. No form tried kept all 33.
-  It can become told-only once terms exist for shadow in books, raggedness under the paint limit, and
-  extra material kept.
+  It can become told-only once terms exist for raggedness under the paint limit and extra material kept.
+  Shadow has one since 0.47; with it, told-only gives 12 false alarms for 21 but 31 caught for 36.
 
 Follow-ups from that trial, not done:
 
@@ -225,8 +225,10 @@ Follow-ups from that trial, not done:
   taken unchecked; one of 8 or more is checked, and a near miss drops the page to one reading (windows of 9 to
   14 on 212942, 213029, 155315, 114521). Taking those windows lost catches, so this is not a fix.
 
-Shadows still need a measure that does not exist. Then check on held-out, once it has marks by
-eye.
+**A cast shadow has a term since 0.47** (`cast-shadow`; HISTORY, 2026-12-25, "a shadow lying across an open book"): on
+the 149, 83 good marked good, 21 false alarms, 36 caught, 9 missed. The three it adds (171935, 172105, 172214) are one book in one
+sitting, so scan other books under other light, with and without a hand's shadow, and mark them by eye. It reads only spreads cut at their
+gutter (182010 is not), and the gutter's own shade (114405) still has no measure. Then check on held-out, once it has marks by eye.
 
 **(b) Repair the test set and what the evaluation scores.** Weigh results by
 the two uses above. Books are 72 of the 149 dev cases. Report by group and by
