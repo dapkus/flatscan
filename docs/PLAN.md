@@ -289,8 +289,8 @@ decide. Open, in order:
   is shown does; since 0.46 a new outline keeps the drawings of it already seen,
   and one page of a spread has the spread's span); "Move closer" is still said
   falsely, by the marks, on 185528 (0.7 s), 121334 (0.9), 160637 (0.8), 121134
-  (0.4) and 160221 (0.1): on the first three the drawings are 0.01 to 0.05 of
-  the view narrower than the mark; follow
+  (0.4) and 160221 (0.1): on the first three the drawings are mostly up to 0.05
+  of the view narrower than the mark; follow
   the outline in the room (the log keeps the pose and world corners from
   0.36); replay which shapes pass (needs depth in the log).
 - **Real cast shadows:** tell a shadow from grey print by colour, grain or

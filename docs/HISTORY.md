@@ -3634,8 +3634,8 @@ A record of a trial. Nothing in the app or the kit changed; the version stays 0.
   | 152701, 162210, 162257, 122326, 155743, 160135, 160153, 160612, 213018, 213029 | 0 | 0 | as before |
 
   The outline shown is the same at every reading, and no log newly has the message.
-- **Still false:** 185528, 121334, 160637, 121134 and 160221. On the first three the drawings are 0.01 to 0.05 of the view narrower
-  than the mark, and no wider one was on offer. A mark is good to about 0.02, and the distance is the depth's median.
+- **Still false:** 185528, 121334, 160637, 121134 and 160221. On the first three the drawings of the whole book are, at most
+  readings, up to 0.05 of the view narrower than the mark. A mark is good to about 0.02, and the distance is the depth's median.
 - **The cost.** A small sheet taken just after a larger shape round it can wait up to 1.5 s for the message. In tests a small sheet far off, and a
   small spread far off, get it at once, and a phone that drew back within 1 s.
 - **Tool.** `--replay` prints every instruction before the scan. Before, it left out the wait for a new page, so 213002 read 0 s.
