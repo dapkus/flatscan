@@ -301,6 +301,9 @@ public struct FlattenSummary: Codable, Equatable {
     /// where the gutter is and what it was known by. Nil for every other picture, and in files written
     /// before this existed.
     public var spread: SpreadReport? = nil
+    /// How much of a spread's pages lies at the edge of a cast shadow (CastShadow.swift). Nil for every other
+    /// picture, and in files written before this existed.
+    public var castShadow: CastShadowReport? = nil
     /// The photo's own resolution on the page, in its pixels to the inch of paper: focal length
     /// over the page's median distance. The picture is drawn at `dpi`, which is its scale (pixels to
     /// the inch of paper, so its size on paper is right); drawn finer than the photo, it holds no more
@@ -330,6 +333,8 @@ public struct FlattenSummary: Codable, Equatable {
             s.pageOutline = Array(o[start...] + o[..<start])
         }
         s.spread = spread?.turnedClockwise(height: heightPixels)
+        // The two pages keep their order or change places, as the spread's do.
+        if spread?.axis == "y", let c = castShadow { s.castShadow = CastShadowReport(pages: c.pages.reversed()) }
         return s
     }
 
@@ -668,6 +673,9 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
     if var found = spread, found.split {
         found.candidates = nil
         summary.spread = found
+        let layout = cleaned.picture.layout
+        let mmPerPixel = 1000 / (layout.pixelsPerMeter * (layout.xScale + layout.yScale) / 2)
+        summary.castShadow = castShadow(cleaned.picture.image, mmPerPixel: mmPerPixel, spread: found)
     }
     var result = FlattenResult(flattened: cleaned.picture.image, layout: cleaned.picture.layout, plain: plain.image,
                                plainLayout: plain.layout, summary: summary, model: model, plainModel: plain.model,

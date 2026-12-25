@@ -577,6 +577,7 @@ extension FlattenSummary {
         s.pageCorners = nil; s.pageOutline = nil
         s.paperSize = nil; s.paperShape = nil; s.paperShapeMM = nil; s.scaledToPaper = nil
         s.edgePaint = FlattenKit.edgePaint(strip ?? image)
+        s.castShadow = castShadow.flatMap { $0.pages.indices.contains(page) ? CastShadowReport(pages: [$0.pages[page]]) : nil }
         s.spread = nil
         s.spreadPage = page + 1
         return s

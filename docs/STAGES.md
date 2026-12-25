@@ -1822,6 +1822,7 @@ and `tools/app_verdict` ask the kit for the terms each time (`FlattenSummary.evi
 | `edge-paint` | check | `edgePaint.share` 0.035 or more | the page's edge is ragged, slanted or cut short |
 | `outline-close` | check | the judge chose the outline and it leads the best different one by under 0.06 (0.40; before, whoever chose) | the page's edges are uncertain |
 | `few-readings` | check | a burst of 12 readings or more, fewer than 6 used | the page or phone was moving at the moment of the photo |
+| `cast-shadow` | check | 7 % or more of the bare paper of a spread's worse page lies at a shadow's edge (0.47) | a shadow lies across the page |
 | `soft`, `phone-moving`, `glare` | check | as before (`ScanQuality.swift`) | small print or faint print may be lost |
 | `hard-light`, `wrinkles` | told | as before | advice |
 
@@ -1945,3 +1946,32 @@ The same form is chosen with every document left out. Eight pages become good, a
 100824, 130903 and 160135, which the eye doubts, and 134510, 134519 and 121334, which are good. `outlineMargin` is recorded
 as before, and `outlineJudgeChose` says who chose; a file saved before 0.40 has no such key and keeps the old rule. The print
 form is withdrawn.
+
+**`cast-shadow`: a shadow lying across an open book (0.47).** `CastShadow.swift`, `castShadow.pages` in `flatten.json`, one number a page.
+A book's own shade runs along the gutter: at one distance from the gutter the light is the same from head to foot. The
+shadow of a hand or a phone is crossed as one goes along the gutter. So:
+
+1. The finished picture is read in cells of 2 mm: the paper's level, with print closed over (each cell the largest, then the
+   smallest, of its neighbourhood of three).
+2. Left out: 10 mm on either side of the gutter, 10 mm along the other three sides (from the page's own outer edge), cells under three quarters
+   of the page's bright paper and those within two cells (pictures), and printed edges, known by a step of 8 % or more between two cells. With under
+   half of a page left, nothing is said of it.
+3. The middle level at each distance from the gutter is taken away. What is left is smoothed over three cells.
+4. The number is the share of the paper where the light changes by more than 3 % over 6 mm along the gutter.
+
+Only a spread that was cut has a number: without a gutter the page's own shade has no known direction. It says that a
+shadow's edge can be seen, not how dark the shadow is. A shadow with no edge, and the shade of the gutter itself, it does not see.
+
+Dev, 149 scans, 64 spreads with a number, 51 of them good by eye. 172214 0.087, 171935 0.091 and 172105 0.083 stand over the limit, all
+tagged `shadow` by eye; the most on a good one are 212942 0.065, 172012 0.064 and 171856 0.061.
+
+| | Good by eye: marked good / doubted | Doubted by eye: marked good / doubted |
+|---|---|---|
+| 0.46 | 83 / 21 | 12 / 33 |
+| 0.47 | 83 / 21 | 9 / 36 |
+| the limit chosen again (half way between the highest good and the lowest doubted above it) with each document left out | 83 / 21 | 9 / 36 |
+
+The verdicts are the same at any limit from 0.066 to 0.082. **How far to trust it.** The good pages nearest the limit have such a shadow
+too, only fainter, so the limit is one of degree. The three are three spreads, but of one book in one sitting; leaving one document
+out does not test another room or another lamp. Two more pages doubted for a cast shadow stay under it or have no number: 172247
+(0.031, marked by `few-readings`) and 182010 (not cut at its gutter).

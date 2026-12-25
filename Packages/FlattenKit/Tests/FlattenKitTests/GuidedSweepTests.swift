@@ -219,7 +219,8 @@ final class GuidedSweepTests: XCTestCase {
     func testMarkReasonsAreThePageMarkSentences() {
         // Every photo-fault sentence is a sentence the page mark can give.
         // Nine since 0.31: the ragged or short edge (PageMarkReason.edgeRagged) joined them.
-        XCTAssertEqual(PageMarkReason.photoFaults.count, 9)
+        // Ten since 0.47: a shadow across an open book (PageMarkReason.shadow).
+        XCTAssertEqual(PageMarkReason.photoFaults.count, 10)
         for s in PageMarkReason.photoFaults { XCTAssertTrue(s.hasSuffix("."), s) }
     }
     func testManifestReadsTheSweepAndOldManifestsStillRead() throws {

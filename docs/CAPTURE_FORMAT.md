@@ -408,6 +408,9 @@ flattener does not read them back.
   on the page (focal length over the page's median distance). `dpi` is the
   picture's scale and sets its size on paper; where `photoDPI` is less, the
   picture holds the photo's detail and no more.
+- `flatten.json` of a spread gains `castShadow` (app 0.47 and later): `pages`, for each page in
+  order the share (0 to 1) of its bare paper that lies at the edge of a shadow cast across it, or
+  null where the page is mostly pictures. In a page's own file it holds that page's number only.
 
 The zip of a capture carries these folders along.
 
