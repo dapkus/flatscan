@@ -186,11 +186,15 @@ from 41 to 13 and misses stayed at 15. On the 142 now marked, at 0.38: 27 false
 alarms, 16 misses; at 0.39 25 and 16, since "outside the photo" asks whether the
 page is seen on the photo's border. With six pages marked again on upright
 pictures, 0.39 has 27 and 14 and 0.40 has 19 and 14: `outline-close` counts only
-where the judge chose the outline (STAGES.md section 7). Still to do: the pages the eye doubts
-and the mark passes. They are pages the right way round only after a half turn
-(the flattener does not know which way up the print is; the reader does), cast
-shadows in books, slightly ragged sides, smeared print on crumpled sheets. Each
-needs a measure that does not exist yet. Then check on held-out, once it has
+where the judge chose the outline (STAGES.md section 7). Still to do: the 14 pages the eye doubts
+and the mark passes. Looked at one by one after 0.43: cast shadow on an open
+book (4), a ragged edge or scraps at the edge under the limit (4), smeared print
+on a crumpled sheet (2), a soft part (1), two marks that look out of date
+(152701, 162257: "sideways", upright since 0.39) and one unclear (143837). A
+text-orientation measure was weighed and not built: it would catch one miss and
+newly mark two pages the eye calls good, so a half turn is not a fault to mark;
+if it matters, turn the page by the reader instead. Shadows and edges need
+measures that do not exist yet. Then check on held-out, once it has
 marks by eye.
 
 **(b) Repair the test set and what the evaluation scores.** Weigh results by
