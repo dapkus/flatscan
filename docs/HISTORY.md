@@ -3819,3 +3819,35 @@ still on the crease. No version change: the app writes and shows what it did.
 - **Time:** the search for the gutter 0.08 > 0.09 s a scan on this machine (ten scans, best of three), of about 5.6 s in all.
 - **Checked.** 570 kit tests pass on Linux, six new.
 - **Not run:** held-out, the Mac's reader, the phone. The marks are one reader's.
+
+## 2026-12-26: the 39 wrong outlines, by cause
+
+- **Asked for.** On main (0.48) the outline is right on 110 of 149 dev scans (overlap 0.95 or more with the corners marked by eye). Find why the
+  other 39 miss, by cause, with the found outline and the mark drawn on each photo, every candidate of the pool measured against the mark,
+  and the outline followed from the search to the end.
+- **Where it is lost.** The outline the search chose is right on 9 of the 39 and a later step spoils it. On 25 a right outline was in a pool and was not
+  chosen; on 5 there was none (095100, 171243, 122121, 100957, 182010).
+- **Causes:**
+
+  | cause | scans | |
+  |---|---|---|
+  | the search is right, a side is placed wrongly after it | 9 | by the net's move outward: 100942, 154432, 182509, 131326, 160153, 182043, 144909; by the refining on the unfolded sheet: 121717, 161909 |
+  | the head or the leaves' fan of a raised page block cut short or long; few right candidates | 7 | 130810, 155828, 160221 (no page), 130929, 134510, 182010, 171243 (no page) |
+  | a dust jacket or its flap taken with the page; the right outline loses narrowly | 6 | 120419, 114405, 114157, 114521, 114430, 154222 |
+  | a curled letter | 5 | 083754, 083800, 083806, 083612, 083624 |
+  | a crumpled sheet whose sides bow | 4 | 233545, 233220, 233435, 144857 |
+  | one of a kind | 8 | 095100 (a sign on a cone, no page), 100824 (half of a folded note), 123917 (another object), 122121 (a cover that is all picture), 100957 (a round thing), 155904, 122326 (a zigzag edge, 94.99), 123938 (a second paper under the edge) |
+
+  Eleven of the 39 are at 94 % or more.
+- **Marks to look at again on the Mac** (none moved, none tuned to): 100957 (round: the box's turn is arbitrary), 155904, 130810 and 095100 (noted unsure when made), 182010 (a corner seems to lie inside
+  the curled page), 121717 (is the torn strip at the coil part of the page?), 160153, 131326, 134510 and 182043 (four corners cut the arch of a raised head), 122326 and 161909 (at the line).
+- **Found on the way: the traced edge lies out on the table.** The net's walk to the paper's edge is made in the small photo with its print wiped out, which spreads bright paper over the table;
+  `spread` takes back only a part. The sides so placed lie about 2 mm beyond the paper, 3.7 on books' fore-edges and 0.4 elsewhere (medians).
+- **Tried for it, not taken: the edge read from the photo with its print.** From the last paper seen, back in to the first place nearer the paper's colour than that of what lies beyond; sides then moved
+  from 1.5 mm, and weighed against the best place within 3 mm. Full dev run: outline right 117 (gained 100942, 154432, 182509, 123938, 182043, 144909, 233435, none lost; 117 too with each document left out
+  for the 1, 1.5, 2 or 3 mm), gutters 56. But 138 of 149 cases' pictures change; the verdict against the eye falls to 82 good marked good, 22 false alarms, 32 caught, 13 missed;
+  and on 121134 the stage that keeps paper bowing out past the outline now adds a blank strip 44 mm wide (170924 and 213029 grow by up to 10 mm). Tesseract's misread rises 10.7 to 11.8 %; the two largest rises are 154432
+  and 114130, whose pictures look as good or better by eye. That stage has to hold with a tighter outline before this can go in.
+- **Tried, no use:** the judge takes the choice where it leads the rules by 0.06 or more (one gained, two lost, 100942 to 34 % overlap); a net's move weighed by the whole score (107 to 110); a limit on the colour's drop at
+  the rim (107 to 110); a larger least move (loses 155943 and others); sides pulled back by a fixed 0.5 to 3 mm (110 to 111); no refining on the unfolded sheet, or held by the judge (six gained, six lost);
+  the gutter being in the middle, against jackets (marks are up to 5.5 % off it, the wrong outlines no more).
