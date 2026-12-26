@@ -1574,6 +1574,16 @@ outline is wrong before and after and a little better after (120419 27 to 29 % m
   or three gained. A bowed side is the rule on a book, so the gate opens on nearly all books, where the
   rules hold outlines the judge does not (as at 0.33). Two curled or crumpled sheets gain (083624, 154432).
 
+**A step up is not passed over (version 0.49; 2 dev pictures change).** Where the surface steps up by
+`stepUpMM` (5 mm) or more going out across the side as it stands, what lies beyond stands on or above the
+sheet and is not the sheet going on. The side terms lost that when the side moved: the step was then inside the
+outline, and steps inside are not a side term. The outline with the side moved now keeps the step's charge
+and takes that of a step inside (`SideSay.stepPassedOver`: `sideStepsUp` and `stepsInside`, together -0.20).
+No new constant or weight. The move of 10.9 mm on 100942 (onto a thing beside a small note) and one of 20.7 mm on 154432
+(onto the book's jacket) are held, and both outlines become right: 112 of 149 for 110, none lost. The limit is not
+delicate: among the moves on dev the wrong ones pass steps of 5.6 and 7.9 mm, the right ones at most 3.2.
+Tried on it and not taken: the traced edge read from the photo with its print (HISTORY, 2026-12-26).
+
 **One reading of the edges.** The page search read the picture's edges (blurred colour, gradient, edge
 pixels, directions) and the straight-edge proposer read them again; `readEdges` is now the one reading,
 made once for a search and passed to its looks along other directions. Same bytes on the 126 dev

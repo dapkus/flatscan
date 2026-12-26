@@ -32,7 +32,7 @@ struct PageOutline {
     var judgeChose: Bool? = nil
     /// The judge's terms for the sides of an outline given as four points of the world, read in the picture of
     /// the search that gave the page's outline (OutlineSides.swift); nil when no search gave one.
-    var sideScore: (([Vec3]) -> Double)? = nil
+    var sideSay: (([Vec3]) -> SideSay)? = nil
 }
 
 /// Finds the page in the reference depth reading and the photo: the plane of the middle
@@ -50,7 +50,7 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
     var edgeDebug: RGB8Image?
     var edgeTime = 0.0
     var outlineScore: Double?, outlineMargin: Double?, judgeChose: Bool?
-    var sideScore: (([Vec3]) -> Double)?
+    var sideSay: (([Vec3]) -> SideSay)?
     if options.edgeSearchFailed { pageLookedFor = true }
     if let corners = options.givenOutline {
         // The person's own outline: the search is not run (GivenOutline.swift).
@@ -179,8 +179,8 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                         cutRegion = cut
                         if let scene = b.search.scene {
                             let rect = b.rect
-                            sideScore = { corners in
-                                corners.count == 4 ? scene.evidence(ring: corners.map { rect.pixel(under: $0) }).sideScore : 0
+                            sideSay = { corners in
+                                corners.count == 4 ? SideSay(scene.evidence(ring: corners.map { rect.pixel(under: $0) })) : SideSay()
                             }
                         }
                         if let i = bestPool {
@@ -218,5 +218,5 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
     runLog.timings.region = runLog.lap()
     return PageOutline(coarse: coarsePage, page: page, debug: edgeDebug, lookedFor: pageLookedFor,
                        edgeSeconds: edgeTime, searchFailed: options.edgeSearchFailed,
-                       score: outlineScore, margin: outlineMargin, judgeChose: judgeChose, sideScore: sideScore)
+                       score: outlineScore, margin: outlineMargin, judgeChose: judgeChose, sideSay: sideSay)
 }

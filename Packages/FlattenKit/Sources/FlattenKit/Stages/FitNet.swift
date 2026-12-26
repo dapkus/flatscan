@@ -6,7 +6,7 @@ import Foundation
 /// can). Moved whole out of `flattenOnce`; the third `DepthReading` is as it was built.
 func fitNet(_ surface: inout SheetSurface, page fp: FlatPage, model: FoldModel, kept: [LoadedFrame], ref: Int,
             pivot: Vec3, image: RGB8Image, k: Intrinsics, options: FlattenOptions,
-            sideScore: (([Vec3]) -> Double)? = nil, runLog: inout RunLog) {
+            sideSay: (([Vec3]) -> SideSay)? = nil, runLog: inout RunLog) {
     let opt = options.analysis
     let fit = surface.fit
     let cells = surface.cells
@@ -34,7 +34,7 @@ func fitNet(_ surface: inout SheetSurface, page fp: FlatPage, model: FoldModel, 
     let sheet = fitSheetMesh(model: model, page: fp, points: cells.points.map { l2w.transformPoint($0) },
                              weights: cells.weights, reading: reading, still: image, intrinsics: k,
                              worldToCamera: w2c, shrink: PageEdgeLimits.shrink, fallOff: fit.fallOff,
-                             sideScore: sideScore, options: meshOptions)
+                             sideSay: sideSay, options: meshOptions)
     surface.net = sheet
     if let m = sheet {
         surface.page = m.page

@@ -10,6 +10,11 @@ import Foundation
 // So the net's move of a side is put to the judge's terms for the sides, in the picture of the search that gave
 // the outline, and does not stand where they say plainly less for the outline with the side moved. No new
 // evidence and no new weight: the same measures, asked of the outline before and after one side moves.
+//
+// One thing is held against a move besides (0.49). Where the surface steps up going out across the side as it
+// stands, what lies beyond stands on or above the sheet: it is not the sheet going on, whatever its colour. The
+// step does not go away when the side moves past it, it is inside then, and is charged as such
+// (`SideSay.stepPassedOver`).
 
 extension OutlineEvidence {
     /// The terms of the score that are measured across the sides: how well each is supported as an edge, what
@@ -19,4 +24,24 @@ extension OutlineEvidence {
                                          "sideStepsUp", "sheetRunsOn"]
     /// The part of the judge's number that the sides give.
     var sideScore: Double { terms.reduce(0) { OutlineEvidence.sideTerms.contains($1.name) ? $0 + $1.value * $1.weight : $0 } }
+}
+
+/// What the judge says of the four sides of an outline.
+struct SideSay {
+    /// The part of the one score that the sides give (`OutlineEvidence.sideScore`).
+    var score = 0.0
+    /// For each side: the step in height going outward across it, mm (positive: down); nil where it is not known.
+    var stepDownMM: [Double?] = [nil, nil, nil, nil]
+
+    /// What moving side `i` outward adds to the score of the outline moved, for a step up it passes over: the
+    /// step keeps the charge it had at the side, and is a step inside besides, along a whole side. 0 where the
+    /// surface does not step up there.
+    func stepPassedOver(_ i: Int) -> Double {
+        guard let step = stepDownMM[i], step <= -OutlineWeight.stepUpMM else { return 0 }
+        return OutlineWeight.sideStepsUp + OutlineWeight.stepsInside
+    }
+}
+
+extension SideSay {
+    init(_ e: OutlineEvidence) { self.init(score: e.sideScore, stepDownMM: e.stepDownMM) }
 }
