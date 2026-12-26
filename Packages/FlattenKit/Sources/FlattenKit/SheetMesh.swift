@@ -87,8 +87,11 @@ public struct SheetMeshOptions {
     /// Second differences beyond this many sigmas cost in proportion, not by the square:
     /// a crease is cheap, a wobble is not.
     public var bendHuber = 1.5
-    /// Bending is this much freer (in sigma) at the creases the quick pass found.
+    /// Bending is up to this much freer (in sigma) at the creases the quick pass found, and where the net was raised.
     public var creaseFreedom = 8.0
+    /// A crease is as free as its own fold needs, to cost this many sigmas: a sharp fold is free, and a slight one,
+    /// which the paper's ordinary bending holds, does not draw to itself all the bending round it.
+    public var creaseFoldSigmas = 1.0 / 3
     /// How far a node may sit from where it began, meters: only to hold still what
     /// nothing else holds.
     public var anchorSigma = 0.03
@@ -596,13 +599,14 @@ struct MeshRelaxReport {
 /// on s: the creases of the quick pass, across which bending is free.
 /// `guides` are the photo's straight things, seen from `eye`; `sideGap` is the distance
 /// opposite sides should be apart (along s′, along t′) when the paper's size is known.
-func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double],
+/// `creaseFree`: how free each crease is to bend (`creaseFreedom` each when not given).
+func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double], creaseFree: [Double]? = nil,
                     options o: SheetMeshOptions) -> MeshRelaxReport {
     var none: [MeshGuide] = []
-    return relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, guides: &none, eye: .zero, sideGap: nil, options: o)
+    return relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseFree: creaseFree, guides: &none, eye: .zero, sideGap: nil, options: o)
 }
 
-func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double],
+func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [Double], creaseFree: [Double]? = nil,
                     guides: inout [MeshGuide], eye: Vec3, sideGap: (s: Double, t: Double)?,
                     hold: (home: [Vec3], share: [Double])? = nil, bendFree: [Double]? = nil,
                     options o: SheetMeshOptions) -> MeshRelaxReport {
@@ -612,14 +616,16 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
     let wStretchEnd = 1 / o.stretchSigma, wAnchor = 1 / o.anchorSigma
     let cr = Maths.cos(mesh.rotation), sr = Maths.sin(mesh.rotation)
 
-    // How free each node is to bend: 1, or `creaseFreedom` within a node of a crease.
+    // How free each node is to bend: 1, or as free as the crease within a node of a crease.
     var bendScale = [Double](repeating: 1, count: n)
     if !creaseS.isEmpty {
         for j in 0..<ny {
             for i in 0..<nx {
                 let sp = mesh.s0 + Double(i) * h, tp = mesh.t0 + Double(j) * h
                 let s = sp * cr - tp * sr
-                for c in creaseS where abs(s - c) <= 1.0 * h { bendScale[j * nx + i] = o.creaseFreedom }
+                for (q, c) in creaseS.enumerated() where abs(s - c) <= 1.0 * h {
+                    bendScale[j * nx + i] = max(bendScale[j * nx + i], creaseFree?[q] ?? o.creaseFreedom)
+                }
             }
         }
     }
@@ -1102,6 +1108,13 @@ func raiseNet(mesh: inout SheetMesh, home: inout [Vec3], data: inout [MeshDatum]
         if bend > 3 * o.bendSigma, den[k] > 0 { free[k] = o.creaseFreedom }
     } }
     return free
+}
+
+/// How free the net is to bend at a crease of `foldDeg` degrees (`SheetMeshOptions.creaseFoldSigmas`): 1 is as
+/// anywhere on the paper. A fold bends the net, over the distance between its nodes, by about that times the angle.
+func creaseFreedom(foldDeg: Double, options o: SheetMeshOptions) -> Double {
+    let bend = o.spacing * abs(foldDeg) * .pi / 180
+    return max(1, min(o.creaseFreedom, bend / (o.creaseFoldSigmas * o.bendSigma)))
 }
 
 /// Paper that stands off the net, as the bend of the paper's own sides shows it: the
@@ -1875,6 +1888,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     var wMed = 1.0
     if let w = weights, !w.isEmpty { let s = w.sorted(); wMed = max(1e-9, s[s.count / 2]) }
     let creaseS = (1..<max(1, model.panelCount)).map { model.arc[$0] }
+    let creaseFree = (1..<max(1, model.panelCount)).map { creaseFreedom(foldDeg: model.foldAngleDeg(crease: $0), options: o) }
     let stride = max(1, points.count / 40_000)
     var i = 0
     while i < points.count {
@@ -1987,7 +2001,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     if o.lines || (o.sides && canGrow) { first.iterations = min(o.iterations, o.depthRounds) }
     first.solverSteps = max(o.solverSteps, o.depthSolverSteps)
     if o.singleReading { first.dataSigma *= o.singleReadingSigma; first.dataHuber *= o.singleReadingSigma }
-    var report = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, options: first)
+    var report = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseFree: creaseFree, options: first)
     let depthSeconds = ProcessInfo.processInfo.systemUptime - t0
     var traceSeconds = 0.0, solveSeconds = 0.0
     var shapeName: String?
@@ -2128,7 +2142,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 if let f = bendFree { bendFree = zip(f, free).map { max($0, $1) } } else { bendFree = free }
                 passes = max(passes, min(SheetMeshLimits.reliefPasses, pass + 2))
             }
-            let r = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, guides: &guides, eye: eye, sideGap: paperGap,
+            let r = relaxSheetMesh(&mesh, data: &data, creaseS: creaseS, creaseFree: creaseFree, guides: &guides, eye: eye, sideGap: paperGap,
                                    hold: hold.isEmpty ? nil : (home, hold), bendFree: bendFree, options: second)
             solveSeconds += ProcessInfo.processInfo.systemUptime - tSolve
             if photo == nil { photo = r } else {

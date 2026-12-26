@@ -122,6 +122,32 @@ final class PageEvidenceTests: XCTestCase {
         XCTAssertEqual(s.evidence.map(\.name), ["no-page"])
     }
 
+    func testAnEdgeTornIntoSpikesIsSteppedAndASlantIsNot() throws {
+        func steps(_ inside: (Int, Int) -> Bool) throws -> Double {
+            try XCTUnwrap(try XCTUnwrap(edgePaint(picture(inside: inside), mmPerPixel: 0.5)).steps)
+        }
+        // 200 by 150 mm. Spikes 4 mm deep and 10 mm wide along the head; a slanted head; one notch 30 mm deep; an even strip.
+        let spiked = try steps { x, y in y >= ((x / 20) % 2 == 0 ? 4 : 12) }
+        XCTAssertEqual(spiked, 19 * 2 / 0.636, accuracy: 0.2)       // the 19 steps clear of the corners, 2 mm of each counted, over 636 mm
+        XCTAssertEqual(try steps { x, y in y >= 4 + x / 40 }, 0)
+        XCTAssertLessThan(try steps { x, y in y >= 10 && !(y < 70 && x > 180 && x < 220) }, EvidenceLimits.edgeSteps / 2)
+        XCTAssertEqual(try steps { _, y in y >= 10 }, 0)
+        XCTAssertNil(try XCTUnwrap(edgePaint(picture { _, y in y >= 10 })).steps)
+    }
+
+    func testTheSteppedEdgeTermMarksOnceAndOldFilesHaveNone() throws {
+        var s = summary()
+        s.edgePaint = EdgePaintReport(share: 0.01, sides: [0.01, 0, 0, 0], steps: EvidenceLimits.edgeSteps - 1)
+        XCTAssertEqual(s.verdict.grade, .good)
+        s.edgePaint?.steps = EvidenceLimits.edgeSteps
+        XCTAssertEqual(s.evidence.map(\.name), ["stepped-edge"])
+        XCTAssertEqual(s.pageMark.reason, PageMarkReason.edgeRagged)
+        s.edgePaint?.share = 0.1
+        XCTAssertEqual(s.evidence.map(\.name), ["edge-paint"])
+        let old = Data(#"{"share": 0.01, "sides": [0.01, 0, 0, 0]}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(EdgePaintReport.self, from: old).steps)
+    }
+
     /// An outline that leads the next different one by little is marked to check; one given by hand is not,
     /// and neither is a page with no outline.
     func testAnOutlineThatLeadsByLittleMarksThePage() {

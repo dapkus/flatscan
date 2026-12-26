@@ -21,9 +21,21 @@ public struct EdgePaintReport: Codable, Equatable {
     public var share: Double
     /// The same for each side: top, bottom, left, right.
     public var sides: [Double]
+    /// How much the page's edge jumps in and out: the steps in the paint's depth from one pixel along a side to the
+    /// next, in mm to each metre of the picture's border. A straight, slanted or curled edge has none; an edge torn into
+    /// spikes, or put together from pieces, has many. Of each step what is over `stepAllowedMM` counts, up to
+    /// `stepMostMM`, so that one deep notch is not a ragged edge. Nil in files written before 0.50.
+    public var steps: Double?
 
-    public init(share: Double, sides: [Double]) { self.share = share; self.sides = sides }
+    public init(share: Double, sides: [Double], steps: Double? = nil) { self.share = share; self.sides = sides; self.steps = steps }
 }
+
+/// A step in the paint's depth up to this is no jump of the page's edge, mm.
+private let stepAllowedMM = 2.0
+/// The most one step counts, mm.
+private let stepMostMM = 5.0
+/// This much at the ends of each side is left out of the steps, mm: the next side's strip is there.
+private let stepCornerMM = 8.0
 
 /// The share of the picture's border that must be one exact colour for it to count as
 /// paint. A photo's own pixels do not repeat one colour that often.
@@ -59,8 +71,8 @@ func borderPaint(_ image: RGB8Image) -> UInt32? {
 /// strip is the depth that a quarter of its places do not reach; what goes deeper than that
 /// is counted. Nil when the picture
 /// is too small to say, or its paper is the paint's own colour. A picture with no paint on
-/// its border gives 0.
-public func edgePaint(_ image: RGB8Image) -> EdgePaintReport? {
+/// its border gives 0. `mmPerPixel`: the picture's scale, for the steps, which are not read without it.
+public func edgePaint(_ image: RGB8Image, mmPerPixel: Double? = nil) -> EdgePaintReport? {
     let w = image.width, h = image.height
     guard w >= 16, h >= 16 else { return nil }
     return image.pixels.withUnsafeBufferPointer { p -> EdgePaintReport? in
@@ -68,7 +80,7 @@ public func edgePaint(_ image: RGB8Image) -> EdgePaintReport? {
             let i = (y * w + x) * 3
             return UInt32(p[i]) << 16 | UInt32(p[i + 1]) << 8 | UInt32(p[i + 2])
         }
-        guard let paint = borderPaint(image) else { return EdgePaintReport(share: 0, sides: [0, 0, 0, 0]) }
+        guard let paint = borderPaint(image) else { return EdgePaintReport(share: 0, sides: [0, 0, 0, 0], steps: mmPerPixel.map { _ in 0 }) }
         // Paper of the paint's exact colour (a drawn page, paper burnt out to one white)
         // cannot be told from paint: nothing can be said then. On the dev scans at most 4%
         // of the middle of a page was that colour.
@@ -82,14 +94,21 @@ public func edgePaint(_ image: RGB8Image) -> EdgePaintReport? {
         guard Double(same) < paperLikePaintShare * Double(middle) else { return nil }
         // The paint's depth at each place along a side. `at(along, depth)` is the pixel
         // `depth` in from the border.
+        var jumps = 0.0, border = 0.0       // mm
         func excess(length: Int, reach: Int, _ at: (Int, Int) -> UInt32) -> Double {
             var depths: [Int] = []
+            var before: Int? = nil
+            let corner = mmPerPixel.map { Int(stepCornerMM / $0) } ?? 0
+            if let mm = mmPerPixel { border += Double(max(0, length - 2 * corner)) * mm }
             depths.reserveCapacity(length)
             for a in 0..<length {
                 var d = 0
                 while d < reach, at(a, d) == paint { d += 1 }
                 // Paint right across: this place is part of the next side's strip.
                 if d < reach { depths.append(d) }
+                guard let mm = mmPerPixel, a >= corner, a < length - corner else { continue }
+                if d < reach, let b = before { jumps += min(stepMostMM, max(0, Double(abs(d - b)) * mm - stepAllowedMM)) }
+                before = d < reach ? d : nil
             }
             guard !depths.isEmpty else { return 0 }
             let even = depths.sorted()[depths.count / 4]
@@ -104,7 +123,8 @@ public func edgePaint(_ image: RGB8Image) -> EdgePaintReport? {
             excess(length: h, reach: w) { colour(w - 1 - $1, $0) },
         ]
         func r4(_ v: Double) -> Double { (v * 10000).rounded() / 10000 }
-        return EdgePaintReport(share: r4(min(1, sides.reduce(0, +))), sides: sides.map(r4))
+        return EdgePaintReport(share: r4(min(1, sides.reduce(0, +))), sides: sides.map(r4),
+                               steps: mmPerPixel.map { _ in (jumps / max(1, border) * 10_000).rounded() / 10 })
     }
 }
 
@@ -144,6 +164,10 @@ public enum EvidenceLimits {
     /// the dev scans of 22 December (126 marked by eye, 118 with a page found): 15 pages at
     /// or over it were doubted by eye and 1 was good; under it, 24 and 78.
     public static let edgePaintShare = 0.035
+    /// `EdgePaintReport.steps` at or over which the page's edge is ragged, though little of the picture is blank for it, mm to
+    /// the metre. On the dev scans of 26 December three stand over it (91 the least), all doubted by eye; the most of the others is
+    /// 54, on a page good by eye (docs/STAGES.md, section 7).
+    public static let edgeSteps = 70.0
     /// The page is marked to check when the judge chose the outline and it leads the best different one by less than
     /// this of the one score (`FlattenSummary.outlineMargin`). The numbers it was set on are in docs/STAGES.md
     /// sections 6 and 7.
@@ -158,6 +182,13 @@ public enum EvidenceLimits {
     /// 25 December three spreads stand over it, all doubted by eye for their shadow (0.083 the least); the most on one
     /// good by eye is 0.065 (docs/STAGES.md, section 7).
     public static let castShadowShare = 0.07
+    /// `PaperToneReport.sides` under which the picture holds something round the page: three of its sides or more are this
+    /// much darker than its paper. On the dev scans of 26 December three stand under it (0.71 the most), all doubted by eye,
+    /// one of them the wrong object; the least of the others is 0.87 (docs/STAGES.md, section 7).
+    public static let sidesLight = 0.8
+    /// `PaperToneReport.dark` at or over which the paper's tone is uneven. On the same scans two stand over it (0.30 both), doubted
+    /// by eye for bands of tone and for a shadow; the most of the others is 0.18, on a page good by eye.
+    public static let darkPaperShare = 0.24
 }
 
 extension FlattenSummary {
@@ -212,6 +243,11 @@ extension FlattenSummary {
             terms.append(EvidenceTerm(name: "edge-paint", role: .check,
                                       reason: "the page's edge is ragged or cut short; see that nothing is missing",
                                       markReason: PageMarkReason.edgeRagged, sentence: plain))
+        } else if pageFound != false, let steps = edgePaint?.steps, steps >= EvidenceLimits.edgeSteps {
+            let plain = "The page's edge is ragged in the picture: it jumps in and out along a side. See that nothing is missing, or adjust the edges."
+            terms.append(EvidenceTerm(name: "stepped-edge", role: .check,
+                                      reason: "the page's edge is ragged; see that nothing is missing",
+                                      markReason: PageMarkReason.edgeRagged, sentence: plain))
         }
         // The judge chose the outline and it is not far ahead of another one (OutlineJudge.swift): either could be
         // the page. Where the rules' outline stands, the judge's lead says little about it. A file that does not
@@ -237,6 +273,20 @@ extension FlattenSummary {
             terms.append(EvidenceTerm(name: "cast-shadow", role: .check,
                                       reason: "a shadow lies across the page",
                                       markReason: PageMarkReason.shadow, sentence: plain))
+        }
+        // The page's own paper does not reach the picture's sides, or much of it is dark (PaperTone.swift).
+        if pageFound != false, let sides = paperTone?.sides, sides < EvidenceLimits.sidesLight {
+            let plain = "The picture is darker along its sides than the paper in it, so it may show what the page lies on. See that the picture is the page, or adjust the edges."
+            terms.append(EvidenceTerm(name: "dark-sides", role: .check,
+                                      reason: "the picture may show what the page lies on; see that it is the page",
+                                      markReason: PageMarkReason.notOnlyPage, sentence: plain))
+        }
+        if pageFound != false, let dark = paperTone?.dark, dark >= EvidenceLimits.darkPaperShare {
+            let percent = Int((dark * 100).rounded())
+            let plain = "The paper's tone is uneven: \(percent)% of the page is much darker than the rest. If the words there are hard to read, scan again in more even light."
+            terms.append(EvidenceTerm(name: "uneven-tone", role: .check,
+                                      reason: "part of the page is much darker than the rest",
+                                      markReason: PageMarkReason.unevenTone, sentence: plain))
         }
         terms += concerns.filter { $0.grade != .retake && !$0.advisory }.map(term)
         terms += concerns.filter { $0.advisory }.map(term)

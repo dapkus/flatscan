@@ -145,7 +145,7 @@ scans, against marks by eye (overlap 0.95 or more, Linux): right on 93 at 0.34
 the rules deleted (draft PR 154) was right on 92 but lost four right outlines
 and failed four tests, so the rules stay ([STAGES.md](STAGES.md) section 6). **Now, at 0.45 on 149 dev
 scans:** right on 110 by the marks of 25 Dec (111 before nine were made again), no page on three (160221, a book, is new); spreads cut 66; gutters in tolerance 45 of 62 by the marks on the photo.
-At 0.48: spreads cut 67, gutters in tolerance 56 of 62. At 0.49: outline right on 112; at 0.50: 117. The 37 wrong at 0.49 are
+At 0.48: spreads cut 67, gutters in tolerance 56 of 62. At 0.49: outline right on 112 (113 by the marks as corrected since); at 0.50: 117, gutters 57. The 37 wrong at 0.49 are
 grouped by cause in HISTORY (2026-12-26, "the 39 wrong outlines, by cause").
 
 **Off, behind switches:** parallax from the other photos (app "Sharpen
@@ -226,6 +226,10 @@ Follow-ups from that trial, not done:
 - *Open question: the window's check.* `checkPageMotion` needs 8 readings. A window of 4 to 7 round the photo is
   taken unchecked; one of 8 or more is checked, and a near miss drops the page to one reading (windows of 9 to
   14 on 212942, 213029, 155315, 114521). Taking those windows lost catches, so this is not a fix.
+
+**Three more terms since 0.50** (`dark-sides`, `uneven-tone`, `stepped-edge`; STAGES section 7): 85 good marked good, 20 false alarms, 31 caught, 13
+missed. That is four caught fewer than at 0.49, whose ragged edges raised warnings of their own. Open: a strip of jacket or of other paper kept along one side
+(171328, 123938) and a smear (233545), which no measure tried tells from good pages.
 
 **A cast shadow has a term since 0.47** (`cast-shadow`; HISTORY, 2026-12-25, "a shadow lying across an open book"): on
 the 149, 83 good marked good, 21 false alarms, 36 caught, 9 missed. The three it adds (171935, 172105, 172214) are one book in one

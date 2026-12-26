@@ -50,6 +50,16 @@ final class SheetMeshTests: XCTestCase {
         XCTAssertLessThan(differ, both / 50)     // only along the sheet's edge
     }
 
+    /// A crease is as free to bend as its own fold needs: a slight one hardly more than the paper round it.
+    func testASlightFoldIsNotAFreeCrease() {
+        let o = SheetMeshOptions()
+        XCTAssertEqual(creaseFreedom(foldDeg: 0, options: o), 1)
+        XCTAssertLessThan(creaseFreedom(foldDeg: -3, options: o), 2)
+        XCTAssertEqual(creaseFreedom(foldDeg: -20, options: o), o.creaseFreedom)
+        XCTAssertEqual(creaseFreedom(foldDeg: 8, options: o), creaseFreedom(foldDeg: -8, options: o))
+        XCTAssertLessThan(creaseFreedom(foldDeg: 5, options: o), creaseFreedom(foldDeg: 8, options: o))
+    }
+
     /// The net, started flat, settles on exact points of a lifted corner without stretching.
     func testNetSettlesOnALiftedCorner() {
         let truth = ConeSheetSpec.liftedCorner(lift: 0.025).surface()

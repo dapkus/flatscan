@@ -1622,6 +1622,12 @@ against the eye is the same at both (the three more pages are marked by another 
 document left out neither is chosen over the other. 0.06 stays. Since 0.40 the lead counts only where the judge
 chose the outline (section 7).
 
+**A crease is as free as its own fold needs (version 0.50).** The net bends more easily along the creases the quick
+pass found (`creaseFreedom`, 8 times in sigma). It did so however small the fold. On 233408 one crease folds by 3
+degrees; the bending of a whole ridge gathered on it, and one row of a table came out 1.2 times the height of the rows
+round it. The freedom is now what the fold needs to cost `creaseFoldSigmas` (1/3) of a sigma (`creaseFreedom(foldDeg:options:)`):
+all 8 from about 13 degrees up, under 2 at 3 degrees.
+
 ### Books as pages (version 0.35; no whole picture changes)
 
 `splitSpread` (`Stages/SplitSpread.swift`, the model in `Spread.swift`) runs after `cleanPage`
@@ -1708,6 +1714,15 @@ inside it. Beyond it lie more such lines, the leaves' and the cover's; none lies
 - **The cut** follows the line; beyond it is paint, as at the gutter. `SpreadReport.pageEdges` keeps the
   edges in `flatten.json`, so the app cuts a saved picture the same way. A block left on a page is an ugly
   margin; a cut inside the page loses print. The threshold was set for the second.
+
+**What lies inside the line (version 0.50).** The best line on 154222 was a line of gloss inside the blue jacket: held, long,
+strong, and near the outline. Every candidate now also says how far the colour of the 3 mm inside it is from the page's own paper
+(`PageEdgeEvidence.offPaper`; each colour as a share of the mean of the three, so shade does not count). Where the chosen line has
+something else than paper inside it (over `paperColour`, 0.12) and a line further in reaches `cutScore` with paper inside it, the innermost of those is
+the edge. A photo printed to the page's rim has no such line further in, and its edge stands. The outline's own side is found
+band by band from where the paint ends, so that paint of uneven depth does not make the outline a candidate. On dev this
+moves three edges (154222, 120419 and 114405, each from the jacket or the block to the page's edge, by eye); any `paperColour` from 0.05 to
+0.26 gives the same.
 
 Fitted (logistic) on the two outer sides of the 60 dev spreads that are cut, against edges marked by eye (the
 marks are not in the repository). The two limits were chosen on the same table; chosen afresh for each
@@ -1842,6 +1857,9 @@ and `tools/app_verdict` ask the kit for the terms each time (`FlattenSummary.evi
 | `outline-close` | check | the judge chose the outline and it leads the best different one by under 0.06 (0.40; before, whoever chose) | the page's edges are uncertain |
 | `few-readings` | check | a burst of 12 readings or more, fewer than 6 used | the page or phone was moving at the moment of the photo |
 | `cast-shadow` | check | 7 % or more of the bare paper of a spread's worse page lies at a shadow's edge (0.47) | a shadow lies across the page |
+| `dark-sides` | check | three sides of the picture or more are under 0.8 as light as its lightest paper (0.50) | the picture shows what the page lies on, or is the wrong thing |
+| `stepped-edge` | check | the steps in the depth of the paint add up to 70 mm or more to the metre of the picture's border (0.50; where `edge-paint` does not say it) | the page's edge jumps in and out |
+| `uneven-tone` | check | 24 % or more of the page (of a spread, the darker page) is bare paper of its own colour under 0.8 as light as its lightest (0.50) | part of the page is much darker than the rest |
 | `soft`, `phone-moving`, `glare` | check | as before (`ScanQuality.swift`) | small print or faint print may be lost |
 | `hard-light`, `wrinkles` | told | as before | advice |
 
@@ -1994,3 +2012,32 @@ The verdicts are the same at any limit from 0.066 to 0.082. **How far to trust i
 too, only fainter, so the limit is one of degree. The three are three spreads, but of one book in one sitting; leaving one document
 out does not test another room or another lamp. Two more pages doubted for a cast shadow stay under it or have no number: 172247
 (0.031, marked by `few-readings`) and 182010 (not cut at its gutter).
+
+**`dark-sides`, `uneven-tone` and `stepped-edge` (0.50).** `PaperTone.swift` and `edgePaint`; `paperTone` and `edgePaint.steps` in `flatten.json`.
+Seven pages lost their only warning, a ragged edge, when the true edge was read (HISTORY, 2026-12-26), and are still doubted by eye. These
+three measure what is wrong on four of them.
+
+- `sides`: strips 12 mm wide along the four sides, without the paint; the middle level of each over the lightest paper (what a tenth
+  of the picture is over). Of the three darkest sides the lightest counts: a printed band or a photo to the rim leaves other sides light. A
+  spread's pages are read one by one, without the side at the gutter.
+- `dark`: squares of 5 mm that are bare (no print) and of the paper's own colour, so not a printed panel, under 0.8 of the lightest paper. Of a
+  spread, the darker page's.
+- `steps`: from one pixel along a side to the next, how far the depth of the paint jumps; of each jump what is over 2 mm, up to 5 mm, summed over
+  the four sides, to the metre of border. A straight, slanted or curled edge has none, a torn one many.
+
+| Dev, 146 pages found | over the limit, all doubted by eye | the next |
+|---|---|---|
+| `sides` under 0.8 | 122121 0.62, 123917 0.63, 100957 0.71 | 114130 0.87, good |
+| `dark` 0.24 or more | 154432 0.30, 162210 0.30 | 120328 0.18, good |
+| `steps` 70 or more | 172214 167, 100957 100, 100333 91 | 161909 54, good |
+
+New catches: 123917, 154432, 162210, 100333; no new false alarm. **Each document left out**, the limit put half way between the last doubted
+page and the next good one: all four are still caught. `dark` marks no other page. With its nearest good page left out, `sides`
+would mark 114130 (marked already) and `steps` would mark 161909: one false alarm more, 21. The terms stand on three, two and three documents, so they are
+a start, not a proof. The form of `steps` was chosen after others were tried (allowances from 1 to 4 mm, caps from 3 to 20): with 1.5 to 2.5 mm and caps to 8 the same three lead.
+
+**Three are not caught**, and no limit was bent to reach them; nor is 100304, whose blank share fell from 0.035 to 0.025 (`steps` 15). Against pages good by eye:
+
+- 233545 (a smear at the foot, a stepped side): `steps` 50, under the good 161909's 54. Colour drawn out along a side stands as high on good pages (121740, 121717, 120419).
+- 171328 (a strip of jacket or table at a page's foot): 57 mm long; on good pages 185528 156, 182835 141, 162135 108, 154222 72.
+- 123938 (a strip of another paper at its left): 182 mm; a printed band or a shade looks the same: 144808 213, 232919 198, 094826 175.
