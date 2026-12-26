@@ -50,6 +50,16 @@ final class SheetMeshTests: XCTestCase {
         XCTAssertLessThan(differ, both / 50)     // only along the sheet's edge
     }
 
+    /// A crease is as free to bend as its own fold needs: a slight one hardly more than the paper round it.
+    func testASlightFoldIsNotAFreeCrease() {
+        let o = SheetMeshOptions()
+        XCTAssertEqual(creaseFreedom(foldDeg: 0, options: o), 1)
+        XCTAssertLessThan(creaseFreedom(foldDeg: -3, options: o), 2)
+        XCTAssertEqual(creaseFreedom(foldDeg: -20, options: o), o.creaseFreedom)
+        XCTAssertEqual(creaseFreedom(foldDeg: 8, options: o), creaseFreedom(foldDeg: -8, options: o))
+        XCTAssertLessThan(creaseFreedom(foldDeg: 5, options: o), creaseFreedom(foldDeg: 8, options: o))
+    }
+
     /// The net, started flat, settles on exact points of a lifted corner without stretching.
     func testNetSettlesOnALiftedCorner() {
         let truth = ConeSheetSpec.liftedCorner(lift: 0.025).surface()
@@ -302,6 +312,54 @@ final class SheetMeshTests: XCTestCase {
         XCTAssertLessThan(stretch, 0.02)
     }
 
+    // MARK: print and sides of a sheet of known paper
+
+    /// A flat Letter sheet under a camera, its paper known or not, seen by `rows` rows of print `askew` degrees off
+    /// square to it, and by its four sides, each of them traced `sidesAskew` degrees off.
+    /// Returns how far print lands from its place on the net settled on it all, RMS, meters, and the directions the
+    /// rows and the short sides were held to, degrees.
+    private func settled(rows: Int = 20, askew: Double = 0, sidesAskew: Double = 0, known: Bool = true) -> (off: Double, print: Double, sides: Double) {
+        let truth = SurfaceSheet(length: 0.2794, width: 0.2159) { s, t in Vec3(s - 0.14, t - 0.108, 0) }
+        var (mesh, data, eye) = underRead(truth, share: 1)
+        var guides: [MeshGuide] = []
+        func add(_ kind: MeshGuide.Kind, alongS: Bool, outward: Double = 0, at place: Double, askew: Double) {
+            var g = MeshGuide(kind: kind, alongS: alongS, outward: outward, rays: [], sp: [], tp: [])
+            let length = alongS ? truth.length : truth.width, lean = tan((alongS ? -askew : askew) * .pi / 180)
+            for a in stride(from: 0.012, through: length - 0.012, by: 0.004) {
+                let c = place + lean * (a - length / 2), s = alongS ? a : c, t = alongS ? c : a
+                g.rays.append((truth.point(s, t) - eye).normalized); g.sp.append(s); g.tp.append(t)
+            }
+            guides.append(g)
+        }
+        for i in 0..<rows { add(.print, alongS: false, at: 0.03 + 0.011 * Double(i), askew: askew) }
+        for alongS in [true, false] {
+            add(.side, alongS: alongS, outward: -1, at: 0, askew: sidesAskew)
+            add(.side, alongS: alongS, outward: 1, at: alongS ? truth.width : truth.length, askew: sidesAskew)
+        }
+        var o = SheetMeshOptions()
+        o.spacing = mesh.spacing
+        o.iterations = 40
+        _ = relaxSheetMesh(&mesh, data: &data, creaseS: [], guides: &guides, eye: eye,
+                           sideGap: known ? (truth.length, truth.width) : nil, options: o)
+        func direction(_ kind: MeshGuide.Kind) -> Double { atan(guides.first { $0.kind == kind && !$0.alongS }?.slope ?? 0) * 180 / .pi }
+        return (placement(mesh, truth, from: eye, where: -1), direction(.print), direction(.side))
+    }
+
+    /// The sides of a sheet of known paper are held square to its print, not to where each was traced; those of any
+    /// other sheet are held to their own direction, and so are those of a sheet with next to no print on it.
+    func testRowsRunSquareToTheSidesOfAKnownPaper() {
+        let known = settled(sidesAskew: 0.5), other = settled(sidesAskew: 0.5, known: false), bare = settled(rows: 1, sidesAskew: 0.5)
+        XCTAssertEqual(known.sides, known.print, accuracy: 1e-9)
+        XCTAssertEqual(known.print, 0, accuracy: 0.05)
+        XCTAssertGreaterThan(abs(other.sides - other.print), 0.2)
+        XCTAssertGreaterThan(abs(bare.sides - bare.print), 0.2)
+    }
+
+    /// Print that is truly askew on its sheet does not bend the sheet.
+    func testPrintAskewOnAKnownPaperDoesNotBendTheSheet() {
+        for askew in [0, 0.5, 1.0, 2.0] { XCTAssertLessThan(settled(askew: askew).off, 0.0003, "print \(askew) degrees askew") }
+    }
+
     // MARK: a side the net would move, and the outline judge's say on it
 
     /// A flat sheet seen from straight above, whose paper runs on 40 mm past one side of the outline given (the
@@ -309,7 +367,7 @@ final class SheetMeshTests: XCTestCase {
     /// side terms decide whether the move stands: it does when they say as much for the outline moved, or less
     /// by under `OutlinePool.sureMargin`, and does not when they say plainly less.
     func testASideTheNetWouldMoveStandsOnlyIfTheJudgeDoesNotSayPlainlyLess() {
-        let (mesh, page, look, k) = sheetCutShort()
+        let (mesh, page, look, k) = sheetCutShort(table: (70, 50, 40))
         func width(_ corners: [Vec3]) -> Double { (corners.map { $0.x }.max() ?? 0) - (corners.map { $0.x }.min() ?? 0) }
         func refit(_ say: (([Vec3]) -> SideSay)?) -> (moved: [Double], log: [String]) {
             var log: [String] = []
@@ -319,7 +377,7 @@ final class SheetMeshTests: XCTestCase {
         }
         // Not asked: the side moves out to the paper's edge, the others stay.
         let alone = refit(nil)
-        XCTAssertEqual(alone.moved[1], 0.04, accuracy: 0.003, "\(alone.log)")
+        XCTAssertEqual(alone.moved[1], 0.04, accuracy: 0.0005, "\(alone.log)")
         XCTAssertEqual([alone.moved[0], alone.moved[2], alone.moved[3]], [0, 0, 0])
         // The judge says the same for the outline wherever that side is, or a little less: the move stands.
         XCTAssertEqual(refit { _ in SideSay(score: 1.2) }.moved[1], alone.moved[1], accuracy: 1e-9)
@@ -332,13 +390,19 @@ final class SheetMeshTests: XCTestCase {
         XCTAssertTrue(held.log.contains { $0.contains("judge") }, "\(held.log)")
         // And more for it: the move stands.
         XCTAssertEqual(refit { SideSay(score: 1.2 + plain * (width($0) - 0.2) / 0.04) }.moved[1], alone.moved[1], accuracy: 1e-9)
+        // The side as it stands is a little inside a good place, and poor for that alone: the move is weighed
+        // against the good place. A good place further off than a side wanders does not count.
+        for (good, moves) in [(0.002, false), (0.006, true)] {
+            let r = refit { SideSay(score: abs(width($0) - 0.2 - good) < 0.0008 ? 1.2 : 1.0) }
+            XCTAssertEqual(r.moved[1] > 0, moves, "a good place \(good * 1000) mm out: \(r.log)")
+        }
     }
 
     /// What the paper's colour runs on to beyond a step up in height is another thing, lying on the sheet or
     /// standing beside it: the judge that finds the outlines alike otherwise does not let the side pass over it.
     /// A step down (the end of a thick book's page block over its lower leaves), or a small one, is no such thing.
     func testASideDoesNotMoveOverAStepUp() {
-        let (mesh, page, look, k) = sheetCutShort()
+        let (mesh, page, look, k) = sheetCutShort(table: (70, 50, 40))
         for (step, moves) in [(-2 * OutlineWeight.stepUpMM, false), (-OutlineWeight.stepUpMM, false), (-0.5 * OutlineWeight.stepUpMM, true),
                               (2 * OutlineWeight.stepUpMM, true)] {
             var log: [String] = []
@@ -353,9 +417,35 @@ final class SheetMeshTests: XCTestCase {
         XCTAssertGreaterThan(r.moved[1], 0, "\(log)")
     }
 
+    /// A side is placed where the paper ends in the photo, on a dark table and on one much the paper's colour,
+    /// where the picture with its print wiped out shows paper for some millimetres more.
+    func testTheTracedSideIsWhereThePaperEnds() {
+        for table: (UInt8, UInt8, UInt8) in [(70, 50, 40), (150, 130, 110), (190, 165, 130)] {
+            let (mesh, page, look, k) = sheetCutShort(table: table)
+            let traces = tracePageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: .identity)
+            XCTAssertEqual(traces.count, 4)
+            for (i, end) in [0.02, 0.26, 0.20, 0.02].enumerated() {
+                let t = traces[[3, 1, 2, 0][i]]
+                XCTAssertTrue(t.seen, "table \(table), side \(i)")
+                guard t.seen else { continue }
+                let found = t.found.sorted()
+                XCTAssertEqual(found[found.count / 2], end, accuracy: 0.0005, "table \(table), side \(i)")
+            }
+        }
+    }
+
+    /// Where what lies beyond the last paper seen is the paper's colour too, no edge is made up.
+    func testNoEdgeIsTracedWhereTheColourDoesNotChange() {
+        let (mesh, page, look, k) = sheetCutShort(table: (228, 226, 220))
+        var strict = look
+        strict.tol1 = 0; strict.tol2 = 0      // nothing but the paper's very colour passes, so the walk ends at the sheet's end
+        let traces = tracePageSides(mesh: mesh, page: page, look: strict, intrinsics: k, worldToCamera: .identity)
+        for t in traces { XCTAssertFalse(t.seen); XCTAssertEqual(t.found.count, 0) }
+    }
+
     /// A flat net seen from straight above, paper from s = 20 to 260 mm and t = 20 to 200 mm in the photo on a
-    /// dark table, and an outline that stops 40 mm short of the sheet's high-s side.
-    private func sheetCutShort() -> (mesh: SheetMesh, page: FlatPage, look: PaperLook, k: Intrinsics) {
+    /// table of the colour given, and an outline that stops 40 mm short of the sheet's high-s side.
+    private func sheetCutShort(table: (UInt8, UInt8, UInt8)) -> (mesh: SheetMesh, page: FlatPage, look: PaperLook, k: Intrinsics) {
         let k = Intrinsics(fx: 2000, fy: 2000, cx: 800, cy: 650)
         let depth = 0.4
         // The net: flat, s and t from 0, the camera at the world's origin looking along z.
@@ -364,7 +454,7 @@ final class SheetMeshTests: XCTestCase {
         for j in 0..<ny { for i in 0..<nx { nodes.append(Vec3(Double(i) * h - 0.15, Double(j) * h - 0.12, depth)) } }
         let mesh = SheetMesh(s0: 0, t0: 0, spacing: h, nx: nx, ny: ny, rotation: 0, nodes: nodes)
         // The photo: paper from s = 20 to 260 mm and t = 20 to 200 mm, on a dark table.
-        var still = RGB8Image(width: 1600, height: 1300, fill: (70, 50, 40))
+        var still = RGB8Image(width: 1600, height: 1300, fill: table)
         for y in 0..<still.height {
             for x in 0..<still.width {
                 let s = (Double(x) - k.cx) / k.fx * depth + 0.15, t = (Double(y) - k.cy) / k.fy * depth + 0.12

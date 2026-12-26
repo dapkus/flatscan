@@ -564,7 +564,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 }
             }
         }
-        // For experiments: --page-opt carry=0,directions=0,smallside=70,overhangrim=0,inner=0,middle=0,patch=0
+        // For experiments: --page-opt carry=0,directions=0,smallside=70,inner=0,middle=0,patch=0
         if let list = flags["--page-opt"] {
             for item in list.split(separator: ",") {
                 let kv = item.split(separator: "=")
@@ -576,7 +576,6 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "inner": fo.edges.sheetOnALargerThing = v != 0
                 case "middle": fo.edges.boundDownTheMiddle = v != 0
                 case "patch": fo.edges.stepsInOnePatch = v != 0
-                case "overhangrim": fo.trim.overhangEndsAtADarkerStep = v != 0
                 default: fail("--page-opt: no option '\(kv[0])'")
                 }
             }

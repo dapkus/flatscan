@@ -19,8 +19,7 @@ struct FlatPicture {
     var turn: Double; var shown: FlatBounds
     /// The margin the page is cropped with (the picture itself is made with `workMargin`).
     var margin: Double
-    /// The trim's options as this picture was made and is trimmed with: the caller's, with
-    /// the one the sheet's flatness decides (`overhangEndsAtADarkerStep`) set.
+    /// The trim's options as this picture was made and is trimmed with.
     var trimOptions: TrimOptions
 }
 

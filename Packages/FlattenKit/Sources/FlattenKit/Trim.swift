@@ -33,15 +33,6 @@ public struct TrimOptions {
     public var reachIn = 0.012
     /// A side with fewer stations than this share showing a clear step is left straight.
     public var minValidShare = 0.75
-    // MARK: Derived: set by the driver from another stage (1)
-    /// Paper that runs on past the edge looks the same just past it as just inside it.
-    /// A station where the picture is under `overhangDarkerShare` as bright just past the
-    /// trimmed edge as just inside it is the page's end, and no overhang is followed
-    /// from it (a dark table in another light than where its colour was read would
-    /// otherwise pass for paper next to a page's light rim).
-    /// The flattener leaves this off for a sheet that is curled or folded, whose paper
-    /// past the outline can lie in shadow.
-    public var overhangEndsAtADarkerStep = true
     public init() {}
 }
 
@@ -56,9 +47,9 @@ enum TrimLimits {
     /// Paper past the edge may be this much more coloured than the page (largest less
     /// smallest channel, 0…255), and print on it this long across, meters.
     static let overhangTint = 30.0
-    /// …and darker by at least this much a channel (of 255): on a dim page the share alone
-    /// is within the picture's noise.
-    static let overhangDarkerLevels = 33.0
+    /// One surface seen just inside the edge and just past it is one colour, within this (levels, largest channel
+    /// difference, of 255): the same allowance as for the table's own colour.
+    static let overhangColourStep = tableTolerance
     // MARK: Weights: limits and terms of a score or an energy
     /// How far outside the outline's side the paper's edge may be found, meters.
     static let reachOut = 0.008
@@ -77,9 +68,9 @@ enum TrimLimits {
     static let overhangPlainShare = 0.8
     static let overhangTableShare = 0.3
     static let overhangInk = 0.006
-    /// Overhang that does not reach a corner may stand out this far at most, meters.
-    static let overhangLoose = 0.008
-    static let overhangDarkerShare = 0.8
+    /// A sheet that bows out leaves the side by degrees. What stands out this far at once, meters, where it
+    /// begins away from a corner, is another thing beside the page.
+    static let overhangLeavesAt = 0.008
     /// The trimmed edge is a line through stations; the paper's own edge wanders a
     /// little about it, and its last pixels are part table. From the trimmed edge
     /// inwards, what is still table (or part table) is given the paper's colour, as far
@@ -330,13 +321,29 @@ public func findPageTrim(_ image: RGB8Image, page: [Vec2], pixelsPerMeter ppm: D
     return trim
 }
 
+/// What is seen of a stretch of something that stands out past the trimmed edge, and is as bright as paper. The sheet
+/// itself running on (a curled corner, a page that arches) is one surface with what lies inside the edge, and
+/// its outline is one curve with the side: it leaves the side by degrees, or comes round a corner. Another
+/// thing beside or under the page, another sheet, a book's jacket, a slab on the table, begins at the page's edge with
+/// a colour of its own, and stands out at once.
+struct OverhangEvidence {
+    /// The colour across the edge, just past it against just inside it: the middle station's difference, levels.
+    var colourStep = 0.0
+    /// How far it stands out where it begins away from a corner, meters; 0 where it reaches both corners.
+    var leavesAt = 0.0
+    /// The one score: 1 is what either measure says alone at its limit.
+    var againstTheSheet: Double { colourStep / TrimLimits.overhangColourStep + leavesAt / TrimLimits.overhangLeavesAt }
+    var sheetRunsOn: Bool { againstTheSheet < 1 }
+}
+
 /// Paper that runs on past the trimmed edge: a curled-up corner, or an edge lifted off
 /// the table, shows in the flat picture as a bulge beyond the outline's straight side,
 /// and it carries print like the rest of the page. At each station the picture is read
 /// outward from the trimmed edge until the table shows for a millimetre. What lies
 /// between is kept when it is as bright as paper for the most part, stands at least
-/// `overhangMin` out, and neighbouring stations agree. The table must be known (one
-/// side at least lies plainly on it) and must show along the side elsewhere.
+/// `overhangMin` out, neighbouring stations agree, and the stretch is one sheet with the
+/// page (`OverhangEvidence`). The table must be known (one side at least lies plainly on
+/// it) and must show along the side elsewhere.
 func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm: Double, options o: TrimOptions) {
     guard trim.sides.count == 4, TrimLimits.overhangReach > 0 else { return }
     // The table: from the side that lies most plainly on one colour.
@@ -403,29 +410,17 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
             guard looked >= 8, Double(shows) >= TrimLimits.overhangTableShare * Double(looked) else { continue }
             var ext = [Double?](repeating: nil, count: n)
             var cut = [Bool](repeating: false, count: n)
-            // Paper that runs on looks the same just past the edge as just inside it. Where
-            // the picture turns clearly darker across the edge, the page ends there: what
-            // lies beyond is something else (a table in another light than where its
-            // colour was read, say), however like paper its brightness.
-            var stepAtEdge = [Bool](repeating: false, count: n)
-            if o.overhangEndsAtADarkerStep {
-                // The brighter quarter of what lies within 6 mm: print on paper (words, a
-                // few millimetres of dark) leaves it the paper's brightness.
-                func bright(_ j: Int, from a: Double, to b: Double) -> Double? {
-                    var l: [Double] = []
-                    var v = a
-                    while v <= b { if let c = at(j, v) { l.append(c.0 + c.1 + c.2) }; v += step }
-                    guard l.count >= 4 else { return nil }
-                    l.sort()
-                    return l[l.count * 3 / 4]
-                }
-                let a = 0.0005 * ppm, b = 0.0065 * ppm
-                for j in 0..<n {
-                    if let inside = bright(j, from: edge[j] - b, to: edge[j] - a), let outside = bright(j, from: edge[j] + a, to: edge[j] + b),
-                       outside < TrimLimits.overhangDarkerShare * inside, inside - outside >= 3 * TrimLimits.overhangDarkerLevels { stepAtEdge[j] = true }
-                }
+            /// The colour of the brighter quarter of what is seen at station `j` from `a` to `b`: print on paper
+            /// (words, a few millimetres of dark) leaves it the paper's. Nil where too little is seen.
+            func brighter(_ j: Int, from a: Double, to b: Double) -> (Double, Double, Double)? {
+                var l: [(Double, Double, Double)] = []
+                var v = a
+                while v <= b { if let c = at(j, v) { l.append(c) }; v += step }
+                guard l.count >= 4 else { return nil }
+                l.sort { $0.0 + $0.1 + $0.2 < $1.0 + $1.1 + $1.2 }
+                return l[l.count * 3 / 4]
             }
-            for j in 0..<n where !stepAtEdge[j] {
+            for j in 0..<n {
                 let start = edge[j]
                 // The edge is the last sample that looks like paper. Print on it is let
                 // by (a few millimetres of dark), but a long stretch that is neither
@@ -467,22 +462,30 @@ func followOverhang(_ image: RGB8Image, trim: inout PageTrim, pixelsPerMeter ppm
                 let e = ext[j] ?? win[win.count / 2]
                 if e > smooth[j] { smooth[j] = e; any = true; if cut[j] { cutCount += 1 } }
             }
-            // A curl starts at a corner. Paper standing well out along the middle of a
-            // side only, with the page's own edge straight to both ends, is another
-            // sheet lying beside or under the page: it is not followed.
+            // Each stretch that stands out is asked whether it is the sheet running on (`OverhangEvidence`).
             if any {
-                let ends = max(1, n * 2 / 25), big = TrimLimits.overhangLoose * ppm
+                let corner = max(1, n * 2 / 25), near = 0.0005 * ppm, look = 0.0065 * ppm
                 any = false; cutCount = 0
                 var j = 0
                 while j < n {
                     guard smooth[j] > edge[j] else { j += 1; continue }
-                    var e = j, most = 0.0
-                    while e < n, smooth[e] > edge[e] { most = max(most, smooth[e] - edge[e]); e += 1 }
-                    if most > big, j >= ends, e <= n - ends {
-                        for q in j..<e { smooth[q] = edge[q] }
-                    } else {
+                    var e = j, steps: [Double] = []
+                    while e < n, smooth[e] > edge[e] {
+                        let beyond = min(look, max(3 * near, smooth[e] - edge[e]))
+                        if let inside = brighter(e, from: edge[e] - look, to: edge[e] - near),
+                           let past = brighter(e, from: edge[e] + near, to: edge[e] + beyond) { steps.append(dist(inside, past)) }
+                        e += 1
+                    }
+                    steps.sort()
+                    var seen = OverhangEvidence()
+                    if !steps.isEmpty { seen.colourStep = steps[steps.count / 2] }
+                    if j >= corner { seen.leavesAt = (smooth[j] - edge[j]) / ppm }
+                    if e <= n - corner { seen.leavesAt = max(seen.leavesAt, (smooth[e - 1] - edge[e - 1]) / ppm) }
+                    if seen.sheetRunsOn {
                         any = true
                         for q in j..<e where cut[q] { cutCount += 1 }
+                    } else {
+                        for q in j..<e { smooth[q] = edge[q] }
                     }
                     j = e
                 }

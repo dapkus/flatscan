@@ -14,6 +14,46 @@ import page_scores as ps  # noqa: E402
 PAGE = {"kind": "sheet", "width": 400, "height": 300, "corners": [[100, 50], [300, 50], [300, 250], [100, 250]]}
 
 
+class EvennessOfPrint(unittest.TestCase):
+    def test_a_tall_row_and_a_hanging_column_are_seen(self):
+        import cv2
+        import evenness as ev
+        from PIL import Image, ImageDraw, ImageFont
+        mm, font = 25.4 / 300, ImageFont.truetype(ev.FONT, 40)
+
+        def page(stretch, drop):
+            """Ten rows of words, the fifth `stretch` times as tall, and three rules that fall `drop` mm to the right."""
+            im, found = np.full((2000, 2400), 255, np.uint8), []
+            for i in range(10):
+                x = 100
+                for w in ("Seasonal", "orders", "delivered", "without", "charge"):
+                    b = font.getbbox(w)
+                    ink = Image.new("L", (b[2] + 8, b[3] + 8), 255)
+                    ImageDraw.Draw(ink).text((4, 4), w, font=font, fill=0)
+                    ink = np.array(ink)
+                    if i == 4:
+                        ink = cv2.resize(ink, (ink.shape[1], round(ink.shape[0] * stretch)))
+                    y = 100 + 120 * i
+                    im[y:y + ink.shape[0], x:x + ink.shape[1]] = ink
+                    found.append(((1, 1, 1, i), x, y, ink.shape[1], ink.shape[0], w))
+                    x += ink.shape[1] + 20
+            for y in (1500, 1600, 1700):
+                cv2.line(im, (100, y), (2300, y + round(drop / mm * 2200 / 2400)), 0, 5)
+            lines = ev.ink_boxes(im, mm, found)
+            rows = [a for a, _ in ev.row_heights(lines, mm)]
+            hang = [v for v, _ in ev.hangs(im, mm, lines)]
+            return np.exp(max(rows) - np.median(rows)), hang
+
+        tall, hang = page(1, 0)
+        self.assertLess(tall, 1.08)
+        self.assertLess(max(map(abs, hang)), 0.1)
+        tall, hang = page(1.4, 3)
+        self.assertAlmostEqual(tall, 1.4, delta=0.08)
+        self.assertEqual(len(hang), 3)
+        for h in hang:
+            self.assertAlmostEqual(h, 3, delta=0.2)
+
+
 class PagesOfASpread(unittest.TestCase):
     def test_only_the_outer_sides_of_the_pages_are_read(self):
         # 10 pixels a millimetre. The first page's outer side is straight and its gutter side is not; the second
