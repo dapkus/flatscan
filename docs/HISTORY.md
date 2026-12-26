@@ -3902,5 +3902,5 @@ still on the crease. No version change: the app writes and shows what it did.
 - **Each document left out** (94): 1.5 mm chosen among 1, 1.5, 2 and 3 on the others: 115 right, for 117 (each other value alone 116). The 3 mm of the judge's allowance against none: 116.
 - **Pieces.** Without the 1.5 mm (3 kept): 116, and content cut over 2 % on 48 for 40. The new edge not used to hold the net: 115, and 170924 is no longer cut as a spread. The overhang score alone on 0.49 takes 170924's cut too.
 - **Pictures.** 141 cases differ. New list: `tools/baselines/dev-kit-279c36d74b4b.sha1`.
-- **Checked.** 576 kit tests pass on Linux, five new or rewritten. Time, ten scans, the two builds in turn, three rounds: 9.19 > 9.53 s, most of it on 114130 and 232919.
+- **Checked.** 576 kit tests pass on Linux, five of them new and one rewritten. Time, ten scans, the two builds in turn, three rounds: 9.19 > 9.53 s, most of it on 114130 and 232919.
 - **Not run:** held-out, the Mac's reader, the phone.
