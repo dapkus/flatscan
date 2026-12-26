@@ -175,9 +175,9 @@ time.
   `DepthStack` could not know it) and the single plane (`plane`: its model and RMS, fitted
   after the outline is judged, nil when the plain picture is not asked for). `isFlat` is not
   on it: the test reads the model after it is moved to the world frame, so it is
-  `FoldModel.isFlat`.
-- *`FlatPicture`* holds the trim options it was made and is trimmed with (the caller's, with
-  `overhangEndsAtADarkerStep` set from `isFlat`); `cleanPage` reads them there.
+  `FoldModel.isFlat` (gone since 0.50, with its one use).
+- *`FlatPicture`* holds the trim options it was made and is trimmed with; `cleanPage` reads them there.
+  (Until 0.50 one of them was set from `isFlat`; section 6 says what took its place.)
 - *Row 14, `PaperModel.swift`.* One `enum PaperModel` whose functions are the tests, moved
   whole with the values they captured now passed in: the page search's four (`Float`), the
   trim's seven (`findPageTrim`, `followOverhang`, `edgeOffset`, `cleanRim`), the straightening's
@@ -264,7 +264,7 @@ time.
 | **Is this pixel paper / table** | PageEdges:1424 `paperInAnyLight` (0.35–1.3 of brightness, 0.12 of colour); PageEdges:2371 (0.16); SheetMesh:1375,1441 `PaperLook` (tolerance 0.06, 0.06); Trim:400 `isPaper` (0.55 of page light, tint + 30); Trim:408, 537, 580, 696 `isTable` (`tableTolerance` 20, `minContrast` 30); Trim:626 `paperColour`; EdgeStraighten:270 `notPaperInsideEdge`; Shading:24 (`tintTolerance` 0.06, red 0.15, blue 0.22); Wrinkles:20 (`paperLevel` 0.8, `colourSpan` 30); SeamLight:213; PageLook:160 | `PaperModel`, learned once in *find the page*, carried in `PageOutline` |
 | **How far to trust depth here** | PageRegion:27 (`band` 0.04, `ransacThreshold` 0.01, `maxDepthStep` 0.03); PageEdges:50 `shrink` 0.004, :63 `reliefBand` 0.10; Pipeline:246 `assessPageDepth`; FoldFit:26 `trimSigma` 3.5; SheetMesh:93–95 `dataSigma` 1.5 mm, `dataHuber` 2 mm, :57 `edgeDrop` 4 mm, :200 `depthNearPrint` 0.4, :202 `singleReadingSigma` 3; CreaseWitness:33 `depthBlur` 6 mm; ParallaxRelief:24 `maxHeightSigma` 1.5 mm; FC:992 (fit error 4 mm) | `SensorFacts` (depth noise by distance, edge mixing, crease blur), read by all |
 | **Fold height / is the sheet flat** | FoldFit:26 (`minFoldAngleDeg` 1.5, `minPanelWidth` 20 mm); PageEdges:59 `kinkTolerance` 8 mm; FC:1070 (bulge 5 mm); FC:1466 `paperSnapAllowance` (3 mm); SheetMesh:209 `reliefMinHeight` 2 mm, :231 `sideReliefMinHeight` 3 mm; CreaseWitness:33 (`minHeight` 1.2 mm, `cuspMinHeight` 1.5 mm, `minTurnDeg` 4); Shading:24 (`creaseStep` 0.02, `newCreaseStep` 0.03); LinePolish:18 `nearCreaseMM` 25 | *fit the surface*: `SheetSurface.folds` and `isFlat` |
-| **Where the sheet ends** | `findPageOutline` PageEdges:521; `refinePageInFlat` :2084; `sideThePageRunsPast` :2304; `paperPointsBeyondOutline` SheetMesh:1464; `refitPageSides` :1679 (`sideHysteresis` 3 mm); `findPageTrim` Trim:178 (8 mm out, 12 mm in); `followOverhang` :351 (35 mm); `planEdgeStraightening` EdgeStraighten:442 (2.5 mm) | the outline, with `FlatPicture.boundary` as the list of moves; one variable later |
+| **Where the sheet ends** | `findPageOutline` PageEdges:521; `refinePageInFlat` :2084; `sideThePageRunsPast` :2304; `paperPointsBeyondOutline` SheetMesh:1464; `refitPageSides` :1679 (`sideHysteresis` 1.5 mm; 3 before 0.50); `findPageTrim` Trim:178 (8 mm out, 12 mm in); `followOverhang` :351 (35 mm); `planEdgeStraightening` EdgeStraighten:442 (2.5 mm) | the outline, with `FlatPicture.boundary` as the list of moves; one variable later |
 | **Does the outline hold** | PageEdges:48 `minConfidence` 0.5 (used :1948, :1958, FC:1012); FC:985 (3.5°, 4% → ×0.8); FC:992 (4 mm → ×0.4); FC:1007 (×0.4); ScanQuality:365 (0.7) | `PageJudgement` |
 | **Is this ink** | LinePolish:92 `inkMap` (LineScore:59 `darkShare` 0.8); Trim:21 `overhangInk`; EdgeStraighten:327 `printAlongSide`; SheetMesh:1776 `printGuides`; Shading:24 `printDrop` 0.06; Wrinkles:20 `inkContrast` 0.15; CreaseWitness:33 `lineInk` 0.15 | *clean*: one `FoundInk`, already handed on once (FC:1157) |
 | **What paper size** | PageEdges:65 `paperSizeTolerance` 4 mm, :118; FC:1473 `paperSizeByShape` (5%); SheetMesh:163–166 (`shapeReach` 15 mm), :153 `sizeReach` 60 mm; Trim:1134 `snapMost` 0.04, :1341 | one `PaperSizeGuess` in `PageOutline` |
@@ -311,13 +311,12 @@ driver's state). Remove as option: `background` (a constant), `wantEdgeDebug` (g
 unfinished trial; off).
 
 **TrimOptions (28).** Paper model (sensor, to `PaperModel`): `tableTolerance`,
-`minContrast`, `overhangTint`, `overhangDarkerLevels`. Weights: `reachOut`, `reachIn`,
-`overhangReach`, `overhangMin`, `overhangRun`, `overhangInk`, `overhangLoose`,
+`minContrast`, `overhangTint`, `overhangColourStep`. Weights: `reachOut`, `reachIn`,
+`overhangReach`, `overhangMin`, `overhangRun`, `overhangInk`, `overhangLeavesAt`,
 `rimReach`, `rimReachGrey`, `minValidShare`, `minPlainShare`, `overhangPlainShare`,
-`overhangTableShare`, `overhangDarkerShare`, `rimShare`. Method: `workMargin`,
+`overhangTableShare`, `rimShare`. Method: `workMargin`,
 `station`, `sample`, `smoothStations`, `bridgeStations`, `inset`. Switch:
-`followOverhang`, `paperFill`. Derived: `overhangEndsAtADarkerStep` (set from fold
-height at FC:1070; becomes `SheetSurface.isFlat`).
+`followOverhang`, `paperFill`.
 
 **SheetMeshOptions (91).**
 
@@ -1583,6 +1582,27 @@ No new constant or weight. The move of 10.9 mm on 100942 (onto a thing beside a 
 (onto the book's jacket) are held, and both outlines become right: 112 of 149 for 110, none lost. The limit is not
 delicate: among the moves on dev the wrong ones pass steps of 5.6 and 7.9 mm, the right ones at most 3.2.
 Tried on it and not taken: the traced edge read from the photo with its print (HISTORY, 2026-12-26).
+
+**The paper's edge is read from the photo (version 0.50; most dev pictures change a little).** The fine net walks
+outward from each side in a small photo with its print wiped out, where each pixel takes the brightest of its
+neighbourhood. That spreads bright paper over the table, by about 2 mm, and by up to 3.7 where the table is pale (a
+book's fore-edge); a fixed allowance was taken off for it. The wiped photo now says only roughly where the paper's
+colour ends. The place is read from the photo itself: from `beyondEdge` (2 mm) past it, walking back in, the first place
+whose colour is nearer the paper's than that of what lies beyond. Where the two differ by less than `edgeColourStep` there is no edge and the
+station says nothing. With the edge in its true place a side may follow it when it is 1.5 mm off (`sideHysteresis`, 3 before),
+and the judge weighs a move against the side at its best within `SideSay.wanderMM` (3 mm, the judge's own
+allowance), not against the side to the millimetre. The traced edge also holds the net, so nearly every picture moves by a fraction of a millimetre.
+
+**Whether what stands out past the edge is the sheet: one score (version 0.50).** After the trim, paper bowing out past
+a straight side is kept (`followOverhang`: a curled corner with print on it, a page that arches), and where it runs off the
+picture the picture is made again with 35 mm more room. Two rules guarded it: a station ended where the picture grew
+darker, but only on a sheet found flat; and a stretch away from the corners might stand out 8 mm at most. A
+grey thing at the corner of an open book passed between them. They are now one question, asked of each stretch
+(`OverhangEvidence`): the colour across the edge (the middle station's difference between the brighter quarter just inside and just
+past it, over `overhangColourStep`, 20 levels, the allowance used for the table's own colour) plus how far it stands out where it begins away
+from a corner (over `overhangLeavesAt`, 8 mm, the old rule's length). Under 1 it is the sheet running on. It holds on flat and bent sheets alike; `isFlat` and the option it
+set are gone. On dev the stretches kept score 0.17 to 0.72 and those dropped 1.97 to 9.55, so the
+limit is not delicate: any from 0.73 to 1.96 gives the same pictures.
 
 **One reading of the edges.** The page search read the picture's edges (blurred colour, gradient, edge
 pixels, directions) and the straight-edge proposer read them again; `readEdges` is now the one reading,

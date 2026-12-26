@@ -176,7 +176,14 @@ enum SheetMeshLimits {
     // MARK: Weights: limits and terms of a score or an energy
     /// A side of the page moves to where the paper's edge is seen in the flat picture
     /// only when that is at least this far from the quick pass's side, meters.
-    static let sideHysteresis = 0.003
+    static let sideHysteresis = 0.0015
+    /// What lies beyond a side is read this far past the last place that shows paper, meters: clear of the blur of the edge.
+    static let beyondEdge = 0.002
+    /// The paper has an edge there when the colour beyond differs from the paper's by this much, red, green and
+    /// blue levels added up: 20 levels in each.
+    static let edgeColourStep = 60.0
+    /// The step of the walk back in to the edge, meters.
+    static let edgeStep = 0.00025
     static let namedSideSigma = 0.0005
     static let namedSideHuber = 0.002
     /// A paper named by the outline's shape pulls only when the sides the photo shows
@@ -1215,11 +1222,11 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
 /// print has been wiped out (each pixel takes the brightest of its neighbourhood).
 struct PaperLook {
     var small: RGB8Image
+    /// The same small photo with its print: the place of an edge is read from this one, for wiping out the print
+    /// spreads bright paper over a darker table.
+    var plain: RGB8Image
     var factor: Int
     var c1 = 0.0, c2 = 0.0, tol1 = 0.06, tol2 = 0.06, minLum = 0.0
-    /// How far the wiping-out of print spreads bright paper over a darker table, meters
-    /// on the page: an edge seen in this picture lies that much too far out.
-    var spread = 0.0
 
     /// `mmPerPixel`: what one photo pixel covers on the page.
     init(still: RGB8Image, mmPerPixel: Double) {
@@ -1248,7 +1255,7 @@ struct PaperLook {
             }
         }
         small = out
-        spread = Double(r * factor) * mmPerPixel / 1000
+        plain = shrunk
     }
 
     /// Colour at a pixel of the full photo; nil outside it.
@@ -1256,6 +1263,13 @@ struct PaperLook {
     func colour(_ u: Double, _ v: Double) -> (Double, Double, Double)? {
         let f = Double(factor)
         return small.sample(x: (u - (f - 1) / 2) / f, y: (v - (f - 1) / 2) / f)
+    }
+
+    /// The colour of the photo itself, print and all, at a pixel of the full photo; nil outside it.
+    @inline(__always)
+    func plainColour(_ u: Double, _ v: Double) -> (Double, Double, Double)? {
+        let f = Double(factor)
+        return plain.sample(x: (u - (f - 1) / 2) / f, y: (v - (f - 1) / 2) / f)
     }
 
     /// Learns the paper's colour from samples known to be on the page.
@@ -1379,6 +1393,11 @@ struct SideTrace {
 
 /// Walks outward from each side of the page, in the flat sheet the net gives, to where
 /// the photo stops showing paper.
+///
+/// Where it stops is found in two looks. The picture with its print wiped out says roughly where the paper's
+/// colour ends; it spreads bright paper over the table, by two millimetres or by more where the table is much
+/// the paper's colour. The place is then read from the photo itself: walking back in, the first place whose
+/// colour is nearer the paper's than that of what lies beyond.
 func tracePageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics k: Intrinsics, worldToCamera w2c: Mat4) -> [SideTrace] {
     let px = 0.001
     let sLo = mesh.s0, tLo = mesh.t0
@@ -1418,6 +1437,27 @@ func tracePageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
         guard x >= 0, y >= 0, x < gw, y < gh else { return 2 }
         return mask[y * gw + x]
     }
+    /// The place of the paper's edge on the way out from `start`, known to be paper, to `last`, the last place
+    /// that shows paper with the print wiped out. Nil where what lies beyond looks like the paper (then the walk
+    /// has not come to its end, but to a shade on it) or lies outside the photo.
+    func edge(_ side: PageSide, _ u: Double, from start: Double, to last: Double) -> Double? {
+        func pixel(_ q: Double) -> Vec2? {
+            guard let uv = k.project(w2c.transformPoint(side.alongT ? mesh.pointTurned(q, u) : mesh.pointTurned(u, q))) else { return nil }
+            return Vec2(uv.x, uv.y)
+        }
+        func apart(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> Double { abs(a.0 - b.0) + abs(a.1 - b.1) + abs(a.2 - b.2) }
+        guard let on = pixel(start), let paper = look.colour(on.x, on.y),
+              let off = pixel(last + side.outward * SheetMeshLimits.beyondEdge), let beyond = look.plainColour(off.x, off.y),
+              apart(paper, beyond) >= SheetMeshLimits.edgeColourStep else { return nil }
+        var back = 0.0
+        while back <= side.outward * (last - start) {
+            let q = last - side.outward * back
+            guard let p = pixel(q), let c = look.plainColour(p.x, p.y) else { return nil }
+            if apart(c, paper) < apart(c, beyond) { return q }
+            back += SheetMeshLimits.edgeStep
+        }
+        return nil
+    }
     var out: [SideTrace] = []
     for side in sides {
         var tr = SideTrace(side: side)
@@ -1434,17 +1474,21 @@ func tracePageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
             func at(_ q: Double) -> UInt8 { side.alongT ? paper(q, u) : paper(u, q) }
             while at(q) != 1 && tries < 12 { q -= side.outward * px; tries += 1 }
             guard at(q) == 1 else { continue }
+            let start = q
             var last = q, gap = 0
             var ended = false
             while true {
                 q += side.outward * px
                 let m = at(q)
-                if m == 2 { break }
+                // At the end of the net or of the photo any gap will do: with the print wiped out, a millimetre
+                // of none is five of the photo.
+                if m == 2 { ended = gap > 0; break }
                 if m == 1 { last = q; gap = 0 } else { gap += 1; if gap >= 3 { ended = true; break } }
             }
             guard ended else { tr.open += 1; continue }
+            guard let e = edge(side, u, from: start, to: last) else { continue }
             tr.along.append(u)
-            tr.found.append(last + side.outward * (0.5 * px - look.spread))
+            tr.found.append(e)
         }
         out.append(tr)
     }
@@ -1458,8 +1502,8 @@ func tracePageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
 /// given as four points of the world. Where the paper's colour runs on past a side is one witness of where the
 /// sheet ends, and the judge has the others (the edge under the side, what lies beyond it, the step in height):
 /// a side is not moved where they say plainly less for the outline with it moved, by `OutlinePool.sureMargin`
-/// or more of the one score. A step up in height that the side would pass over counts against the move
-/// (`SideSay.stepPassedOver`).
+/// or more of the one score, than for the best place of the side within `SideSay.wanderMM` of where it stands.
+/// A step up in height that the side would pass over counts against the move (`SideSay.stepPassedOver`).
 func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics k: Intrinsics, worldToCamera w2c: Mat4,
                     sideSay: (([Vec3]) -> SideSay)? = nil, log: inout [String]) -> (page: FlatPage, moved: [Double]) {
     let traces = tracePageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: w2c)
@@ -1531,8 +1575,12 @@ func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
         }
         if let stands = asItStands {
             var trial = sides
+            var before = stands.score
+            for mm in 1...SideSay.wanderMM where Double(mm) / 1000 < out {
+                trial[si].at = side.at + side.outward * Double(mm) / 1000
+                if let near = judged(trial) { before = max(before, near.score) }
+            }
             trial[si].at = at; trial[si].slope = slope
-            let before = stands.score
             if let moved = judged(trial), case let after = moved.score + stands.stepPassedOver(si), after <= before - OutlinePool.sureMargin {
                 log.append(String(format: "mesh: side \(name): the paper's colour runs on %.1f mm beyond the outline, but the outline judge's side terms say plainly less for the side there (%.3f, %.3f as it stands); left as it was",
                                   out * 1000, after, before))

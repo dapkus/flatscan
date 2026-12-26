@@ -15,6 +15,10 @@ import Foundation
 // stands, what lies beyond stands on or above the sheet: it is not the sheet going on, whatever its colour. The
 // step does not go away when the side moves past it, it is inside then, and is charged as such
 // (`SideSay.stepPassedOver`).
+//
+// And the side is weighed at its best (0.50). It may stand a millimetre or two inside the paper, where its terms are
+// poor for the paper just beyond it alone; so the move is weighed against the best place within `SideSay.wanderMM`
+// of the side, not against the side to the millimetre.
 
 extension OutlineEvidence {
     /// The terms of the score that are measured across the sides: how well each is supported as an edge, what
@@ -33,6 +37,9 @@ struct SideSay {
     /// For each side: the step in height going outward across it, mm (positive: down); nil where it is not known.
     var stepDownMM: [Double?] = [nil, nil, nil, nil]
 
+    /// How far a side of real paper wanders from the line it is taken for, mm (the judge's own allowance when
+    /// it looks for the edge under a side): two places of a side nearer than this are one place to the judge.
+    static let wanderMM = 3
     /// What moving side `i` outward adds to the score of the outline moved, for a step up it passes over: the
     /// step keeps the charge it had at the side, and is a step inside besides, along a whole side. 0 where the
     /// surface does not step up there.
