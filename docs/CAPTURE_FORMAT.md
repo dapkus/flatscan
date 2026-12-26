@@ -394,8 +394,9 @@ flattener does not read them back.
   (true), `axis` ("x": the gutter runs down the picture; "y": across it),
   `extent` (the picture's size along that axis, pixels), `gutter` (where the
   gutter crosses the picture's first and last row, or column, in pixels from
-  the edge), `score`, `source` (which proposer gave the place) and `evidence`
-  (the terms weighed). A page that is not a cut spread has no `spread`.
+  the edge), `score`, `source` ("line" since 0.48; before it, which proposer gave the place) and `evidence`
+  (the terms weighed; since 0.48 `lineEnds` is new and `line` is measured another way, `valleyDepth`, `lineHeld`, `sideStep` and
+  `offMiddle` are gone). A page that is not a cut spread has no `spread`.
 - `spread-page1/` and `spread-page2/`, in the order the pages are read: each
   holds that page's `flattened.jpg`, `flatten.json` (its own size and
   `edgePaint`; `spreadPage` 1 or 2; no corners, outline or paper size, which

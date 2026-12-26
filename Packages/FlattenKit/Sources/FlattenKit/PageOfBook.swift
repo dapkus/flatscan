@@ -158,6 +158,61 @@ func pageEdgeCandidates(_ picture: RGB8Image, mmPerPixel: Double, spread: Spread
     }
 }
 
+/// The step in the paper's brightness across each column of a picture, in each of `bands` equal bands from head to tail:
+/// the mean of the `reach` columns after it less that of the `reach` before. Of each band the middle brightness along it is taken,
+/// so that rows of print, which cover less than half a band, do not count. 0 outside `columns` and within `reach` of their ends.
+func paperSteps(_ lum: [Double], w: Int, h: Int, bands: Int, reach k: Int, columns: Range<Int>) -> [[Double]] {
+    var step = [[Double]](repeating: [Double](repeating: 0, count: w), count: bands)
+    guard columns.count > 2 * k else { return step }
+    for b in 0..<bands {
+        let rows = (h * b / bands)..<(h * (b + 1) / bands)
+        var profile = [Double](repeating: 0, count: w)
+        var column = [Double](repeating: 0, count: rows.count)
+        for x in columns {
+            for (i, y) in rows.enumerated() { column[i] = lum[y * w + x] }
+            profile[x] = median(column)
+        }
+        for x in (columns.lowerBound + k)..<(columns.upperBound - k) {
+            var after = 0.0, before = 0.0
+            for d in 1...k { after += profile[x + d]; before += profile[x - d] }
+            step[b][x] = (after - before) / Double(k)
+        }
+    }
+    return step
+}
+
+/// The ways from head to tail with the most step in brightness under them, strongest first: for each band the column
+/// it passes. `step`: the size of the step at each column of each band. A way moves by `wander` columns at most from one band to
+/// the next and loses `wanderCost` for each; it keeps to `columns`, and lies more than `apart` columns from those before it.
+func strongestWays(_ step: [[Double]], columns: Range<Int>, count: Int, wander: Int, wanderCost: Double, apart: Int) -> [[Int]] {
+    let bands = step.count, low = columns.lowerBound, n = columns.count
+    guard bands > 0, n > 0 else { return [] }
+    var left = step.map { Array($0[columns]) }
+    var ways: [[Int]] = []
+    for _ in 0..<count {
+        var best = left[0]
+        var from = [[Int]](repeating: [Int](repeating: 0, count: n), count: bands)
+        for b in 1..<bands {
+            var next = [Double](repeating: 0, count: n)
+            for x in 0..<n {
+                var top = -Double.infinity
+                for d in -wander...wander where x + d >= 0 && x + d < n {
+                    let s = best[x + d] - wanderCost * Double(abs(d))
+                    if s > top || (s == top && abs(d) < abs(from[b][x] - x)) { top = s; from[b][x] = x + d }
+                }
+                next[x] = top + left[b][x]
+            }
+            best = next
+        }
+        guard let last = (0..<n).max(by: { best[$0] < best[$1] }), best[last] > 0 else { break }
+        var way = [Int](repeating: last, count: bands)
+        for b in stride(from: bands - 1, to: 0, by: -1) { way[b - 1] = from[b][way[b]] }
+        ways.append(way.map { $0 + low })
+        for b in 0..<bands { for x in max(0, way[b] - apart)...min(n - 1, way[b] + apart) { left[b][x] = 0 } }
+    }
+    return ways
+}
+
 /// The candidates of one side, from the outer side inwards; `at` in the view's columns.
 private func candidates(_ v: SideView, mm: Double, reach: Int) -> [PageOuterEdge] {
     typealias L = PageOfBookLimits
@@ -165,46 +220,10 @@ private func candidates(_ v: SideView, mm: Double, reach: Int) -> [PageOuterEdge
     let bands = max(8, Int(Double(v.h) * mm / L.bandMM))
     let k = max(1, Int((L.stepMM * ppm).rounded()))
     // The step inwards across each column, band by band: positive where the inside is the lighter.
-    var step = [[Double]](repeating: [Double](repeating: 0, count: w), count: bands)
-    for b in 0..<bands {
-        let rows = (v.h * b / bands)..<(v.h * (b + 1) / bands)
-        var profile = [Double](repeating: 0, count: w)
-        var column = [Double](repeating: 0, count: rows.count)
-        for x in 0..<w {
-            for (i, y) in rows.enumerated() { column[i] = v.lum[y * w + x] }
-            profile[x] = median(column)
-        }
-        for x in k..<(w - k) {
-            var inner = 0.0, outer = 0.0
-            for d in 1...k { inner += profile[x + d]; outer += profile[x - d] }
-            step[b][x] = (inner - outer) / Double(k)
-        }
-    }
-    // The lines: each the way from head to tail with the most step under it, and then the next one apart from it.
-    var left = step.map { row in row.indices.map { $0 < reach ? min(abs(row[$0]), L.fullStepLevels) : 0 } }
-    let wander = max(1, Int((L.wanderPerBandMM * ppm).rounded())), apart = max(1, Int((L.lineApartMM * ppm).rounded()))
-    var lines: [[Int]] = []
-    for _ in 0..<L.linesFollowed {
-        var best = left[0]
-        var from = [[Int]](repeating: [Int](repeating: 0, count: reach), count: bands)
-        for b in 1..<bands {
-            var next = [Double](repeating: 0, count: w)
-            for x in 0..<reach {
-                var top = -Double.infinity
-                for d in -wander...wander where x + d >= 0 && x + d < reach {
-                    let s = best[x + d] - L.wanderCostLevels * Double(abs(d))
-                    if s > top || (s == top && abs(d) < abs(from[b][x] - x)) { top = s; from[b][x] = x + d }
-                }
-                next[x] = top + left[b][x]
-            }
-            best = next
-        }
-        guard let last = (0..<reach).max(by: { best[$0] < best[$1] }), best[last] > 0 else { break }
-        var line = [Int](repeating: last, count: bands)
-        for b in stride(from: bands - 1, to: 0, by: -1) { line[b - 1] = from[b][line[b]] }
-        lines.append(line)
-        for b in 0..<bands { for x in max(0, line[b] - apart)...min(reach - 1, line[b] + apart) { left[b][x] = 0 } }
-    }
+    let step = paperSteps(v.lum, w: w, h: v.h, bands: bands, reach: k, columns: 0..<w)
+    let size = step.map { row in row.map { min(abs($0), L.fullStepLevels) } }
+    let lines = strongestWays(size, columns: 0..<reach, count: L.linesFollowed, wander: max(1, Int((L.wanderPerBandMM * ppm).rounded())),
+                              wanderCost: L.wanderCostLevels, apart: max(1, Int((L.lineApartMM * ppm).rounded())))
     let edges = lines.map { line -> PageOuterEdge in
         let steps = line.indices.map { step[$0][line[$0]] }
         let way = median(steps) < 0 ? -1.0 : 1.0

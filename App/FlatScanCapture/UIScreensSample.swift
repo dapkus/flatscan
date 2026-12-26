@@ -205,10 +205,10 @@ enum UIScreensSample {
           "pageFound": true,
           "spread": {
             "split": true, "axis": "x", "extent": 2550, "gutter": [1275, 1275],
-            "score": 7.5, "source": "valley+line", "why": "a sample",
+            "score": 17.5, "source": "line", "why": "a sample",
             "evidence": {
-              "valley": 1, "valleyMM": 12, "valleyDepth": 0.8, "line": 1, "lineHeld": 1, "margin": 1,
-              "sideStep": 0.5, "printBoth": 1, "printCrosses": 0, "printAlong": 0.1, "offMiddle": 0
+              "valley": 1, "valleyMM": 12, "line": 1, "lineEnds": 1, "margin": 1,
+              "printBoth": 1, "printCrosses": 0, "printAlong": 0.1
             }
           },
         """)

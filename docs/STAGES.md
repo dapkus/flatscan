@@ -1603,49 +1603,39 @@ it and the evidence weighed. `FlattenResult.pages` holds the two pages
 needs no second flatten). The whole picture is not touched: all 126 dev pictures are main's
 bytes.
 
-Built as the outline judge is: proposers, evidence terms, one score, one threshold.
+Built as the outline judge is: candidates, evidence terms, one score, one threshold. The candidates and the terms
+below are those of 0.48; what 0.35 had is in HISTORY.md (2026-12-25, "the cut follows the line that runs from head to tail").
 
-- **Proposers** of where the gutter is, within 15 % of the picture's middle: the depth's
-  valley, the fold model's crease, the strongest dark lines of the picture (four), the widest
-  corridor clear of print, and the middle. Each is then moved onto the picture's own line
-  where one runs within reach ("+line"): the line of the gutter's shadow is sharper than the
-  depth's valley is.
-- **Evidence terms** (`SpreadEvidence`; the weights are in `SpreadLimits.weights`): `valley`
-  and `valleyDepth` (the surface dips at the place, and how far), `line` and `lineHeld` (a
-  dark line there, and how much of the picture's length it holds), `margin` (text lines end
-  short of it on both sides), `sideStep` (the paper's brightness steps across it),
-  `printBoth` (print on both sides), and against: `printCrosses` (text lines run across
-  it), `printAlong` (print runs along it, as on a sheet folded and opened), `offMiddle`.
-- **One score**, the weighted sum; the picture is cut where the best candidate scores
-  `splitScore` (4.6) or more.
+- **Candidates.** The four strongest lines of the picture that run from its head to its tail, within 15 % of its middle. A line is followed as
+  the outer edge of a page is (below; `paperSteps` and `strongestWays` in `PageOfBook.swift` serve both): bands 5 mm high, the middle brightness of each column
+  in a band, so that rows of print do not count, and the way with the most step under it, moving 1 mm a band at most.
+- **The place.** In each band, the column near the line where the brightness changes the most from one column to the next. The cut is the straight line
+  through those places. Before, the crease of the depth, the middle and the corridor clear of print were candidates in their own right, and won over the visible crease.
+- **Evidence terms** (`SpreadEvidence`; the weights are in `SpreadLimits.weights`): `line` (the step across it, the mean from head to tail), `lineEnds` (the same
+  over the last 20 mm at the head or the tail, whichever is less: a photo, a box or a rule printed on a page stops short there), `valley`
+  (the surface dips there), `margin` (text lines end short of it on both sides), `printBoth` (print on both sides), and against:
+  `printCrosses` (text lines run across it) and `printAlong` (print runs along it, as on a sheet folded and opened).
+- **One score**, the weighted sum; the picture is cut where the best candidate scores `splitScore` (10.75) or more.
 
-The weights and the threshold were fitted on gutter marks made by eye for this work (51
-spreads, 73 other pages; the marks are not in the repository) and chosen again with each
-document left out in turn:
+**The fit.** The weights and the threshold are fitted together: on a marked spread the lines within the mark's tolerance are to outscore the other
+lines and the threshold, on another page the threshold is to outscore every line. `printCrosses` is not fitted. No crease of a dev spread has print across it
+and only one other dev page has, so the fit cannot tell its weight, and left it so small that a made-up sheet with a strong fold and print across it was
+cut (a kit test found this). It is set so that such a sheet is left whole however deep the fold and strong its line.
 
-| Dev set, 126 scans | fitted on all | each document left out |
-|---|---|---|
-| spreads cut, of 51 | 49 | 49 |
-| ... at the marked gutter | 47 | 47 |
-| other pages cut, of 73 | 0 | 0 |
+| Dev set, 149 scans | 0.47 | 0.48, fitted on all, as built | each document left out | each day of scanning left out |
+|---|---|---|---|---|
+| marked spreads cut, of 62 | 60 | 61 | 60 | 59 |
+| ... within the mark's tolerance | 45 | 56 | 55 | 54 |
+| spreads cut in all | 66 | 67 | 66 | 65 |
+| other pages cut, of 76 | 0 | 0 | 0 | 0 |
 
-(Two more scans are a book's cover and a spread whose page was not found; neither is cut.
-"At the marked gutter": within 1.1 % of the picture's width at the middle of the line
-and 1.6 % at its ends, 4 to 6 mm: the mark's own tolerance and a little over.) Not cut: 170924 (the right
-place, scored just under) and 182010 (no valley, and the line taken is not the gutter).
-Cut in the wrong place: 114430 (photographs on both pages; the line taken leans, and the
-first letters of two caption lines land on the other page) and 120328 (about 6 mm into the
-second page's margin; no print is cut). Five of the 73 other pages score over the threshold
-on the paper's shape alone (sheets folded in half and opened) and are held whole by the
-print terms: print crossing or running along the fold.
+(Left out are the weights and the threshold, not the count of four lines or the lengths, which are the page edge's own. The files count each book scan as a document
+of its own; hence the last column. 114430, photographs with hardly a line of print, is the one that falls under the threshold in both, 114521, of the same kind, with its day.)
 
-**Print lines at the gutter.** Measured first: the gutter is off the picture's middle by 0.8 %
-of the width at the median and by more than 3 % on 10 of 51, so the middle will not do; the
-depth's valley alone is at the mark on 27 of 51, the crease on 21, the picture's line on 30,
-any proposer moved onto the line on 36 to 41, and some candidate on 49. Print earns its place
-as evidence of *whether* (the three print terms carry the difference between a book and a
-folded sheet) and the picture's line as the place. Print-line curvature as the page's
-*shape* at the gutter was not built: the pages come out as the surface fit left them.
+**Still wrong** (mm off, tolerance): 170948 14.2 (2.4), 171822 5.9 (2.4), 172012 5.2 (3.9), 170924 4.1 (2.4), 121952 4.0 (3.9), and 182010, not cut (its line is as faint
+as a sheet's). But for the spiral binding 121952 they are one kind: a page curls over the gutter, its own edge is soft, and the far side of the shade
+it throws on the other page is the stronger line. By eye no cut goes through print; a strip of the one page's margin goes with the other. On 170924
+and 170948 the crease also bends in the flattened picture, which no straight cut follows.
 
 **Each page's numbers** (`FlattenSummary.pageOfSpread`): its own size, `spreadPage` 1 or 2,
 and `edgePaint` read on the page's straight strip before the gutter's wedge is painted, so
@@ -1654,9 +1644,8 @@ size belong to the whole and are left out. The verdict of a page is the app's ow
 those numbers: of the 49 cut, both pages take the whole's verdict on 46; on 3 one page is
 "check" and the other "good".
 
-**Not proven:** a sheet folded once down its middle with no print across or along the fold,
-and a blank folded sheet, can be cut (none in the dev set; the tests hold only the flat
-cases); books read right to left come out in the wrong order; the order of the pages of a book
+**Not proven:** a sheet folded once down its middle with no print across the fold, or a blank one, can be cut where the fold is deep and its line strong
+(none in the dev set is; the tests hold only the flat cases); a book whose gutter shows no line at all is left whole; books read right to left come out in the wrong order; the order of the pages of a book
 scanned upside down, on a phone (130929); held-out scans.
 
 **Real resolution.** `FlattenSummary.photoDPI` is the photo's own pixels to the inch of

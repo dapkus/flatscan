@@ -73,7 +73,7 @@ final class SpreadTests: XCTestCase {
         // The gutter is off the middle and leans: 176 mm at the head, 180 mm at the tail.
         let gutter: (Double) -> Double = { 176 + 4 * $0 / 225 }
         let image = picture(print: .towardsGutter, line: gutter)
-        let r = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: heights(deepMM: 12, gutterMM: gutter), creases: []))
+        let r = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: heights(deepMM: 12, gutterMM: gutter)))
         print("SPREAD book: \(r.why) \(r.evidence)")
         XCTAssertTrue(r.split)
         XCTAssertEqual(r.axis, "x")
@@ -87,7 +87,7 @@ final class SpreadTests: XCTestCase {
         // No valley that depth can see: the line in the picture and the two pages' print carry it.
         let gutter: (Double) -> Double = { _ in 168 }
         let image = picture(print: .towardsGutter, line: gutter)
-        let r = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: heights(deepMM: 0, gutterMM: gutter), creases: []))
+        let r = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: heights(deepMM: 0, gutterMM: gutter)))
         print("SPREAD flat book: \(r.why) \(r.evidence)")
         XCTAssertTrue(r.split)
         XCTAssertEqual(r.gutter[0] * mmPerPixel, 168, accuracy: 1.0)
@@ -97,8 +97,8 @@ final class SpreadTests: XCTestCase {
         // The same book, the picture on its side: the gutter runs across it.
         let gutter: (Double) -> Double = { _ in 172 }
         let image = picture(print: .towardsGutter, line: gutter)
-        let wide = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: nil, creases: []))
-        let tall = try XCTUnwrap(findSpread(image.rotatedClockwise(), mmPerPixel: mmPerPixel, heights: nil, creases: []))
+        let wide = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: nil))
+        let tall = try XCTUnwrap(findSpread(image.rotatedClockwise(), mmPerPixel: mmPerPixel, heights: nil))
         XCTAssertEqual(tall.axis, "y")
         XCTAssertEqual(tall.split, wide.split)
         XCTAssertEqual(tall.gutter[0] * mmPerPixel, 172, accuracy: 1.0)
@@ -107,7 +107,7 @@ final class SpreadTests: XCTestCase {
     func testASheetFoldedInTwoWithPrintAcrossTheFoldIsLeftWhole() throws {
         let fold: (Double) -> Double = { _ in 170 }
         let image = picture(print: .acrossGutter, line: fold)
-        let r = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: heights(deepMM: 12, gutterMM: fold), creases: []))
+        let r = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: heights(deepMM: 12, gutterMM: fold)))
         print("SPREAD print across: \(r.why) \(r.evidence)")
         XCTAssertFalse(r.split)
         XCTAssertGreaterThan(r.evidence.printCrosses, 0.9)
@@ -117,31 +117,107 @@ final class SpreadTests: XCTestCase {
         // A mailer opened out and lying flat: the fold shows as a line, the print runs along it.
         let fold: (Double) -> Double = { _ in 170 }
         let image = picture(print: .alongGutter, line: fold)
-        let r = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: heights(deepMM: 0, gutterMM: fold), creases: []))
+        let r = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: heights(deepMM: 0, gutterMM: fold)))
         print("SPREAD print along: \(r.why) \(r.evidence)")
         XCTAssertFalse(r.split)
         XCTAssertGreaterThan(r.evidence.printAlong, 0.9)
     }
 
-    func testAFlatPageInTwoColumnsIsLeftWhole() throws {
+    func testAFlatPageInTwoColumnsIsLeftWhole() {
         // Two columns with a clear gap between them, no line there and no valley.
         let image = picture(print: .towardsGutter, line: nil)
         let flat = heights(deepMM: 0) { _ in 170 }
-        let r = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: flat, creases: []))
-        print("SPREAD two columns: \(r.why) \(r.evidence)")
-        XCTAssertFalse(r.split)
+        // No line to weigh: nothing is said of it.
+        XCTAssertNil(findSpread(image, mmPerPixel: mmPerPixel, heights: flat))
     }
 
     func testABlankSheetWithALineDownItsMiddleIsLeftWhole() throws {
         let fold: (Double) -> Double = { _ in 170 }
         let image = picture(print: .none, line: fold)
-        let r = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: heights(deepMM: 0, gutterMM: fold), creases: []))
+        let r = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: heights(deepMM: 0, gutterMM: fold)))
         print("SPREAD blank fold: \(r.why) \(r.evidence)")
         XCTAssertFalse(r.split)
     }
 
+    func testPrintAcrossTheFoldOutweighsAllTheRest() {
+        var e = SpreadEvidence()
+        e.valley = 1; e.line = 1; e.lineEnds = 1; e.printBoth = 1; e.printCrosses = 1
+        XCTAssertLessThan(e.score, SpreadLimits.splitScore)
+        e.printCrosses = 0
+        XCTAssertGreaterThan(e.score, SpreadLimits.splitScore)
+    }
+
+    func testAPhotoPrintedBesideTheGutterDoesNotTakeTheCut() throws {
+        // The gutter is a faint line from head to tail; 14 mm beside it a dark photo ends in a far stronger
+        // edge, which stops short of the page's tail.
+        var image = RGB8Image(width: Int(widthMM / mmPerPixel), height: Int(heightMM / mmPerPixel), fill: (238, 238, 238))
+        let gutter = 168.0
+        for y in 0..<image.height {
+            let ym = (Double(y) + 0.5) * mmPerPixel
+            for x in 0..<image.width {
+                let xm = (Double(x) + 0.5) * mmPerPixel
+                var v = 238.0
+                if xm >= gutter { v -= 60 * Maths.exp(-(xm - gutter) / 2) }
+                if xm > gutter + 14, xm < widthMM - 20, ym < heightMM - 35 { v = 60 }
+                let c = UInt8(v.rounded())
+                image.setPixel(x, y, (c, c, c))
+            }
+        }
+        let r = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: heights(deepMM: 12, gutterMM: { _ in gutter })))
+        print("SPREAD photo: \(r.why) \(r.evidence)")
+        XCTAssertEqual(r.gutter[0] * mmPerPixel, gutter, accuracy: 1.0)
+        XCTAssertEqual(r.gutter[1] * mmPerPixel, gutter, accuracy: 1.0)
+        let photo = try XCTUnwrap(r.candidates?.first { abs($0.start * mmPerPixel - gutter - 14) < 1.5 })
+        XCTAssertGreaterThan(photo.evidence.line, r.evidence.line)
+        XCTAssertLessThan(photo.evidence.lineEnds, r.evidence.lineEnds)
+    }
+
+    func testAWavyGutterIsCutAlongItsMiddleWay() throws {
+        // A page that curls: the line strays 3 mm either way from straight, and the cut goes through it.
+        let gutter: (Double) -> Double = { 172 + 3 * Maths.sin(2 * .pi * $0 / 225) }
+        let image = picture(print: .towardsGutter, line: gutter)
+        let r = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: heights(deepMM: 12, gutterMM: gutter)))
+        XCTAssertTrue(r.split)
+        XCTAssertEqual((r.gutter[0] + r.gutter[1]) / 2 * mmPerPixel, 172, accuracy: 1.0)
+        XCTAssertGreaterThan(r.evidence.line, 0.9)
+    }
+
+    func testAGutterSeenAsAThinSlitIsCutAtTheSlit() throws {
+        // Both pages lit to the crease and a dark slit 0.5 mm wide between them: the cut lies on it, not beside it.
+        var image = picture(print: .towardsGutter, line: nil)
+        for y in 0..<image.height { for x in 0..<2 { image.setPixel(Int(171 / mmPerPixel) + x, y, (60, 60, 60)) } }
+        let r = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: heights(deepMM: 12, gutterMM: { _ in 171 })))
+        XCTAssertTrue(r.split)
+        XCTAssertEqual(r.gutter[0] * mmPerPixel, 171.25, accuracy: 0.5)
+        XCTAssertEqual(r.gutter[1] * mmPerPixel, 171.25, accuracy: 0.5)
+    }
+
+    func testALineIsFollowedWhereItMovesAndTheNextOneIsAnother() {
+        // Two lines over 20 bands: a strong one that drifts a column a band, and a weaker straight one.
+        var step = [[Double]](repeating: [Double](repeating: 0, count: 60), count: 20)
+        for b in 0..<20 { step[b][10 + b] = 30; step[b][50] = 10 }
+        let ways = strongestWays(step, columns: 0..<60, count: 5, wander: 2, wanderCost: 0.15, apart: 3)
+        XCTAssertEqual(ways.count, 2)
+        XCTAssertEqual(ways[0], (0..<20).map { 10 + $0 })
+        XCTAssertEqual(ways[1], [Int](repeating: 50, count: 20))
+        XCTAssertEqual(strongestWays(step, columns: 45..<60, count: 1, wander: 2, wanderCost: 0.15, apart: 3), [[Int](repeating: 50, count: 20)])
+    }
+
+    func testAScanSavedBeforeTheseTermsIsStillReadAndCutWhereItWas() throws {
+        let old = """
+        {"split": true, "axis": "x", "extent": 300, "gutter": [140, 160], "score": 6.2, "source": "valley+line", "why": "",
+         "evidence": {"valley": 1, "valleyMM": 12, "valleyDepth": 0.8, "line": 1, "lineHeld": 1, "margin": 0.5,
+                      "sideStep": 0.5, "printBoth": 1, "printCrosses": 0, "printAlong": 0.1, "offMiddle": 0}}
+        """
+        let r = try JSONDecoder().decode(SpreadReport.self, from: Data(old.utf8))
+        XCTAssertEqual(r.evidence.margin, 0.5)
+        XCTAssertEqual(r.evidence.lineEnds, 0)
+        XCTAssertEqual(cutSpreadPages(numbered(width: 300, height: 200), r).map(\.width), [160, 160])
+        XCTAssertEqual(try JSONDecoder().decode(SpreadReport.self, from: JSONEncoder().encode(r)), r)
+    }
+
     func testAPictureTooSmallSaysNothing() {
-        XCTAssertNil(findSpread(RGB8Image(width: 60, height: 40, fill: (240, 240, 240)), mmPerPixel: 1, heights: nil, creases: []))
+        XCTAssertNil(findSpread(RGB8Image(width: 60, height: 40, fill: (240, 240, 240)), mmPerPixel: 1, heights: nil))
     }
 
     // MARK: the cut
