@@ -3929,6 +3929,35 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 
   **The verdict still catches four fewer than 0.49** (31 for 35). 0.49 caught most of them by a ragged edge that was its own fault.
 - **Each document left out**, the three new limits chosen again: 31 caught, 21 false alarms.
-- **Pictures.** 141 cases differ from 0.49, 51 from the first form. New list: `tools/baselines/dev-kit-d24dee835b3e.sha1`.
+- **Pictures.** 141 cases differ from 0.49, 51 from the first form. (Its list of pictures is replaced by the third form's.)
 - **Checked.** 589 kit tests pass on Linux, 13 of them new in this form. Time, twelve scans, three builds in turn, two rounds: 6.50 s at 0.49, 6.66 first form, 6.84 now (before the steps were added, which add one comparison a pixel along the border).
+- **Not run:** held-out, the Mac's reader on this form, the phone.
+
+### Third form, the same day: rows level with the sides on a sheet of a known paper
+
+- **Why.** By eye on the Mac two folded letters were worse than at 0.49: on 083127 the right-hand column sat half a row low, on 084054 one row at a fold was 1.4 times too tall.
+- **The cause.** Both were in the first form already. Not the crease's freedom (084054's net is the same with and without it), not the page's outer edge (books only): the traced edge, where it holds the net. With the 0.49
+  reading of the edge used for that alone both go; with it used only for moving a side both stay. At 0.49 the reading overstated how far the sides bow by a fold, and that happened to lift the paper about as far as it stood.
+  With the edge in its true place the net's two halves settle at unlike heights, and the rows lean against the sides: they were held to one direction, the sides to another, and nothing tied the two.
+- **What.** Where the sheet is of a known paper, print and sides share one direction, print's if print says more of it (`straighten`). No number is added, so none is left out in turn.
+- **By a new measure**, `tools/evenness.py` (tallest row over the page's middle one; how far the right hangs below the left, rms):
+
+  | | 0.49 | first form | second form | now |
+  |---|---|---|---|---|
+  | 083127 | 1.30; 0.95 mm | 1.36; 2.52 | 1.32; 2.37 | 1.34; 1.21 |
+  | 084054 | 1.15; 1.05 | 1.43; 1.30 | 1.43; 1.30 | 1.17; 0.79 |
+  | 233408 | 1.21; 2.88 | 1.51; 1.95 | 1.18; 2.49 | 1.13; 1.13 |
+  | the middle of all sheets (48; 73) | 1.17; 2.19 | 1.23; - | 1.23; 2.35 | 1.21; 2.12 |
+
+  By eye the columns and rows of all three are level. 083127 is still a little less level than at 0.49 by the measure.
+- **Tried and dropped.** One spread for a whole side in place of an edge at each station (outline 113); the quiet limit on side relief by a curve, not a flat millimetre (best on 233408, 0.6 mm rms, but 114130's outline lost);
+  walking on past shade to where the table begins (123938's outline lost); one direction from print and sides pooled (083127 at 0.48 mm, but 084054's tall row stays, 1.31).
+- **Dev, 149 scans**, kit `705f83a05f26`: outline right 117, none lost; gutters 57 of 62; spreads cut 67; content cut over 2 % on 40 (41 at 0.49); verdict 85, 20, 31, 13, as in the second form; misread (Tesseract) 11.3 %, halves read too 9.6.
+- **Still worse than 0.49, and open.** *143532 and 144909* (speckle sheets, against the printed sheet): 1.41 > 2.82 and 2.97 > 4.17 mm rms, both since the first form. A picture is brought to the size of Letter or not by a limit on its shape (`shapeReach` and those
+  after it), and the true edge tips sheets over it both ways: 142401 (1.98 > 0.97) and 232738 gained by it. Not touched: a limit moved for two sheets would be fitted to them. *083208* (misread 23 > 36 %): the net differs by a fraction
+  of a millimetre, but the evening of the light puts its step 11 mm to one side in place of 6 mm to the other, and leaves a third of the sheet brown. *Reading* on 154432 and 114130 as in the first form.
+- **Noise, not pictures:** the numbers read on 171421, 094826 and 084030. The pictures lie within 0.1 mm of those of 0.49, and nine readings at nine scales give 87, 86; 25, 28; 47, 55 % (0.49, second form).
+- **What the measure is worth.** It flags false things too: 144808 (a crumple's shade taken for a row; the pictures are alike) and 154622. It says where to look.
+- **Pictures.** 23 cases differ from the second form, 141 from 0.49. New list: `tools/baselines/dev-kit-705f83a05f26.sha1`.
+- **Checked.** 591 kit tests pass on Linux, two of them new in this form. Time, ten scans, three builds in turn, three rounds: 3.38 s at 0.49, 3.65 second form, 3.48 now.
 - **Not run:** held-out, the Mac's reader on this form, the phone.

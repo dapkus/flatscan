@@ -361,7 +361,14 @@ Under `--out` (outside this repository; the default is a scratch folder):
 
 Results name private captures and the pictures show them. Keep them out of this repository.
 
-`python3 tools/test_page_scores.py` tests the outline, raggedness, verdict, term and document measures on
+## Even rows, level columns
+
+`tools/evenness.py --captures DIR main=OUT/runs/KEY1 new=OUT/runs/KEY2` looks at every dev sheet that is not a book for the faults a net can
+make at a fold and that no other score sees: a row taller (`tall`) or flatter (`short`) than the page's others, and a right-hand side that hangs lower
+than the left (`hang`, mm). It needs no reference, prints the worst five on each build, and with `--moved` the five that got worse and better.
+Run it whenever the net, the folds or the sides change. It says where to look: a page of several fonts, or one that lies crooked, scores high too.
+
+`python3 tools/test_page_scores.py` tests the outline, raggedness, verdict, term, evenness and document measures on
 made-up input.
 
 ## Rules

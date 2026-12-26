@@ -312,6 +312,54 @@ final class SheetMeshTests: XCTestCase {
         XCTAssertLessThan(stretch, 0.02)
     }
 
+    // MARK: print and sides of a sheet of known paper
+
+    /// A flat Letter sheet under a camera, its paper known or not, seen by `rows` rows of print `askew` degrees off
+    /// square to it, and by its four sides, each of them traced `sidesAskew` degrees off.
+    /// Returns how far print lands from its place on the net settled on it all, RMS, meters, and the directions the
+    /// rows and the short sides were held to, degrees.
+    private func settled(rows: Int = 20, askew: Double = 0, sidesAskew: Double = 0, known: Bool = true) -> (off: Double, print: Double, sides: Double) {
+        let truth = SurfaceSheet(length: 0.2794, width: 0.2159) { s, t in Vec3(s - 0.14, t - 0.108, 0) }
+        var (mesh, data, eye) = underRead(truth, share: 1)
+        var guides: [MeshGuide] = []
+        func add(_ kind: MeshGuide.Kind, alongS: Bool, outward: Double = 0, at place: Double, askew: Double) {
+            var g = MeshGuide(kind: kind, alongS: alongS, outward: outward, rays: [], sp: [], tp: [])
+            let length = alongS ? truth.length : truth.width, lean = tan((alongS ? -askew : askew) * .pi / 180)
+            for a in stride(from: 0.012, through: length - 0.012, by: 0.004) {
+                let c = place + lean * (a - length / 2), s = alongS ? a : c, t = alongS ? c : a
+                g.rays.append((truth.point(s, t) - eye).normalized); g.sp.append(s); g.tp.append(t)
+            }
+            guides.append(g)
+        }
+        for i in 0..<rows { add(.print, alongS: false, at: 0.03 + 0.011 * Double(i), askew: askew) }
+        for alongS in [true, false] {
+            add(.side, alongS: alongS, outward: -1, at: 0, askew: sidesAskew)
+            add(.side, alongS: alongS, outward: 1, at: alongS ? truth.width : truth.length, askew: sidesAskew)
+        }
+        var o = SheetMeshOptions()
+        o.spacing = mesh.spacing
+        o.iterations = 40
+        _ = relaxSheetMesh(&mesh, data: &data, creaseS: [], guides: &guides, eye: eye,
+                           sideGap: known ? (truth.length, truth.width) : nil, options: o)
+        func direction(_ kind: MeshGuide.Kind) -> Double { atan(guides.first { $0.kind == kind && !$0.alongS }?.slope ?? 0) * 180 / .pi }
+        return (placement(mesh, truth, from: eye, where: -1), direction(.print), direction(.side))
+    }
+
+    /// The sides of a sheet of known paper are held square to its print, not to where each was traced; those of any
+    /// other sheet are held to their own direction, and so are those of a sheet with next to no print on it.
+    func testRowsRunSquareToTheSidesOfAKnownPaper() {
+        let known = settled(sidesAskew: 0.5), other = settled(sidesAskew: 0.5, known: false), bare = settled(rows: 1, sidesAskew: 0.5)
+        XCTAssertEqual(known.sides, known.print, accuracy: 1e-9)
+        XCTAssertEqual(known.print, 0, accuracy: 0.05)
+        XCTAssertGreaterThan(abs(other.sides - other.print), 0.2)
+        XCTAssertGreaterThan(abs(bare.sides - bare.print), 0.2)
+    }
+
+    /// Print that is truly askew on its sheet does not bend the sheet.
+    func testPrintAskewOnAKnownPaperDoesNotBendTheSheet() {
+        for askew in [0, 0.5, 1.0, 2.0] { XCTAssertLessThan(settled(askew: askew).off, 0.0003, "print \(askew) degrees askew") }
+    }
+
     // MARK: a side the net would move, and the outline judge's say on it
 
     /// A flat sheet seen from straight above, whose paper runs on 40 mm past one side of the outline given (the

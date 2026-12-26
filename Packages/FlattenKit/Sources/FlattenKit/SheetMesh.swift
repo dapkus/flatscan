@@ -741,7 +741,12 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
     func middle(_ v: [Double]) -> Double { let s = v.sorted(); return s.isEmpty ? 0 : s[s.count / 2] }
     /// Each guide's straight line: print shares one direction (rows; columns square to
     /// them), the sides another; opposite sides are held the paper's size apart.
+    ///
+    /// On a sheet of a known paper (`sideGap`) the two are one: such a sheet is printed square to its sides. Told
+    /// apart, a net whose two halves are read to different heights at a fold leans the rows against the sides, and
+    /// nothing says it is wrong. The direction is print's where print says more of it than the sides do.
     func straighten() {
+        var printed: (slope: Double, says: Double)?
         for kind in [MeshGuide.Kind.print, .side] {
             var slopes: [(s: Double, w: Double)] = []
             for g in guides where g.kind == kind && g.rays.count >= 2 {
@@ -754,9 +759,11 @@ func relaxSheetMesh(_ mesh: inout SheetMesh, data: inout [MeshDatum], creaseS: [
                 slopes.append((g.alongS ? sxy / sxx : -sxy / sxx, sxx.squareRoot()))
             }
             slopes.sort { $0.s < $1.s }
-            let half = slopes.reduce(0) { $0 + $1.w } / 2
+            let says = slopes.reduce(0) { $0 + $1.w }
             var run = 0.0, common = 0.0
-            for q in slopes { run += q.w; if run >= half { common = q.s; break } }
+            for q in slopes { run += q.w; if run >= says / 2 { common = q.s; break } }
+            if kind == .print { printed = (common, says) }
+            if kind == .side, sideGap != nil, let p = printed, p.says > says { common = p.slope }
             for gi in guides.indices where guides[gi].kind == kind || (kind == .print && guides[gi].kind == .margin) {
                 let g = guides[gi]
                 let along = g.alongS ? g.sp : g.tp, across = g.alongS ? g.tp : g.sp

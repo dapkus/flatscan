@@ -1593,6 +1593,11 @@ station says nothing. With the edge in its true place a side may follow it when 
 and the judge weighs a move against the side at its best within `SideSay.wanderMM` (3 mm, the judge's own
 allowance), not against the side to the millimetre. The traced edge also holds the net, so nearly every picture moves by a fraction of a millimetre.
 
+**Print and sides share one direction on a sheet of a known paper** (`straighten`, in the net's solver). The rows of print were held to one direction and the sides to another, each found from
+its own lines, so where the depth reads one end of a fold lower than the other the rows could lean against the sides and nothing objected. Where the paper's size is known (`sideGap`) the
+direction is now one: print's where print says more of it than the sides do (the sum of their weights), and otherwise as before. The rule adds no number. It takes
+for granted that a sheet of a standard size is printed square to its sides; print up to 2 degrees askew moves by 0.1 mm for it (`testPrintAskewOnAKnownPaperDoesNotBendTheSheet`).
+
 **Whether what stands out past the edge is the sheet: one score (version 0.50).** After the trim, paper bowing out past
 a straight side is kept (`followOverhang`: a curled corner with print on it, a page that arches), and where it runs off the
 picture the picture is made again with 35 mm more room. Two rules guarded it: a station ended where the picture grew
