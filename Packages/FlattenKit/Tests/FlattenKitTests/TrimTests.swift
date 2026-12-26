@@ -256,27 +256,51 @@ final class TrimTests: XCTestCase {
         XCTAssertEqual(again.width, 1650)
     }
 
-    /// A card printed to its rim, on a dark glossy table with a band of glare beside one
-    /// side: the glare is as bright as the print and is not the table's colour, but the
-    /// picture steps at the card's edge, so the card ends there.
-    func testATableInAnotherLightIsNotPaperRunningOn() throws {
-        let ppm = 6000.0
-        let table: (UInt8, UInt8, UInt8) = (40, 44, 50), glare: (UInt8, UInt8, UInt8) = (135, 140, 148)
-        var image = RGB8Image(width: 1080, height: 960)
-        for y in 0..<960 {
-            for x in 0..<1080 {
-                var c = x >= 840 && y < 400 ? glare : table
-                if x >= 240 && x < 840 && y >= 240 && y < 720 { c = (225, 228, 235) }
-                image.setPixel(x, y, c)
-            }
+    /// A light page of 100 × 80 mm on a dark table, 6 pixels a millimetre, with something past its right side: at
+    /// each height `y`, millimetres down the page, it stands `out(y)` millimetres out, in the given colour. Gives the most
+    /// of it that the trim keeps as the page running on, millimetres.
+    private func overhangKept(_ colour: (UInt8, UInt8, UInt8), out: (Double) -> Double) throws -> Double {
+        let page: (UInt8, UInt8, UInt8) = (225, 228, 235), table: (UInt8, UInt8, UInt8) = (40, 44, 50)
+        var image = RGB8Image(width: 1080, height: 960, fill: table)
+        for y in 240..<720 {
+            for x in 240..<840 { image.setPixel(x, y, page) }
+            let far = 840 + Int(6 * out(Double(y - 240) / 6))
+            for x in 840..<max(840, far) { image.setPixel(x, y, colour) }
         }
-        let page = [Vec2(240, 240), Vec2(840, 240), Vec2(840, 720), Vec2(240, 720)]
-        let trim = try XCTUnwrap(findPageTrim(image, page: page, pixelsPerMeter: ppm))
-        XCTAssertTrue(trim.sides.allSatisfy { $0.overhang.isEmpty }, "the glare was kept as paper")
-        // Switched off, the glare is followed (the test would not see a fix otherwise).
-        var o = TrimOptions(); o.overhangEndsAtADarkerStep = false
-        let before = try XCTUnwrap(findPageTrim(image, page: page, pixelsPerMeter: ppm, options: o))
-        XCTAssertFalse(before.sides.allSatisfy { $0.overhang.isEmpty })
+        let quad = [Vec2(240, 240), Vec2(840, 240), Vec2(840, 720), Vec2(240, 720)]
+        let trim = try XCTUnwrap(findPageTrim(image, page: quad, pixelsPerMeter: 6000))
+        return trim.sides.flatMap { s in zip(s.overhang, s.offsets).map { ($0 - $1) / 6 } }.max() ?? 0
+    }
+
+    /// A card printed to its rim, on a dark glossy table with a band of glare beside one side: the glare is as
+    /// bright as the print and is not the table's colour, but it is another colour than the card's.
+    func testATableInAnotherLightIsNotPaperRunningOn() throws {
+        XCTAssertEqual(try overhangKept((135, 140, 148)) { $0 < 30 ? 30 : 0 }, 0, "the glare was kept as paper")
+        // In the card's own colour the same band, leaving the side by degrees, is the card.
+        XCTAssertEqual(try overhangKept((225, 228, 235)) { max(0, 20 - $0 / 2) }, 20, accuracy: 2)
+    }
+
+    /// Something light that lies at a corner of the page and stands far out at once: not the page's colour, so not the page.
+    func testAGreyThingAtACornerIsNotFollowed() throws {
+        XCTAssertEqual(try overhangKept((150, 152, 158)) { $0 > 70 ? 30 : 0 }, 0)
+    }
+
+    /// Another sheet of the same paper beside the page begins at once; the page bowing out leaves its side by degrees.
+    func testAnotherSheetBesideThePageIsNotFollowed() throws {
+        let paper: (UInt8, UInt8, UInt8) = (225, 228, 235)
+        XCTAssertEqual(try overhangKept(paper) { $0 > 25 && $0 < 60 ? 25 : 0 }, 0)
+        XCTAssertEqual(try overhangKept(paper) { max(0, 15 - abs($0 - 40) / 2) }, 15, accuracy: 2)
+    }
+
+    /// The two measures are one score: each may be half-way to its limit, not both beyond it together.
+    func testColourAndAbruptnessAreOneScore() {
+        func runsOn(_ levels: Double, _ meters: Double) -> Bool { OverhangEvidence(colourStep: levels, leavesAt: meters).sheetRunsOn }
+        XCTAssertTrue(runsOn(12, 0))
+        XCTAssertTrue(runsOn(0, 0.005))
+        XCTAssertFalse(runsOn(12, 0.005))
+        XCTAssertTrue(runsOn(8, 0.004))
+        XCTAssertFalse(runsOn(27, 0))
+        XCTAssertFalse(runsOn(0, 0.010))
     }
 
     func testPictureIsMadeThePapersExactSize() throws {

@@ -644,12 +644,7 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
                                       start: start, runLog: &runLog))
     }
 
-    // Paper bows out past its straight outline only where the sheet is curled or folded.
-    // On a sheet found lying flat (one panel, bulging under 5 mm), something darker past the outline is not the page in
-    // shadow (see `overhangEndsAtADarkerStep`); on a bent one it may be.
-    let darkerStepEnds = options.trim.overhangEndsAtADarkerStep && model.isFlat
     var trimOptions = options.trim
-    trimOptions.overhangEndsAtADarkerStep = darkerStepEnds
     // A given side is off by a finger's breadth at most: no edge further in is taken for it.
     if options.givenOutline != nil { trimOptions.reachIn = min(trimOptions.reachIn, givenReachIn) }
     let flatPicture = unroll(model: model, fit: fit, cells: cells, page: flatPage, net: sheet, worldToCamera: w2c,
@@ -810,7 +805,6 @@ func sameViewBounds(of bounds: FlatBounds, rotation: Double = 0, on model: FoldM
 }
 
 /// The single plane's RMS, meters, under which a sheet is called flat for the snap allowance.
-/// Not the driver's `FoldModel.isFlat` (one panel, bulge under 5 mm): another measure.
 let snapFlatReliefRms = 0.003
 
 /// How far each side of the measured page may be from a paper's and the picture still be
