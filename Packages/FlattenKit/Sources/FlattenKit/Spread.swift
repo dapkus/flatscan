@@ -452,8 +452,13 @@ extension FlattenSummary {
         s.plainWidthPixels = nil; s.plainHeightPixels = nil
         s.pageCorners = nil; s.pageOutline = nil
         s.paperSize = nil; s.paperShape = nil; s.paperShapeMM = nil; s.scaledToPaper = nil
-        s.edgePaint = FlattenKit.edgePaint(strip ?? image)
         s.castShadow = castShadow.flatMap { $0.pages.indices.contains(page) ? CastShadowReport(pages: [$0.pages[page]]) : nil }
+        let mm = s.widthMM / Double(max(1, s.widthPixels))
+        s.edgePaint = FlattenKit.edgePaint(strip ?? image, mmPerPixel: edgePaint?.steps == nil || mm <= 0 ? nil : mm)
+        if paperTone != nil, mm > 0 {
+            s.paperTone = PaperToneReport(sides: paperAtSides(image, mmPerPixel: mm, gutter: gutterSide(page: page, alongX: alongX)).map { ($0 * 1000).rounded() / 1000 },
+                                          dark: darkPaper(image, mmPerPixel: mm).map { ($0 * 1000).rounded() / 1000 })
+        }
         s.spread = nil
         s.spreadPage = page + 1
         return s

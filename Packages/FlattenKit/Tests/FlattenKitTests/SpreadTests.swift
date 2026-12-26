@@ -365,6 +365,46 @@ final class SpreadTests: XCTestCase {
         XCTAssertEqual(choosePageEdge([edge(10, least + 0.2), edge(20, least - 0.1)])?.at, [10, 10])
     }
 
+    func testALineWithTheCoverInsideItGivesWayToThePageFurtherIn() {
+        func edge(_ at: Double, _ score: Double, paper: Bool) -> PageOuterEdge {
+            var e = PageEdgeEvidence()
+            e.offPaper = paper ? 0 : 3 * PageOfBookLimits.paperColour
+            return PageOuterEdge(at: [at, at], evidence: e, score: score)
+        }
+        let least = PageOfBookLimits.cutScore
+        // The cover's line is far the strongest; of the lines further in the innermost good one is taken.
+        XCTAssertEqual(choosePageEdge([edge(5, least + 4, paper: false), edge(24, least + 1.5, paper: true), edge(38, least + 0.3, paper: true)])?.at, [38, 38])
+        // A picture printed to the page's rim: the lines with paper inside them are the block's, further out.
+        XCTAssertEqual(choosePageEdge([edge(28, least + 1, paper: true), edge(40, least + 1.2, paper: false)])?.at, [40, 40])
+        // Nothing good further in: the line stands.
+        XCTAssertEqual(choosePageEdge([edge(5, least + 1, paper: false), edge(24, least - 1, paper: true)])?.at, [5, 5])
+    }
+
+    func testAGlossLineOnTheCoverIsNotThePagesEdge() throws {
+        // The first page ends 24 mm in; beyond it lies a blue cover, light along its outermost 6 mm.
+        var image = picture(print: .towardsGutter, line: { _ in 176 })
+        for y in 0..<image.height { for x in 0..<Int(60 / mmPerPixel) {
+            let xm = (Double(x) + 0.5) * mmPerPixel
+            image.setPixel(x, y, xm < 6 ? (150, 200, 250) : xm < 24 ? (30, 80, 160) : (238, 238, 238))
+        } }
+        let r = report(gutter: [176 / mmPerPixel, 176 / mmPerPixel], extent: image.width)
+        let left = try XCTUnwrap(findPageEdges(image, mmPerPixel: mmPerPixel, spread: r)[0])
+        XCTAssertEqual(left.at[left.at.count / 2] * mmPerPixel, 24, accuracy: 1.2)
+        XCTAssertLessThan(try XCTUnwrap(left.evidence.offPaper), PageOfBookLimits.paperColour)
+    }
+
+    func testTheOutlinesOwnSideIsNoCandidateHoweverDeepThePaintBesideIt() {
+        // The outline runs 5 mm inside the picture's border on the left, with paint beyond it.
+        var image = picture(print: .towardsGutter, line: { _ in 176 })
+        // The paper has grain, so that the paint is the one colour that repeats along the border.
+        for y in 0..<image.height { for x in 0..<image.width {
+            let c = image.pixel(x, y).0, grain = UInt8((x * 7 + y * 13) % 11), other = UInt8((x + 3 * y) % 9)
+            image.setPixel(x, y, x < Int(5 / mmPerPixel) ? (150, 150, 150) : (c - min(c, grain), c - min(c, grain), c - min(c, other)))
+        } }
+        let r = report(gutter: [176 / mmPerPixel, 176 / mmPerPixel], extent: image.width)
+        XCTAssertEqual(findPageEdges(image, mmPerPixel: mmPerPixel, spread: r), [nil, nil])
+    }
+
     func testPagesWithTheirOwnEdgesTurnWithThePicture() {
         var image = numbered(width: 300, height: 200)
         var r = report(gutter: [140, 160], extent: 300)

@@ -30,7 +30,7 @@ import Foundation
 
 /// How far to either side of a straight side an edge pixel still counts as on it, mm.
 /// Real paper is never quite straight.
-private let sideWanderMM = 3.0
+private let sideWanderMM = Double(SideSay.wanderMM)
 /// An edge pixel belongs to a side when its direction is within this of the side's, radians
 /// (the line search's own limit when it traces a line).
 private let edgeAlongSideRad = 0.35

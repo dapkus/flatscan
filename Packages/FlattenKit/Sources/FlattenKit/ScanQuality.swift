@@ -438,11 +438,13 @@ public enum PageMarkReason {
     public static let moving = "The phone was moving, so the photo may be blurred."
     public static let edgeRagged = "The page's edge is ragged or cut short; see that nothing is missing."
     public static let shadow = "A shadow lies across the page."
+    public static let notOnlyPage = "The picture may show what the page lies on; see that it is the page."
+    public static let unevenTone = "Part of the page is much darker than the rest."
     /// A fault of the flattening, not of the photo: a slow sweep may help.
     public static let moved = "The phone or the page moved, so the page may not be quite flat."
 
     public static let photoFaults: Set<String> = [outsidePhoto, blurred, tooClose, edgesNotFound,
-                                                 edgesUncertain, glare, soft, moving, edgeRagged, shadow]
+                                                 edgesUncertain, glare, soft, moving, edgeRagged, shadow, notOnlyPage, unevenTone]
 }
 
 /// What the person is told, at the top of the page, when a flattening failed.

@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.49 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.50 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -145,7 +145,7 @@ scans, against marks by eye (overlap 0.95 or more, Linux): right on 93 at 0.34
 the rules deleted (draft PR 154) was right on 92 but lost four right outlines
 and failed four tests, so the rules stay ([STAGES.md](STAGES.md) section 6). **Now, at 0.45 on 149 dev
 scans:** right on 110 by the marks of 25 Dec (111 before nine were made again), no page on three (160221, a book, is new); spreads cut 66; gutters in tolerance 45 of 62 by the marks on the photo.
-At 0.48: spreads cut 67, gutters in tolerance 56 of 62. At 0.49: outline right on 112. The 37 still wrong are
+At 0.48: spreads cut 67, gutters in tolerance 56 of 62. At 0.49: outline right on 112 (113 by the marks as corrected since); at 0.50: 117, gutters 57. The 37 wrong at 0.49 are
 grouped by cause in HISTORY (2026-12-26, "the 39 wrong outlines, by cause").
 
 **Off, behind switches:** parallax from the other photos (app "Sharpen
@@ -227,6 +227,10 @@ Follow-ups from that trial, not done:
   taken unchecked; one of 8 or more is checked, and a near miss drops the page to one reading (windows of 9 to
   14 on 212942, 213029, 155315, 114521). Taking those windows lost catches, so this is not a fix.
 
+**Three more terms since 0.50** (`dark-sides`, `uneven-tone`, `stepped-edge`; STAGES section 7): 85 good marked good, 20 false alarms, 31 caught, 13
+missed. That is four caught fewer than at 0.49, whose ragged edges raised warnings of their own. Open: a strip of jacket or of other paper kept along one side
+(171328, 123938) and a smear (233545), which no measure tried tells from good pages.
+
 **A cast shadow has a term since 0.47** (`cast-shadow`; HISTORY, 2026-12-25, "a shadow lying across an open book"): on
 the 149, 83 good marked good, 21 false alarms, 36 caught, 9 missed. The three it adds (171935, 172105, 172214) are one book in one
 sitting, so scan other books under other light, with and without a hand's shadow, and mark them by eye. It reads only spreads cut at their
@@ -260,10 +264,9 @@ with documents left out). Left: the judge everywhere costs four right outlines
 that the rules hold; so does the judge where the rules' sides bow (six), and
 placing sides among the pool's twins (eight); the straight-edge proposer
 doubles the page search's time (its own forming and weighing of outlines, not
-the reading of the edges, which is now made once). Done at 0.49: a side does not move over a step up. Next, by
-the count of causes (HISTORY, 2026-12-26): the traced edge of the paper lies about 2 mm out on the table (3.7 on
-books' fore-edges); read from the photo itself it wins five more outlines, but the stage that keeps paper beyond the outline
-then adds a blank strip on some books, so that stage comes first. Then a dust jacket's flap taken for the page (six,
+the reading of the edges, which is now made once). Done at 0.49: a side does not move over a step up. Done at 0.50: the paper's
+edge is read from the photo itself (it lay about 2 mm out on the table), and what stands out past the edge is asked by one score whether it is the sheet (117 right). Next, by
+the count of causes (HISTORY, 2026-12-26): a dust jacket's flap taken for the page (six,
 the right outline is in the pool and loses narrowly) and the head of a raised page block (seven).
 
 **(d) Books as pages, and more real resolution.** Built at 0.35: an open book

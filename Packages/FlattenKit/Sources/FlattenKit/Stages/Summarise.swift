@@ -167,7 +167,7 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
     summary.capture = quality
     // What the trim painted past a straight side (PageEvidence.swift). With no page the
     // picture is the photo, and nothing was painted.
-    if summary.pageFound == true { summary.edgePaint = edgePaint(flattened) }
+    if summary.pageFound == true { summary.edgePaint = edgePaint(flattened, mmPerPixel: summary.widthMM > 0 ? summary.widthMM / Double(max(1, summary.widthPixels)) : nil) }
     summary.wrinkles = wrinkleSignal(flattened, mmPerPixel: 1000 / layout.pixelsPerMeter,
                                      background: options.background, ink: polishInk)
     if summary.pageFound == false { summary.wrinkles?.likely = false }

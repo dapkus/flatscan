@@ -412,6 +412,10 @@ flattener does not read them back.
 - `flatten.json` of a spread gains `castShadow` (app 0.47 and later): `pages`, for each page in
   order the share (0 to 1) of its bare paper that lies at the edge of a shadow cast across it, or
   null where the page is mostly pictures. In a page's own file it holds that page's number only.
+- `flatten.json` gains `paperTone` (app 0.50 and later) where the page was found: `sides`, how light the picture is along its sides as
+  a share of its lightest paper (of its three darkest sides the lightest; of a spread, the darker page's, without the gutter), and `dark`, the
+  share of the picture that is bare paper of the page's colour and much darker than its lightest (of a spread, the darker page's). Each is null when the picture is too small to say.
+  `edgePaint` gains `steps`: how much the page's edge jumps in and out, mm to the metre of the picture's border. A spread's `pageEdges` gain `evidence.offPaper`, how far the colour just inside the edge is from the page's paper.
 
 The zip of a capture carries these folders along.
 

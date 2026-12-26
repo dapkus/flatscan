@@ -3872,3 +3872,63 @@ still on the crease. No version change: the app writes and shows what it did.
 - **Pictures.** 100942 and the three files of 154432 differ; the other 147 cases are the same bytes. New list: `tools/baselines/dev-kit-0abbfe2e7c83.sha1`.
 - **Checked.** 571 kit tests pass on Linux, one new. Time a scan 8.14 > 8.08 s in full runs of three at a time: no change.
 - **Not run:** held-out, the Mac's reader, the phone.
+
+## 2026-12-26: what stands out past the edge is asked by one score, and the paper's edge is read from the photo (0.50)
+
+- **Why.** The edge read from the photo itself won five outlines but was held back (the entry on the 39 wrong outlines): the stage that keeps paper beyond the outline then added a blank strip on some books.
+- **The strip, on 121134.** The strip was no paper. `followOverhang` followed a flat grey thing beside the book, at one corner, for 9 mm of the side: 226 levels inside the edge, 112 outside, standing out 43 mm at once.
+  The picture was then made again with 35 mm more room, nearly all blank. Two rules could have stopped it, and neither applied: the one for a darker step works only on a flat sheet, the one for a stretch that stands out over 8 mm only
+  away from the corners. The older outline lay far enough out that the walk met the table at once: luck. The same fault was on main already, with other things: 100957, 114157, 123917, 123938, 154222, 162210, 162334, 171328 among them.
+- **What, 1.** Both rules are replaced by one score for each stretch (`OverhangEvidence`): the step in colour across the edge over 20 levels, plus how far it stands out where it begins over 8 mm; under 1 it is the sheet. Both limits
+  are the kit's old ones. The stretches kept on dev score 0.72 at most, those dropped 1.97 at least: any limit between gives the same pictures, so each document left out changes nothing. The option set from `isFlat` is gone, and `isFlat` with it.
+- **What, 2.** The traced edge from the photo, a side moved from 1.5 mm (3 before), and the move weighed against the side's best place within 3 mm.
+- **Dev, 149 scans**, first form (kit `279c36d74b4b`; the second is below), against `0abbfe2e7c83`:
+
+  | | 0.49 | 0.50 |
+  |---|---|---|
+  | outline right | 112 | 117 (144909, 123938, 182509, 182043, 233435; none lost) |
+  | gutters in tolerance, of 62; spreads cut | 56; 67 | 56; 67 |
+  | good marked good, false alarms, caught, missed (marks of the old pictures) | 84, 21, 35, 9 | 85, 20, 28, 16 |
+  | misread, %; halves read too (Tesseract) | 10.72; 8.78 | 11.81; 9.89 |
+  | the same with the paper's light evened before reading | 9.59; 8.99 | 9.76; 9.29 |
+
+- **Two counts are worse as they stand.** *Verdict:* seven pages marked "look" or "poor" lost the warning "ragged edge", because the strip or the ragged side that raised it is gone: 100333, 154432, 171328, 123917, 123938, 162210, 233545. The
+  marks were made on the old pictures; they need fresh ones. 123917 is still the wrong thing, and was caught only by the strip. The one new false alarm, 170924, keeps 8 mm more of the page's real arch.
+  *Reading:* the rise is not the reader's jitter (pictures cropped by 7 pixels or made 1.5 % smaller give it again: 10.27 and 10.68 against 11.94 and 11.86). On 154432, 114130, 083208, 120419 and 170924 the print is as sharp as it was, and Tesseract drops whole
+  areas of darker paper along a line of shade; with the paper's light evened in both builds' pictures the difference goes, or nearly (083208 still 2.4 points worse). Left: 083800 (+11), a curled letter whose net settles otherwise, and 144808 (+3), a crumpled sheet.
+  The app's own reader, asked since on the Mac: 2.2 > 2.1 %.
+- **Found on the way: the light is evened or not by one limit on noise.** At most 15 % of the cells may be no paper (`Shading.swift`). 154222 went from 16.3 to 13.6 % and is now evened, with a yellow band by the gutter; 154432 went from 11.6 to 15.7 %, and has lost
+  its band and its evening. 201151 is now evened and much the better for it; 120328 no longer is. Not touched here.
+- **Each document left out** (94): 1.5 mm chosen among 1, 1.5, 2 and 3 on the others: 115 right, for 117 (each other value alone 116). The 3 mm of the judge's allowance against none: 116.
+- **Pieces.** Without the 1.5 mm (3 kept): 116, and content cut over 2 % on 48 for 40. The new edge not used to hold the net: 115, and 170924 is no longer cut as a spread. The overhang score alone on 0.49 takes 170924's cut too.
+- **Pictures.** 141 cases differ.
+- **Checked.** 576 kit tests pass on Linux, five of them new and one rewritten. Time, ten scans, the two builds in turn, three rounds: 9.19 > 9.53 s, most of it on 114130 and 232919.
+- **Not run:** held-out, the Mac's reader, the phone.
+
+### Second form, the same day: three faults of the first
+
+Fresh marks by eye left the seven lost warnings standing as real misses, and showed two faults in the pictures.
+
+- **154222 kept a strip of blue jacket.** The outline now lies further out, on the jacket, and the best line for the page's outer edge was a line of gloss inside it (score 7.5, 48 of 3561 pixels in); the page's own edge
+  scored 4.9, further behind than `asGoodAsBest` allows. Each line now also says whether what lies just inside it is the page's own paper (`offPaper`); one that has something else inside gives way to a good
+  one further in that has paper. The outline's own side is found from where the paint ends, band by band. Three page edges move, each to the page's own edge by eye: 154222 page 1, 120419 page 1, 114405 page 2.
+- **233408 had one table row 1.2 times too tall.** The fold fit has a crease of 3 degrees there, and the net was 8 times as free to bend along any crease, so the bending of a whole ridge gathered in one row.
+  A crease is now as free as its own fold needs (`creaseFoldSigmas`). Against the printed sheet the row is 0.80 of true height, its neighbours 0.78 and 0.93 (first form 1.17; 0.49: 0.75).
+  *The price:* on that sheet the first form, apart from the row, lay nearer the print (0.80 mm rms; now 1.29, 0.49 1.21), since the net now settles as it did at 0.49. *Tried:* a third of a sigma and a whole one. With a
+  whole one 170924 is no longer cut as a spread; the outlines are the same. Without the quiet limit on side relief as well, 233408 is best of all (0.48 mm) but two outlines and a spread's cut are lost: **dropped**.
+- **The seven warnings.** Three terms measure what is wrong on four: `dark-sides` (123917, the wrong thing), `uneven-tone` (162210, bands of tone; 154432, a page in shade), `stepped-edge` (100333, spikes along
+  the head). 171328, 123938 and 233545 are not caught: what is wrong there measures no worse than on pages that are good (STAGES, section 7, with the numbers). 100304 is a new miss: its edge is still a little ragged, but less of it is blank.
+- **Dev, 149 scans**, kit `d24dee835b3e`:
+
+  | | 0.49 | first form | 0.50 |
+  |---|---|---|---|
+  | outline right | 113 | 117 | 117 (none lost) |
+  | gutters in tolerance, of 62; spreads cut | 56; 67 | 56; 67 | 57; 67 |
+  | good marked good, false alarms, caught, missed | 84, 21, 35, 9 | 85, 20, 28, 16 | 85, 20, 31, 13 |
+  | misread, %; halves read too (Tesseract) | 10.72; 8.78 | 11.81; 9.89 | 11.4; 9.8 |
+
+  **The verdict still catches four fewer than 0.49** (31 for 35). 0.49 caught most of them by a ragged edge that was its own fault.
+- **Each document left out**, the three new limits chosen again: 31 caught, 21 false alarms.
+- **Pictures.** 141 cases differ from 0.49, 51 from the first form. New list: `tools/baselines/dev-kit-d24dee835b3e.sha1`.
+- **Checked.** 589 kit tests pass on Linux, 13 of them new in this form. Time, twelve scans, three builds in turn, two rounds: 6.50 s at 0.49, 6.66 first form, 6.84 now (before the steps were added, which add one comparison a pixel along the border).
+- **Not run:** held-out, the Mac's reader on this form, the phone.

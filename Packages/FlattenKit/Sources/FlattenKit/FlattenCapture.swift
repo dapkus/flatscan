@@ -304,6 +304,9 @@ public struct FlattenSummary: Codable, Equatable {
     /// How much of a spread's pages lies at the edge of a cast shadow (CastShadow.swift). Nil for every other
     /// picture, and in files written before this existed.
     public var castShadow: CastShadowReport? = nil
+    /// What the tone of the finished picture's paper says (PaperTone.swift). Nil when the page was not found, and in files
+    /// written before this existed.
+    public var paperTone: PaperToneReport? = nil
     /// The photo's own resolution on the page, in its pixels to the inch of paper: focal length
     /// over the page's median distance. The picture is drawn at `dpi`, which is its scale (pixels to
     /// the inch of paper, so its size on paper is right); drawn finer than the photo, it holds no more
@@ -644,12 +647,7 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
                                       start: start, runLog: &runLog))
     }
 
-    // Paper bows out past its straight outline only where the sheet is curled or folded.
-    // On a sheet found lying flat (one panel, bulging under 5 mm), something darker past the outline is not the page in
-    // shadow (see `overhangEndsAtADarkerStep`); on a bent one it may be.
-    let darkerStepEnds = options.trim.overhangEndsAtADarkerStep && model.isFlat
     var trimOptions = options.trim
-    trimOptions.overhangEndsAtADarkerStep = darkerStepEnds
     // A given side is off by a finger's breadth at most: no edge further in is taken for it.
     if options.givenOutline != nil { trimOptions.reachIn = min(trimOptions.reachIn, givenReachIn) }
     let flatPicture = unroll(model: model, fit: fit, cells: cells, page: flatPage, net: sheet, worldToCamera: w2c,
@@ -670,11 +668,11 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
                             outline: outline, judgement: judged, surface: surface,
                             picture: cleaned, plain: plain,
                             options: options, runLog: &runLog)
+    let pictureLayout = cleaned.picture.layout
+    let mmPerPixel = 1000 / (pictureLayout.pixelsPerMeter * (pictureLayout.xScale + pictureLayout.yScale) / 2)
     if var found = spread, found.split {
         found.candidates = nil
         summary.spread = found
-        let layout = cleaned.picture.layout
-        let mmPerPixel = 1000 / (layout.pixelsPerMeter * (layout.xScale + layout.yScale) / 2)
         summary.castShadow = castShadow(cleaned.picture.image, mmPerPixel: mmPerPixel, spread: found)
     }
     var result = FlattenResult(flattened: cleaned.picture.image, layout: cleaned.picture.layout, plain: plain.image,
@@ -683,6 +681,10 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
                                relief: reliefField)
     result.outlinePools = runLog.outlinePools
     result.spread = spread
+    if summary.pageFound == true {
+        let pages = summary.spread.map { cutSpreadPages(cleaned.picture.image, $0) } ?? []
+        result.summary.paperTone = paperTone(cleaned.picture.image, mmPerPixel: mmPerPixel, pages: pages, alongX: summary.spread?.axis != "y")
+    }
     result.pages = spreadPages(of: cleaned.picture.image, summary: result.summary)
     return .done(result)
 }
@@ -810,7 +812,6 @@ func sameViewBounds(of bounds: FlatBounds, rotation: Double = 0, on model: FoldM
 }
 
 /// The single plane's RMS, meters, under which a sheet is called flat for the snap allowance.
-/// Not the driver's `FoldModel.isFlat` (one panel, bulge under 5 mm): another measure.
 let snapFlatReliefRms = 0.003
 
 /// How far each side of the measured page may be from a paper's and the picture still be

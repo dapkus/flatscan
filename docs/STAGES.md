@@ -175,9 +175,9 @@ time.
   `DepthStack` could not know it) and the single plane (`plane`: its model and RMS, fitted
   after the outline is judged, nil when the plain picture is not asked for). `isFlat` is not
   on it: the test reads the model after it is moved to the world frame, so it is
-  `FoldModel.isFlat`.
-- *`FlatPicture`* holds the trim options it was made and is trimmed with (the caller's, with
-  `overhangEndsAtADarkerStep` set from `isFlat`); `cleanPage` reads them there.
+  `FoldModel.isFlat` (gone since 0.50, with its one use).
+- *`FlatPicture`* holds the trim options it was made and is trimmed with; `cleanPage` reads them there.
+  (Until 0.50 one of them was set from `isFlat`; section 6 says what took its place.)
 - *Row 14, `PaperModel.swift`.* One `enum PaperModel` whose functions are the tests, moved
   whole with the values they captured now passed in: the page search's four (`Float`), the
   trim's seven (`findPageTrim`, `followOverhang`, `edgeOffset`, `cleanRim`), the straightening's
@@ -264,7 +264,7 @@ time.
 | **Is this pixel paper / table** | PageEdges:1424 `paperInAnyLight` (0.35–1.3 of brightness, 0.12 of colour); PageEdges:2371 (0.16); SheetMesh:1375,1441 `PaperLook` (tolerance 0.06, 0.06); Trim:400 `isPaper` (0.55 of page light, tint + 30); Trim:408, 537, 580, 696 `isTable` (`tableTolerance` 20, `minContrast` 30); Trim:626 `paperColour`; EdgeStraighten:270 `notPaperInsideEdge`; Shading:24 (`tintTolerance` 0.06, red 0.15, blue 0.22); Wrinkles:20 (`paperLevel` 0.8, `colourSpan` 30); SeamLight:213; PageLook:160 | `PaperModel`, learned once in *find the page*, carried in `PageOutline` |
 | **How far to trust depth here** | PageRegion:27 (`band` 0.04, `ransacThreshold` 0.01, `maxDepthStep` 0.03); PageEdges:50 `shrink` 0.004, :63 `reliefBand` 0.10; Pipeline:246 `assessPageDepth`; FoldFit:26 `trimSigma` 3.5; SheetMesh:93–95 `dataSigma` 1.5 mm, `dataHuber` 2 mm, :57 `edgeDrop` 4 mm, :200 `depthNearPrint` 0.4, :202 `singleReadingSigma` 3; CreaseWitness:33 `depthBlur` 6 mm; ParallaxRelief:24 `maxHeightSigma` 1.5 mm; FC:992 (fit error 4 mm) | `SensorFacts` (depth noise by distance, edge mixing, crease blur), read by all |
 | **Fold height / is the sheet flat** | FoldFit:26 (`minFoldAngleDeg` 1.5, `minPanelWidth` 20 mm); PageEdges:59 `kinkTolerance` 8 mm; FC:1070 (bulge 5 mm); FC:1466 `paperSnapAllowance` (3 mm); SheetMesh:209 `reliefMinHeight` 2 mm, :231 `sideReliefMinHeight` 3 mm; CreaseWitness:33 (`minHeight` 1.2 mm, `cuspMinHeight` 1.5 mm, `minTurnDeg` 4); Shading:24 (`creaseStep` 0.02, `newCreaseStep` 0.03); LinePolish:18 `nearCreaseMM` 25 | *fit the surface*: `SheetSurface.folds` and `isFlat` |
-| **Where the sheet ends** | `findPageOutline` PageEdges:521; `refinePageInFlat` :2084; `sideThePageRunsPast` :2304; `paperPointsBeyondOutline` SheetMesh:1464; `refitPageSides` :1679 (`sideHysteresis` 3 mm); `findPageTrim` Trim:178 (8 mm out, 12 mm in); `followOverhang` :351 (35 mm); `planEdgeStraightening` EdgeStraighten:442 (2.5 mm) | the outline, with `FlatPicture.boundary` as the list of moves; one variable later |
+| **Where the sheet ends** | `findPageOutline` PageEdges:521; `refinePageInFlat` :2084; `sideThePageRunsPast` :2304; `paperPointsBeyondOutline` SheetMesh:1464; `refitPageSides` :1679 (`sideHysteresis` 1.5 mm; 3 before 0.50); `findPageTrim` Trim:178 (8 mm out, 12 mm in); `followOverhang` :351 (35 mm); `planEdgeStraightening` EdgeStraighten:442 (2.5 mm) | the outline, with `FlatPicture.boundary` as the list of moves; one variable later |
 | **Does the outline hold** | PageEdges:48 `minConfidence` 0.5 (used :1948, :1958, FC:1012); FC:985 (3.5°, 4% → ×0.8); FC:992 (4 mm → ×0.4); FC:1007 (×0.4); ScanQuality:365 (0.7) | `PageJudgement` |
 | **Is this ink** | LinePolish:92 `inkMap` (LineScore:59 `darkShare` 0.8); Trim:21 `overhangInk`; EdgeStraighten:327 `printAlongSide`; SheetMesh:1776 `printGuides`; Shading:24 `printDrop` 0.06; Wrinkles:20 `inkContrast` 0.15; CreaseWitness:33 `lineInk` 0.15 | *clean*: one `FoundInk`, already handed on once (FC:1157) |
 | **What paper size** | PageEdges:65 `paperSizeTolerance` 4 mm, :118; FC:1473 `paperSizeByShape` (5%); SheetMesh:163–166 (`shapeReach` 15 mm), :153 `sizeReach` 60 mm; Trim:1134 `snapMost` 0.04, :1341 | one `PaperSizeGuess` in `PageOutline` |
@@ -311,13 +311,12 @@ driver's state). Remove as option: `background` (a constant), `wantEdgeDebug` (g
 unfinished trial; off).
 
 **TrimOptions (28).** Paper model (sensor, to `PaperModel`): `tableTolerance`,
-`minContrast`, `overhangTint`, `overhangDarkerLevels`. Weights: `reachOut`, `reachIn`,
-`overhangReach`, `overhangMin`, `overhangRun`, `overhangInk`, `overhangLoose`,
+`minContrast`, `overhangTint`, `overhangColourStep`. Weights: `reachOut`, `reachIn`,
+`overhangReach`, `overhangMin`, `overhangRun`, `overhangInk`, `overhangLeavesAt`,
 `rimReach`, `rimReachGrey`, `minValidShare`, `minPlainShare`, `overhangPlainShare`,
-`overhangTableShare`, `overhangDarkerShare`, `rimShare`. Method: `workMargin`,
+`overhangTableShare`, `rimShare`. Method: `workMargin`,
 `station`, `sample`, `smoothStations`, `bridgeStations`, `inset`. Switch:
-`followOverhang`, `paperFill`. Derived: `overhangEndsAtADarkerStep` (set from fold
-height at FC:1070; becomes `SheetSurface.isFlat`).
+`followOverhang`, `paperFill`.
 
 **SheetMeshOptions (91).**
 
@@ -1584,6 +1583,27 @@ No new constant or weight. The move of 10.9 mm on 100942 (onto a thing beside a 
 delicate: among the moves on dev the wrong ones pass steps of 5.6 and 7.9 mm, the right ones at most 3.2.
 Tried on it and not taken: the traced edge read from the photo with its print (HISTORY, 2026-12-26).
 
+**The paper's edge is read from the photo (version 0.50; most dev pictures change a little).** The fine net walks
+outward from each side in a small photo with its print wiped out, where each pixel takes the brightest of its
+neighbourhood. That spreads bright paper over the table, by about 2 mm, and by up to 3.7 where the table is pale (a
+book's fore-edge); a fixed allowance was taken off for it. The wiped photo now says only roughly where the paper's
+colour ends. The place is read from the photo itself: from `beyondEdge` (2 mm) past it, walking back in, the first place
+whose colour is nearer the paper's than that of what lies beyond. Where the two differ by less than `edgeColourStep` there is no edge and the
+station says nothing. With the edge in its true place a side may follow it when it is 1.5 mm off (`sideHysteresis`, 3 before),
+and the judge weighs a move against the side at its best within `SideSay.wanderMM` (3 mm, the judge's own
+allowance), not against the side to the millimetre. The traced edge also holds the net, so nearly every picture moves by a fraction of a millimetre.
+
+**Whether what stands out past the edge is the sheet: one score (version 0.50).** After the trim, paper bowing out past
+a straight side is kept (`followOverhang`: a curled corner with print on it, a page that arches), and where it runs off the
+picture the picture is made again with 35 mm more room. Two rules guarded it: a station ended where the picture grew
+darker, but only on a sheet found flat; and a stretch away from the corners might stand out 8 mm at most. A
+grey thing at the corner of an open book passed between them. They are now one question, asked of each stretch
+(`OverhangEvidence`): the colour across the edge (the middle station's difference between the brighter quarter just inside and just
+past it, over `overhangColourStep`, 20 levels, the allowance used for the table's own colour) plus how far it stands out where it begins away
+from a corner (over `overhangLeavesAt`, 8 mm, the old rule's length). Under 1 it is the sheet running on. It holds on flat and bent sheets alike; `isFlat` and the option it
+set are gone. On dev the stretches kept score 0.17 to 0.72 and those dropped 1.97 to 9.55, so the
+limit is not delicate: any from 0.73 to 1.96 gives the same pictures.
+
 **One reading of the edges.** The page search read the picture's edges (blurred colour, gradient, edge
 pixels, directions) and the straight-edge proposer read them again; `readEdges` is now the one reading,
 made once for a search and passed to its looks along other directions. Same bytes on the 126 dev
@@ -1601,6 +1621,12 @@ calls 7 good; the outline is wrong on 13. At 0.04 it fires on 14 (7 and 7; wrong
 against the eye is the same at both (the three more pages are marked by another term too), so with each
 document left out neither is chosen over the other. 0.06 stays. Since 0.40 the lead counts only where the judge
 chose the outline (section 7).
+
+**A crease is as free as its own fold needs (version 0.50).** The net bends more easily along the creases the quick
+pass found (`creaseFreedom`, 8 times in sigma). It did so however small the fold. On 233408 one crease folds by 3
+degrees; the bending of a whole ridge gathered on it, and one row of a table came out 1.2 times the height of the rows
+round it. The freedom is now what the fold needs to cost `creaseFoldSigmas` (1/3) of a sigma (`creaseFreedom(foldDeg:options:)`):
+all 8 from about 13 degrees up, under 2 at 3 degrees.
 
 ### Books as pages (version 0.35; no whole picture changes)
 
@@ -1688,6 +1714,15 @@ inside it. Beyond it lie more such lines, the leaves' and the cover's; none lies
 - **The cut** follows the line; beyond it is paint, as at the gutter. `SpreadReport.pageEdges` keeps the
   edges in `flatten.json`, so the app cuts a saved picture the same way. A block left on a page is an ugly
   margin; a cut inside the page loses print. The threshold was set for the second.
+
+**What lies inside the line (version 0.50).** The best line on 154222 was a line of gloss inside the blue jacket: held, long,
+strong, and near the outline. Every candidate now also says how far the colour of the 3 mm inside it is from the page's own paper
+(`PageEdgeEvidence.offPaper`; each colour as a share of the mean of the three, so shade does not count). Where the chosen line has
+something else than paper inside it (over `paperColour`, 0.12) and a line further in reaches `cutScore` with paper inside it, the innermost of those is
+the edge. A photo printed to the page's rim has no such line further in, and its edge stands. The outline's own side is found
+band by band from where the paint ends, so that paint of uneven depth does not make the outline a candidate. On dev this
+moves three edges (154222, 120419 and 114405, each from the jacket or the block to the page's edge, by eye); any `paperColour` from 0.05 to
+0.26 gives the same.
 
 Fitted (logistic) on the two outer sides of the 60 dev spreads that are cut, against edges marked by eye (the
 marks are not in the repository). The two limits were chosen on the same table; chosen afresh for each
@@ -1822,6 +1857,9 @@ and `tools/app_verdict` ask the kit for the terms each time (`FlattenSummary.evi
 | `outline-close` | check | the judge chose the outline and it leads the best different one by under 0.06 (0.40; before, whoever chose) | the page's edges are uncertain |
 | `few-readings` | check | a burst of 12 readings or more, fewer than 6 used | the page or phone was moving at the moment of the photo |
 | `cast-shadow` | check | 7 % or more of the bare paper of a spread's worse page lies at a shadow's edge (0.47) | a shadow lies across the page |
+| `dark-sides` | check | three sides of the picture or more are under 0.8 as light as its lightest paper (0.50) | the picture shows what the page lies on, or is the wrong thing |
+| `stepped-edge` | check | the steps in the depth of the paint add up to 70 mm or more to the metre of the picture's border (0.50; where `edge-paint` does not say it) | the page's edge jumps in and out |
+| `uneven-tone` | check | 24 % or more of the page (of a spread, the darker page) is bare paper of its own colour under 0.8 as light as its lightest (0.50) | part of the page is much darker than the rest |
 | `soft`, `phone-moving`, `glare` | check | as before (`ScanQuality.swift`) | small print or faint print may be lost |
 | `hard-light`, `wrinkles` | told | as before | advice |
 
@@ -1974,3 +2012,32 @@ The verdicts are the same at any limit from 0.066 to 0.082. **How far to trust i
 too, only fainter, so the limit is one of degree. The three are three spreads, but of one book in one sitting; leaving one document
 out does not test another room or another lamp. Two more pages doubted for a cast shadow stay under it or have no number: 172247
 (0.031, marked by `few-readings`) and 182010 (not cut at its gutter).
+
+**`dark-sides`, `uneven-tone` and `stepped-edge` (0.50).** `PaperTone.swift` and `edgePaint`; `paperTone` and `edgePaint.steps` in `flatten.json`.
+Seven pages lost their only warning, a ragged edge, when the true edge was read (HISTORY, 2026-12-26), and are still doubted by eye. These
+three measure what is wrong on four of them.
+
+- `sides`: strips 12 mm wide along the four sides, without the paint; the middle level of each over the lightest paper (what a tenth
+  of the picture is over). Of the three darkest sides the lightest counts: a printed band or a photo to the rim leaves other sides light. A
+  spread's pages are read one by one, without the side at the gutter.
+- `dark`: squares of 5 mm that are bare (no print) and of the paper's own colour, so not a printed panel, under 0.8 of the lightest paper. Of a
+  spread, the darker page's.
+- `steps`: from one pixel along a side to the next, how far the depth of the paint jumps; of each jump what is over 2 mm, up to 5 mm, summed over
+  the four sides, to the metre of border. A straight, slanted or curled edge has none, a torn one many.
+
+| Dev, 146 pages found | over the limit, all doubted by eye | the next |
+|---|---|---|
+| `sides` under 0.8 | 122121 0.62, 123917 0.63, 100957 0.71 | 114130 0.87, good |
+| `dark` 0.24 or more | 154432 0.30, 162210 0.30 | 120328 0.18, good |
+| `steps` 70 or more | 172214 167, 100957 100, 100333 91 | 161909 54, good |
+
+New catches: 123917, 154432, 162210, 100333; no new false alarm. **Each document left out**, the limit put half way between the last doubted
+page and the next good one: all four are still caught. `dark` marks no other page. With its nearest good page left out, `sides`
+would mark 114130 (marked already) and `steps` would mark 161909: one false alarm more, 21. The terms stand on three, two and three documents, so they are
+a start, not a proof. The form of `steps` was chosen after others were tried (allowances from 1 to 4 mm, caps from 3 to 20): with 1.5 to 2.5 mm and caps to 8 the same three lead.
+
+**Three are not caught**, and no limit was bent to reach them; nor is 100304, whose blank share fell from 0.035 to 0.025 (`steps` 15). Against pages good by eye:
+
+- 233545 (a smear at the foot, a stepped side): `steps` 50, under the good 161909's 54. Colour drawn out along a side stands as high on good pages (121740, 121717, 120419).
+- 171328 (a strip of jacket or table at a page's foot): 57 mm long; on good pages 185528 156, 182835 141, 162135 108, 154222 72.
+- 123938 (a strip of another paper at its left): 182 mm; a printed band or a shade looks the same: 144808 213, 232919 198, 094826 175.
