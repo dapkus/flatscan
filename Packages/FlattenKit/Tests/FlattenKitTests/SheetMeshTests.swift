@@ -309,6 +309,53 @@ final class SheetMeshTests: XCTestCase {
     /// side terms decide whether the move stands: it does when they say as much for the outline moved, or less
     /// by under `OutlinePool.sureMargin`, and does not when they say plainly less.
     func testASideTheNetWouldMoveStandsOnlyIfTheJudgeDoesNotSayPlainlyLess() {
+        let (mesh, page, look, k) = sheetCutShort()
+        func width(_ corners: [Vec3]) -> Double { (corners.map { $0.x }.max() ?? 0) - (corners.map { $0.x }.min() ?? 0) }
+        func refit(_ say: (([Vec3]) -> SideSay)?) -> (moved: [Double], log: [String]) {
+            var log: [String] = []
+            let r = refitPageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: .identity,
+                                   sideSay: say, log: &log)
+            return (r.moved, log)
+        }
+        // Not asked: the side moves out to the paper's edge, the others stay.
+        let alone = refit(nil)
+        XCTAssertEqual(alone.moved[1], 0.04, accuracy: 0.003, "\(alone.log)")
+        XCTAssertEqual([alone.moved[0], alone.moved[2], alone.moved[3]], [0, 0, 0])
+        // The judge says the same for the outline wherever that side is, or a little less: the move stands.
+        XCTAssertEqual(refit { _ in SideSay(score: 1.2) }.moved[1], alone.moved[1], accuracy: 1e-9)
+        let little = 0.5 * OutlinePool.sureMargin
+        XCTAssertEqual(refit { SideSay(score: 1.2 - little * (width($0) - 0.2) / 0.04) }.moved[1], alone.moved[1], accuracy: 1e-9)
+        // It says plainly less for the outline with the side moved: the side is left as it was, and the log says why.
+        let plain = 2 * OutlinePool.sureMargin
+        let held = refit { SideSay(score: 1.2 - plain * (width($0) - 0.2) / 0.04) }
+        XCTAssertEqual(held.moved, [0, 0, 0, 0], "\(held.log)")
+        XCTAssertTrue(held.log.contains { $0.contains("judge") }, "\(held.log)")
+        // And more for it: the move stands.
+        XCTAssertEqual(refit { SideSay(score: 1.2 + plain * (width($0) - 0.2) / 0.04) }.moved[1], alone.moved[1], accuracy: 1e-9)
+    }
+
+    /// What the paper's colour runs on to beyond a step up in height is another thing, lying on the sheet or
+    /// standing beside it: the judge that finds the outlines alike otherwise does not let the side pass over it.
+    /// A step down (the end of a thick book's page block over its lower leaves), or a small one, is no such thing.
+    func testASideDoesNotMoveOverAStepUp() {
+        let (mesh, page, look, k) = sheetCutShort()
+        for (step, moves) in [(-2 * OutlineWeight.stepUpMM, false), (-OutlineWeight.stepUpMM, false), (-0.5 * OutlineWeight.stepUpMM, true),
+                              (2 * OutlineWeight.stepUpMM, true)] {
+            var log: [String] = []
+            let r = refitPageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: .identity,
+                                   sideSay: { _ in SideSay(score: 1.2, stepDownMM: [nil, step, nil, nil]) }, log: &log)
+            XCTAssertEqual(r.moved[1] > 0, moves, "a step of \(step) mm: \(log)")
+        }
+        // Across another side it says nothing of this one.
+        var log: [String] = []
+        let r = refitPageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: .identity,
+                               sideSay: { _ in SideSay(score: 1.2, stepDownMM: [-20, nil, -20, -20]) }, log: &log)
+        XCTAssertGreaterThan(r.moved[1], 0, "\(log)")
+    }
+
+    /// A flat net seen from straight above, paper from s = 20 to 260 mm and t = 20 to 200 mm in the photo on a
+    /// dark table, and an outline that stops 40 mm short of the sheet's high-s side.
+    private func sheetCutShort() -> (mesh: SheetMesh, page: FlatPage, look: PaperLook, k: Intrinsics) {
         let k = Intrinsics(fx: 2000, fy: 2000, cx: 800, cy: 650)
         let depth = 0.4
         // The net: flat, s and t from 0, the camera at the world's origin looking along z.
@@ -328,28 +375,7 @@ final class SheetMeshTests: XCTestCase {
         XCTAssertTrue(look.learn([(Double, Double, Double)](repeating: (236, 234, 228), count: 60)))
         // The outline: the sheet cut 40 mm short at its high-s side.
         let page = flatPage(corners: [Vec2(0.02, 0.02), Vec2(0.22, 0.02), Vec2(0.22, 0.20), Vec2(0.02, 0.20)], refinedSides: 4)
-        func width(_ corners: [Vec3]) -> Double { (corners.map { $0.x }.max() ?? 0) - (corners.map { $0.x }.min() ?? 0) }
-        func refit(_ sideScore: (([Vec3]) -> Double)?) -> (moved: [Double], log: [String]) {
-            var log: [String] = []
-            let r = refitPageSides(mesh: mesh, page: page, look: look, intrinsics: k, worldToCamera: .identity,
-                                   sideScore: sideScore, log: &log)
-            return (r.moved, log)
-        }
-        // Not asked: the side moves out to the paper's edge, the others stay.
-        let alone = refit(nil)
-        XCTAssertEqual(alone.moved[1], 0.04, accuracy: 0.003, "\(alone.log)")
-        XCTAssertEqual([alone.moved[0], alone.moved[2], alone.moved[3]], [0, 0, 0])
-        // The judge says the same for the outline wherever that side is, or a little less: the move stands.
-        XCTAssertEqual(refit { _ in 1.2 }.moved[1], alone.moved[1], accuracy: 1e-9)
-        let little = 0.5 * OutlinePool.sureMargin
-        XCTAssertEqual(refit { 1.2 - little * (width($0) - 0.2) / 0.04 }.moved[1], alone.moved[1], accuracy: 1e-9)
-        // It says plainly less for the outline with the side moved: the side is left as it was, and the log says why.
-        let plain = 2 * OutlinePool.sureMargin
-        let held = refit { 1.2 - plain * (width($0) - 0.2) / 0.04 }
-        XCTAssertEqual(held.moved, [0, 0, 0, 0], "\(held.log)")
-        XCTAssertTrue(held.log.contains { $0.contains("judge") }, "\(held.log)")
-        // And more for it: the move stands.
-        XCTAssertEqual(refit { 1.2 + plain * (width($0) - 0.2) / 0.04 }.moved[1], alone.moved[1], accuracy: 1e-9)
+        return (mesh, page, look, k)
     }
 
     // MARK: relief from the paper's own sides

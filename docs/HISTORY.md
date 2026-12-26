@@ -3851,3 +3851,24 @@ still on the crease. No version change: the app writes and shows what it did.
 - **Tried, no use:** the judge takes the choice where it leads the rules by 0.06 or more (one gained, two lost, 100942 to 34 % overlap); a net's move weighed by the whole score (107 to 110); a limit on the colour's drop at
   the rim (107 to 110); a larger least move (loses 155943 and others); sides pulled back by a fixed 0.5 to 3 mm (110 to 111); no refining on the unfolded sheet, or held by the judge (six gained, six lost);
   the gutter being in the middle, against jackets (marks are up to 5.5 % off it, the wrong outlines no more).
+
+## 2026-12-26: a side does not move over a step up (0.49)
+
+- **What.** Where the surface steps up by 5 mm or more going out across a side as it stands, what lies beyond stands on or above the sheet. The judge's side terms charged that step to the side as it stands
+  and lost it once the side had moved past. It now keeps its charge and takes that of a step inside (STAGES.md, "A side the fine net would move is the judge's to weigh"). No new constant or weight.
+- **Dev, 149 scans**, kit `0abbfe2e7c83`, against `768be00f71ed`:
+
+  | | 0.48 | 0.49 |
+  |---|---|---|
+  | outline right | 110 | 112 (100942 84.7 > 97.6, 154432 93.0 > 96.8; none lost) |
+  | gutters in tolerance, of 62; spreads cut | 56; 67 | 56; 67, the same |
+  | good marked good, false alarms, caught, missed | 83, 21, 36, 9 | 83, 21, 35, 10 |
+  | misread, %; halves read too (Tesseract) | 10.73; 8.78 | 10.72; 8.78 |
+
+- **The one more "missed" is 100942.** Its mark by eye ("look": other things kept, content cut) was made on the old picture. The strip of the thing beside it is gone from the new one, and with it the ragged edge that
+  raised the warning. Whether the new picture is good is for the eye to say; a few millimetres at one edge may still be cut.
+- **Each document left out:** nothing is fitted; with or without the step chosen on the other documents, 112. By simulation a limit of 2, 4 or 5 mm gives the same two scans.
+  The two are two documents: little evidence for how often this helps elsewhere.
+- **Pictures.** 100942 and the three files of 154432 differ; the other 147 cases are the same bytes. New list: `tools/baselines/dev-kit-0abbfe2e7c83.sha1`.
+- **Checked.** 571 kit tests pass on Linux, one new. Time a scan 8.14 > 8.08 s in full runs of three at a time: no change.
+- **Not run:** held-out, the Mac's reader, the phone.

@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.48 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.49 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -145,7 +145,8 @@ scans, against marks by eye (overlap 0.95 or more, Linux): right on 93 at 0.34
 the rules deleted (draft PR 154) was right on 92 but lost four right outlines
 and failed four tests, so the rules stay ([STAGES.md](STAGES.md) section 6). **Now, at 0.45 on 149 dev
 scans:** right on 110 by the marks of 25 Dec (111 before nine were made again), no page on three (160221, a book, is new); spreads cut 66; gutters in tolerance 45 of 62 by the marks on the photo.
-At 0.48: spreads cut 67, gutters in tolerance 56 of 62.
+At 0.48: spreads cut 67, gutters in tolerance 56 of 62. At 0.49: outline right on 112. The 37 still wrong are
+grouped by cause in HISTORY (2026-12-26, "the 39 wrong outlines, by cause").
 
 **Off, behind switches:** parallax from the other photos (app "Sharpen
 creases", CLI `--parallax`), `--mesh-opt` settings. "Start by itself" is off unless
@@ -259,7 +260,11 @@ with documents left out). Left: the judge everywhere costs four right outlines
 that the rules hold; so does the judge where the rules' sides bow (six), and
 placing sides among the pool's twins (eight); the straight-edge proposer
 doubles the page search's time (its own forming and weighing of outlines, not
-the reading of the edges, which is now made once).
+the reading of the edges, which is now made once). Done at 0.49: a side does not move over a step up. Next, by
+the count of causes (HISTORY, 2026-12-26): the traced edge of the paper lies about 2 mm out on the table (3.7 on
+books' fore-edges); read from the photo itself it wins five more outlines, but the stage that keeps paper beyond the outline
+then adds a blank strip on some books, so that stage comes first. Then a dust jacket's flap taken for the page (six,
+the right outline is in the pool and loses narrowly) and the head of a raised page block (seven).
 
 **(d) Books as pages, and more real resolution.** Built at 0.35: an open book
 is cut at its gutter into two pages (`Stages/SplitSpread.swift`; STAGES.md,
