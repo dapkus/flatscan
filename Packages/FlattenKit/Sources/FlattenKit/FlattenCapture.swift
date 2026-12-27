@@ -845,6 +845,31 @@ public func paperSizeByShape(_ a: Double, _ b: Double, ratioTolerance: Double = 
     return (p.name, p.short, p.long)
 }
 
+/// How a sheet of paper measures on the net before the photo settles it.
+enum PaperReading {
+    // MARK: Sensor facts: measured once
+    /// A sheet reads this much larger than it is, the same both ways, and one sigma of that: over the dev set's 49
+    /// Letter pages with all four sides seen (31 of them test sheets). They lie between 1.3 % small and 3.3 % large.
+    static let readsLarge = 0.017
+    static let readsLargeSigma = 0.011
+    // MARK: Weights: limits and terms of a score or an energy
+    /// A size that would need the sheet to read this many sigmas off that is not the sheet's.
+    static let sigmas = 3.5
+}
+
+/// The paper a sheet is, told by the lengths of its four seen sides: the one common size it is shaped like
+/// (`paperSizeByShape`), when it also reads as large as a sheet of that size does.
+///
+/// How far opposite sides differ is not asked. It shows a net that leans, which says nothing of the paper: on the 31
+/// dev captures of Letter test sheets the long side over the short one is off by 1.3 % RMS, as much where opposite
+/// sides differ by under 1 % as where they differ by 3 to 7 %. The size does count. A curled sheet measures narrow, and
+/// so takes another paper's shape: a Letter page read 203 × 285 mm is shaped like A4, but A4 does not read 4 % small.
+func paperNamedBySides(_ a: Double, _ b: Double) -> (name: String, short: Double, long: Double)? {
+    guard let p = paperSizeByShape(a, b) else { return nil }
+    let large = 0.5 * Maths.log(a * b / (p.short * p.long))
+    return abs(large - PaperReading.readsLarge) <= PaperReading.sigmas * PaperReading.readsLargeSigma ? p : nil
+}
+
 /// Paints every pixel outside a convex four-sided outline (pixel coordinates, either
 /// winding) white. Pixels within half a pixel of a side are left alone.
 func paintOutside(_ image: inout RGB8Image, polygon: [Vec2]) {

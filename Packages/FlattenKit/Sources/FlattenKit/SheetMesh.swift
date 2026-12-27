@@ -2056,8 +2056,8 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
             guides += sides
             if pass == 0 {
                 var paper = o.paper
-                if paper == nil, o.paperByShape, sides.count == 4, seenPage.sideMismatch <= 0.03,
-                   let p = paperSizeByShape(seenPage.lengthAlongS, seenPage.lengthAlongT) {
+                if paper == nil, o.paperByShape, sides.count == 4,
+                   let p = paperNamedBySides(seenPage.lengthAlongS, seenPage.lengthAlongT) {
                     paper = (p.short, p.long); shapeName = p.name; second.sizeReach = SheetMeshLimits.shapeReach
                     log.append(String(format: "mesh: the sheet's outline, %.1f × %.1f mm, is shaped like %@: its sides are held to that shape",
                                       seenPage.lengthAlongS * 1000, seenPage.lengthAlongT * 1000, p.name))

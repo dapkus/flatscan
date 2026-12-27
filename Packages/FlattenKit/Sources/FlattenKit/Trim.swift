@@ -1056,11 +1056,12 @@ struct PageFinish {
 /// Steps 2 to 4 of this file's header on the working picture: finds the paper's edge,
 /// evens the light, paints the outside white, crops, and makes the picture the paper's
 /// size. `image` and `layout` come back as the finished picture and its layout.
-/// `corners` are the outline's corners on the flat sheet (s, t); `creaseS` the creases.
+/// `corners` are the outline's corners on the flat sheet (s, t); `creaseS` the creases. `paperNamed`: the net saw all
+/// four sides of the paper and knew the size by them.
 func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, corners: [Vec2], creaseS: [Double],
                        trimOptions: TrimOptions, shading: ShadingOptions?, paper: (short: Double, long: Double)?, square: Bool = true,
                        straighten: EdgeStraightenOptions? = nil,
-                       background: (UInt8, UInt8, UInt8)? = nil, snapMost: Double = 0.04) -> PageFinish {
+                       background: (UInt8, UInt8, UInt8)? = nil, snapMost: Double = 0.04, paperNamed: Bool = false) -> PageFinish {
     var done = PageFinish()
     if straighten != nil {
         var r = EdgeStraightenReport()
@@ -1084,7 +1085,7 @@ func finishPagePicture(_ image: inout RGB8Image, layout: inout FlattenLayout, co
     guard let t = found.trim else { return done }
     paintAndSquarePage(&image, layout: &layout, work: work, trim: t, found: found, trimOptions: trimOptions,
                        shading: shading, paper: paper, square: square,
-                       straighten: straighten, snapMost: snapMost, done: &done)
+                       straighten: straighten, snapMost: snapMost, paperNamed: paperNamed, done: &done)
     return done
 }
 
@@ -1177,7 +1178,7 @@ private func shadePage(_ image: inout RGB8Image, work: FlattenLayout, quad: [Vec
 private func paintAndSquarePage(_ image: inout RGB8Image, layout: inout FlattenLayout, work: FlattenLayout,
                                 trim t: PageTrim, found: TrimFound, trimOptions: TrimOptions,
                                 shading: ShadingOptions?, paper: (short: Double, long: Double)?, square: Bool,
-                                straighten: EdgeStraightenOptions?, snapMost: Double, done: inout PageFinish) {
+                                straighten: EdgeStraightenOptions?, snapMost: Double, paperNamed: Bool, done: inout PageFinish) {
     let rim = found.rim, offPhoto = found.offPhoto, tableInside = found.tableInside
     // What lies outside the paper is given the paper's own white, so that the picture
     // is one clean sheet to its corners: the evened white, or the paper's as it is.
@@ -1214,7 +1215,8 @@ private func paintAndSquarePage(_ image: inout RGB8Image, layout: inout FlattenL
             let wide = mw >= mh
             let pw = ((wide ? p.long : p.short) * ppm).rounded(), ph = ((wide ? p.short : p.long) * ppm).rounded()
             if pw > 0, ph > 0 {
-                let verdict = paperSnap(across: pw / mw, down: ph / mh, paper: p, most: snapMost)
+                let verdict = paperSnap(across: pw / mw, down: ph / mh, paper: p, most: snapMost,
+                                        sidesDiffer: paperNamed ? uneven / 100 : 0)
                 if verdict.snap {
                     tw = Int(pw); th = Int(ph)
                     scale = (pw / mw, ph / mh)
@@ -1318,9 +1320,13 @@ private func paintAndSquarePage(_ image: inout RGB8Image, layout: inout FlattenL
 /// is wrong, or part of it is missing, and a stretch would hide that. Half of a larger
 /// common size (one panel of a sheet folded in two has just that shape) must fit closer
 /// still. When the answer is no, `why` says so in plain words.
+///
+/// `sidesDiffer` is for a sheet whose paper its four seen sides named (`paperNamedBySides`): by how much its opposite
+/// sides still differ, as a share. A length that is the mean of two such sides is unsure by half of that, so the two
+/// ways may be that much further apart.
 func paperSnap(across fx: Double, down fy: Double, paper: (short: Double, long: Double),
-               most: Double = 0.04, apart: Double = 0.015) -> (snap: Bool, why: String?) {
-    var most = most, apart = apart
+               most: Double = 0.04, apart: Double = 0.015, sidesDiffer: Double = 0) -> (snap: Bool, why: String?) {
+    var most = most, apart = apart + sidesDiffer / 2
     var half = false
     // Smaller than the everyday sheets (A4, Letter), and half of one.
     if paper.short * paper.long < 0.04 {

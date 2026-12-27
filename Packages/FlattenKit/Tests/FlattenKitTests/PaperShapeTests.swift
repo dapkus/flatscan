@@ -22,6 +22,30 @@ final class PaperShapeTests: XCTestCase {
         XCTAssertNil(paperSizeByShape(0, 0.2))
     }
 
+    /// A paper is told by its shape and by reading about as large as its size does.
+    func testFourSidesNameThePaperThatReadsItsSize() {
+        for (s, l) in [(0.2214, 0.2852), (0.2228, 0.2846), (0.2216, 0.2817), (0.2138, 0.2748), (0.2205, 0.2904)] {
+            XCTAssertEqual(paperNamedBySides(l, s)?.name, "Letter", "\(s) x \(l)")
+        }
+        XCTAssertEqual(paperNamedBySides(0.2143, 0.3035)?.name, "A4")
+        // A curled Letter page measures narrow: A4's shape, but 4 % small, which no sheet reads.
+        for (s, l) in [(0.2027, 0.2851), (0.2044, 0.2853)] {
+            XCTAssertEqual(paperSizeByShape(s, l)?.name, "A4")
+            XCTAssertNil(paperNamedBySides(s, l), "\(s) x \(l)")
+        }
+        XCTAssertNil(paperNamedBySides(0.187, 0.297))
+    }
+
+    /// The stretch to a paper the sides named: the two ways may disagree by what the sides leave unsure, no more.
+    func testAStretchMayBeUnevenByWhatTheSidesLeaveOpen() {
+        let letter = (short: 0.2159, long: 0.2794)
+        XCTAssertFalse(paperSnap(across: 0.975, down: 0.958, paper: letter, most: 0.05).snap)
+        XCTAssertTrue(paperSnap(across: 0.975, down: 0.958, paper: letter, most: 0.05, sidesDiffer: 0.013).snap)
+        XCTAssertFalse(paperSnap(across: 1.027, down: 1.003, paper: letter, sidesDiffer: 0.010).snap)
+        let half = (short: 0.1397, long: 0.2159)
+        XCTAssertFalse(paperSnap(across: 0.985, down: 0.970, paper: half, sidesDiffer: 0.03).snap)
+    }
+
     func testWordsNameTheShapeWhenTheSizeIsOff() throws {
         let mode = FlattenPoseMode.tracked
         var s = FlattenSummary(stillIndex: 0, stillFile: "a.jpg", dpi: 300, widthPixels: 10, heightPixels: 10,
