@@ -1407,6 +1407,12 @@ picture. No trim, tone step, polish or wrinkle report runs on it. The mark stays
 Two things were added after the model is fitted, both from the paper in the picture and
 neither keyed to a kind of document.
 
+- **Lights of two colours (version 0.51).** Where a window lights one panel and a lamp the other, the paper's tint steps at the fold with its
+  brightness. The limit on tint (`creaseTint`) now holds only for a crease the model does not have, where nothing else says that it is a fold.
+- **A panel that is not white paper (0.51)** takes its neighbour's light as it is at that one's nearest paper (`lightCarriedOn`), not the neighbour's
+  fitted surface carried on across it, which ran off into false yellow and pink.
+- **When it is done at all (0.51).** Such panels may hold half the page (`mostNotPaper`; 15 % before). On dev they hold up to 16 % of a book in raking light, 38 and
+  46 % of a page with a large picture, and 93 % or more of covers and coloured paper.
 - **The boundary follows the light** (`followLight`, ShadingBoundary.swift). The panels used
   to meet on straight lines: the fold model's creases, moved to a jump in the light where
   `creasesFromLight` finds one. Paper between that line and the place the light really steps
@@ -1632,6 +1638,17 @@ pass found (`creaseFreedom`, 8 times in sigma). It did so however small the fold
 degrees; the bending of a whole ridge gathered on it, and one row of a table came out 1.2 times the height of the rows
 round it. The freedom is now what the fold needs to cost `creaseFoldSigmas` (1/3) of a sigma (`creaseFreedom(foldDeg:options:)`):
 all 8 from about 13 degrees up, under 2 at 3 degrees.
+
+**Which paper the sheet is, by its four sides (version 0.51).** `paperNamedBySides` replaces a limit of 3 % on how far opposite sides may differ. That limit asked the
+wrong thing: the sides differ because the net leans before the photo settles it, and on 31 captures of Letter test sheets the shape is off by 1.3 % rms
+whether they differ by under 1 % or by up to 7. It now asks whether the sheet reads its own size. A sheet reads 1.7 % large (sigma 1.1 %, 49 Letter pages), and a
+size that needs more than 3.5 sigmas off is refused. That keeps two curled Letter pages, narrow and so of A4's shape, from being called A4
+(3.4 and 3.8 % small, where the limit is 2.1 to 2.2 % small and the smallest true Letter reads 1.3 % small). The stretch to a named paper may be uneven by half of what opposite sides still differ (`paperSnap`, `sidesDiffer`).
+
+**The net bends where the light steps (version 0.51).** The quick pass places a fold by blurred depth, 2.7 mm rms (at most 5.6) from where the paper's light steps. The net is
+free only within a node of the crease, so the strip between was laid on the wrong panel and a row there came out too tall. `creasesWhereLightSteps`
+(`CreaseFromPhoto.swift`) moves the crease to the step, when the sheet is of a known paper and the step runs right across within three sigmas. A known paper is one sheet;
+a book's gutter is not a fold in one, and moving creases there lost two outlines and a gutter.
 
 ### Books as pages (version 0.35; no whole picture changes)
 
