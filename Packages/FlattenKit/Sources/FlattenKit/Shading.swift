@@ -627,7 +627,7 @@ func lightCarriedOn(_ field: [Double], from weight: [Double], gw: Int, gh: Int) 
 
 /// Where the paper's brightness jumps along a line right across the page: the creases,
 /// as the light shows them. Each crease of `folds` is moved to the jump nearest it, if
-/// there is one; a jump with no crease near it is added as one, if it runs the whole way
+/// there is one (`within` meters of it); a jump with no crease near it is added as one, if it runs the whole way
 /// across, leaves wide panels and makes no more than three creases (four panels).
 /// With no creases given, both of the page's directions are tried.
 /// `seen` says of each crease returned what the light showed: the crease of `folds` it
@@ -635,7 +635,7 @@ func lightCarriedOn(_ field: [Double], from weight: [Double], gw: Int, gh: Int) 
 /// crease is as given), and whether the jump ran right across the page.
 func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: Double, c: Double)],
                       folds: [(a: Double, b: Double, c: Double)], pixelsPerMeter: Double,
-                      note: ((String) -> Void)? = nil)
+                      within: Double = ShadingLimits.creaseReach, note: ((String) -> Void)? = nil)
     -> (folds: [(a: Double, b: Double, c: Double)], moved: Int, added: Int, seen: [LightSeen]) {
     let w = image.width, h = image.height
     let keepOff = ShadingLimits.keepOff * pixelsPerMeter
@@ -770,7 +770,7 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
         return (a / len, b / len, -j.at / len)
     }
     let cx = page.map { $0.x }.reduce(0, +) / 4, cy = page.map { $0.y }.reduce(0, +) / 4
-    let reach = ShadingLimits.creaseReach * pixelsPerMeter, minPanel = ShadingLimits.minPanel * pixelsPerMeter
+    let reach = within * pixelsPerMeter, minPanel = ShadingLimits.minPanel * pixelsPerMeter
 
     func settle(_ nx: Double, _ ny: Double, _ given: [(a: Double, b: Double, c: Double)])
         -> (folds: [(a: Double, b: Double, c: Double)], moved: Int, added: Int, weight: Double, seen: [LightSeen]) {

@@ -92,6 +92,10 @@ public struct SheetMeshOptions {
     /// A crease is as free as its own fold needs, to cost this many sigmas: a sharp fold is free, and a slight one,
     /// which the paper's ordinary bending holds, does not draw to itself all the bending round it.
     public var creaseFoldSigmas = 1.0 / 3
+    /// A sheet whose size is known bends at a fold where the paper's light steps, when it does so near the quick pass's
+    /// crease (CreaseFromPhoto.swift); off, at the quick pass's crease. Not the gutter of a book, where two leaves curl
+    /// down to each other and the light steps where one shades the other.
+    public var creasesFromPhoto = true
     /// How far a node may sit from where it began, meters: only to hold still what
     /// nothing else holds.
     public var anchorSigma = 0.03
@@ -1894,7 +1898,7 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
     var data: [MeshDatum] = []
     var wMed = 1.0
     if let w = weights, !w.isEmpty { let s = w.sorted(); wMed = max(1e-9, s[s.count / 2]) }
-    let creaseS = (1..<max(1, model.panelCount)).map { model.arc[$0] }
+    var creaseS = (1..<max(1, model.panelCount)).map { model.arc[$0] }
     let creaseFree = (1..<max(1, model.panelCount)).map { creaseFreedom(foldDeg: model.foldAngleDeg(crease: $0), options: o) }
     let stride = max(1, points.count / 40_000)
     var i = 0
@@ -2064,6 +2068,11 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 }
                 if let p = paper {
                     paperGap = seenPage.lengthAlongS >= seenPage.lengthAlongT ? (p.long, p.short) : (p.short, p.long)
+                    // One sheet, then, and its creases are folds in it: they are where its light steps.
+                    if o.creasesFromPhoto {
+                        creaseS = creasesWhereLightSteps(creaseS, foldDeg: (1..<max(1, model.panelCount)).map { model.foldAngleDeg(crease: $0) },
+                                                         mesh: mesh, page: seenPage, still: still, intrinsics: k, worldToCamera: w2c, log: &log)
+                    }
                 }
             }
             if paperGap != nil { second.sideSigma = SheetMeshLimits.namedSideSigma; second.sideHuber = SheetMeshLimits.namedSideHuber }
