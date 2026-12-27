@@ -3961,3 +3961,36 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Pictures.** 23 cases differ from the second form, 141 from 0.49. New list: `tools/baselines/dev-kit-705f83a05f26.sha1`.
 - **Checked.** 591 kit tests pass on Linux, two of them new in this form. Time, ten scans, three builds in turn, three rounds: 3.38 s at 0.49, 3.65 second form, 3.48 now.
 - **Not run:** held-out, the Mac's reader on this form, the phone.
+
+## 2026-12-27: three faults of the true edge: a tall row, a brown receipt, Letter lost (0.51)
+
+- **Letter lost** (083143, 084110, 121717, 143532, 143806, 144909). *Cause:* the pages are not of another shape. The net leans when the paper is named, so opposite
+  sides measure unequal, and a sheet whose sides differed by over 3 % was not named. Not named, it went on leaning. *Now:* named by shape and by reading its own size (`paperNamedBySides`, STAGES).
+  Letter again: 084110, 121717, 143532, 143806. Against the print, mm rms: 143532 2.82 > 1.36, 143806 1.37 > 1.09, 143444 1.08 > 0.87, 144834 0.99 > 0.86, 233220 1.56 > 1.30; worse: 233435
+  1.34 > 1.65, 144857 1.59 > 1.70. **Not fixed:** 083143 and 144909, where one side is not seen and the outline is 8 to 10 mm out. 130903, a book that had been stretched 5 % to Tabloid, no longer is.
+- **The tall row** (084054; 083115 too). *Cause:* the crease stood where depth put it, not where the light shows the fold. Moving either of 084054's creases towards the light's step cures the row, and moving it away does not. *Now:* the
+  net bends where the light steps (STAGES). By eye the row is its right height. `tools/evenness.py`: 083115 1.38 > 1.18, its right side hanging 2.71 > 0.58 mm.
+  *The footing is narrow:* with the creases a millimetre elsewhere the row can still come out tall.
+- **The brown receipt** (083208). *Cause:* the two panels are lit in two colours, so the tint steps by 13 % at the true fold, and a limit of 6 % threw that step out. What was left was 3 to 4 % and somewhere else. *Now:* no tint limit at a fold
+  the model has. The wash is gone; misread 36 > 23 %.
+- **The light on or off by a hair** (154222, 120328). *Cause:* two faults. The share of panels that are not white paper was 15.3 and 15.7 %, at a limit of 15; and such a panel was given its neighbour's light by a fit carried on far past its paper,
+  which made the yellow and pink. *Now:* the light is carried on as it is at the last paper, and the limit is a half, in a gap from 46 to 93 %. 154222's bands are gone; on 120328 a faint yellow strip is left, as at 0.49.
+- **Dev, 149 scans**, kit `a4bbf502e0a0`, against a fresh run of 0.50, whose pictures are its baseline's bytes:
+
+  | | 0.50 | 0.51 |
+  |---|---|---|
+  | outline right | 117 | 117 (none lost) |
+  | gutters in tolerance, of 62; spreads cut | 57; 67 | 57; 66 (170924) |
+  | good marked good, false alarms, caught, missed | 85, 20, 31, 13 | 85, 20, 30, 14 |
+  | content cut over 2 % | 40 | 39 |
+  | misread, %; halves read too; numbers read (Tesseract) | 11.3; 9.6; 66.2 | 9.4; 8.2; 67.8 |
+  | tallest row; right side hanging, mm (middle of the sheets) | 1.21; 2.12 | 1.21; 1.81 |
+
+  **One warning fewer:** 154432. Its uneven tone was what was caught, and the light is now evened (misread 39 > 15 %). Its smear and kept cover are still there, unmarked.
+- **Worse:** 170924 is no longer cut (the best line scores 8.94, under 10.75; at 0.50 it was cut 3.6 mm off, outside its tolerance). 170948's cut goes from 5.1 to 15.8 mm off, to the far side of the gutter's shade. 143806's rows arch over its lower fold.
+- **Each document left out** (27 with a Letter page): no page of the one left out is refused, and the two curled pages are never called A4. The crease's error is 2.4 to 2.9 mm.
+- **Tried and dropped.** *Half the difference of the sides added to the limits on shape and size:* names the curled 083612 A4 and doubles its print. *Three sides enough to name the paper:* nothing gained, 232738 lost. *Creases moved on books too:* 115 outlines, 56 gutters. *Telling a
+  gutter by how the paper curls beside it:* many gutters show no curl but the creases themselves. *A node as free as its share of the fold:* now and then a row 1.5 to 1.7 times too tall.
+- **Pictures.** 57 cases differ from 0.50. New list: `tools/baselines/dev-kit-a4bbf502e0a0.sha1`.
+- **Checked.** 597 kit tests pass on Linux, six of them new. Time, ten scans, the two builds in turn, three rounds: 6.43 s at 0.50, 6.46 now.
+- **Not run:** held-out, the Mac's reader, the phone.

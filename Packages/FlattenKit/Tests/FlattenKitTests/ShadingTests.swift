@@ -104,6 +104,54 @@ final class ShadingTests: XCTestCase {
         XCTAssertEqual(paper(im, 525..<590, 230..<340), 240, accuracy: 8)
     }
 
+    /// A window lights one panel and a lamp the other: at a known fold the light's change of colour is no reason to
+    /// pass over its step.
+    func testAStepBetweenLightsOfTwoColoursIsFoundAtAKnownFold() throws {
+        var im = RGB8Image(width: w, height: h)
+        for y in 0..<h { for x in 0..<w {
+            let k = isMark(x, y) ? 0.25 : 1.0
+            let l = x < 400 ? (178.0, 160.0, 134.0) : (212.0, 211.0, 208.0)
+            im.setPixel(x, y, (UInt8(l.0 * k), UInt8(l.1 * k), UInt8(l.2 * k)))
+        } }
+        let r = try XCTUnwrap(evenShading(&im, page: outline, creases: creases(at: [400 - 0.012 * ppm]), pixelsPerMeter: ppm))
+        XCTAssertEqual(r.creasesMoved, 1)
+        for xs in [20..<320, 340..<390, 410..<600] {
+            let p = mean(im, xs, 300..<308, where: { x, y in !self.isMark(x, y) })
+            for v in [p.0, p.1, p.2] { XCTAssertEqual(v, 240, accuracy: 6, "\(xs): \(p)") }
+        }
+    }
+
+    /// A panel that is not white paper takes its neighbour's light as it is at the crease: one gain in all three
+    /// channels all over it, so it keeps its own look and no colour is made up. It is no more than half the page.
+    func testAPanelWithNoWhitePaperKeepsItsOwnLook() throws {
+        func make(_ edge: Int) -> RGB8Image {
+            var im = RGB8Image(width: w, height: h)
+            for y in 0..<h { for x in 0..<w {
+                // The white panel darkens towards the crease, faster and faster.
+                let u = Double(x) / Double(edge), l = 235 - 60 * u * u
+                im.setPixel(x, y, x < edge ? (UInt8(l), UInt8(l * 0.98), UInt8(l * (0.98 - 0.08 * u))) : (170, 128, 80))
+            } }
+            return im
+        }
+        for edge in [720, 540] {
+            let before = make(edge)
+            var im = before
+            _ = try XCTUnwrap(evenShading(&im, page: outline, creases: creases(at: [Double(edge)]), pixelsPerMeter: ppm))
+            var gains: [Double] = []
+            for x in [edge + 30, (edge + w) / 2, w - 30] {
+                let a = before.pixel(x, 300), b = im.pixel(x, 300)
+                gains.append(Double(b.0) / Double(a.0))
+                XCTAssertEqual(Double(b.2) / Double(a.2), gains.last!, accuracy: 0.25)
+            }
+            XCTAssertLessThan(gains.max()! - gains.min()!, 0.05, "\(gains)")
+        }
+        // Most of the page is not white paper: it is left alone.
+        let before = make(360)
+        var im = before
+        XCTAssertNil(evenShading(&im, page: outline, creases: creases(at: [360]), pixelsPerMeter: ppm))
+        XCTAssertEqual(im, before)
+    }
+
     func testCreasesTheModelDoesNotHaveAreFoundFromTheLight() throws {
         var im = page()
         let r = try XCTUnwrap(evenShading(&im, page: outline, creases: [], pixelsPerMeter: ppm))

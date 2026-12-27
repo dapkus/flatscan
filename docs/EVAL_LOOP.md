@@ -176,6 +176,17 @@ takes deep shadow in a crumple at the border for table, and does not see a strai
 On the dev set of 22 December the pages tagged `ragged-edge` by eye had a median of 1.9 mm and the others 1.2:
 it goes the eye's way, but one page's number does not settle it.
 
+**What is the page: the rule for an outline mark.** Every mark in `outline_truth.json` is made by it.
+
+1. The page is the one sheet that faces the camera, out to its own edge. A head or a corner that is raised or curled is still page.
+2. What lies under or beside it is not page: a fanned block of other leaves, a cover, a jacket.
+3. On a spiral-bound book the margin with the holes counts; the coils beyond the paper's edge do not.
+4. A corner that is rounded, dog-eared or hidden is marked where its two edges would meet.
+5. A round item has no turn of its own. Its mark carries `"any_turn": true`, and it is counted apart until the scorer learns to read
+   that key (it does not yet: such an item still counts in the numbers above).
+
+By these marks the outline is right on 113 of the 149 dev scans at 0.49 and on 117 at 0.50 and 0.51.
+
 ## The gutter
 
 Where a case has a gutter marked by eye (`cases/<case>/gutter_truth.json`), the cut of its spread is set against it

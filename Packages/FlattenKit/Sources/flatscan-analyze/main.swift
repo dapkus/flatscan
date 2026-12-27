@@ -554,6 +554,7 @@ if flags["--lean"] != nil || wantTarget || wantLines {
                 case "marginsigma": fo.mesh.marginSigma = v / 1000
                 case "marginhuber": fo.mesh.marginHuber = v / 1000
                 case "shape": fo.mesh.paperByShape = v != 0
+                case "photocrease": fo.mesh.creasesFromPhoto = v != 0
                 case "gate": fo.mesh.flatGate = v != 0
                 case "gatesigma": fo.mesh.gateSigma = v / 1000
                 case "gatequiet": fo.mesh.gateQuiet = v / 1000; fo.mesh.gateLoud = 2 * v / 1000

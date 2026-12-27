@@ -82,14 +82,19 @@ enum ShadingLimits {
     /// At least this fraction of a panel's cells must be bare paper. A page printed all
     /// over (a poster) is left as it is.
     static let minPaperShare = 0.3
+    /// The light is evened when the panels that are not white paper hold at most this share of the page: it is "white
+    /// paper over most of the page". On the dev set such panels hold up to 16 % of a book in raking light (the warm
+    /// shade by the gutter), 38 and 46 % of a page with a large picture, and 93 % or more of a cover, a coloured card
+    /// or coloured paper; none lies between 46 and 93 %.
+    static let mostNotPaper = 0.5
     /// How far from where the fold model has a crease its jump is looked for, meters.
     static let creaseReach = 0.025
     /// The least jump taken for a crease the model has (as a fraction), and for one it
     /// does not have.
     static let creaseStep = 0.02
     static let newCreaseStep = 0.03
-    /// Across a crease the paper's tint changes little: its red and blue shares by this
-    /// much at most. The edge of a band of coloured print changes it more.
+    /// Across a crease the model does not have, the paper's tint changes little: its red and blue shares by this much
+    /// at most. The edge of a band of coloured print changes it more, and there nothing else says it is a fold.
     static let creaseTint = 0.06
     /// A crease the model does not have must leave panels at least this wide, meters.
     static let minPanel = 0.025
@@ -446,17 +451,20 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
             usable[p] = true
         }
         // White paper over most of the page, or nothing is done.
-        guard usable.contains(true), Double(notPaper) <= 0.15 * Double(cellsWithData) else {
+        guard usable.contains(true), Double(notPaper) <= ShadingLimits.mostNotPaper * Double(cellsWithData) else {
             return cellsWithData == 0 ? "too little of the page could be measured"
                 : (notPaper > 0 ? "too little of the page is bare white paper" : "too little bare paper to go by")
         }
-        // A panel with no paper to go by (a sliver) borrows its neighbour's light.
+        // A panel with no paper to go by borrows its neighbour's light, as it is where that one's paper ends.
         for p in 0..<panels where !usable[p] {
             var best: Int?
             for q in 0..<panels where usable[q] {
                 if best == nil || abs(q - p) < abs(best! - p) { best = q }
             }
-            if let q = best { field[p] = field[q]; paperLevels[p] = paperLevels[q] }
+            if let q = best {
+                field[p] = lightCarriedOn(field[q], from: weight[q], gw: gw, gh: gh)
+                paperLevels[p] = paperLevels[q]
+            }
         }
 
         return nil
@@ -598,23 +606,43 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     return report
 }
 
+/// A panel's light past its own paper: at each cell what it is at the nearest cell where that panel has paper. The
+/// surface fitted to a panel says nothing beyond it, and carried on across another one it runs off, each channel its
+/// own way, into bands of false colour.
+func lightCarriedOn(_ field: [Double], from weight: [Double], gw: Int, gh: Int) -> [Double] {
+    let own = (0..<(gw * gh)).filter { weight[$0] > 0 }
+    guard !own.isEmpty else { return field }
+    var out = field
+    for c in 0..<(gw * gh) where weight[c] <= 0 {
+        let x = c % gw, y = c / gw
+        var best = own[0], least = Int.max
+        for n in own {
+            let dx = n % gw - x, dy = n / gw - y, d = dx * dx + dy * dy
+            if d < least { least = d; best = n }
+        }
+        for ch in 0..<3 { out[c * 3 + ch] = field[best * 3 + ch] }
+    }
+    return out
+}
+
 /// Where the paper's brightness jumps along a line right across the page: the creases,
 /// as the light shows them. Each crease of `folds` is moved to the jump nearest it, if
-/// there is one; a jump with no crease near it is added as one, if it runs the whole way
+/// there is one (`within` meters of it); a jump with no crease near it is added as one, if it runs the whole way
 /// across, leaves wide panels and makes no more than three creases (four panels).
 /// With no creases given, both of the page's directions are tried.
 /// `seen` says of each crease returned what the light showed: the crease of `folds` it
 /// stands for (nil for one added), the size of the jump (0 when none was found and the
 /// crease is as given), and whether the jump ran right across the page.
 func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: Double, c: Double)],
-                      folds: [(a: Double, b: Double, c: Double)], pixelsPerMeter: Double, note: ((String) -> Void)? = nil)
+                      folds: [(a: Double, b: Double, c: Double)], pixelsPerMeter: Double,
+                      within: Double = ShadingLimits.creaseReach, note: ((String) -> Void)? = nil)
     -> (folds: [(a: Double, b: Double, c: Double)], moved: Int, added: Int, seen: [LightSeen]) {
     let w = image.width, h = image.height
     let keepOff = ShadingLimits.keepOff * pixelsPerMeter
     let bin = max(3.0, 0.0015 * pixelsPerMeter)
     let strips = 8, levels = 64, gap = 1, span = 4
 
-    struct Jump { var at: Double; var slope: Double; var size: Double; var allAcross: Bool }
+    struct Jump { var at: Double; var slope: Double; var size: Double; var allAcross: Bool; var tint = 0.0 }
     /// Jumps across the direction (nx, ny), as offsets n·p, strongest first.
     func jumps(_ nx: Double, _ ny: Double) -> (list: [Jump], lo: Double, hi: Double) {
         let ux = -ny, uy = nx
@@ -688,15 +716,17 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
         }
         var whole = [Double](repeating: 0, count: nb)
         var allAcross = [Bool](repeating: false, count: nb)
+        var tintAt = [Double](repeating: 0, count: nb)
         for b in 0..<nb {
             let v = (0..<strips).compactMap { stepOf[$0][b] }
             guard v.count >= 5 else { continue }
             let m = median(v)
             let agree = v.filter { $0 * m > 0 && abs($0) >= 0.5 * abs(m) }.count
             let tint = median((0..<strips).filter { stepOf[$0][b] != nil }.map { tintOf[$0][b] })
-            // A jump in brightness right across the page, with little change of tint.
-            if Double(agree) >= 0.7 * Double(v.count), tint <= ShadingLimits.creaseTint {
+            // A jump in brightness right across the page; its change of tint is judged where the jump is used.
+            if Double(agree) >= 0.7 * Double(v.count) {
                 whole[b] = m
+                tintAt[b] = tint
                 allAcross[b] = v.count >= strips - 1 && agree >= v.count - 1
             }
         }
@@ -728,7 +758,7 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
                     at = dm - slope * um
                 }
             }
-            list.append(Jump(at: at, slope: pts.count >= 5 ? slope : 0, size: abs(whole[b]), allAcross: allAcross[b]))
+            list.append(Jump(at: at, slope: pts.count >= 5 ? slope : 0, size: abs(whole[b]), allAcross: allAcross[b], tint: tintAt[b]))
         }
         // `at` is the offset at u = 0 when there is a slope.
         return (list.sorted { $0.size > $1.size }, dLo, dHi)
@@ -740,7 +770,7 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
         return (a / len, b / len, -j.at / len)
     }
     let cx = page.map { $0.x }.reduce(0, +) / 4, cy = page.map { $0.y }.reduce(0, +) / 4
-    let reach = ShadingLimits.creaseReach * pixelsPerMeter, minPanel = ShadingLimits.minPanel * pixelsPerMeter
+    let reach = within * pixelsPerMeter, minPanel = ShadingLimits.minPanel * pixelsPerMeter
 
     func settle(_ nx: Double, _ ny: Double, _ given: [(a: Double, b: Double, c: Double)])
         -> (folds: [(a: Double, b: Double, c: Double)], moved: Int, added: Int, weight: Double, seen: [LightSeen]) {
@@ -766,6 +796,8 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
             let along = f.a * nx + f.b * ny
             let here = nx * cx + ny * cy - d * along
             var best: Int?
+            // At a fold the sheet is known to have, the light on the two panels may be of two colours (a window and a
+            // lamp): the change of tint says nothing against the jump.
             for (i, j) in found.list.enumerated() where !used.contains(i) && abs(offset(j) - here) <= reach {
                 if best == nil || j.size > found.list[best!].size { best = i }
             }
@@ -779,7 +811,7 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
             }
         }
         var added = 0
-        for (i, j) in found.list.enumerated() where !used.contains(i) && j.allAcross && j.size >= ShadingLimits.newCreaseStep {
+        for (i, j) in found.list.enumerated() where !used.contains(i) && j.allAcross && j.size >= ShadingLimits.newCreaseStep && j.tint <= ShadingLimits.creaseTint {
             let o = offset(j)
             guard o - found.lo >= minPanel, found.hi - o >= minPanel,
                   places.allSatisfy({ abs($0 - o) >= minPanel }), out.count < max(3, given.count) else { continue }
