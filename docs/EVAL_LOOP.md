@@ -185,7 +185,7 @@ it goes the eye's way, but one page's number does not settle it.
 5. A round item has no turn of its own. Its mark carries `"any_turn": true`, and it is counted apart until the scorer learns to read
    that key (it does not yet: such an item still counts in the numbers above).
 
-By these marks the outline is right on 113 of the 149 dev scans at 0.49 and on 117 at 0.50 to 0.52. On the 155 the set now has, it is 120 at 0.51 and 121 at 0.52.
+By these marks the outline is right on 113 of the 149 dev scans at 0.49 and on 117 at 0.50 to 0.52. On the 155 the set now has, it is 120 at 0.51 and 121 at 0.52 and 0.53.
 
 ## The gutter
 

@@ -1695,6 +1695,19 @@ as a sheet's). But for the spiral binding 121952 they are one kind: a page curls
 it throws on the other page is the stronger line. By eye no cut goes through print; a strip of the one page's margin goes with the other. On 170924
 and 170948 the crease also bends in the flattened picture, which no straight cut follows.
 
+**The light of the gutter (version 0.53).** The step the cut is read from is a step in the light: a page ends there and the other lies in its shade.
+Since 0.51 `evenShading` takes that step away, because a gutter is a fold the model has.
+
+- **Read before it is evened.** `splitSpread` gives `findSpread` the brightness of the picture as it was unrolled, before `cleanPage`, in the columns
+  the gutter is looked for in. The print is still traced on the finished picture. What counts as a sheet's fold when the light is evened is not touched.
+- **Paint is not a missing line.** Where the outline stops short of the gutter's end the picture is painted, and `line` and `lineEnds` counted that as no line. They are
+  now read over the paper only. Where the paper itself has the paint's colour (a tenth of the picture's middle), nothing is taken for paint.
+- **Which of two lines.** Where a page curls over the gutter two lines reach `splitScore`: the page's edge and the end of the shade it throws. Both say there is a gutter.
+  `lineSharp` says which one it is: the share of the step that lies within a quarter of a millimetre, full at 0.3 (`sharpShare`). It is no part of the score, so it never decides whether a picture is cut.
+
+The weight of `lineSharp` (10) gives the same cuts on dev from 5 to 30. It rests on few books: it moves 171155 into its tolerance and brings 170924 from 11.8 to 4.2 mm off; with each
+scan left out in turn 60 of 66 are right, no more than without it.
+
 **Each page's numbers** (`FlattenSummary.pageOfSpread`): its own size, `spreadPage` 1 or 2,
 and `edgePaint` read on the page's straight strip before the gutter's wedge is painted, so
 that the gutter is not read as a page edge with paper beyond it. Corners, outline and paper
@@ -1712,6 +1725,15 @@ of it and the picture's scale. On dev, books: scale 240, photo 226 at the median
 273); other pages: scale 294, photo 262 (152 to 328). The scale stays in the files, since
 it sets the size on paper; the app's Details say what the photo gave where that is under
 95 % of the scale.
+
+### Sides that ask for more than depth can miss (version 0.53)
+
+Where two opposite sides of a sheet bend and the net does not, the net is moved as over paper that depth missed (`sideRelief`). The bend can also be the outline's own fault: a side laid
+askew, or a curl it stops short of. The guard was a second look: finding as much again as the first, what was taken from the sides is given back. A sheet held to its paper's shape (0.51) has stiff sides
+that the net follows wherever they lead, so there the second look always finds little and the guard passes. 143806 was moved 14.6 mm in two looks, and ended 2.0 mm from depth's points where 0.7 is reached without.
+
+`sidesNotBelieved` (`SheetMesh.swift`) now also gives it back when the sides ask in all for more than depth can miss (`reliefSum`, 12 mm, which until now only capped the move). Of the dev sheets that move, those left
+as they are ask for 8.3 mm or less and the three given back for 13.1 or more, so any limit between does the same.
 
 ### The outer edge of a page (version 0.42; only the pages cut from spreads change)
 

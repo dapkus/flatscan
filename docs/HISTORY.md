@@ -4018,3 +4018,29 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Tried and dropped.** *What lies beyond a gutter side as a term of the judge* (weight -0.15): no more outlines right.
 - **Checked.** 599 kit tests pass on Linux, two of them new. Time, five scans, the two builds in turn, three rounds: 5.38 s and 5.39.
 - **Not run:** held-out, the Mac's reader, the phone.
+
+## 2026-12-28: the gutter's light, and sides that ask too much (0.53)
+
+- **170924 not cut.** *Cause:* the light is evened across a gutter as across a fold (0.51), and the cut is read from the step that goes with it. The mend is to read the light before it is evened; what is a sheet's fold stays as it was.
+  Read so and nothing else changed, 62 of 66 gutters are right and 170924 still scores 9.76, under 10.75. *Second cause:* the page stops short of the picture's head there, and the paint counted as a gutter with no line. Read over the paper alone it is cut.
+- **The price of the second.** With paint left out, the end of the shade beat the page's edge on 171155 and 171347, and 170924 was cut 11.8 mm off. Of the lines that say there is a gutter the sharper now says where (`lineSharp`; STAGES, "The light of the gutter"):
+  170924 4.2 mm off, 171155 right again, 171347 2.65 mm (tolerance 2.4; 0.65 at 0.52). With each scan left out the weight gains nothing (60 of 66 with it and without).
+- **143806's rows.** *Cause:* not the hold to Letter's shape itself but what it did to a guard. The net was moved 14.6 mm for sides that bend by the outline's fault, and the second look, which should have found that out, looks at sides the net now follows. Sides that ask for more than depth can miss
+  are no longer believed (STAGES, "Sides that ask for more than depth can miss"). Letter stays named. 144909, not named, had the same fault: a band of its print was smeared.
+- **Dev, 155**, kit `3bd388a6a0c8` against `f2c9554bc80e`:
+
+  | | 0.52 | 0.53 |
+  |---|---|---|
+  | outline right | 121 | 121 (none lost) |
+  | marked gutters cut; in tolerance, of 66 | 64; 61 | 66; 61 (172012 gained, 171347 lost) |
+  | miss of the 63 cut in both, mm: middle, mean | 0.55, 1.41 | 0.50, 1.32 |
+  | good marked good, false alarms, caught, missed | 86, 23, 32, 14 | the same |
+  | content cut over 2 % | 40 | 40 |
+  | 143806: rows off straight; print off its place, mm | 1.64; 1.09 | 0.54; 1.11 |
+  | 144909: print off its place, mm | 4.18 | 2.27 |
+
+- **Worse:** 171347, above. 170924's reading errors go from 0.2 to 9.7 % (Tesseract) now that it is read as two pages; by eye no print is cut. 120419, 33 to 35 %. 143806's right side hangs 2.04 mm (1.81), 144909's 1.82 (0.73), and 144909 shows 1.0 % of table (0.2).
+- **130903, cause found, not mended** (PLAN, "Left open at 0.53"). **190800** was not looked at.
+- **Pictures.** Two whole pictures differ, 143806 and 144909. The pages of 72 spreads do, most because the cut moves by a fraction of a millimetre. New list: `tools/baselines/dev-kit-3bd388a6a0c8.sha1`.
+- **Checked.** 603 kit tests pass on Linux, four of them new. Time, five scans, the two builds in turn, three rounds: 9.44 s and 9.63.
+- **Not run:** held-out, the Mac's reader, the phone.
