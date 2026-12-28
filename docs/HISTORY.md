@@ -4090,3 +4090,29 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Also tried, on the books alone:** trusting depth less near print, or everywhere on a book, and holding print tighter. Each makes more rules worse (14 to 34) than keeping the ends does (9).
 - **Next** is in PLAN, "Left open at 0.54". The app and FlattenKit are unchanged: same pictures, no new version. 193250 joins the dev books (156 cases), and its three pictures the list in `tools/baselines`.
 - **Not run:** held-out, the Mac's reader, the phone.
+
+## 2026-12-28: why pages are lost when a line's ends are kept, and a second try that falls short
+
+- **Asked.** The entry before this one: keeping the end strips of the lines of print straightens the rules, and loses outlines and gutters. Which near tie turns in each case, and can it be settled?
+- **Four ties, found in the logs of each run.**
+  - *The end of the net.* A side whose walk outward meets the net's end counts as not seen and stays put. The net ends 24 to 29 mm past the outline, on some books just where the paper does. With the spine's end kept, 81 of 103 stations of 191253's side ran off
+    (on main all are seen, 22 mm out). On 182509 it is the other way: main sees none of 101, the trial sees them and moves the side 15 mm, and the tilted head and foot then run on wrongly.
+  - *A step of 3 mm counts, one of 2.9 does not* (`stepDownMM` in the judge), and only the side as it stands was weighed at its best within `wanderMM`. On 121134 0.06 mm of height took 0.13 off the score of the place the side would move to. On 114130 the same jump holds or frees a wrong move of 36 mm.
+  - *`sharpWeight`.* On 171155 the page's edge and the end of its shade come to 29.76 and 29.83.
+  - *A crease that comes out crooked.* On 120419 it is an S where the print that holds the net stops, and a straight cut cannot follow it: 1.9 to 2.9 mm off in every run, 2.4 allowed. On 182431 (spine's end only) the cut moves 0.5 mm, but the net there is seen edge-on and the mark lands 6 mm off.
+- **Tried, on all 156:** both ends kept on an open book, both places of a side weighed at their best, `sharpWeight` 15 (the dev spreads keep their lines from 11 to 25 on both nets; at 5 and 30 some do not, so "the same from 5 to 30" no longer holds).
+
+  | | 0.54 | tried |
+  |---|---|---|
+  | rules: bow, median, mm; pages over 1 mm | 0.54; 26 | 0.39; 11 |
+  | rules better, worse, by over 0.1 mm | | 91, 10 |
+  | outline right | 122 | 123 (171328 gained, none lost) |
+  | gutters in tolerance, of 67 | 62 | 61 (120419 lost, 2.05 to 2.9 mm) |
+  | verdict: caught, false alarms | 32, 23 | 33, 22 |
+
+- **Not taken.** A gutter is lost; two rules are worse by over 0.3 mm (190800 page 1 0.61 to 0.99, 121952 page 2 0.37 to 0.72); and by eye the evening of the light turns too. 154432 gets a yellow band by the spine (3 panels for 4),
+  and 114130 is left as the photo has it ("too little bare white paper"). The panels or their creases changed on 12 books in all.
+- **Also tried and dropped:** letting the walk go on past the net's end. It mends 191253 and 182509 and loses 182431, whose net is bent at a corner: the edge, straight in the photo, is read 10 mm out at the corner and 26 mm along the rest.
+  Moving a side by its worse end only (114130 and 182431 lost). A wider net from an edge traced on the quick model (it reads 4 mm for 15).
+- **App and FlattenKit are unchanged:** same pictures, no new version.
+- **Not run:** held-out, the Mac's reader, the phone.

@@ -1705,7 +1705,7 @@ Since 0.51 `evenShading` takes that step away, because a gutter is a fold the mo
 - **Which of two lines.** Where a page curls over the gutter two lines reach `splitScore`: the page's edge and the end of the shade it throws. Both say there is a gutter.
   `lineSharp` says which one it is: the share of the step that lies within a quarter of a millimetre, full at 0.3 (`sharpShare`). It is no part of the score, so it never decides whether a picture is cut.
 
-The weight of `lineSharp` (10) gives the same cuts on dev from 5 to 30. It rests on few books: it moves 171155 into its tolerance and brings 170924 from 11.8 to 4.2 mm off; with each
+The weight of `lineSharp` (10) gave the same cuts on dev from 5 to 30 when it was set; at 0.54 the cut of 170924 changes at 5 and that of 170948 at 30. It rests on few books: it moves 171155 into its tolerance and brings 170924 from 11.8 to 4.2 mm off; with each
 scan left out in turn 60 of 66 are right, no more than without it.
 
 **Each page's numbers** (`FlattenSummary.pageOfSpread`): its own size, `spreadPage` 1 or 2,
