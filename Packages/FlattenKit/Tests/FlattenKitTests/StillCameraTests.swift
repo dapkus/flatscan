@@ -14,7 +14,7 @@ final class StillCameraTests: XCTestCase {
         CameraReading(timestamp: t, intrinsics: intrinsics ?? [Double](repeating: .nan, count: 9),
                       width: width, height: height, pose: pose ?? self.pose, trackingNormal: true)
     }
-    private func why(_ r: Result<StillCamera.Mended, StillCamera.Refusal>) -> String? {
+    private func why(_ r: Result<CameraReading, StillCamera.Refusal>) -> String? {
         if case .failure(let e) = r { return e.why }
         return nil
     }
@@ -22,28 +22,41 @@ final class StillCameraTests: XCTestCase {
     func testTheLensComesFromTheNearestVideoFrameScaled() throws {
         let trail = [video(1.000, focal: 1300), video(1.033), video(1.067, focal: 1500)]
         let mended = try StillCamera.mend(still(1.040), from: trail).get()
-        XCTAssertEqual(mended.from, "lens")
         let lens: [Double] = [2940, 0, 2016, 0, 2940, 1512, 0, 0, 1]
-        for (got, want) in zip(mended.reading.intrinsics, lens) {
+        for (got, want) in zip(mended.intrinsics, lens) {
             XCTAssertEqual(got, want, accuracy: 1e-9)
         }
-        XCTAssertEqual(mended.reading.pose, pose, "a sound pose is kept")
-        XCTAssertTrue(mended.reading.lensSound)
+        XCTAssertEqual(mended.pose, pose, "a sound pose is kept")
+        XCTAssertTrue(mended.lensSound)
     }
 
-    func testAPoseComesOnlyFromAFrameCloseInTime() throws {
+    func testABadPoseIsNeverMendedAndWhatItWouldHaveBeenIsKept() throws {
         var bad = pose
         bad[7] = .infinity
         let sound: [Double] = [2940, 0, 2016, 0, 2940, 1512, 0, 0, 1]
-        let mended = try StillCamera.mend(still(1.01, intrinsics: sound, pose: bad), from: [video(1)]).get()
-        XCTAssertEqual(mended.from, "pose")
-        XCTAssertEqual(mended.reading.pose, video(1).pose)
-        XCTAssertEqual(mended.reading.intrinsics, sound)
-        XCTAssertEqual(try StillCamera.mend(still(1.01, pose: bad), from: [video(1)]).get().from, "lens+pose")
-        // 40 ms: near enough for the lens, not for the pose.
-        XCTAssertNoThrow(try StillCamera.mend(still(1.04), from: [video(1)]).get())
-        XCTAssertEqual(why(StillCamera.mend(still(1.04, pose: bad), from: [video(1)])), "videoFrameTooFarInTime")
-        XCTAssertEqual(why(StillCamera.mend(still(1.01, pose: bad), from: [video(1, tracking: false)])), "trackingNotNormal")
+        // The last sound photo: 30 mm and 40 mm away, turned a tenth of a radian about the lens's axis.
+        let c = Maths.cos(0.1), s = Maths.sin(0.1)
+        let last = [c, -s, 0, 1 - 0.03, s, c, 0, 0.2 + 0.04, 0, 0, 1, 0.3, 0, 0, 0, 1]
+        for lens in [sound, [Double](repeating: .nan, count: 9)] {
+            let photo = still(1.01, intrinsics: lens, pose: bad)
+            let outcome = StillCamera.mend(photo, from: [video(1)])
+            XCTAssertEqual(why(outcome), "badPose")
+            let fault = StillCamera.fault(photo, request: 2, scanStart: 0, trackingState: "normal", outcome: outcome,
+                                          video: [video(1)], lastPhotoPose: last)
+            XCTAssertFalse(fault.mended)
+            XCTAssertEqual(fault.videoPose, video(1).pose)
+            XCTAssertEqual(fault.videoTrackingNormal, true)
+            XCTAssertEqual(try XCTUnwrap(fault.fromLastPhotoMM), 50, accuracy: 1e-9)
+            XCTAssertEqual(try XCTUnwrap(fault.fromLastPhotoDegrees), 5.73, accuracy: 1e-9)
+            let first = StillCamera.fault(photo, request: 1, scanStart: 0, trackingState: "normal", outcome: outcome,
+                                          video: [video(1)])
+            XCTAssertEqual(first.videoPose, video(1).pose)
+            XCTAssertNil(first.fromLastPhotoMM)
+        }
+        // With a sound pose there is nothing to say of the video's.
+        let photo = still(1.01)
+        XCTAssertNil(StillCamera.fault(photo, request: 1, scanStart: 0, trackingState: "normal",
+                                       outcome: StillCamera.mend(photo, from: [video(1)]), video: [video(1)]).videoPose)
     }
 
     func testWhatCannotBeMendedIsRefused() {
@@ -75,7 +88,7 @@ final class StillCameraTests: XCTestCase {
         XCTAssertEqual(fault.scanSeconds, 0.01)
         XCTAssertEqual(fault.videoGapMS, 10)
         XCTAssertFalse(fault.mended)
-        XCTAssertEqual(fault.why, "noVideoFrame")
+        XCTAssertEqual(fault.why, "badPose")
         // Encodes with no strategy for numbers that are not finite, and reads back.
         let data = try JSONEncoder().encode(fault)
         XCTAssertEqual(try JSONDecoder().decode(StillFault.self, from: data), fault)

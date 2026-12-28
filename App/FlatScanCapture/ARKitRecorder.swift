@@ -552,9 +552,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         let forSweep = burst.stillIsForSweep
         burst.stillIsForSweep = false
 
-        // A photo whose calibration or pose is not all numbers takes them from the
-        // video frame nearest in time. One that still cannot be used is a failed
-        // photo: not written, and asked for again as one that failed is.
+        // A photo whose calibration is not all numbers takes it from the video
+        // frame nearest in time. One that still cannot be used (a bad pose is never
+        // mended) is a failed photo: not written, and asked for again as one that failed is.
         var payload = arrived.map { mended($0, in: burst) }
         var errorText = arrivedError
         if let given = payload, let reason = Self.unusableStillReason(given) {
@@ -683,9 +683,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         }
     }
 
-    /// The photo as it came when its camera numbers are sound; otherwise with those
-    /// that are not taken from the video, where they can be (FlattenKit's
-    /// StillCamera). What was wrong goes into the capture either way. Delegate queue.
+    /// The photo as it came when its camera numbers are sound, or cannot be mended;
+    /// with a bad lens and a sound pose, the lens is taken from the video where it can
+    /// be (FlattenKit's StillCamera). What was wrong goes into the capture either way. Delegate queue.
     private func mended(_ payload: StillPayload, in burst: Burst) -> StillPayload {
         let given = Self.cameraReading(timestamp: payload.timestamp, intrinsics: payload.intrinsics,
                                        resolution: payload.imageResolution, transform: payload.transform,
@@ -694,17 +694,12 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         let outcome = FlattenKit.StillCamera.mend(given, from: burst.video)
         burst.writer.addStillFault(FlattenKit.StillCamera.fault(
             given, request: burst.stillsRequested, scanStart: burst.startTime,
-            trackingState: payload.trackingState, outcome: outcome, video: burst.video))
+            trackingState: payload.trackingState, outcome: outcome, video: burst.video,
+            lastPhotoPose: burst.stillPoses.max { $0.key < $1.key }.map { Geometry.rowMajor($0.value) }))
         guard case .success(let made) = outcome else { return payload }
         var out = payload
-        if !given.lensSound {
-            out.intrinsics = Geometry.matrix3(rowMajor: made.reading.intrinsics)
-        }
-        if !given.poseSound {
-            out.transform = Geometry.matrix4(rowMajor: made.reading.pose)
-            out.trackingState = "normal"
-        }
-        out.cameraFrom = made.from
+        out.intrinsics = Geometry.matrix3(rowMajor: made.intrinsics)
+        out.cameraFrom = "lens"
         return out
     }
 

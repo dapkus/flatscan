@@ -38,15 +38,6 @@ enum Geometry {
         return out
     }
 
-    /// Back from sixteen numbers row by row.
-    static func matrix4(rowMajor m: [Double]) -> simd_float4x4 {
-        var out = simd_float4x4()
-        for row in 0..<4 {
-            for column in 0..<4 { out[column][row] = Float(m[row * 4 + column]) }
-        }
-        return out
-    }
-
     /// ARKit's camera space is +x right, +y up, +z toward the viewer. The
     /// format's is +x right, +y down, +z forward. A point p in the format's
     /// space is diag(1, −1, −1) · p in ARKit's, so

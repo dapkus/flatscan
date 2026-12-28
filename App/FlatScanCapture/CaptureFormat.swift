@@ -262,9 +262,9 @@ struct StillRecord: Codable {
     var sweepOffsetMM: [Double]?
     /// The same as a distance, mm: how far from the page photo this one was taken.
     var sweepDistanceMM: Double?
-    /// ARKit: set when some of the photo's camera numbers were not numbers and came
-    /// from the video frame nearest in time: "lens", "pose" or "lens+pose"
-    /// (FlattenKit's StillCamera). Absent for a photo with its own.
+    /// ARKit: "lens" when the photo's calibration was not all numbers and came from
+    /// the video frame nearest in time (FlattenKit's StillCamera). Absent for a
+    /// photo with its own.
     var cameraFrom: String?
 
     init(index: Int,

@@ -403,9 +403,12 @@ drawing of the same outline from the last 1.5 s). `events` holds the instruction
   focal length was not above zero); absent when there were none. `request` (which photo asked for in the scan, from 1), `scanSeconds`, `badIntrinsics` and
   `badPose` (the places of the numbers that are not finite, row by row from 0), `infinite` (how many of them are infinite; the rest are NaN),
   `intrinsics` and `pose` (as ARKit gave them, its own axes, row by row, null where not finite), `referenceWidth`, `referenceHeight`,
-  `trackingState`, `videoGapMS` (to the nearest video frame), `mended`, and when not, `why`.
-- Still (app 0.53 and later): `cameraFrom`, only on a photo mended so: "lens" (`intrinsics` are the nearest video frame's, scaled to the photo),
-  "pose" (`cameraToWorld` is that frame's) or "lens+pose".
+  `trackingState`, `videoGapMS` (to the nearest video frame), `mended`, and when not, `why`. A photo with a bad pose is never
+  mended ("badPose"); its entry also has `videoPose` (the nearest video frame's pose, in ARKit's axes, which was not used), `videoTrackingNormal`, and, when the
+  scan had a sound photo before it, `fromLastPhotoMM` and `fromLastPhotoDegrees` (how far `videoPose` is from that photo's pose).
+  For a sound photo the same question is answered by its `cameraToWorld` beside those of the depth frames nearest in time.
+- Still (app 0.53 and later): `cameraFrom`, only on a photo mended so: "lens" (`intrinsics` are the nearest video frame's, scaled to the photo;
+  `cameraToWorld` is the photo's own).
 
 ## A book's two pages (app 0.35 and later)
 

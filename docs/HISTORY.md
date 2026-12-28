@@ -4029,9 +4029,11 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Why ARKit does it is not known.** Apple's page says ARKit fills in the frame and that a failure gives an error; it says nothing of this. A guess, not tested: the frame is made outside the video's
   stream, and the lens matrix, which follows focus, was not ready for it.
 - **What it cost.** There is no fall back to a video frame: the app threw the photo away, waited its usual gap and asked again, so the page came from a later photo, sharp or not. The lost photo also used up one of the five a scan may ask for.
-- **Mended from the video** (`StillCamera.swift`). The photo is kept, with the lens of the video frame nearest in time scaled to its size, and its own pose if that is sound, else that frame's. *It rests on* the photo being the video frame, larger, which
-  was measured on 173 captures of one phone (2026-12-15: focal length by the ratio of the widths to five digits, features at 1.0000 to the corners). *It asks* a frame within 50 ms for the lens and 20 ms with normal tracking for the pose, the same shape of picture within
+- **Mended from the video** (`StillCamera.swift`). A photo with a sound pose is kept, with the lens of the video frame nearest in time scaled to its size. *It rests on* the photo being the video frame, larger, which
+  was measured on 173 captures of one phone (2026-12-15: focal length by the ratio of the widths to five digits, features at 1.0000 to the corners). *It asks* a frame within 50 ms, the same shape of picture within
   0.5 %, and any focal length the photo does give to agree within 2 %. Otherwise the photo is refused as before.
+- **A bad pose is not mended.** That a video frame's pose would do for the photo has not been measured, and a wrong one bends the page without a word. The photo is dropped and asked for again, whatever its lens. The log keeps the pose
+  the video would have lent and how far it is from the last sound photo's.
 - **Asked again at once.** The first photo refused is asked for again on the next frame the rules allow, does not count among the five, and is asked for once more where the scan would end with no photo.
 - **The log** (`stillFaults`): which numbers, NaN or infinite, both matrices, and what became of the photo.
 - **Checked.** 609 kit tests pass on Linux, ten of them new; three tests of the tool. CI builds the app and runs its screens; the simulator's photos are always sound, so the mending has not run in the app.
