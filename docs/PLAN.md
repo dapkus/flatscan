@@ -255,7 +255,9 @@ At 0.52 the same on the 149. On 155: 86, 23, 32, 14. `page-beyond` marks an outl
 
 **Left open at 0.54:** *print bends by the spine of a book* (HISTORY, 2026-12-28; measured by `tools/straight_rule.py`). Depth reads the dive into the spine too shallow, and print guides stop 8 to 20 mm short of it.
 Keeping a line's end strips straightens the rules (median 0.54 to 0.43 mm or better) but loses outlines and gutters, because the search for the sides and the choice of the gutter's line jump when the net moves a millimetre or two.
-Make those two steady first, then keep the ends. A model of what depth reads in a valley is the other way in.
+A second try (HISTORY, same day, "why pages are lost") settles most of it: both ends kept, both places of a side weighed at their best, `sharpWeight` 15 give 0.39 mm, 11 pages over 1 mm for 26, and no outline lost.
+It still loses one gutter (120419), bends two rules more, and turns the evening of the light on 154432 and 114130. Next: hold the crease of a book straight in the net, and make the light's panels steady; then keep the ends.
+A model of what depth reads in a valley is the other way in.
 
 **A cast shadow has a term since 0.47** (`cast-shadow`; HISTORY, 2026-12-25, "a shadow lying across an open book"): on
 the 149, 83 good marked good, 21 false alarms, 36 caught, 9 missed. The three it adds (171935, 172105, 172214) are one book in one
