@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.51 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.52 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -145,7 +145,7 @@ scans, against marks by eye (overlap 0.95 or more, Linux): right on 93 at 0.34
 the rules deleted (draft PR 154) was right on 92 but lost four right outlines
 and failed four tests, so the rules stay ([STAGES.md](STAGES.md) section 6). **Now, at 0.45 on 149 dev
 scans:** right on 110 by the marks of 25 Dec (111 before nine were made again), no page on three (160221, a book, is new); spreads cut 66; gutters in tolerance 45 of 62 by the marks on the photo.
-At 0.48: spreads cut 67, gutters in tolerance 56 of 62. At 0.49: outline right on 112 (113 by the marks as corrected since); at 0.50 and 0.51: 117, gutters 57. What counts as the page in a mark: [EVAL_LOOP.md](EVAL_LOOP.md), "Outline and edges". The 37 wrong at 0.49 are
+At 0.48: spreads cut 67, gutters in tolerance 56 of 62. At 0.49: outline right on 112 (113 by the marks as corrected since); at 0.50 and 0.51: 117, gutters 57. At 0.52 the same on those 149, and on the 155 the set now has: 121, gutters 61 of 66. What counts as the page in a mark: [EVAL_LOOP.md](EVAL_LOOP.md), "Outline and edges". The 37 wrong at 0.49 are
 grouped by cause in HISTORY (2026-12-26, "the 39 wrong outlines, by cause").
 
 **Off, behind switches:** parallax from the other photos (app "Sharpen
@@ -158,7 +158,7 @@ sign-in; choosing a page size on export; a quick pass before the fine one.
 
 **Testing.** FlattenKit has unit tests on Linux and macOS (508 passed on Linux
 at 0.29). CI builds the app and tours its screens in the simulator, with a
-simulated scan. The [evaluation loop](EVAL_LOOP.md) has 149 dev and 106
+simulated scan. The [evaluation loop](EVAL_LOOP.md) has 155 dev and 112
 held-out cases. Its Mac baselines are old (71 dev cases, 33 held-out). HISTORY
 records no held-out or phone run for the latest changes (0.23 to 0.29).
 
@@ -233,12 +233,17 @@ missed. That is four caught fewer than at 0.49, whose ragged edges raised warnin
 
 At 0.51: 85, 20, 30, 14. The one no longer caught is 154432: its light is now evened, so `uneven-tone` has nothing to say, and its smear and kept cover have no measure.
 
-**Left open at 0.51** (HISTORY, 2026-12-27):
+At 0.52 the same on the 149. On 155: 86, 23, 32, 14. `page-beyond` marks an outline that leaves more paper beyond a side (STAGES section 7); no dev outline asks for it now.
+
+**Left open at 0.52** (HISTORY, 2026-12-27 and 2026-12-28):
 
 - *083143 and 144909 are still not brought to Letter.* Only three of their sides are seen, and the outline lies 8 to 10 mm out on one. The outline is to be put right, not the paper's limit.
 - *084054's cured row stands on a narrow footing.* With its creases a millimetre from where they now are, the row can come out tall again.
-- *143806*: nearer the print as a whole, but its rows arch over the lower fold.
-- *170924 is not cut as a spread* (at 0.50 it was, 3.6 mm off); *170948*'s cut is 15.8 mm off (5.1).
+- *143806*: nearer the print as a whole, but its rows arch over the lower fold. It comes from holding the sheet to Letter's shape, not from the moved crease (its picture is the same without that).
+- *170924 is not cut as a spread* (at 0.50 it was, 3.6 mm off); *170948*'s cut is 15.8 mm off (5.1). One cause: since 0.51 the light is evened across a model's fold whatever its change of tint, and a
+  gutter is such a fold, so the step the cut is read from is evened away. With the old limit on tint both cuts come back. Wanted: a sign that tells a gutter from a fold in one sheet
+  (the judge's valley reads 0.97 on the one and 0.49 on the other), or a cut read before the light is evened.
+- *190800*: the left page's top outer corner is about 110 px low. The search's outline is about 60 px low there, and the net tilts the top side by the rest.
 - *The scorer does not read `"any_turn"`* on the mark of a round item yet.
 
 **A cast shadow has a term since 0.47** (`cast-shadow`; HISTORY, 2026-12-25, "a shadow lying across an open book"): on
@@ -247,7 +252,7 @@ sitting, so scan other books under other light, with and without a hand's shadow
 gutter (182010 is not), and the gutter's own shade (114405) still has no measure. Then check on held-out, once it has marks by eye.
 
 **(b) Repair the test set and what the evaluation scores.** Weigh results by
-the two uses above. Books are 72 of the 149 dev cases. Report by group and by
+the two uses above. Books are 76 of the 155 dev cases. Report by group and by
 document, so that no one kind or document carries the mean. Refresh the Mac
 baselines. Score what the person gets: the app's own reader, the pictures by
 eye, the outline against its marks.

@@ -172,6 +172,11 @@ public enum EvidenceLimits {
     /// this of the one score (`FlattenSummary.outlineMargin`). The numbers it was set on are in docs/STAGES.md
     /// sections 6 and 7.
     public static let outlineLead = 0.06
+    /// `FlattenSummary.pageBeyond` at or over which a page is marked, as one that may be half of an open book. Of the dev
+    /// set's marked spreads, 45 have an outline of one page alone among the candidates: 43 stand over it (the other two are
+    /// pages of photographs, 0.146 and 0.20). None of the 155 outlines taken does (0.164 the most). It is the middle between
+    /// that and the least of the 43, 0.272 (docs/STAGES.md, section 7).
+    public static let pageBeyondShare = 0.22
     /// A burst of this many depth readings or more is checked for movement, and, when it
     /// moved, cut down to the readings round the photo that agree (Stages/FitFolds.swift).
     public static let burstReadings = 12
@@ -257,6 +262,13 @@ extension FlattenSummary {
             terms.append(EvidenceTerm(name: "outline-close", role: .check,
                                       reason: "the page's edges are uncertain; see that nothing is cut off",
                                       markReason: PageMarkReason.edgesUncertain, sentence: plain))
+        }
+        // The outline leaves page beyond a side, as where it stops at the gutter of a book (OutlineSides.swift).
+        if pageFound != false, outlineSource == nil, let beyond = pageBeyond, beyond >= EvidenceLimits.pageBeyondShare {
+            let plain = "More of the same paper lies beyond one side of the picture. It may be the other page of an open book. If you want it too, scan again with the whole book in view, or adjust the edges."
+            terms.append(EvidenceTerm(name: "page-beyond", role: .check,
+                                      reason: "more paper lies beyond one side, perhaps the other page; see that nothing is left out",
+                                      markReason: PageMarkReason.pageBeyond, sentence: plain))
         }
         // The page or the phone moving at the moment of the photo.
         if frameCount >= EvidenceLimits.burstReadings, framesUsed < EvidenceLimits.agreeingReadings {

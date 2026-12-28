@@ -392,6 +392,41 @@ final class OutlineJudgeTests: XCTestCase {
         }
     }
 
+    // MARK: A side the photo does not show
+
+    /// Random sheets whose left side lies on the rim of the photo or up to 5 mm off it. No edge is seen there, and the photo
+    /// has nothing to say against one: the sheet is supported as well as its other sides are, and outscores the same sheet cut
+    /// short at a rule printed across it. The same sheet with a side out on the table has no edge there in full view, and that
+    /// counts against it.
+    func testASideOffThePhotoIsNoWordAgainstTheOutline() throws {
+        var rng = SeededRNG(seed: 191)
+        for trial in 0..<10 {
+            let x0 = Int(rng.uniform() * 6) - 5                      // its left edge is not in the photo
+            let x1 = 270 + Int(rng.uniform() * 80), y0 = 50 + Int(rng.uniform() * 30), y1 = y0 + 190 + Int(rng.uniform() * 40)
+            let ruleX = 90 + Int(rng.uniform() * 40)
+            let inside = { (x: Int, y: Int) in x >= x0 && x < x1 && y >= y0 && y < y1 }
+            let rect = picture(seed: UInt64(1900 + trial), inside: inside, ink: { x, _ in x >= ruleX && x < ruleX + 3 })
+            let scene = try XCTUnwrap(findPageOutline(rect: rect, heights: heights(inside: inside), options: PageEdgeOptions(), wantDebug: false).scene)
+            let whole = scene.evidence(ring: ring(Double(max(x0, 1)), Double(y0), Double(x1), Double(y1)))
+            let cut = scene.evidence(ring: ring(Double(ruleX) + 1.5, Double(y0), Double(x1), Double(y1)))
+            let grown = scene.evidence(ring: ring(Double(max(x0, 1)), Double(y0), Double(x1) + 25, Double(y1)))
+            XCTAssertLessThan(whole.edgeShare[3], 0.5, "trial \(trial): \(whole.edgeShare)")
+            XCTAssertGreaterThan(whole.sideUnseen[3], 0.5, "trial \(trial): \(whole.sideUnseen)")
+            for i in 0..<3 { XCTAssertEqual(whole.sideUnseen[i], 0, "trial \(trial), side \(i): in full view") }
+            XCTAssertGreaterThan(term("meanSideSupport", of: whole), 0.9, "trial \(trial)")
+            XCTAssertGreaterThan(term("worstSideSupport", of: whole), 0.9, "trial \(trial)")
+            XCTAssertGreaterThan(whole.score, cut.score, "trial \(trial): cut short at the rule")
+            // Asked whether a side is to be moved there, the photo has nothing to say for it: it is no edge.
+            var strict = whole
+            strict.sideUnseen = [0, 0, 0, 0]
+            XCTAssertEqual(whole.sideScore, strict.sideScore, "trial \(trial)")
+            XCTAssertLessThan(whole.sideScore, whole.terms.reduce(0) { OutlineEvidence.sideTerms.contains($1.name) ? $0 + $1.value * $1.weight : $0 } - 0.1, "trial \(trial)")
+            XCTAssertEqual(grown.sideUnseen[1], 0, "trial \(trial): the table is in view")
+            XCTAssertLessThan(term("worstSideSupport", of: grown), 0.3, "trial \(trial)")
+            XCTAssertGreaterThan(whole.score, grown.score, "trial \(trial)")
+        }
+    }
+
     // MARK: The gutter of a spread
 
     /// The value of one term of an outline's score.
@@ -533,6 +568,20 @@ final class OutlineJudgeTests: XCTestCase {
                     XCTAssertLessThan(alone.sideAtAGutter.max() ?? 1, 0.1, "trial \(trial): the two sides stand too unlike")
                 }
             }
+            // Beyond a page alone lies as much page again; beyond the spread, and beyond half a flat sheet, no page at a gutter.
+            func beyond(_ hm: HeightMap, _ ring: [Vec2]) throws -> Double {
+                try XCTUnwrap(findPageOutline(rect: rect, heights: hm, options: PageEdgeOptions(), wantDebug: false).scene).pageBeyondASide(ring: ring)
+            }
+            if alike >= 0.75 {
+                for page in [outline(a0, gutter), outline(gutter, a1)] {
+                    XCTAssertGreaterThan(try beyond(book, page), 0.8, "trial \(trial): the other page lies beyond the gutter")
+                }
+            }
+            // A book that lies flat shows no valley: the paper's own colour goes on beyond the side.
+            let level = heights(by: { (x: Int, y: Int) -> Double in inside(x, y) ? 0.001 : 0 })
+            XCTAssertGreaterThan(try beyond(level, outline(a0, gutter)), 0.8, "trial \(trial): the other page of a flat book")
+            XCTAssertLessThan(try beyond(level, outline(a0, a1)), 0.05, "trial \(trial): the table lies beyond a flat sheet")
+            XCTAssertLessThan(try beyond(book, outline(a0, a1)), 0.05, "trial \(trial): the table lies beyond the spread")
             // A thick book's fore-edge with a dip at its foot (as the depth reads a tall step): the page stands
             // high on one side, the table a few mm above the dip on the other. No gutter.
             let block = heights(by: { (x: Int, y: Int) -> Double in

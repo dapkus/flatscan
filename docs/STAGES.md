@@ -1814,6 +1814,23 @@ count never falls: the four are four documents, and without 160135's the count s
 weight was not fitted: one scan asks for it (a lead of 0.076 over values of 1.0 and 0.06: it needs more than -0.08 there), so held-out books decide
 whether it stands. 155904, one page alone in the photo with the gutter at its side, keeps its outline.
 
+### A side the photo does not show (version 0.52)
+
+191026 came out as its right page (193 × 239 mm). The phone was aimed too far to the right, and the left page's outer side lies on the
+rim of the photo. The search's rules found no line there and were sure of the right page (confidence 1.0). One proposer (`paper-region`) had the whole spread,
+and the judge put it second by 0.012 (2.055 against 2.067): it read no edge along most of the left side, and
+took that as a word against the spread. 191008, the same spread scanned a moment before and well inside the photo, has an edge along 91 % or more of
+each side and leads by 0.3.
+
+Where the photo ends at a side, no edge is no word against it. `sideUnseen` is, for each side, the share of what the photo shows of it that has no
+edge for 5 mm or more (`rimStepMM`, how far apart the places are at which the outside is read) and has the photo's end just outside (`rimInsetMM`); it is 1 for a side
+the photo shows nothing of. In the support terms such a stretch counts as what is seen of the four sides does. A side that is a step down by depth keeps its support.
+No weight and no limit was added. The spread of 191026 is then first by 0.25, and is taken as a spread by `judge-spread`.
+
+**Only between outlines.** The net asks the same terms whether a side may be moved (`sideScore`, OutlineSides.swift). There such a place still counts as no edge: nothing
+speaks for moving a side to where the photo does not show it. The first form had no such difference, and the net moved a side of 120328 59 mm out, to the photo's rim (overlap
+94.7 to 85.3 %). It also counted single pixels, and one of them tipped 162312 between two placings of its page 0.0004 apart (96.3 to 93.9 %).
+
 ### Steps 2 to 6
 
 Steps 2 and 3 are built (above), of step 5 the proposer for sheets with no four clean lines,
@@ -1877,6 +1894,7 @@ and `tools/app_verdict` ask the kit for the terms each time (`FlattenSummary.evi
 | `too-close` | retake | under 25 cm | the depth sensor is not to be trusted |
 | `edge-paint` | check | `edgePaint.share` 0.035 or more | the page's edge is ragged, slanted or cut short |
 | `outline-close` | check | the judge chose the outline and it leads the best different one by under 0.06 (0.40; before, whoever chose) | the page's edges are uncertain |
+| `page-beyond` | check | the outline, laid over again beyond one of its sides, is 22 % or more the page's own paper (0.52; which sides are asked: below) | half of an open book, or part of a sheet, is left out |
 | `few-readings` | check | a burst of 12 readings or more, fewer than 6 used | the page or phone was moving at the moment of the photo |
 | `cast-shadow` | check | 7 % or more of the bare paper of a spread's worse page lies at a shadow's edge (0.47) | a shadow lies across the page |
 | `dark-sides` | check | three sides of the picture or more are under 0.8 as light as its lightest paper (0.50) | the picture shows what the page lies on, or is the wrong thing |
@@ -2034,6 +2052,25 @@ The verdicts are the same at any limit from 0.066 to 0.082. **How far to trust i
 too, only fainter, so the limit is one of degree. The three are three spreads, but of one book in one sitting; leaving one document
 out does not test another room or another lamp. Two more pages doubted for a cast shadow stay under it or have no number: 172247
 (0.031, marked by `few-readings`) and 182010 (not cut at its gutter).
+
+**`page-beyond` (0.52).** `pageBeyondASide` (`OutlineSides.swift`); `pageBeyond` in `flatten.json`. At 0.51 a scan that took one page of a spread was marked good: the
+rules were sure of the page, and no term asked what lay beyond it. An outline that stops at a gutter has as much page again beyond that side.
+So the final outline is laid over again across the side, and the share of it that is the page's own paper in some light is taken, in the picture of the search.
+Two kinds of side are asked: one that is a gutter by the heights along a quarter of it (`sideAtAGutter`), and one with the page's own colour just beyond it along
+half of it (`paperBeyond`), since a book that lies flat shows no valley. What the photo does not show counts as no paper, and so do pictures.
+
+Of the 66 marked spreads of the dev set, 45 have an outline of one page alone (overlap 0.93 or more with half of the mark) among the candidates.
+
+| | one page of a spread, 45 | the outline taken, 155 |
+|---|---|---|
+| gutter sides only, 0.22 or more | 38 | 0 |
+| both kinds, 0.22 or more, as built | 43 | 0 |
+| nearest to the limit | under it 114430 0.146 and 154432 0.20 (photographs); over it 155743 0.27 | 084110 0.164, 155315 0.152, both sheets good by eye |
+
+The limit is the middle between 0.164 and 0.272. Put there afresh with each document left out it is 0.21 to 0.24, and no outline taken is marked.
+It does not lean on the judge: with `sideUnseen` left out of the score 191026 is one page again, `pageBeyond` is 0.89, and it is marked to check.
+**Not proven:** the 45 are candidates of the search, not outlines that were taken; one scan alone has come out this way. A page left out that is mostly photographs is missed. Two sheets that touch, scanned for one of
+them, will be marked too.
 
 **`dark-sides`, `uneven-tone` and `stepped-edge` (0.50).** `PaperTone.swift` and `edgePaint`; `paperTone` and `edgePaint.steps` in `flatten.json`.
 Seven pages lost their only warning, a ragged edge, when the true edge was read (HISTORY, 2026-12-26), and are still doubted by eye. These

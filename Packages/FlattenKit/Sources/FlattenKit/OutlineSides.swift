@@ -26,8 +26,14 @@ extension OutlineEvidence {
     /// squareness, agreement, a sheet held) are about the whole outline, and had their say when it was chosen.
     static let sideTerms: Set<String> = ["meanSideSupport", "worstSideSupport", "outsideDiffers", "paperGoesOn",
                                          "sideStepsUp", "sheetRunsOn"]
-    /// The part of the judge's number that the sides give.
-    var sideScore: Double { terms.reduce(0) { OutlineEvidence.sideTerms.contains($1.name) ? $0 + $1.value * $1.weight : $0 } }
+    /// The part of the judge's number that the sides give, when a side is to be moved. Between two outlines a side the photo
+    /// does not show is no word against either; but nothing speaks for moving a side to where the photo does not show it, so
+    /// here such a place counts as no edge (`sideUnseen`).
+    var sideScore: Double {
+        var e = self
+        e.sideUnseen = [0, 0, 0, 0]
+        return e.terms.reduce(0) { OutlineEvidence.sideTerms.contains($1.name) ? $0 + $1.value * $1.weight : $0 }
+    }
 }
 
 /// What the judge says of the four sides of an outline.
@@ -46,6 +52,35 @@ struct SideSay {
     func stepPassedOver(_ i: Int) -> Double {
         guard let step = stepDownMM[i], step <= -OutlineWeight.stepUpMM else { return 0 }
         return OutlineWeight.sideStepsUp + OutlineWeight.stepsInside
+    }
+}
+
+// Page left beyond a side (0.52). An outline that stops at the gutter of an open book has as much page again beyond
+// that side: laid over again across it, it is filled with the page's own paper. Beyond the last side of a page lies
+// the table. The mark says so (`page-beyond`, PageEvidence.swift); it is not a term of the judge. Only a side where the
+// paper may go on is asked: one in a valley of the heights, or one with the page's own colour just beyond it (a book that
+// lies flat shows no valley). A second sheet that lies clear of the page is neither.
+
+/// The paper may go on beyond a side that is a gutter along this share of it or more.
+private let gutterAlongShare = 0.25
+/// Or that has the page's own colour just beyond it along this share or more.
+private let paperAlongShare = 0.5
+
+extension OutlineScene {
+    /// The share of the outline, laid over again beyond a side where the paper may go on, that is the page's own paper in
+    /// some light; the most of such sides, and 0 when there is none. What the photo does not show counts as no paper.
+    func pageBeyondASide(ring: [Vec2]) -> Double {
+        guard let grid = regions else { return 0 }
+        let (e, sides, paper) = examine(ring: ring)
+        var most = 0.0
+        for (i, s) in sides.enumerated() where e.sideAtAGutter[i] >= gutterAlongShare || e.paperBeyond[i] >= paperAlongShare {
+            let beyond = ring.map { p -> Vec2 in
+                let d = 2 * (s.nx * (p.x - s.a.x) + s.ny * (p.y - s.a.y))
+                return Vec2(p.x - d * s.nx, p.y - d * s.ny)
+            }
+            most = max(most, grid.paperShare(inside: beyond, paper: paper))
+        }
+        return most
     }
 }
 

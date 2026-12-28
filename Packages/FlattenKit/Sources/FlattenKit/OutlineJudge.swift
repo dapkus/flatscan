@@ -155,6 +155,9 @@ struct OutlineEvidence: Codable, Equatable {
     /// at the end of a sheet, and at a thick book's fore-edge, where the table stands little above the
     /// foot of the edge and the page far above it.
     var sideAtAGutter: [Double] = [0, 0, 0, 0]
+    /// For each side: the share of what the photo shows of it that says nothing: no edge lies there for 5 mm or more, and
+    /// what lies just outside it is off the photo. (`edgeShare` counts such a place as no edge.) 1 for a side the photo shows nothing of.
+    var sideUnseen: [Double] = [0, 0, 0, 0]
 
     /// Whether the outline is a spread: two halves of one paper that meet along a gutter.
     var isASpread: Bool { gutterValley >= spreadGutterShare }
@@ -169,6 +172,8 @@ struct SideMeasure {
     var bowMM: Double
     /// The share of its length on an edge of the photo, followed as its path.
     var edgeShare = 0.0
+    /// The share of its length where no edge lies and what lies just outside is off the photo.
+    var unseenShare = 0.0
     /// How far the path lies inside the line at each pixel along it from the corner skip on; empty for the line itself.
     var path: [Int16] = []
     /// The colours just inside the path, every `rimStepMM` along it, and just outside and further outside at the same places.
@@ -341,6 +346,20 @@ struct OutlineScene {
                 if path.contains(where: { $0 != 0 }) { out.path = path }
             }
             out.edgeShare = seen > 0 ? Double(hits) / Double(seen) : 0
+            // Where the photo ends just outside the side, no edge is no word against it: over a stretch, that is, as long as
+            // the places the outside is read at are apart. A pixel or two without an edge is a gap like any other.
+            var unseen = 0, run = 0
+            func endRun() { if Double(run) >= rimStepMM * mm { unseen += run }; run = 0 }
+            for k in 0..<count {
+                guard seenAt[k] else { continue }
+                let o = out.path.isEmpty ? 0 : Int(out.path[k])
+                let t = skip + Double(k), off = Double(o) - rimInsetMM * mm
+                let row = k * across + o + reach
+                let edge = (row...(row + 2 * wander)).contains { isEdge[$0] }
+                if !edge, colourAt(Vec2(s.a.x + s.ux * t + s.nx * off, s.a.y + s.uy * t + s.ny * off)) == nil { run += 1 } else { endRun() }
+            }
+            endRun()
+            out.unseenShare = seen > 0 ? Double(unseen) / Double(seen) : 1
             var t = skip
             while t <= s.len - skip {
                 let o = out.offset(t, skip: skip)
@@ -475,7 +494,10 @@ struct OutlineScene {
     }
 
     /// Measures one outline. `ring` is its four corners in pixels of the picture, going round.
-    func evidence(ring: [Vec2]) -> OutlineEvidence {
+    func evidence(ring: [Vec2]) -> OutlineEvidence { examine(ring: ring).evidence }
+
+    /// The same, with the outline's sides and the colour of its paper.
+    func examine(ring: [Vec2]) -> (evidence: OutlineEvidence, sides: [OutlineSide], paper: (Float, Float, Float)) {
         precondition(ring.count == 4)
         let mm = pixelsPerMM
         var mid = Vec2(0, 0)
@@ -636,7 +658,7 @@ struct OutlineScene {
         }
         let sideA = 0.5 * (sides[0].len + sides[2].len) / mm, sideB = 0.5 * (sides[1].len + sides[3].len) / mm
         let perimeter = sides.reduce(0) { $0 + $1.len }
-        return OutlineEvidence(
+        let evidence = OutlineEvidence(
             edgeShare: edgeShare, paperBeyond: paperBeyond, paperBeyondFar: paperBeyondFar, stepDownMM: stepDown,
             rimOneColour: inner.isEmpty ? 0 : Double(same) / Double(inner.count),
             stepsInside: stepLength / max(1, perimeter), stepsAtAGutter: gutterLength / max(1, perimeter),
@@ -645,7 +667,8 @@ struct OutlineScene {
             paperLight: inner.isEmpty ? 0 : Double(PaperModel.light(paper)),
             beyondLight: outsideLights.isEmpty ? 0 : Double(outsideLights[outsideLights.count / 2]),
             sideBowMM: bow, offSquareBeyondBowDeg: offSquareBeyondBow, gutterValley: gutterValley(ring: ring),
-            sideAtAGutter: measures.map { $0.gutterShare })
+            sideAtAGutter: measures.map { $0.gutterShare }, sideUnseen: measures.map { $0.unseenShare })
+        return (evidence, sides, paper)
     }
 }
 
@@ -904,7 +927,7 @@ extension OutlineEvidence {
     /// The terms of the score: each one's name, its value from the evidence, and its weight.
     var terms: [(name: String, value: Double, weight: Double)] {
         typealias W = OutlineWeight
-        var support: [Double] = []
+        var support: [Double] = [], told = 4.0
         var goesOn = 0.0, stepsUp = 0.0, runsOn = 0.0
         for i in 0..<4 {
             let step = stepDownMM[i] ?? 0
@@ -912,11 +935,15 @@ extension OutlineEvidence {
             let down = step >= W.stepDownMM
             support.append(down ? max(photo, W.supportByDepthAlone) : photo)
             if !down {
+                told -= sideUnseen[i]
                 goesOn += paperBeyondFar[i] / 4
                 runsOn += sidesRunOn[i] / 4
             }
             if step <= -W.stepUpMM { stepsUp += 1 }
         }
+        // Where the photo ends at a side it says nothing of it: such a stretch counts as what is seen of the four sides does.
+        let ofWhatIsSeen = told > 0 ? support.reduce(0, +) / told : 0
+        for i in 0..<4 where (stepDownMM[i] ?? 0) < W.stepDownMM { support[i] += sideUnseen[i] * ofWhatIsSeen }
         return [
             ("meanSideSupport", support.reduce(0, +) / 4, W.meanSideSupport),
             ("worstSideSupport", support.min() ?? 0, W.worstSideSupport),

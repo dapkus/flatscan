@@ -31,6 +31,8 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
     let scaledToPaper = clean.scaledToPaper, squared = clean.squared
     let linePolish = clean.linePolish, polishInk = clean.ink, edgeStraighten = clean.edgeStraighten
     let plainLayout = plain.layout
+    let askPageBeyond = outline.pageBeyond
+    var pageBeyond: Double?
     var pageWidthMM: Double?, pageHeightMM: Double?, paperSize: String?
     var paperShape: String?, paperShapeMM: [Double]?
     var pageCorners: [[Double]]?, pageOutline: [[Double]]?
@@ -56,9 +58,9 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
         let pr = ring.map { layout.pixel(s: $0.x, t: $0.y) }
         let first = (0..<4).min { pr[$0].x + pr[$0].y < pr[$1].x + pr[$1].y } ?? 0
         ring = Array(ring[first...] + ring[..<first])
+        func onSheet(_ p: Vec2) -> Vec3 { sheet?.mesh.point(s: p.x, t: p.y) ?? model.surfacePoint(s: p.x, t: p.y) }
         func inPhoto(_ p: Vec2) -> [Double]? {
-            let on = sheet?.mesh.point(s: p.x, t: p.y) ?? model.surfacePoint(s: p.x, t: p.y)
-            guard let uv = k.project(w2c.transformPoint(on)) else { return nil }
+            guard let uv = k.project(w2c.transformPoint(onSheet(p))) else { return nil }
             return [(uv.x * 10).rounded() / 10, (uv.y * 10).rounded() / 10]
         }
         var corners: [[Double]] = [], outline: [[Double]] = []
@@ -77,6 +79,7 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
             }
         }
         if corners.count == 4 { pageCorners = corners; pageOutline = outline }
+        pageBeyond = askPageBeyond.map { ($0(ring.map(onSheet)) * 1000).rounded() / 1000 }
     }
     if pageLookedFor { runLog.timings.edges = edgeTime }
 
@@ -141,6 +144,7 @@ func summarise(manifest: CaptureManifest, still: StillRecord, image: RGB8Image, 
     summary.outlineScore = outline.score.map { r3($0) }
     summary.outlineMargin = outline.margin.map { r3($0) }
     summary.outlineJudgeChose = outline.judgeChose
+    summary.pageBeyond = pageBeyond
     summary.folds = surface.folds
     if options.givenOutline != nil { summary.outlineSource = "given" }
     // How the page was captured, for the verdict (ScanQuality.swift).
