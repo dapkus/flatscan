@@ -167,6 +167,26 @@ final class PageEvidenceTests: XCTestCase {
         XCTAssertEqual(s.evidence.map(\.name), ["no-page"])
     }
 
+    /// An outline that leaves more page beyond a side, as at a book's gutter, is marked to check, however sure the
+    /// search was of it; one given by hand is not, nor is one with next to nothing beyond.
+    func testAPageLeftBeyondTheGutterMarksThePage() {
+        var s = summary()
+        s.pageBeyond = EvidenceLimits.pageBeyondShare - 0.01
+        XCTAssertEqual(s.verdict.grade, .good)
+        s.pageBeyond = EvidenceLimits.pageBeyondShare
+        s.pageConfidence = 1
+        s.outlineJudgeChose = false
+        XCTAssertEqual(s.evidence.map(\.name), ["page-beyond"])
+        XCTAssertEqual(s.verdict.grade, .check)
+        XCTAssertEqual(s.pageMark.reason, PageMarkReason.pageBeyond)
+        XCTAssertTrue(PageMarkReason.photoFaults.contains(PageMarkReason.pageBeyond))
+        s.outlineSource = "given"
+        XCTAssertEqual(s.verdict.grade, .good)
+        s.outlineSource = nil
+        s.pageFound = false
+        XCTAssertEqual(s.evidence.map(\.name), ["no-page"])
+    }
+
     /// The judge's lead counts only where the judge chose the outline; a file that does not say who chose counts it.
     func testAThinLeadCountsOnlyWhereTheJudgeChose() {
         var s = summary()

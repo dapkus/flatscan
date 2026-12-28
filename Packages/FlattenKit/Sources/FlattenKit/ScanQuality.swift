@@ -433,6 +433,7 @@ public enum PageMarkReason {
     /// The same as pages scanned before 0.29 have it saved.
     static let edgesNotFoundBefore = "The page's edges were not found, so the picture may show what lay round it."
     public static let edgesUncertain = "The page's edges are uncertain; see that nothing is cut off."
+    public static let pageBeyond = "More paper lies beyond one side, perhaps the other page; see that nothing is left out."
     public static let glare = "Glare has washed out part of the page."
     public static let soft = "The photo is a little soft; small print may not read."
     public static let moving = "The phone was moving, so the photo may be blurred."
@@ -444,7 +445,7 @@ public enum PageMarkReason {
     public static let moved = "The phone or the page moved, so the page may not be quite flat."
 
     public static let photoFaults: Set<String> = [outsidePhoto, blurred, tooClose, edgesNotFound,
-                                                 edgesUncertain, glare, soft, moving, edgeRagged, shadow, notOnlyPage, unevenTone]
+                                                 edgesUncertain, pageBeyond, glare, soft, moving, edgeRagged, shadow, notOnlyPage, unevenTone]
 }
 
 /// What the person is told, at the top of the page, when a flattening failed.

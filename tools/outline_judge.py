@@ -56,6 +56,7 @@ def terms(e):
     line between its corners where the sheet is flat, a bowed path where the heights say it is not. `offSquare`
     reads the worst corner beyond the bow of its sides; a pool written before that has `offSquareDeg` only.)"""
     support, goes_on, steps_up, runs_on = [], 0.0, 0.0, 0.0
+    unseen = list(e.get("sideUnseen") or [0] * 4)   # not in a pool written before 0.52
     for i in range(4):
         step = e["stepDownMM"][i] or 0
         photo = e["edgeShare"][i] * (1 - PAPER_BEYOND_DISCOUNT * e["paperBeyond"][i])
@@ -64,8 +65,14 @@ def terms(e):
         if not down:
             goes_on += e["paperBeyondFar"][i] / 4
             runs_on += e.get("sidesRunOn", [0] * 4)[i] / 4
+        else:
+            unseen[i] = 0
         if step <= -STEP_UP_MM:
             steps_up += 1
+    # Where the photo ends at a side it says nothing of it: such a stretch counts as what is seen of the four sides does.
+    told = 4 - sum(unseen)
+    seen = sum(support) / told if told > 0 else 0
+    support = [s + u * seen for s, u in zip(support, unseen)]
     ag = e.get("agreement") or []
     return {"meanSideSupport": sum(support) / 4, "worstSideSupport": min(support), "rimOneColour": e["rimOneColour"],
             "outsideDiffers": 1 - sum(e["paperBeyond"]) / 4, "paperGoesOn": goes_on,

@@ -284,6 +284,10 @@ public struct FlattenSummary: Codable, Equatable {
     /// it is the rules' outline, or the two chose the same one. Nil when no outline was found, and in files
     /// written before 0.40.
     public var outlineJudgeChose: Bool? = nil
+    /// How much page the outline leaves beyond one of its sides, as where it stops at the gutter of a book: the share of the
+    /// outline, laid over again beyond that side, that is the page's own paper (`OutlineScene.pageBeyondASide`). Nil when no
+    /// outline was found or it was given by hand, and in files written before 0.52.
+    public var pageBeyond: Double? = nil
     /// The folds the depth fit found, along the sheet's axis (the same ones `creases` counts
     /// from the page's edge), each with the name of what found it.
     public var folds: [SheetFold]? = nil

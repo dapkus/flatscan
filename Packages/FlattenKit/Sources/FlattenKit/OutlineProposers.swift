@@ -105,6 +105,15 @@ final class RegionGrid {
         return out
     }
 
+    /// The share of the convex `ring` (pixels) that is the paper `paper` in some light. What the photo does not show counts as none.
+    func paperShare(inside ring: [Vec2], paper: (Float, Float, Float)) -> Double {
+        var area = 0.0
+        for i in ring.indices { let p = ring[i], q = ring[(i + 1) % ring.count]; area += (p.x * q.y - q.x * p.y) / 2 }
+        guard area != 0 else { return 0 }
+        let paperCells = cells(inside: ring, margin: 0).filter { seen[$0] && PaperModel.outlinePaperInAnyLight(at($0), paper: paper) }.count
+        return min(1, Double(paperCells * cell * cell) / abs(area))
+    }
+
     /// Every cell that could be the paper `paper` in some light, joined to its neighbours into
     /// regions: two cells that are both the paper in its own light, or that are no sudden
     /// change from one to the other (a shadow or a curl darkens paper slowly; its edge is sudden).

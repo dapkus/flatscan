@@ -33,6 +33,8 @@ struct PageOutline {
     /// The judge's terms for the sides of an outline given as four points of the world, read in the picture of
     /// the search that gave the page's outline (OutlineSides.swift); nil when no search gave one.
     var sideSay: (([Vec3]) -> SideSay)? = nil
+    /// How much page lies beyond a side of it (`OutlineScene.pageBeyondASide`), asked in the same way.
+    var pageBeyond: (([Vec3]) -> Double)? = nil
 }
 
 /// Finds the page in the reference depth reading and the photo: the plane of the middle
@@ -51,6 +53,7 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
     var edgeTime = 0.0
     var outlineScore: Double?, outlineMargin: Double?, judgeChose: Bool?
     var sideSay: (([Vec3]) -> SideSay)?
+    var pageBeyond: (([Vec3]) -> Double)?
     if options.edgeSearchFailed { pageLookedFor = true }
     if let corners = options.givenOutline {
         // The person's own outline: the search is not run (GivenOutline.swift).
@@ -182,6 +185,9 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
                             sideSay = { corners in
                                 corners.count == 4 ? SideSay(scene.evidence(ring: corners.map { rect.pixel(under: $0) })) : SideSay()
                             }
+                            pageBeyond = { corners in
+                                corners.count == 4 ? scene.pageBeyondASide(ring: corners.map { rect.pixel(under: $0) }) : 0
+                            }
                         }
                         if let i = bestPool {
                             runLog.outlinePools[i].gaveTheOutline = true
@@ -218,5 +224,5 @@ func findPage(options: FlattenOptions, still: StillRecord, image: RGB8Image, k: 
     runLog.timings.region = runLog.lap()
     return PageOutline(coarse: coarsePage, page: page, debug: edgeDebug, lookedFor: pageLookedFor,
                        edgeSeconds: edgeTime, searchFailed: options.edgeSearchFailed,
-                       score: outlineScore, margin: outlineMargin, judgeChose: judgeChose, sideSay: sideSay)
+                       score: outlineScore, margin: outlineMargin, judgeChose: judgeChose, sideSay: sideSay, pageBeyond: pageBeyond)
 }

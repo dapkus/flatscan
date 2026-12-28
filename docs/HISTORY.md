@@ -3994,3 +3994,27 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Pictures.** 57 cases differ from 0.50. New list: `tools/baselines/dev-kit-a4bbf502e0a0.sha1`.
 - **Checked.** 597 kit tests pass on Linux, six of them new. Time, ten scans, the two builds in turn, three rounds: 6.43 s at 0.50, 6.46 now.
 - **Not run:** held-out, the Mac's reader, the phone.
+
+## 2026-12-28: a page lost without a word (0.52)
+
+- **Six new dev scans** (four books, two small) **and six held out** (five books, one small): dev 155, held-out 112.
+- **191026** came out as the right page of its spread alone, marked good. *Cause:* the phone was aimed too far right and the left page's outer side lies on the photo's rim. The rules were sure of the right page. One proposer
+  had the whole spread, and the judge put it second by 0.012, because it counted a side the photo does not show as a side with no edge. 191008, the same spread a moment before and well inside the photo, is right on both.
+- **The outline.** A stretch of a side with no edge, and the photo's end just outside it, says nothing for or against (`sideUnseen`; STAGES section 6). No weight or limit added. 191026: overlap 49.9 > 95.3 %, content cut 47.9 > 0.1 %, cut in two at its gutter.
+- **The mark.** `page-beyond`: the outline laid over again beyond a side is 22 % or more the page's own paper (STAGES section 7). With the change to the outline taken out, 191026 is marked to check by it.
+- **The first form was worse on four books, and is withdrawn.** The net asks the judge's terms before it moves a side, and moved one of 120328 59 mm out to the photo's rim (94.7 > 85.3 %); a single pixel tipped 162312 (96.3 > 93.9 %, its gutter lost). Moving a side now takes an edge that is
+  seen, and a stretch is 5 mm or more. The mark's limit was first set on the search's candidates (0.12) and would have fired on two good sheets, 084110 and 155315.
+- **Dev**, kit `f2c9554bc80e`, against a fresh run of 0.51, whose pictures on the 149 are its baseline's bytes:
+
+  | | 0.51, 149 | 0.52, 149 | 0.51, 155 | 0.52, 155 |
+  |---|---|---|---|---|
+  | outline right | 117 | 117 (none lost) | 120 | 121 |
+  | gutters in tolerance; spreads cut at a marked gutter | 57 of 62; 60 | 57; 60 | 60 of 66; 63 | 61; 64 |
+  | good marked good, false alarms, caught, missed | 85, 20, 30, 14 | the same | 86, 23, 31, 15 | 86, 23, 32, 14 |
+  | content cut over 2 % | 39 | 39 | 41 | 40 |
+
+- **Pictures.** Three scans differ from 0.51: 191026, 130903 and 182010. The last two move by under 0.1 % of overlap and look the same by eye; 130903's page edge measures more ragged (0.85 > 1.27 mm). Every sheet is the same bytes, so its evenness is too. New list: `tools/baselines/dev-kit-f2c9554bc80e.sha1`.
+- **Causes found, not mended:** 143806, 170924, 170948, 190800 (PLAN, "Left open at 0.52"). The moved crease of 0.51 has no part in the first three: their pictures are the same bytes without it.
+- **Tried and dropped.** *What lies beyond a gutter side as a term of the judge* (weight -0.15): no more outlines right.
+- **Checked.** 599 kit tests pass on Linux, two of them new. Time, five scans, the two builds in turn, three rounds: 5.38 s and 5.39.
+- **Not run:** held-out, the Mac's reader, the phone.

@@ -452,6 +452,7 @@ extension FlattenSummary {
         s.plainWidthPixels = nil; s.plainHeightPixels = nil
         s.pageCorners = nil; s.pageOutline = nil
         s.paperSize = nil; s.paperShape = nil; s.paperShapeMM = nil; s.scaledToPaper = nil
+        s.pageBeyond = nil          // what lies beyond the whole book's outline is no matter of one page
         s.castShadow = castShadow.flatMap { $0.pages.indices.contains(page) ? CastShadowReport(pages: [$0.pages[page]]) : nil }
         let mm = s.widthMM / Double(max(1, s.widthPixels))
         s.edgePaint = FlattenKit.edgePaint(strip ?? image, mmPerPixel: edgePaint?.steps == nil || mm <= 0 ? nil : mm)
