@@ -145,7 +145,7 @@ scans, against marks by eye (overlap 0.95 or more, Linux): right on 93 at 0.34
 the rules deleted (draft PR 154) was right on 92 but lost four right outlines
 and failed four tests, so the rules stay ([STAGES.md](STAGES.md) section 6). **Now, at 0.45 on 149 dev
 scans:** right on 110 by the marks of 25 Dec (111 before nine were made again), no page on three (160221, a book, is new); spreads cut 66; gutters in tolerance 45 of 62 by the marks on the photo.
-At 0.48: spreads cut 67, gutters in tolerance 56 of 62. At 0.49: outline right on 112 (113 by the marks as corrected since); at 0.50 and 0.51: 117, gutters 57. At 0.52 the same on those 149, and on the 155 the set now has: 121, gutters 61 of 66. At 0.53 the same counts, and all 66 marked gutters are cut (64). What counts as the page in a mark: [EVAL_LOOP.md](EVAL_LOOP.md), "Outline and edges". The 37 wrong at 0.49 are
+At 0.48: spreads cut 67, gutters in tolerance 56 of 62. At 0.49: outline right on 112 (113 by the marks as corrected since); at 0.50 and 0.51: 117, gutters 57. At 0.52 the same on those 149, and on the 155 the set then had: 121, gutters 61 of 66. At 0.53 the same counts, and all 66 marked gutters are cut (64). What counts as the page in a mark: [EVAL_LOOP.md](EVAL_LOOP.md), "Outline and edges". The 37 wrong at 0.49 are
 grouped by cause in HISTORY (2026-12-26, "the 39 wrong outlines, by cause").
 
 **Off, behind switches:** parallax from the other photos (app "Sharpen
@@ -158,7 +158,7 @@ sign-in; choosing a page size on export; a quick pass before the fine one.
 
 **Testing.** FlattenKit has unit tests on Linux and macOS (508 passed on Linux
 at 0.29). CI builds the app and tours its screens in the simulator, with a
-simulated scan. The [evaluation loop](EVAL_LOOP.md) has 155 dev and 112
+simulated scan. The [evaluation loop](EVAL_LOOP.md) has 156 dev and 112
 held-out cases. Its Mac baselines are old (71 dev cases, 33 held-out). HISTORY
 records no held-out or phone run for the latest changes (0.23 to 0.29).
 
@@ -253,13 +253,17 @@ At 0.52 the same on the 149. On 155: 86, 23, 32, 14. `page-beyond` marks an outl
 - *190800*: the left page's top outer corner is about 110 px low. The search's outline is about 60 px low there, and the net tilts the top side by the rest.
 - *The scorer does not read `"any_turn"`* on the mark of a round item yet.
 
+**Left open at 0.54:** *print bends by the spine of a book* (HISTORY, 2026-12-28; measured by `tools/straight_rule.py`). Depth reads the dive into the spine too shallow, and print guides stop 8 to 20 mm short of it.
+Keeping a line's end strips straightens the rules (median 0.54 to 0.43 mm or better) but loses outlines and gutters, because the search for the sides and the choice of the gutter's line jump when the net moves a millimetre or two.
+Make those two steady first, then keep the ends. A model of what depth reads in a valley is the other way in.
+
 **A cast shadow has a term since 0.47** (`cast-shadow`; HISTORY, 2026-12-25, "a shadow lying across an open book"): on
 the 149, 83 good marked good, 21 false alarms, 36 caught, 9 missed. The three it adds (171935, 172105, 172214) are one book in one
 sitting, so scan other books under other light, with and without a hand's shadow, and mark them by eye. It reads only spreads cut at their
 gutter (182010 is not), and the gutter's own shade (114405) still has no measure. Then check on held-out, once it has marks by eye.
 
 **(b) Repair the test set and what the evaluation scores.** Weigh results by
-the two uses above. Books are 76 of the 155 dev cases. Report by group and by
+the two uses above. Books are 77 of the 156 dev cases. Report by group and by
 document, so that no one kind or document carries the mean. Refresh the Mac
 baselines. Score what the person gets: the app's own reader, the pictures by
 eye, the outline against its marks.
