@@ -4116,3 +4116,33 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
   Moving a side by its worse end only (114130 and 182431 lost). A wider net from an edge traced on the quick model (it reads 4 mm for 15).
 - **App and FlattenKit are unchanged:** same pictures, no new version.
 - **Not run:** held-out, the Mac's reader, the phone.
+
+## 2026-12-28: the ends of a line of print are kept, the light is steadier, and the cut follows the crease (0.55)
+
+- **Asked.** Mend what held back the try of the entry before this one: the evening of the light that turned on 154432 and 114130, the lost gutter of 120419, and two rules bent more.
+- **Causes, the light.** The net moves by a millimetre or two, and the evening had steps that turn on that; most turn on main's net too when its creases are shifted by 1.5 mm.
+  - *114130 left as the photo has it.* Whole panels were counted as white paper or not. A panel of gutter shade, 15 % of the page, lies by the limit of tint, and took the page from 46 to 51 % "not paper", with the limit at 50.
+  - *154432's yellow band.* The fitted surface was carried on past the paper it was fitted to, each channel its own way; and the largest gain held back the blue alone.
+  - *The creases took their jumps one after another*, the largest in reach, so a book's outer fold could take the gutter's.
+  - *A fourth, met on the way: 114248.* The light is followed from cell to cell up to 7 % of change in any channel. Warm light turning white by the gutter goes over that by its blue, and the strip beyond was blown out. On main it goes just under.
+- **Changed, the light** (STAGES, "The tone step"): the page is asked by its cells (30 % bare white paper); a panel's light stays within what its paper shows; the gains are held together; a panel without paper takes the light of the neighbour it is more like; the creases take their jumps together;
+  a rise is asked of the brightness alone.
+- **The gutter.** 120419's crease is an S in the flattened picture. The cut now follows the crease, by the share of its bend that is not wander (`wanderSigmaMM`, 1 mm). Where the bend is 1.5 mm or more the marks lie 0.31 mm from it, and 2.30 from the straight line.
+- **The two rules.** *190800 page 1:* the rule is the top of a printed box, and the end strip holds the box's upright too, whose ink pulled the end down by 1 mm. An end is now read where its ink is densest (0.87 mm; 0.99 before this, 0.61 at 0.54).
+  *121952 page 2:* the rule is straight; the measure runs on into the binding's wire.
+- **Dev, 156**, kit `9e8dde77d96f` against `a45f9241ba64`:
+
+  | | 0.54 | 0.55 |
+  |---|---|---|
+  | rules: bow, median, worst, mm; pages over 1 mm | 0.54, 3.81; 26 | 0.38, 2.88; 10 |
+  | outline right | 122 | 123 (171328 gained, none lost) |
+  | marked gutters in tolerance, of 67 | 62 | 62 (none lost) |
+  | verdict: caught, false alarms | 33, 23 | 33, 22 (190823, good by eye, no longer to check) |
+  | pages' outer edges, ragged, median, mm | 1.02 | 0.94 |
+
+- **Reader (Tesseract).** 120419's errors fall from 19 to 10 %. The eval's five readings show nine pages worse by 0.8 points or more; read 17 to 41 times none is worse by more than 0.7. 114130 stays at 2 to 3 %.
+- **Worse.** 171822 page 2: 0.75 to 1.22 mm on the stretch seen in both; the whole rule was 1.19 at 0.54. 182010's wrong cut is 9.1 mm off (7.8). More of the neighbouring cover shows at the left of 154432.
+- **Tried and dropped.** An end placed at the middle of its ink (182431's gutter and 182509's outline lost). Weighing a jump by its distance (201151's crease moved, and a dark band came). Any rise taken as paper: with a crease a few millimetres off, the next panel's light was swallowed.
+- **Pictures.** 291 of 302 files differ, most by a fraction of a millimetre. The light's panels or creases differ on 55 scans, all looked at. New list: `tools/baselines/dev-kit-9e8dde77d96f.sha1`.
+- **Checked.** 623 kit tests pass on Linux. Time, five scans, the two builds in turn, three rounds: 8.12 s and 8.07.
+- **Not run:** held-out, the Mac's reader, the phone.

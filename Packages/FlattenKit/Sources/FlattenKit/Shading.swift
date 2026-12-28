@@ -58,7 +58,7 @@ enum ShadingLimits {
     // MARK: Weights: limits and terms of a score or an energy
     /// The level of bare paper in a cell: this fraction of its pixels are darker.
     static let percentile = 0.8
-    /// The most and least a pixel may be scaled by.
+    /// The most and least a pixel may be scaled by; the three channels are held to the most together (`shadingGains`).
     static let maxGain = 3.0
     static let minGain = 0.6
     /// Half-width of the blend across a crease, meters.
@@ -69,8 +69,9 @@ enum ShadingLimits {
     static let printDrop = 0.06
     /// The same for the second pass, which follows soft shadows.
     static let shadowDrop = 0.14
-    /// From one cell to the next the light changes by this fraction at most, in any
-    /// channel. A greater change is the edge of print.
+    /// From a cell of paper to the next the light changes by this fraction at most. A greater fall in any one channel
+    /// is the edge of print, which may be coloured. Nothing printed is brighter than the paper beside it, so a rise is
+    /// asked of the brightness alone: a greater one is another panel's light.
     static let smoothStep = 0.07
     /// A cell whose red or blue share differs from its panel's by more than this is
     /// coloured print.
@@ -79,14 +80,16 @@ enum ShadingLimits {
     /// brightness by this fraction at most. Coloured paper is left as it is.
     static let paperRedTolerance = 0.15
     static let paperBlueTolerance = 0.22
-    /// At least this fraction of a panel's cells must be bare paper. A page printed all
-    /// over (a poster) is left as it is.
+    /// The page's light is evened when at least this fraction of its cells are bare white paper: a page printed all over
+    /// (a poster), a cover, a coloured card or coloured paper is left as it is. The page is asked by its cells, not by
+    /// its panels: a panel is or is not white paper as a whole, and one that holds 15 % of the page and lies near the
+    /// limit of tint turned the evening of the whole page on and off with a millimetre of its crease. On the dev set
+    /// bare white paper holds 0 to 27 % of the cells of the pages to leave, and 35 % or more of the others, large
+    /// pictures and all.
     static let minPaperShare = 0.3
-    /// The light is evened when the panels that are not white paper hold at most this share of the page: it is "white
-    /// paper over most of the page". On the dev set such panels hold up to 16 % of a book in raking light (the warm
-    /// shade by the gutter), 38 and 46 % of a page with a large picture, and 93 % or more of a cover, a coloured card
-    /// or coloured paper; none lies between 46 and 93 %.
-    static let mostNotPaper = 0.5
+    /// A panel with at least this many cells of bare white paper, the number that a curved surface is fitted to, or with
+    /// `minPaperShare` of its cells bare, says what its own light is.
+    static let surfaceCells = 24
     /// How far from where the fold model has a crease its jump is looked for, meters.
     static let creaseReach = 0.025
     /// The least jump taken for a crease the model has (as a fraction), and for one it
@@ -342,7 +345,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
         field = [[Double]](repeating: [Double](repeating: 0, count: cells * 3), count: panels)
         paperLevels = [Double](repeating: 0, count: panels)
         var usable = [Bool](repeating: false, count: panels)
-        var cellsWithData = 0, notPaper = 0
+        var cellsWithData = 0, notPaper = 0, barePaper = 0
         for p in 0..<panels {
             let have = (0..<cells).filter { weight[p][$0] > 0 }
             guard have.count >= 3 else { continue }
@@ -379,7 +382,7 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                 return v
             }
             func fit(_ ids: [Int], _ get: (Int) -> Double) -> [Double] {
-                let order = ids.count >= 24 ? 2 : (ids.count >= 8 ? 1 : 0)
+                let order = ids.count >= ShadingLimits.surfaceCells ? 2 : (ids.count >= 8 ? 1 : 0)
                 return leastSquares(ids.map { terms($0, order) }, ids.map(get), ids.map { weight[p][$0] })
                     ?? [ids.map(get).reduce(0, +) / Double(ids.count)]
             }
@@ -394,7 +397,8 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                 keep = next
                 coef = fit(keep) { lum(p, $0) }
             }
-            if Double(keep.count) < ShadingLimits.minPaperShare * Double(have.count) {
+            barePaper += keep.count
+            if keep.count < ShadingLimits.surfaceCells, Double(keep.count) < ShadingLimits.minPaperShare * Double(have.count) {
                 notPaper += have.count
                 continue
             }
@@ -416,16 +420,14 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                     for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
                         guard nx >= 0, nx < gw, ny >= 0, ny < gh, taken[ny * gw + nx] else { continue }
                         let n = ny * gw + nx
-                        var close = true
-                        for ch in 0..<3 {
-                            let a = level[p][c * 3 + ch], b = max(1, level[p][n * 3 + ch])
-                            if abs(a / b - 1) > ShadingLimits.smoothStep { close = false; break }
+                        var close = lum(p, c) <= max(1, lum(p, n)) * (1 + ShadingLimits.smoothStep)
+                        for ch in 0..<3 where level[p][c * 3 + ch] < level[p][n * 3 + ch] * (1 - ShadingLimits.smoothStep) {
+                            close = false
                         }
                         if close { taken[c] = true; follow.append(c); grew = true; break }
                     }
                 }
             }
-            let lo = keep.map { lum(p, $0) }.min() ?? 0, hi = keep.map { lum(p, $0) }.max() ?? 255
             var mean = 0.0
             for ch in 0..<3 {
                 let k = fit(keep) { level[p][$0 * 3 + ch] }
@@ -436,30 +438,38 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                     rw[c] = weight[p][c]
                 }
                 blur(&ratio, gw, gh); blur(&rw, gw, gh)
-                let chLo = lo * (ch == 0 ? rMid : (ch == 2 ? bMid : 1)) * 0.5
-                let chHi = hi * (ch == 0 ? rMid : (ch == 2 ? bMid : 1)) * 1.15
+                // The surface says nothing beyond the paper it was fitted to, and carried on across a shade it was not it
+                // runs off, each channel its own way, into a band of false colour: the light is taken no darker and no
+                // brighter than paper is seen in it.
+                let seen = follow.map { level[p][$0 * 3 + ch] }
+                let chLo = seen.min() ?? 0, chHi = seen.max() ?? 255
                 for c in 0..<cells {
                     // Where no paper is near, trust the surface alone.
                     let q = rw[c] > 0.05 ? ratio[c] / rw[c] : 1
                     let trust = min(1, rw[c] / 0.3)
                     let v = value(k, c) * (1 + (q - 1) * trust)
-                    field[p][c * 3 + ch] = min(max(v, max(30, chLo)), max(chHi, 60))
+                    field[p][c * 3 + ch] = min(max(v, chLo), chHi)
                 }
                 if ch == 1 { mean = keep.map { level[p][$0 * 3 + 1] }.reduce(0, +) / Double(keep.count) }
             }
             paperLevels[p] = mean
             usable[p] = true
         }
-        // White paper over most of the page, or nothing is done.
-        guard usable.contains(true), Double(notPaper) <= ShadingLimits.mostNotPaper * Double(cellsWithData) else {
+        // Enough bare white paper on the page, or nothing is done.
+        guard usable.contains(true), Double(barePaper) >= ShadingLimits.minPaperShare * Double(cellsWithData) else {
             return cellsWithData == 0 ? "too little of the page could be measured"
-                : (notPaper > 0 ? "too little of the page is bare white paper" : "too little bare paper to go by")
+                : (notPaper > 0 || usable.contains(true) ? "too little of the page is bare white paper" : "too little bare paper to go by")
         }
-        // A panel with no paper to go by borrows its neighbour's light, as it is where that one's paper ends.
+        // A panel with no paper to go by borrows another's light, as it is where that one's paper ends: of the nearest
+        // panels to either side the one whose light its own cells are more like.
         for p in 0..<panels where !usable[p] {
-            var best: Int?
-            for q in 0..<panels where usable[q] {
-                if best == nil || abs(q - p) < abs(best! - p) { best = q }
+            var best: Int?, least = Double.infinity
+            let have = (0..<cells).filter { weight[p][$0] > 0 }
+            for q in [(0..<p).last { usable[$0] }, ((p + 1)..<max(p + 1, panels)).first { usable[$0] }].compactMap({ $0 }) {
+                let lent = lightCarriedOn(field[q], from: weight[q], gw: gw, gh: gh)
+                let off = have.map { c in (0..<3).map { abs(Maths.log(max(1, level[p][c * 3 + $0]) / max(1, lent[c * 3 + $0]))) }.max()! }.sorted()
+                let middle = off.isEmpty ? 0 : off[off.count / 2]
+                if best == nil || middle < least { best = q; least = middle }
             }
             if let q = best {
                 field[p] = lightCarriedOn(field[q], from: weight[q], gw: gw, gh: gh)
@@ -505,8 +515,8 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     for p in 0..<panels {
         var lo = Double.infinity, hi = 0.0
         for c in 0..<cells where weight[p][c] > 0 {
-            let l = luma(field[p][c * 3], field[p][c * 3 + 1], field[p][c * 3 + 2])
-            let g = min(ShadingLimits.maxGain, max(ShadingLimits.minGain, white / max(1, l)))
+            let each = shadingGains(field[p][c * 3], field[p][c * 3 + 1], field[p][c * 3 + 2], white: white)
+            let g = luma(each.0, each.1, each.2)
             lo = min(lo, g); hi = max(hi, g)
         }
         if hi > 0 { gainLow[p] = (lo * 100).rounded() / 100; gainHigh[p] = (hi * 100).rounded() / 100 }
@@ -562,17 +572,14 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
                             let u = (nearDist + blend) / (2 * blend)
                             mix = u * u * (3 - 2 * u)
                         }
-                        for ch in 0..<3 {
-                            var l: Double
-                            if mix >= 0 {
-                                l = light(nearFold, c00, c10, c01, c11, ax, ay, ch) * (1 - mix)
+                        @inline(__always) func here(_ ch: Int) -> Double {
+                            mix >= 0 ? light(nearFold, c00, c10, c01, c11, ax, ay, ch) * (1 - mix)
                                     + light(nearFold + 1, c00, c10, c01, c11, ax, ay, ch) * mix
-                            } else {
-                                l = light(panel, c00, c10, c01, c11, ax, ay, ch)
-                            }
-                            l = max(l, 1)
-                            let gain = min(ShadingLimits.maxGain, max(ShadingLimits.minGain, white / l))
-                            var v = Double(px[i + ch]) * gain
+                                : light(panel, c00, c10, c01, c11, ax, ay, ch)
+                        }
+                        let gains = shadingGains(here(0), here(1), here(2), white: white)
+                        for ch in 0..<3 {
+                            var v = Double(px[i + ch]) * (ch == 0 ? gains.0 : (ch == 1 ? gains.1 : gains.2))
                             if v > white, room > 0 { v = white + room * (1 - Maths.exp((white - v) / room)) }
                             px[i + ch] = v >= 255 ? 255 : UInt8(v + 0.5)
                         }
@@ -606,6 +613,16 @@ public func evenShading(_ image: inout RGB8Image, page: [Vec2], creases: [(Vec2,
     return report
 }
 
+/// What the three channels of a pixel are scaled by in light `r`, `g`, `b`. Where a channel asks for more than `maxGain`,
+/// all three are held back alike: the paper comes out darker than white there but in no false colour. (Each held
+/// back by itself, the blue of a warm shade fell short alone, and the shade by a book's spine came out yellow.)
+@inline(__always)
+func shadingGains(_ r: Double, _ g: Double, _ b: Double, white: Double) -> (Double, Double, Double) {
+    let want = (white / max(1, r), white / max(1, g), white / max(1, b))
+    let held = min(1, ShadingLimits.maxGain / max(want.0, want.1, want.2))
+    return (max(ShadingLimits.minGain, want.0 * held), max(ShadingLimits.minGain, want.1 * held), max(ShadingLimits.minGain, want.2 * held))
+}
+
 /// A panel's light past its own paper: at each cell what it is at the nearest cell where that panel has paper. The
 /// surface fitted to a panel says nothing beyond it, and carried on across another one it runs off, each channel its
 /// own way, into bands of false colour.
@@ -626,8 +643,8 @@ func lightCarriedOn(_ field: [Double], from weight: [Double], gw: Int, gh: Int) 
 }
 
 /// Where the paper's brightness jumps along a line right across the page: the creases,
-/// as the light shows them. Each crease of `folds` is moved to the jump nearest it, if
-/// there is one (`within` meters of it); a jump with no crease near it is added as one, if it runs the whole way
+/// as the light shows them. Each crease of `folds` is moved to its own jump, if
+/// there is one (`within` meters of it; `jumpsOfCreases`); a jump with no crease near it is added as one, if it runs the whole way
 /// across, leaves wide panels and makes no more than three creases (four panels).
 /// With no creases given, both of the page's directions are tried.
 /// `seen` says of each crease returned what the light showed: the crease of `folds` it
@@ -732,16 +749,19 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
         }
         var list: [Jump] = []
         for b in 0..<nb where abs(whole[b]) >= ShadingLimits.creaseStep {
-            var top = true
-            for o in max(0, b - 4)...min(nb - 1, b + 4) where abs(whole[o]) > abs(whole[b]) { top = false }
-            guard top else { continue }
+            // The largest for four bins to either side; of a run of bins all alike the middle one: one step is one jump.
+            var from = b, to = b
+            while from > 0, abs(whole[from - 1]) == abs(whole[b]) { from -= 1 }
+            while to < nb - 1, abs(whole[to + 1]) == abs(whole[b]) { to += 1 }
+            guard b == (from + to) / 2, !(max(0, b - 4)...min(nb - 1, b + 4)).contains(where: { abs(whole[$0]) > abs(whole[b]) }) else { continue }
             // Each strip's own place for it, and a line through them.
             var pts: [(u: Double, d: Double)] = []
             for k in 0..<strips {
                 var best: Int?
                 for o in max(0, b - 3)...min(nb - 1, b + 3) {
                     guard let v = stepOf[k][o], v * whole[b] > 0, abs(v) >= 0.02 else { continue }
-                    if best == nil || abs(v) > abs(stepOf[k][best!]!) { best = o }
+                    let most = best.map { abs(stepOf[k][$0]!) } ?? 0
+                    if abs(v) > most || (abs(v) == most && abs(o - b) < abs(best! - b)) { best = o }
                 }
                 if let o = best {
                     pts.append((uLo + (Double(k) + 0.5) / Double(strips) * (uHi - uLo), dLo + Double(o) * bin))
@@ -790,23 +810,20 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
         var places: [Double] = []
         var used = Set<Int>()
         var moved = 0, weight = 0.0
+        // Where each given crease crosses the page's middle, as an offset along n.
+        let here = given.map { f -> Double in
+            nx * cx + ny * cy - (f.a * cx + f.b * cy + f.c) * (f.a * nx + f.b * ny)
+        }
+        // At a fold the sheet is known to have, the light on the two panels may be of two colours (a window and a
+        // lamp): the change of tint says nothing against the jump.
+        let claimed = jumpsOfCreases(at: here, jumps: found.list.map { (offset($0), $0.size) }, reach: reach)
         for (gi, f) in given.enumerated() {
-            // Where the given crease crosses the page's middle, as an offset along n.
-            let d = f.a * cx + f.b * cy + f.c
-            let along = f.a * nx + f.b * ny
-            let here = nx * cx + ny * cy - d * along
-            var best: Int?
-            // At a fold the sheet is known to have, the light on the two panels may be of two colours (a window and a
-            // lamp): the change of tint says nothing against the jump.
-            for (i, j) in found.list.enumerated() where !used.contains(i) && abs(offset(j) - here) <= reach {
-                if best == nil || j.size > found.list[best!].size { best = i }
-            }
-            if let i = best {
+            if let i = claimed[gi] {
                 used.insert(i); moved += 1; weight += found.list[i].size
                 out.append(line(nx, ny, found.list[i])); places.append(offset(found.list[i]))
                 seen.append(LightSeen(given: gi, step: found.list[i].size, allAcross: found.list[i].allAcross))
             } else {
-                out.append(f); places.append(here)
+                out.append(f); places.append(here[gi])
                 seen.append(LightSeen(given: gi, step: 0, allAcross: false))
             }
         }
@@ -836,6 +853,35 @@ func creasesFromLight(_ image: RGB8Image, page: [Vec2], sides: [(a: Double, b: D
         if r.added > 0, best == nil || r.weight > best!.weight { best = r }
     }
     return (best?.folds ?? [], 0, best?.added ?? 0, best?.seen ?? [])
+}
+
+/// Which jump in the light each crease stands for: an index into `jumps`, or nil. The creases are taken together, for each
+/// jump is one crease's and they lie in the same order across the page: of all such ways the one with the most light in
+/// it; of two ways alike, the one that moves the creases less. (Asked
+/// one after another, each for the largest jump in its reach, a book's outer fold took the step of the gutter from the
+/// gutter's own when it lay within 25 mm of it, and not when it lay 26 mm off.)
+func jumpsOfCreases(at creases: [Double], jumps: [(at: Double, size: Double)], reach: Double) -> [Int?] {
+    let cs = creases.indices.sorted { creases[$0] < creases[$1] }, js = jumps.indices.sorted { jumps[$0].at < jumps[$1].at }
+    var out = [Int?](repeating: nil, count: creases.count)
+    guard !cs.isEmpty, !js.isEmpty, reach > 0 else { return out }
+    // best[i][k]: the most that the first i creases make of the first k jumps.
+    var best = [[Double]](repeating: [Double](repeating: 0, count: js.count + 1), count: cs.count + 1)
+    func worth(_ i: Int, _ k: Int) -> Double {
+        let off = (jumps[js[k]].at - creases[cs[i]]) / reach
+        return abs(off) <= 1 ? jumps[js[k]].size - 1e-6 * abs(off) : 0
+    }
+    for i in cs.indices {
+        for k in js.indices {
+            best[i + 1][k + 1] = max(best[i][k + 1], best[i + 1][k], best[i][k] + max(0, worth(i, k)))
+        }
+    }
+    var i = cs.count, k = js.count
+    while i > 0, k > 0 {
+        if best[i][k] == best[i][k - 1] { k -= 1 }
+        else if best[i][k] == best[i - 1][k] { i -= 1 }
+        else { out[cs[i - 1]] = js[k - 1]; i -= 1; k -= 1 }
+    }
+    return out
 }
 
 /// What the light showed of one crease (see `creasesFromLight`).

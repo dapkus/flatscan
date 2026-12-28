@@ -63,6 +63,21 @@ final class LineScoreTests: XCTestCase {
         XCTAssertEqual(s.linesForDirection, s.linesMeasured - 3, accuracy: 3)
     }
 
+    func testAnEndThatIsKeptIsNotPulledAsideByABoxsUpright() throws {
+        // The top of a printed box, 20 to 90 mm: at its right end hangs the box's side, a wider line in the same strip. The
+        // line of print under it has no such thing.
+        let w = 1200, h = 400, ppm = 10.0
+        var ink = [Bool](repeating: false, count: w * h)
+        for x in 200..<900 { for y in 50..<55 { ink[y * w + x] = true } }
+        for x in 892..<900 { for y in 50..<90 { ink[y * w + x] = true } }
+        let lines = traceLines(ink: ink, w: w, h: h, mmPerPixel: 1 / ppm, options: LineScoreOptions(), keepsEnds: true)
+        let l = try XCTUnwrap(lines.first)
+        XCTAssertLessThan(l.along.first!, 24.1); XCTAssertGreaterThan(l.along.last!, 83.9)
+        for (a, c) in zip(l.along, l.across) { XCTAssertEqual(c, 5.25, accuracy: 0.15, "at \(a) mm") }
+        let without = try XCTUnwrap(traceLines(ink: ink, w: w, h: h, mmPerPixel: 1 / ppm, options: LineScoreOptions()).first)
+        XCTAssertEqual(without.along.count, l.along.count - 2)
+    }
+
     func testABentMarginShowsThoughTheLinesStayStraight() {
         // The page slides sideways by a sine of 1 mm down its length: what a crease that
         // runs with the print does when the page is seen from one side.

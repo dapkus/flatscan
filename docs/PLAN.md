@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.54 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.55 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -247,17 +247,14 @@ At 0.52 the same on the 149. On 155: 86, 23, 32, 14. `page-beyond` marks an outl
 - *083143 and 144909 are still not brought to Letter.* Only three of their sides are seen, and the outline lies 8 to 10 mm out on one. The outline is to be put right, not the paper's limit.
 - *084054's cured row stands on a narrow footing.* With its creases a millimetre from where they now are, the row can come out tall again.
 - *170948*'s cut is 14.4 mm off, at the far side of the gutter's shade (tolerance 2.4), and *171822*'s 15.8, at another line. *170924* is cut again, 4.2 mm off, and *182010* for the first time, 7.8 off; no print is lost on either.
-  Where a page curls over the gutter its edge is only a little sharper than the end of its shade. A straight cut cannot follow the bent creases of 170948 and 170924 either.
+  Where a page curls over the gutter its edge is only a little sharper than the end of its shade. Since 0.55 the cut follows a bent crease, but on both it is at the wrong line.
 - *130903*: a page's outer edge is taken 15 mm in, inside the page block, and the true one is about 40 mm in. It scores enough to be cut at (4.71) but is 0.11 short of being as good as the best, for it pays more for lying far in.
   Taking that price out of the comparison mends it and cuts into a printed photo on 114521. Wanted: a sign that tells the leaves of a block from a page's own surface.
 - *190800*: the left page's top outer corner is about 110 px low. The search's outline is about 60 px low there, and the net tilts the top side by the rest.
 - *The scorer does not read `"any_turn"`* on the mark of a round item yet.
 
-**Left open at 0.54:** *print bends by the spine of a book* (HISTORY, 2026-12-28; measured by `tools/straight_rule.py`). Depth reads the dive into the spine too shallow, and print guides stop 8 to 20 mm short of it.
-Keeping a line's end strips straightens the rules (median 0.54 to 0.43 mm or better) but loses outlines and gutters, because the search for the sides and the choice of the gutter's line jump when the net moves a millimetre or two.
-A second try (HISTORY, same day, "why pages are lost") settles most of it: both ends kept, both places of a side weighed at their best, `sharpWeight` 15 give 0.39 mm, 11 pages over 1 mm for 26, and no outline lost.
-It still loses one gutter (120419), bends two rules more, and turns the evening of the light on 154432 and 114130. Next: hold the crease of a book straight in the net, and make the light's panels steady; then keep the ends.
-A model of what depth reads in a valley is the other way in.
+**Left open at 0.55** (HISTORY, 2026-12-28, "the ends of a line of print are kept"): print still bends by more than 1 mm by the spine on some pages, for no print guide reaches there (160458 page 1, 131326 page 2, 182443 page 2).
+A model of what depth reads in a valley is the way in. And the evening of the light still has yes-or-no steps in it (is a panel white paper, is a jump of 3 % there), which turn on a millimetre of a crease on some pages.
 
 **A cast shadow has a term since 0.47** (`cast-shadow`; HISTORY, 2026-12-25, "a shadow lying across an open book"): on
 the 149, 83 good marked good, 21 false alarms, 36 caught, 9 missed. The three it adds (171935, 172105, 172214) are one book in one
