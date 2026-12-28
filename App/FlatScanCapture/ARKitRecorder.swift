@@ -104,6 +104,8 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
     #endif
     /// Photos are measured here, off the delegate queue.
     private let measureQueue = DispatchQueue(label: "com.flatscan.capture.stillmeasure", qos: .userInitiated)
+    /// The battery and the heat, for each capture. The model opens and closes it.
+    let power = PowerWatch()
     /// The camera ARKit runs, for the lens's state. Set once per run.
     private var cameraDevice: AVCaptureDevice?
     /// "Move back a little" stood on the last reading.
@@ -142,8 +144,16 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         var judge: ScanJudge?
         var stillsRequested = 0
         /// Photos that came back with numbers that cannot be used (see
-        /// `CaptureFormat.unusableCameraReason`): not written, asked for again.
+        /// `CaptureFormat.unusableCameraReason`) and could not be mended from the
+        /// video: not written, asked for again.
         var unusableStills = 0
+        /// The first of those is asked for again at once, and does not count
+        /// against the photos the scan may ask for.
+        var retryStill = false
+        /// The cameras of the last moments' video frames, to mend a photo from.
+        var video: [FlattenKit.CameraReading] = []
+        /// Longer than any photo takes to arrive and be measured.
+        static let videoSeconds: TimeInterval = 5
         var endRequestedByUser = false
         var endedBy: String?
         var videoWidth = 0
@@ -187,6 +197,8 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         var intrinsics: simd_float3x3
         var imageResolution: CGSize
         var transform: simd_float4x4
+        /// See `StillRecord.cameraFrom`.
+        var cameraFrom: String?
         var trackingState: String
         var exposureDuration: TimeInterval
         var iso: Double?
@@ -200,6 +212,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
 
     override init() {
         super.init()
+        pageFinder.onSearch = { [power] cpu, wall in power.searched(cpuSeconds: cpu, wallSeconds: wall) }
         session.delegate = self
         session.delegateQueue = queue
         stillSource = ARKitStillSource(session: session)
@@ -240,6 +253,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         #if DEBUG && targetEnvironment(simulator)
         simPlayer?.pause()
         #endif
+        power.cameraStopped()
         queue.async {
             self.running = false
             if let burst = self.burst {
@@ -308,6 +322,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             self.cameraDevice = device
         }
         session.run(configuration, options: reset ? [.resetTracking, .removeExistingAnchors] : [])
+        power.setVideo(width: Int(format.imageResolution.width), height: Int(format.imageResolution.height),
+                       fps: format.framesPerSecond)
+        power.cameraStarted()
     }
 
     // MARK: Torch
@@ -397,6 +414,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                 burst.sweepTurned = scan.sweepTurned
             }
             self.burst = burst
+            self.power.scanBegan()
             self.sheetWatch.reset()
             // Stopped in finish(), which every end of a scan reaches (done, session
             // stopped, timed out).
@@ -436,6 +454,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         }
         // Always stopped here, so the motion manager never outlives its scan.
         burst.writer.setMotion(motionLog.stop())
+        if let record = power.record() { burst.writer.setPower(record) }
         // What has been measured by now; a frame still being measured is left out.
         if let sheet = sheetWatch.record() {
             burst.writer.setSheetCondition(sheet)
@@ -482,6 +501,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
 
     private func requestStill(for burst: Burst, at time: TimeInterval) {
         burst.stillInFlight = true
+        burst.retryStill = false
         burst.lastStillRequest = time
         burst.stillsRequested += 1
         // Where the page is now, for measuring the photo's sharpness on it.
@@ -489,6 +509,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         let lensPosition = cameraDevice.map { Double($0.lensPosition) }
         let torchOn: Bool? = torchPresent ? self.torchOn : nil
         let torchLevel: Double? = self.torchOn ? Double(ScanTuning.torchLevel) : nil
+        power.photoAsked(torchOn: torchOn, torchLevel: torchLevel)
         let measureQueue = self.measureQueue
         stillSource.captureStill { [weak self] still, error in
             guard let self else { return }
@@ -531,13 +552,15 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         let forSweep = burst.stillIsForSweep
         burst.stillIsForSweep = false
 
-        // A photo whose calibration, pose or pixels cannot be used is a failed
-        // photo: not written, and asked for again as one that failed is.
-        var payload = arrived
+        // A photo whose calibration is not all numbers takes it from the video
+        // frame nearest in time. One that still cannot be used (a bad pose is never
+        // mended) is a failed photo: not written, and asked for again as one that failed is.
+        var payload = arrived.map { mended($0, in: burst) }
         var errorText = arrivedError
-        if let arrived, let reason = Self.unusableStillReason(arrived) {
+        if let given = payload, let reason = Self.unusableStillReason(given) {
             payload = nil
             burst.unusableStills += 1
+            burst.retryStill = burst.unusableStills == 1 && !forSweep
             errorText = "\(reason) (unusable photo \(burst.unusableStills))"
         }
 
@@ -590,6 +613,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                     intrinsicsReferenceWidth: Int(payload.imageResolution.width.rounded()),
                     intrinsicsReferenceHeight: Int(payload.imageResolution.height.rounded()),
                     cameraToWorld: Geometry.cameraToWorldRowMajor(arkitTransform: payload.transform))
+                record.cameraFrom = payload.cameraFrom
                 record.trackingState = payload.trackingState
                 record.exposureDuration = payload.exposureDuration
                 record.iso = payload.iso
@@ -647,12 +671,43 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             return
         }
         guard !burst.recording else { return }
-        if burst.finalStillRequested || burst.stillsMode == .first {
+        if burst.retryStill, burst.nextStillIndex == 0 {
+            // The scan is over and has no photo: the one that failed is asked for again.
+            burst.finalStillRequested = true
+            requestStill(for: burst, at: burst.lastStillRequest)
+        } else if burst.finalStillRequested || burst.stillsMode == .first {
             finish(burst)
         } else {
             burst.finalStillRequested = true
             requestStill(for: burst, at: burst.lastStillRequest)
         }
+    }
+
+    /// The photo as it came when its camera numbers are sound, or cannot be mended;
+    /// with a bad lens and a sound pose, the lens is taken from the video where it can
+    /// be (FlattenKit's StillCamera). What was wrong goes into the capture either way. Delegate queue.
+    private func mended(_ payload: StillPayload, in burst: Burst) -> StillPayload {
+        let given = Self.cameraReading(timestamp: payload.timestamp, intrinsics: payload.intrinsics,
+                                       resolution: payload.imageResolution, transform: payload.transform,
+                                       tracking: payload.trackingState)
+        guard !given.lensSound || !given.poseSound else { return payload }
+        let outcome = FlattenKit.StillCamera.mend(given, from: burst.video)
+        burst.writer.addStillFault(FlattenKit.StillCamera.fault(
+            given, request: burst.stillsRequested, scanStart: burst.startTime,
+            trackingState: payload.trackingState, outcome: outcome, video: burst.video,
+            lastPhotoPose: burst.stillPoses.max { $0.key < $1.key }.map { Geometry.rowMajor($0.value) }))
+        guard case .success(let made) = outcome else { return payload }
+        var out = payload
+        out.intrinsics = Geometry.matrix3(rowMajor: made.intrinsics)
+        out.cameraFrom = "lens"
+        return out
+    }
+
+    private static func cameraReading(timestamp: TimeInterval, intrinsics: simd_float3x3, resolution: CGSize,
+                                      transform: simd_float4x4, tracking: String) -> FlattenKit.CameraReading {
+        FlattenKit.CameraReading(timestamp: timestamp, intrinsics: Geometry.rowMajor(intrinsics),
+                                 width: Double(resolution.width), height: Double(resolution.height),
+                                 pose: Geometry.rowMajor(transform), trackingNormal: tracking == "normal")
     }
 
     /// Why a photo cannot be written, or nil when it can.
@@ -777,6 +832,14 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         }
 
         motionTracker.update(timestamp: frame.timestamp, transform: frame.transform)
+        if let burst {
+            burst.video.append(Self.cameraReading(timestamp: frame.timestamp, intrinsics: frame.intrinsics,
+                                                  resolution: frame.imageResolution, transform: frame.transform,
+                                                  tracking: tracking.state))
+            if let first = burst.video.first, frame.timestamp - first.timestamp > Burst.videoSeconds {
+                burst.video.removeFirst()
+            }
+        }
 
         // The page's outline, a few times a second. Only the pixel buffer is
         // handed on, and only when the finder is free.
@@ -889,8 +952,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                     }
                     // Otherwise stillArrived() finishes.
                 } else if !burst.stillInFlight,
-                          judge.wantsStill(count: burst.stillsRequested,
-                                           sinceLast: frame.timestamp - burst.lastStillRequest) {
+                          judge.wantsStill(count: burst.stillsRequested - min(1, burst.unusableStills),
+                                           sinceLast: burst.retryStill ? .infinity
+                                               : frame.timestamp - burst.lastStillRequest) {
                     requestStill(for: burst, at: frame.timestamp)
                 }
                 return
@@ -924,9 +988,9 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
                 }
             }
             // Otherwise stillArrived() asks for the final still, or finishes.
-        } else if burst.stillsMode == .all,
-                  !burst.stillInFlight,
-                  frame.timestamp - burst.lastStillRequest >= Self.stillInterval,
+        } else if !burst.stillInFlight,
+                  burst.retryStill || (burst.stillsMode == .all
+                      && frame.timestamp - burst.lastStillRequest >= Self.stillInterval),
                   burst.duration - elapsed > 0.15 {
             requestStill(for: burst, at: frame.timestamp)
         }
@@ -1004,6 +1068,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
 
     func session(_ session: ARSession, didFailWithError error: Error) {
         running = false
+        power.cameraStopped()
         lastError = error.localizedDescription
         publishStatus(tracking: "-", depthSize: nil, center: nil)
         if let burst {
@@ -1020,7 +1085,12 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
         }
     }
 
+    func sessionInterruptionEnded(_ session: ARSession) {
+        if running { power.cameraStarted() }
+    }
+
     func sessionWasInterrupted(_ session: ARSession) {
+        power.cameraStopped()
         if let burst {
             burst.writer.addWarning("session was interrupted during the burst")
             finish(burst)
@@ -1132,6 +1202,8 @@ extension ARKitRecorder {
             self.lastError = nil
             self.cameraDevice = nil
         }
+        power.setVideo(width: SimCapture.videoWidth, height: SimCapture.videoHeight, fps: 30)
+        power.cameraStarted()
         stillSource = player
         let queue = self.queue
         player.start { [weak self] frame, done in

@@ -347,6 +347,7 @@ final class AppModel: ObservableObject {
         guard hasLiDAR, !active else { return }
         active = true
         UIApplication.shared.isIdleTimerDisabled = true
+        arkit.power.open()
         startCurrentSession()
         lowSpaceWarned = false
         refreshStorage()
@@ -361,6 +362,7 @@ final class AppModel: ObservableObject {
         // A scan waiting for Retake or Keep is kept, so that it is delivered.
         if awaitingChoice != nil { chooseAfterTimeLimit(keep: true) }
         arkit.stop()
+        arkit.power.close()
         torchOn = false
     }
 

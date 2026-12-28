@@ -55,6 +55,9 @@ final class PageFinder {
     private let lock = NSLock()
     /// The readings of the last moments, for the capture's liveoutline.json.
     let log = OutlineLogBook()
+    /// Told of each search: the CPU seconds of the thread it ran on, and its wall
+    /// seconds (PowerWatch). Set once, before the first frame. Finder's queue.
+    var onSearch: ((_ cpuSeconds: Double, _ wallSeconds: Double) -> Void)?
 
     // Guarded by `lock`.
     private var enabled = true
@@ -127,6 +130,8 @@ final class PageFinder {
         let depth = depthMap.flatMap { PixelBufferTools.copyDepthFloat32($0) }
         let confidence = confidenceMap.flatMap { PixelBufferTools.copyUInt8($0) }
         work.async {
+            let cpuBefore = CPUClock.thread()
+            let began = ProcessInfo.processInfo.systemUptime
             let found = Self.detect(pixelBuffer, rectangles: rectangles)
             let camera = Self.camera(intrinsics: intrinsics, imageResolution: imageResolution,
                                      depth: depth, confidence: confidence)
@@ -145,6 +150,7 @@ final class PageFinder {
             if let chosen {
                 thumb = Self.thumb(pixelBuffer, corners: chosen)
             }
+            self.onSearch?(CPUClock.thread() - cpuBefore, ProcessInfo.processInfo.systemUptime - began)
             #if DEBUG && targetEnvironment(simulator)
             SimCaptureFeed.noteFinder(rectangles: rectangles, found: Self.describe(found, chosen: chosen))
             #endif

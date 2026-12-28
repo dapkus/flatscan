@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.53 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.54 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -179,6 +179,13 @@ protected, so the Auto-merge workflow does nothing. Merge by hand.
    lifted ends.
 6. **Reading** fails on tiny print, blur, handwriting and lines Vision drops.
 7. **Light:** cast shadows stay, most of all in open books.
+8. **Battery.** The owner finds the app heavy on it, and nothing had been measured. Since 0.54 each capture says what
+   it cost (`power`, CAPTURE_FORMAT.md). Next: a few sessions of ten minutes or more off the charger, read with
+   `tools/power_report.py`, before anything is changed.
+9. **A photo whose lens numbers are not numbers** (HISTORY, 2026-12-28). Since 0.54 it takes the video frame's;
+   one whose pose is bad is still dropped and asked for again. Not seen on a phone yet: look for `stillFaults` and `cameraFrom` in new captures, and compare such a
+   page with one from a sound photo. Whether a video frame's pose would also do is not measured: `stillFaults` keeps what it
+   would have been, and every sound photo's pose can be set beside the depth frames nearest in time.
 
 ## Next, in order
 

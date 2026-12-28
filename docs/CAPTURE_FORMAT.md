@@ -385,6 +385,31 @@ drawing of the same outline from the last 1.5 s). `events` holds the instruction
   and previews stay in the sensor's own frame however the phone is held, and the flattener does
   not read it (FlattenKit reads past it). Old captures lack it; they were all portrait.
 
+- Top level (app 0.54 and later): `power`, the battery and the heat (FlattenKit's `PowerRecord`). Recorded only.
+  `photo` is the phone as the scan's last photo was asked for: `batteryLevel` (0 to 1), `batteryState` ("unplugged",
+  "charging", "full" or "unknown"), `thermalState` (the words of the top-level `thermalState`), `lowPowerMode`,
+  `brightness` (the screen's, 0 to 1), `torchOn` and `torchLevel` (as on a still).
+  `session` is the scan screen from when it opened (the app came to the front) to the end of this scan:
+  `openedAt` (seconds since 1970; the same in every capture of one session), `openSeconds`, `runSeconds` (of those, the
+  seconds the ARKit session ran), `openBatteryLevel`, `charged` (a charger was seen in at some time), `dropPerMinute` (battery
+  level lost a minute; 0.01 is one percent), `worstThermalState`, `searches` (live-outline searches run), `searchCPUSeconds` and
+  `searchSeconds` (their CPU and wall seconds in all; the CPU is that of the thread each ran on, so work Vision hands
+  to other threads, the GPU or the Neural Engine is not in it), `appCPUSeconds` (every thread of the app since the screen
+  opened, flattening included) and `videoWidth`, `videoHeight`, `videoFPS` (the video ARKit runs).
+  **The battery's level moves in steps of 0.01.** One step in a one-minute scan says nothing, so a drop per minute means
+  something only over a session of several minutes: `dropPerMinute` is left out under five, and with a charger in. A key
+  the phone could not answer is left out. `tools/power_report.py <folder>` prints a line for each session.
+- Top level (app 0.54 and later): `stillFaults`, one entry for each photo whose camera numbers were not all numbers (or whose
+  focal length was not above zero); absent when there were none. `request` (which photo asked for in the scan, from 1), `scanSeconds`, `badIntrinsics` and
+  `badPose` (the places of the numbers that are not finite, row by row from 0), `infinite` (how many of them are infinite; the rest are NaN),
+  `intrinsics` and `pose` (as ARKit gave them, its own axes, row by row, null where not finite), `referenceWidth`, `referenceHeight`,
+  `trackingState`, `videoGapMS` (to the nearest video frame), `mended`, and when not, `why`. A photo with a bad pose is never
+  mended ("badPose"); its entry also has `videoPose` (the nearest video frame's pose, in ARKit's axes, which was not used), `videoTrackingNormal`, and, when the
+  scan had a sound photo before it, `fromLastPhotoMM` and `fromLastPhotoDegrees` (how far `videoPose` is from that photo's pose).
+  For a sound photo the same question is answered by its `cameraToWorld` beside those of the depth frames nearest in time.
+- Still (app 0.54 and later): `cameraFrom`, only on a photo mended so: "lens" (`intrinsics` are the nearest video frame's, scaled to the photo;
+  `cameraToWorld` is the photo's own).
+
 ## A book's two pages (app 0.35 and later)
 
 Results the app writes beside the capture; not part of the capture, and the
@@ -416,6 +441,10 @@ flattener does not read them back.
   a share of its lightest paper (of its three darkest sides the lightest; of a spread, the darker page's, without the gutter), and `dark`, the
   share of the picture that is bare paper of the page's colour and much darker than its lightest (of a spread, the darker page's). Each is null when the picture is too small to say.
   `edgePaint` gains `steps`: how much the page's edge jumps in and out, mm to the metre of the picture's border. A spread's `pageEdges` gain `evidence.offPaper`, how far the colour just inside the edge is from the page's paper.
+
+- `flatten.json` gains `job` (app 0.54 and later): `wallSeconds` and `appCPUSeconds` of the whole job on the phone, reading the photo,
+  saving and reading the text included. The CPU is the whole app's over that time, so the camera and the live outline
+  are in it when they ran. `timings` has the flattening's own stages, in wall seconds.
 
 The zip of a capture carries these folders along.
 

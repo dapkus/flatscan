@@ -298,6 +298,9 @@ public struct FlattenSummary: Codable, Equatable {
     /// "given" when the outline was the person's own (`FlattenOptions.givenOutline`). Nil
     /// when the page was looked for.
     public var outlineSource: String? = nil
+    /// What the whole job cost on the phone, which the app adds when it is done (PowerLog.swift). `timings` has the
+    /// stages. Nil off the phone, and in files written before 0.54.
+    public var job: FlattenJobCost? = nil
     /// What the picture is when the page's edges were not found: "plain", the photo
     /// straightened as a whole; "photo", the photo as it was taken. Nil otherwise.
     public var noPagePicture: String? = nil
