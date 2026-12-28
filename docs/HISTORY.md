@@ -4018,3 +4018,21 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Tried and dropped.** *What lies beyond a gutter side as a term of the judge* (weight -0.15): no more outlines right.
 - **Checked.** 599 kit tests pass on Linux, two of them new. Time, five scans, the two builds in turn, three rounds: 5.38 s and 5.39.
 - **Not run:** held-out, the Mac's reader, the phone.
+
+## 2026-12-28: what a scan costs the battery, and a photo without a lens (0.53)
+
+- **Battery.** Each capture now has a `power` block (CAPTURE_FORMAT.md): the phone at the photo, and the scan screen's session so far. `flatten.json` has the whole job's wall and CPU
+  seconds (`job`). The phone is read when the screen opens, on its own notices of heat and charger, and at a photo; never for a video frame. The sums are `PowerLog.swift`, tested on Linux.
+  `tools/power_report.py` prints a line for each session. Nothing is measured yet.
+- **The fault.** A scan on 0.52 logged "high-resolution still failed: its calibration is not all numbers (unusable photo 1)". That is the guard of 0.19 at work: one or more of the nine numbers of
+  `ARCamera.intrinsics` on the frame from `captureHighResolutionFrame` was NaN or infinite. ARKit gave it so; the app only turns the rows. The log did not say which numbers, nor whether the pose was bad too (the lens is asked first).
+- **Why ARKit does it is not known.** Apple's page says ARKit fills in the frame and that a failure gives an error; it says nothing of this. A guess, not tested: the frame is made outside the video's
+  stream, and the lens matrix, which follows focus, was not ready for it.
+- **What it cost.** There is no fall back to a video frame: the app threw the photo away, waited its usual gap and asked again, so the page came from a later photo, sharp or not. The lost photo also used up one of the five a scan may ask for.
+- **Mended from the video** (`StillCamera.swift`). The photo is kept, with the lens of the video frame nearest in time scaled to its size, and its own pose if that is sound, else that frame's. *It rests on* the photo being the video frame, larger, which
+  was measured on 173 captures of one phone (2026-12-15: focal length by the ratio of the widths to five digits, features at 1.0000 to the corners). *It asks* a frame within 50 ms for the lens and 20 ms with normal tracking for the pose, the same shape of picture within
+  0.5 %, and any focal length the photo does give to agree within 2 %. Otherwise the photo is refused as before.
+- **Asked again at once.** The first photo refused is asked for again on the next frame the rules allow, does not count among the five, and is asked for once more where the scan would end with no photo.
+- **The log** (`stillFaults`): which numbers, NaN or infinite, both matrices, and what became of the photo.
+- **Checked.** 609 kit tests pass on Linux, ten of them new; three tests of the tool. CI builds the app and runs its screens; the simulator's photos are always sound, so the mending has not run in the app.
+- **Not run:** the phone, for any of this. The flattening's code is not changed, so no dev run.

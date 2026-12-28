@@ -262,6 +262,10 @@ struct StillRecord: Codable {
     var sweepOffsetMM: [Double]?
     /// The same as a distance, mm: how far from the page photo this one was taken.
     var sweepDistanceMM: Double?
+    /// ARKit: set when some of the photo's camera numbers were not numbers and came
+    /// from the video frame nearest in time: "lens", "pose" or "lens+pose"
+    /// (FlattenKit's StillCamera). Absent for a photo with its own.
+    var cameraFrom: String?
 
     init(index: Int,
          timestamp: Double,
@@ -315,6 +319,7 @@ struct StillRecord: Codable {
         try c.encodeIfPresent(exposureOffset, forKey: .exposureOffset)
         try c.encodeIfPresent(sweepOffsetMM, forKey: .sweepOffsetMM)
         try c.encodeIfPresent(sweepDistanceMM, forKey: .sweepDistanceMM)
+        try c.encodeIfPresent(cameraFrom, forKey: .cameraFrom)
     }
 }
 
@@ -659,6 +664,14 @@ struct CaptureManifest: Codable {
     /// The page's outline drawn by hand, if any (see UserOutlineRecord). The
     /// flattener reads the file itself, not this entry.
     var userOutline: UserOutlineRecord? = nil
+
+    /// The battery and the heat, at the photo and over the scan screen's session
+    /// (FlattenKit's PowerRecord). Recorded only; the flattener does not read it.
+    var power: PowerRecord? = nil
+
+    /// Photos whose camera numbers were not all numbers: which, and what became of
+    /// each (FlattenKit's StillFault). Absent when there were none.
+    var stillFaults: [StillFault]? = nil
 }
 
 /// Which document a capture belonged to when it was scanned, and where.
@@ -869,6 +882,22 @@ final class CaptureWriter {
         queue.async {
             guard !self.finished else { return }
             self.manifest.light = record
+        }
+    }
+
+    /// Stores the battery and heat readings. Call before `finish`.
+    func setPower(_ record: PowerRecord) {
+        queue.async {
+            guard !self.finished else { return }
+            self.manifest.power = record
+        }
+    }
+
+    /// Notes a photo whose camera numbers were not all numbers. Call before `finish`.
+    func addStillFault(_ fault: StillFault) {
+        queue.async {
+            guard !self.finished else { return }
+            self.manifest.stillFaults = (self.manifest.stillFaults ?? []) + [fault]
         }
     }
 

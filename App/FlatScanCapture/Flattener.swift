@@ -192,6 +192,7 @@ enum Flattener {
         let state = FlattenRunState()
         queue.async {
             let started = ProcessInfo.processInfo.systemUptime
+            let cpuBefore = CPUClock.app()
             let result: Result<FlattenReport, Error>
             do {
                 var report = try flattenNow(captureFolder: captureFolder, state: state) { stage in
@@ -201,6 +202,10 @@ enum Flattener {
                 }
                 let elapsed = ProcessInfo.processInfo.systemUptime - started
                 report.details.append(String(format: "Whole job on the phone, reading the photo and saving included: %.1f s.", elapsed))
+                if !state.isFinished {
+                    let cpu = cpuBefore.flatMap { before in CPUClock.app().map { $0 - before } }
+                    saveCost(FlattenKit.FlattenJobCost(wallSeconds: elapsed, appCPUSeconds: cpu), in: captureFolder)
+                }
                 result = .success(report)
             } catch let error as FlattenerError {
                 result = .failure(error)
@@ -409,6 +414,17 @@ enum Flattener {
             }
             return report
         }
+    }
+
+    /// Adds what the whole job cost to the numbers just saved.
+    private static func saveCost(_ cost: FlattenKit.FlattenJobCost, in captureFolder: URL) {
+        let url = captureFolder.appendingPathComponent(FlattenFiles.summary)
+        guard let data = try? Data(contentsOf: url),
+              var summary = try? JSONDecoder().decode(FlattenKit.FlattenSummary.self, from: data) else { return }
+        summary.job = cost
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? encoder.encode(summary).write(to: url, options: .atomic)
     }
 
     /// Turns the saved numbers of a capture with its pictures.
