@@ -133,7 +133,7 @@ final class ShadingTests: XCTestCase {
             } }
             return im
         }
-        for edge in [720, 540] {
+        for edge in [720, 540, 360] {
             let before = make(edge)
             var im = before
             _ = try XCTUnwrap(evenShading(&im, page: outline, creases: creases(at: [Double(edge)]), pixelsPerMeter: ppm))
@@ -145,11 +145,94 @@ final class ShadingTests: XCTestCase {
             }
             XCTAssertLessThan(gains.max()! - gains.min()!, 0.05, "\(gains)")
         }
-        // Most of the page is not white paper: it is left alone.
-        let before = make(360)
+        // Hardly any of the page is white paper: it is left alone.
+        let before = make(220)
         var im = before
-        XCTAssertNil(evenShading(&im, page: outline, creases: creases(at: [360]), pixelsPerMeter: ppm))
+        XCTAssertNil(evenShading(&im, page: outline, creases: creases(at: [220]), pixelsPerMeter: ppm))
         XCTAssertEqual(im, before)
+    }
+
+    /// Whether a page is evened is asked of its cells: a strip of tinted shade beside the picture that is not paper, a little
+    /// to this or that side of the tint that is still white paper, does not turn the light of the whole page on and off.
+    func testAStripNearTheLimitOfTintDoesNotDecideForThePage() throws {
+        func evened(stripBlue: Double) throws -> (RGB8Image, Int?) {
+            var im = RGB8Image(width: w, height: h)
+            for y in 0..<h { for x in 0..<w {
+                // Print on white paper 40 %, a strip of warm shade 14 %, a coloured picture 46 %.
+                let paper = 200.0 + 20 * Double(y) / Double(h), ink = isMark(x, y) ? 0.25 : 1
+                if x < 360 { im.setPixel(x, y, (UInt8(paper * ink), UInt8(paper * ink), UInt8(paper * 0.97 * ink))) }
+                else if x < 486 { im.setPixel(x, y, (150, 140, UInt8(140 * stripBlue))) }
+                else { im.setPixel(x, y, (170, 128, 80)) }
+            } }
+            let r = evenShading(&im, page: outline, creases: creases(at: [360, 486]), pixelsPerMeter: ppm)
+            return (im, r?.paperLevels.count)
+        }
+        let within = try evened(stripBlue: 0.80), beyond = try evened(stripBlue: 0.76)
+        XCTAssertNotNil(within.1)
+        XCTAssertNotNil(beyond.1)
+        for ys in [30..<150, 400..<560] {
+            XCTAssertEqual(paper(within.0, 30..<330, ys), paper(beyond.0, 30..<330, ys), accuracy: 2)
+            XCTAssertEqual(paper(beyond.0, 30..<330, ys), 240, accuracy: 6)
+        }
+    }
+
+    func testLightTooDimToMakeWhiteIsHeldBackInAllChannelsAlike() {
+        // Within the limit each channel is brought to white; beyond it the colour stays and only the level falls short.
+        let within = shadingGains(120, 100, 90, white: 240)
+        XCTAssertEqual(within.0, 2, accuracy: 1e-9); XCTAssertEqual(within.1, 2.4, accuracy: 1e-9); XCTAssertEqual(within.2, 240 / 90, accuracy: 1e-9)
+        let beyond = shadingGains(100, 75, 40, white: 240)
+        XCTAssertEqual(beyond.2, ShadingLimits.maxGain, accuracy: 1e-9)
+        XCTAssertEqual(100 * beyond.0, 40 * beyond.2, accuracy: 1e-9)
+        XCTAssertEqual(75 * beyond.1, 40 * beyond.2, accuracy: 1e-9)
+    }
+
+    /// The paper falls into a shade by the page's side too steep to follow; the light there is no colour the paper does not have.
+    func testAShadeTooSteepToFollowComesOutInNoFalseColour() throws {
+        var im = RGB8Image(width: w, height: h)
+        for y in 0..<h { for x in 0..<w {
+            let into = max(0, Double(x) - 780) / 120, l = 225 * Maths.exp(-1.6 * into)
+            let ink = isMark(x, y) && x < 760 ? 0.25 : 1.0
+            im.setPixel(x, y, (UInt8(l * ink), UInt8(l * (1 - 0.10 * into) * ink), UInt8(l * (1 - 0.22 * into) * ink)))
+        } }
+        let before = im
+        _ = try XCTUnwrap(evenShading(&im, page: outline, creases: [], pixelsPerMeter: ppm))
+        for x in stride(from: 790, to: 895, by: 10) {
+            let a = before.pixel(x, 300), b = im.pixel(x, 300)
+            let tint = { (p: (UInt8, UInt8, UInt8)) in Double(p.2) / Double(max(1, p.0)) }
+            XCTAssertGreaterThan(tint(b), tint(a) - 0.04, "at \(x): \(a) came out \(b)")
+        }
+    }
+
+    /// Towards its side the warm paper lies in brighter and whiter light, and its blue grows by more from cell to cell than
+    /// print's edge would fall: it is paper all the same, and is not blown out as if the dimmer light reached that far.
+    func testPaperThatGrowsWhiterSteeplyIsPaperInMoreLight() throws {
+        var im = RGB8Image(width: w, height: h)
+        for y in 0..<h { for x in 0..<w {
+            let cells = min(5, max(0, (Double(x) / (ShadingLimits.cell * ppm)).rounded(.down) - 13))
+            let ink = isMark(x, y) ? 0.6 : 1.0
+            let at = { (level: Double, step: Double) in UInt8(level * Maths.exp(step * cells) * ink) }
+            im.setPixel(x, y, (at(186, 0.045), at(172, 0.055), at(150, 0.085)))
+        } }
+        _ = try XCTUnwrap(evenShading(&im, page: outline, creases: [], pixelsPerMeter: ppm))
+        for x in stride(from: 640, to: 890, by: 25) {
+            let level = paper(im, x..<(x + 10), 100..<500)
+            XCTAssertLessThan(level, 246, "blown out at \(x)")
+            XCTAssertGreaterThan(level, 224, "at \(x)")
+        }
+    }
+
+    func testEachCreaseHasItsOwnJumpAndTheyKeepTheirOrder() {
+        // The gutter's step, large, lies nearer the gutter; the book's outer fold is in reach of it too, and has a small one of its own.
+        let jumps = [(at: 0.100, size: 0.30), (at: 0.128, size: 0.05)]
+        XCTAssertEqual(jumpsOfCreases(at: [0.105, 0.120], jumps: jumps, reach: 0.025), [0, 1])
+        XCTAssertEqual(jumpsOfCreases(at: [0.120, 0.105], jumps: jumps, reach: 0.025), [1, 0])
+        // Whether the large jump is just in the other's reach or just out of it changes nothing.
+        XCTAssertEqual(jumpsOfCreases(at: [0.103, 0.1245], jumps: jumps, reach: 0.025), [0, 1])
+        XCTAssertEqual(jumpsOfCreases(at: [0.103, 0.1255], jumps: jumps, reach: 0.025), [0, 1])
+        // Nothing in reach, nothing claimed; one jump is one crease's.
+        XCTAssertEqual(jumpsOfCreases(at: [0.2], jumps: jumps, reach: 0.025), [nil])
+        XCTAssertEqual(jumpsOfCreases(at: [0.098, 0.106], jumps: [jumps[0]], reach: 0.025), [0, nil])
+        XCTAssertEqual(jumpsOfCreases(at: [0.1], jumps: [], reach: 0.025), [nil])
     }
 
     func testCreasesTheModelDoesNotHaveAreFoundFromTheLight() throws {

@@ -162,12 +162,14 @@ public struct SheetMeshOptions {
     public var depthRounds = 8
     public var photoRounds = 10
     public var traces = 1
-    // MARK: Derived: set by the driver from another stage (2)
+    // MARK: Derived: set by the driver from another stage (3)
     /// The paper's size, when the caller knows it (the user said, not the outline's
     /// shape: on the curled pages this is for, the shape names the wrong paper as often
     /// as the right one). Opposite sides are then held that shape apart, firmly.
     public var paper: (short: Double, long: Double)? = nil
     public var singleReading = false
+    /// The outline holds an open book (`OutlineEvidence.isASpread`). Lines of print that run across to the spine then hold the net to their very ends.
+    public var spread = false
     // MARK: To remove or justify (1)
     /// Print each round's progress.
     public var verbose = false
@@ -1541,7 +1543,7 @@ func tracePageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
 /// given as four points of the world. Where the paper's colour runs on past a side is one witness of where the
 /// sheet ends, and the judge has the others (the edge under the side, what lies beyond it, the step in height):
 /// a side is not moved where they say plainly less for the outline with it moved, by `OutlinePool.sureMargin`
-/// or more of the one score, than for the best place of the side within `SideSay.wanderMM` of where it stands.
+/// or more of the one score, than for the side where it stands, each taken at its best within `SideSay.wanderMM`.
 /// A step up in height that the side would pass over counts against the move (`SideSay.stepPassedOver`).
 func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics k: Intrinsics, worldToCamera w2c: Mat4,
                     sideSay: (([Vec3]) -> SideSay)? = nil, log: inout [String]) -> (page: FlatPage, moved: [Double]) {
@@ -1613,14 +1615,23 @@ func refitPageSides(mesh: SheetMesh, page: FlatPage, look: PaperLook, intrinsics
             continue
         }
         if let stands = asItStands {
-            var trial = sides
-            var before = stands.score
-            for mm in 1...SideSay.wanderMM where Double(mm) / 1000 < out {
-                trial[si].at = side.at + side.outward * Double(mm) / 1000
-                if let near = judged(trial) { before = max(before, near.score) }
+            // Both places are taken at their best within `wanderMM`: a term of the judge that turns at a fixed height
+            // would otherwise let a hair's breadth of the net say which of them is better.
+            func best(_ place: Side, _ asPlaced: Double?, where fits: (Double) -> Bool) -> Double? {
+                var trial = sides, top = asPlaced
+                for mm in -SideSay.wanderMM...SideSay.wanderMM where mm != 0 && fits(Double(mm) / 1000) {
+                    trial[si] = place
+                    trial[si].at += side.outward * Double(mm) / 1000
+                    if let near = judged(trial) { top = max(top ?? near.score, near.score) }
+                }
+                return top
             }
-            trial[si].at = at; trial[si].slope = slope
-            if let moved = judged(trial), case let after = moved.score + stands.stepPassedOver(si), after <= before - OutlinePool.sureMargin {
+            var there = side
+            there.at = at; there.slope = slope
+            var placed = sides
+            placed[si] = there
+            let before = best(side, stands.score, where: { $0 < out }) ?? stands.score
+            if let moved = best(there, judged(placed)?.score, where: { out + $0 > 0 }), case let after = moved + stands.stepPassedOver(si), after <= before - OutlinePool.sureMargin {
                 log.append(String(format: "mesh: side \(name): the paper's colour runs on %.1f mm beyond the outline, but the outline judge's side terms say plainly less for the side there (%.3f, %.3f as it stands); left as it was",
                                   out * 1000, after, before))
                 continue
@@ -1684,21 +1695,28 @@ func printGuides(mesh: SheetMesh, bounds b: FlatBounds, still: RGB8Image, intrin
     // the paper under them wrong. Those are the ones that say where.
     var loose = lo
     loose.stripMM = 4; loose.stepMM = 2; loose.joinMM = 0.9
+    // In an open book the paper dives to the spine in the last centimetre of a line, and depth, which reads a valley too
+    // shallow, is all that would hold the net there: the lines across the pages are kept to their very ends. At both ends:
+    // with the spine's end alone some rules on the dev books came out more bent than before.
+    func keepsEnds(_ alongX: Bool) -> Bool { o.spread && alongX == (b.length > b.width) }
     for bent in [false, true] {
         for alongX in [true, false] {
             let use = bent ? loose : lo
-            let lines = alongX ? traceLines(ink: ink, w: w, h: hgt, mmPerPixel: mm, options: use)
-                               : traceLines(ink: turned, w: hgt, h: w, mmPerPixel: mm, options: use)
+            let lines = alongX ? traceLines(ink: ink, w: w, h: hgt, mmPerPixel: mm, options: use, keepsEnds: keepsEnds(true))
+                               : traceLines(ink: turned, w: hgt, h: w, mmPerPixel: mm, options: use, keepsEnds: keepsEnds(false))
             for var l in lines {
                 if bent {
-                    // Two letters to a strip read rougher than four: the middle of each three.
+                    // Two letters to a strip read rougher than four: the middle of each three. (Ends that are kept stay as they are.)
+                    let n = l.along.count
                     var along: [Double] = [], across: [Double] = []
+                    if keepsEnds(alongX) { along.append(l.along[0]); across.append(l.across[0]) }
                     var i = 1
                     while i + 1 < l.along.count {
                         let a = l.across[i - 1], c = l.across[i], e = l.across[i + 1]
                         along.append(l.along[i]); across.append(max(min(a, c), min(max(a, c), e)))
                         i += 1
                     }
+                    if keepsEnds(alongX) { along.append(l.along[n - 1]); across.append(l.across[n - 1]) }
                     l.along = along; l.across = across
                 }
                 let n = l.along.count

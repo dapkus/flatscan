@@ -244,6 +244,29 @@ final class SpreadTests: XCTestCase {
         XCTAssertTrue(r.split)
         XCTAssertEqual((r.gutter[0] + r.gutter[1]) / 2 * mmPerPixel, 172, accuracy: 1.0)
         XCTAssertGreaterThan(r.evidence.line, 0.9)
+        // The cut follows it: within a millimetre all the way, where a straight one is off by up to 3.
+        for y in stride(from: 10.0, through: 215, by: 5) { XCTAssertEqual(r.gutter(at: y / 225) * mmPerPixel, gutter(y), accuracy: 1.0, "at \(y) mm") }
+    }
+
+    func testAStraightGutterIsCutStraight() throws {
+        let image = picture(print: .towardsGutter, line: { _ in 172 })
+        let r = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: heights(deepMM: 12, gutterMM: { _ in 172 })))
+        for y in stride(from: 0.0, through: 1, by: 0.05) { XCTAssertEqual(r.gutter(at: y) * mmPerPixel, 172, accuracy: 0.3) }
+    }
+
+    func testABendIsTakenForWhatItIsLikely() {
+        func most(_ v: [Double]) -> Double { v.map { abs($0) }.max() ?? 0 }
+        func bow(_ mm: Double) -> [Double?] { (0..<40).map { mm * Maths.sin(.pi * (Double($0) + 0.5) / 40) } }
+        // As large as a reading wanders: half of it. Much larger: nearly all.
+        XCTAssertEqual(most(gutterBend(bow(1), wanderSigma: 1)), 0.5, accuracy: 0.05)
+        XCTAssertEqual(most(gutterBend(bow(4), wanderSigma: 1)), 4 * 16 / 17, accuracy: 0.1)
+        XCTAssertLessThan(most(gutterBend(bow(0.2), wanderSigma: 1)), 0.02)
+        // Two bands that took print for the crease, and some that were not seen, change little.
+        var rough = bow(4)
+        rough[12] = 9; rough[30] = -6; rough[20] = nil; rough[21] = nil; rough[0] = nil
+        for (a, b) in zip(gutterBend(rough, wanderSigma: 1), gutterBend(bow(4), wanderSigma: 1)) { XCTAssertEqual(a, b, accuracy: 0.5) }
+        // Too little seen to say: straight.
+        XCTAssertEqual(gutterBend((0..<40).map { $0 < 15 ? 3 : nil }, wanderSigma: 1), [0, 0])
     }
 
     func testAGutterSeenAsAThinSlitIsCutAtTheSlit() throws {
@@ -276,6 +299,7 @@ final class SpreadTests: XCTestCase {
         let r = try JSONDecoder().decode(SpreadReport.self, from: Data(old.utf8))
         XCTAssertEqual(r.evidence.margin, 0.5)
         XCTAssertEqual(r.evidence.lineEnds, 0)
+        XCTAssertNil(r.bend)
         XCTAssertEqual(cutSpreadPages(numbered(width: 300, height: 200), r).map(\.width), [160, 160])
         XCTAssertEqual(try JSONDecoder().decode(SpreadReport.self, from: JSONEncoder().encode(r)), r)
     }
@@ -335,6 +359,33 @@ final class SpreadTests: XCTestCase {
         whole.split = false
         XCTAssertTrue(cutSpreadPages(image, whole).isEmpty)
         XCTAssertTrue(cutSpreadPages(image, report(gutter: [150, 150], extent: 280)).isEmpty)
+    }
+
+    func testABentGutterCutsEveryPixelOnceAndTurnsWithThePicture() {
+        var image = numbered(width: 300, height: 200)
+        var r = report(gutter: [140, 160], extent: 300)
+        r.bend = [0, 6.2, 9.4, -4.3, -7.6, 0]
+        var pages = cutSpreadPages(image, r)
+        XCTAssertEqual(pages.count, 2)
+        for y in 0..<200 {
+            let cut = Int(r.gutter(at: (Double(y) + 0.5) / 200).rounded())
+            let left = 300 - pages[1].width
+            XCTAssertTrue(pages[0].pixel(cut - 1, y) == image.pixel(cut - 1, y))
+            XCTAssertTrue(pages[1].pixel(cut - left, y) == image.pixel(cut, y))
+            if cut < pages[0].width { XCTAssertTrue(pages[0].pixel(cut, y) == (255, 255, 255)) }
+            if cut > left { XCTAssertTrue(pages[1].pixel(cut - left - 1, y) == (255, 255, 255)) }
+        }
+        for turn in 1...4 {
+            r = r.turnedClockwise(height: image.height)
+            image = image.rotatedClockwise()
+            let turned = pages.map { $0.rotatedClockwise() }
+            pages = r.axis == "x" ? turned.reversed() : turned
+            for (a, b) in zip(cutSpreadPages(image, r), pages) {
+                XCTAssertEqual(a.width, b.width, "turn \(turn)"); XCTAssertEqual(a.height, b.height, "turn \(turn)")
+                XCTAssertEqual(a.pixels, b.pixels, "turn \(turn)")
+            }
+        }
+        XCTAssertEqual(r.bend, [0, 6.2, 9.4, -4.3, -7.6, 0])
     }
 
     func testTheReportTurnsWithThePicture() {

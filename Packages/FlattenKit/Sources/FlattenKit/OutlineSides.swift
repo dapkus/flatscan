@@ -18,7 +18,8 @@ import Foundation
 //
 // And the side is weighed at its best (0.50). It may stand a millimetre or two inside the paper, where its terms are
 // poor for the paper just beyond it alone; so the move is weighed against the best place within `SideSay.wanderMM`
-// of the side, not against the side to the millimetre.
+// of the side, not against the side to the millimetre. The place it would move to is weighed the same way (0.55): the
+// judge counts a step of 3 mm and not one of 2.9, and a net a tenth of a millimetre other held a side or let it go.
 
 extension OutlineEvidence {
     /// The terms of the score that are measured across the sides: how well each is supported as an edge, what
@@ -36,12 +37,14 @@ extension OutlineEvidence {
     }
 }
 
-/// What the judge says of the four sides of an outline.
+/// What the judge says of an outline laid on the paper: of its four sides, and whether it holds an open book.
 struct SideSay {
     /// The part of the one score that the sides give (`OutlineEvidence.sideScore`).
     var score = 0.0
     /// For each side: the step in height going outward across it, mm (positive: down); nil where it is not known.
     var stepDownMM: [Double?] = [nil, nil, nil, nil]
+    /// `OutlineEvidence.isASpread`: a valley runs along its middle.
+    var isASpread = false
 
     /// How far a side of real paper wanders from the line it is taken for, mm (the judge's own allowance when
     /// it looks for the edge under a side): two places of a side nearer than this are one place to the judge.
@@ -85,5 +88,5 @@ extension OutlineScene {
 }
 
 extension SideSay {
-    init(_ e: OutlineEvidence) { self.init(score: e.sideScore, stepDownMM: e.stepDownMM) }
+    init(_ e: OutlineEvidence) { self.init(score: e.sideScore, stepDownMM: e.stepDownMM, isASpread: e.isASpread) }
 }

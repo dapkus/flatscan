@@ -66,7 +66,14 @@ enum SpreadLimits {
     /// The step's own light is read this far to either side of it, mm.
     static let sharpReachMM = 2.0
     /// What a sharp line counts for, against `score`, when two or more lines reach `splitScore` and the place of the gutter is asked for.
-    static let sharpWeight = 10.0
+    /// The middle of the range (11 to 25) in which the dev spreads keep their lines on both the nets of 0.54 and of 0.55.
+    static let sharpWeight = 15.0
+    /// How far a gutter wanders from its straight line without meaning it, one sigma, mm: up to this the marks on the dev
+    /// spreads lie as near the straight line as the crease read band by band; where it bends by 1.5 mm and more they lie
+    /// 0.3 mm from the crease and 2.3 mm from the line. The cut takes that share of the bend which is not wander.
+    static let wanderSigmaMM = 1.0
+    /// The bend is read as the middle of this many bands to either side.
+    static let bendBands = 2
 }
 
 /// What was measured of one candidate gutter line. Each term is 0 to 1.
@@ -136,6 +143,10 @@ public struct SpreadReport: Codable, Equatable {
     /// The gutter of the first candidate: where it meets the picture's first and last row (column), in pixels
     /// along the axis from the picture's edge (pixel k lies from k to k + 1).
     public var gutter: [Double]
+    /// How far the gutter lies from the straight line between those two, pixels along the axis, at evenly spaced places from the
+    /// first row (column) to the last: the crease of a book is straight, but in the picture it may come out bent. Nil in scans saved
+    /// before 0.55, whose cut is straight.
+    public var bend: [Double]? = nil
     public var score: Double
     public var source: String
     public var evidence: SpreadEvidence
@@ -162,6 +173,7 @@ public struct SpreadReport: Codable, Equatable {
         }
         r.axis = axis == "x" ? "y" : "x"
         r.gutter = turn(gutter[0], gutter[1])
+        r.bend = bend.map { axis == "x" ? $0.reversed() : $0.map { -$0 } }
         r.candidates = candidates?.map { c in
             var t = c
             let g = turn(c.start, c.end)
@@ -178,6 +190,14 @@ public struct SpreadReport: Codable, Equatable {
             r.pageEdges = axis == "x" ? turned : turned.reversed()
         }
         return r
+    }
+
+    /// Where the gutter lies along the axis, pixels, at this share (0 to 1) of the way from the first row (column) to the last.
+    public func gutter(at share: Double) -> Double {
+        let straight = gutter[0] + (gutter[1] - gutter[0]) * share
+        guard let bend, bend.count >= 2 else { return straight }
+        let p = min(1, max(0, share)) * Double(bend.count - 1), k = min(bend.count - 2, Int(p))
+        return straight + bend[k] + (bend[k + 1] - bend[k]) * (p - Double(k))
     }
 
     /// The gutter's place as a share of the axis, at its middle.
@@ -364,6 +384,15 @@ func findSpread(_ picture: RGB8Image, mmPerPixel: Double, heights: HeightGrid?,
         return (a, mx - a * my)
     }
 
+    /// How far a line's own places lie from the straight line through them, view pixels, from head to tail: the crease as the cut follows
+    /// it (`gutterBend`). A band where the line cannot be read lies between its neighbours.
+    func bend(_ line: [Int], a: Double, b: Double) -> [Double] {
+        gutterBend(line.indices.map { i in
+            guard seen[i][line[i]] != nil else { return nil }
+            return place(line, band: i) - a * (Double(i) + 0.5) * Double(h) / Double(lineBands) - b
+        }, wanderSigma: L.wanderSigmaMM * ppm)
+    }
+
     /// The evidence of a line of the picture, and of the straight line x = a·y + b through it, where the cut would be.
     func measure(_ line: [Int], a: Double, b: Double) -> SpreadEvidence {
         var e = SpreadEvidence()
@@ -410,8 +439,10 @@ func findSpread(_ picture: RGB8Image, mmPerPixel: Double, heights: HeightGrid?,
 
     let extent = transposed ? picture.height : picture.width
     let span = Double(transposed ? picture.width : picture.height)
+    var bends: [[Double]] = []
     var candidates: [GutterCandidate] = lines.map { line in
         let p = straight(line)
+        bends.append(bend(line, a: p.a, b: p.b).map { ($0 * Double(f) * 10).rounded() / 10 })
         let e = measure(line, a: p.a, b: p.b)
         // Back to picture pixels: where the line meets the first and last row.
         let start = (p.b + 0.5) * Double(f), end = (p.a * (span / Double(f)) + p.b + 0.5) * Double(f)
@@ -420,18 +451,44 @@ func findSpread(_ picture: RGB8Image, mmPerPixel: Double, heights: HeightGrid?,
     }
     // Best first; a tie goes to the stronger line. Of the lines that are a gutter's, the one that best says where it is.
     func rank(_ c: GutterCandidate) -> Double { c.score >= L.splitScore ? c.score + L.sharpWeight * c.evidence.lineSharp : c.score }
-    candidates = candidates.enumerated().sorted {
+    let order = candidates.enumerated().sorted {
         let a = $0.element, b = $1.element
         if (a.score >= L.splitScore) != (b.score >= L.splitScore) { return a.score >= L.splitScore }
         return rank(a) != rank(b) ? rank(a) > rank(b) : $0.offset < $1.offset
-    }.map(\.element)
+    }
+    candidates = order.map(\.element)
     guard let first = candidates.first else { return nil }
     let split = first.score >= L.splitScore
     let why = split
         ? String(format: "a gutter at %.0f%% of the picture: score %.2f", 100 * (first.start + first.end) / 2 / Double(extent), first.score)
         : String(format: "no gutter: the best line scores %.2f, under %.2f", first.score, L.splitScore)
-    return SpreadReport(split: split, axis: transposed ? "y" : "x", extent: extent, gutter: [first.start, first.end],
+    return SpreadReport(split: split, axis: transposed ? "y" : "x", extent: extent, gutter: [first.start, first.end], bend: bends[order[0].offset],
                         score: first.score, source: first.source, evidence: first.evidence, why: why, candidates: candidates)
+}
+
+/// How far a gutter is taken to lie from its straight line, from head to tail (evenly spaced, the ends included), when it is seen to lie
+/// `seen` off it in each of evenly spaced bands (nil: not seen). A bend of about `wanderSigma` is as likely the reading's as the crease's,
+/// and counts half; a larger one counts nearly whole. No bands enough to say: straight.
+func gutterBend(_ seen: [Double?], wanderSigma: Double) -> [Double] {
+    let n = seen.count, near = SpreadLimits.bendBands
+    let known = seen.indices.filter { seen[$0] != nil }
+    guard n >= 2, 2 * known.count >= n, known.count > 2 * near else { return [0, 0] }
+    // A single band that took print for the crease goes; then the curve is smoothed.
+    var steady = [Double](repeating: 0, count: n)
+    for i in known { steady[i] = median(known.filter { abs($0 - i) <= near }.map { seen[$0]! }) }
+    for i in seen.indices where seen[i] == nil {
+        let before = known.last { $0 < i }, after = known.first { $0 > i }
+        if let p = before, let q = after { steady[i] = steady[p] + (steady[q] - steady[p]) * Double(i - p) / Double(q - p) }
+        else { steady[i] = steady[before ?? after!] }
+    }
+    let smooth = steady.indices.map { 0.25 * steady[max(0, $0 - 1)] + 0.5 * steady[$0] + 0.25 * steady[min(n - 1, $0 + 1)] }
+    let most = smooth.map { abs($0) }.max() ?? 0
+    let share = most * most / (most * most + wanderSigma * wanderSigma)
+    // From the bands' middles to places with the ends included.
+    return (0..<n).map { i in
+        let p = min(Double(n - 1), max(0, Double(i) / Double(n - 1) * Double(n) - 0.5)), k = min(n - 2, Int(p))
+        return share * (smooth[k] + (smooth[k + 1] - smooth[k]) * (p - Double(k)))
+    }
 }
 
 /// One page cut from a spread: its picture, and the numbers of that picture.
@@ -443,7 +500,7 @@ public struct SpreadPage {
 /// The two pages of a spread, cut from its picture at the gutter: first the one on the low side of the
 /// axis (the left page of a picture the right way up; the top one when the gutter runs across). Each
 /// page is the picture from its outer edge, where one was found (`pageEdges`), or else from the picture's
-/// border, up to the gutter line; where a line leans, what lies past it is painted the colour the picture
+/// border, up to the gutter; where that leans or bends, what lies past it is painted the colour the picture
 /// is painted outside its page (white when it has none). Every pixel between the pages' outer edges is in
 /// one page or the other, and what lies beyond them stays in the whole picture. Empty unless `spread.split`, and when `picture`
 /// is not the size the report was made for.
@@ -459,9 +516,9 @@ func cutSpread(_ picture: RGB8Image, _ spread: SpreadReport) -> [(page: RGB8Imag
     let alongX = spread.axis == "x"
     guard (alongX ? picture.width : picture.height) == spread.extent, spread.extent >= 2 else { return [] }
     let span = alongX ? picture.height : picture.width
-    let g0 = spread.gutter[0], g1 = spread.gutter[1]
-    /// The gutter's place along the axis at row (column) `i`.
-    func gutter(_ i: Int) -> Double { g0 + (g1 - g0) * (Double(i) + 0.5) / Double(span) }
+    /// The gutter's place along the axis at each row (column).
+    let gutter = (0..<span).map { spread.gutter(at: (Double($0) + 0.5) / Double(span)) }
+    let least = gutter.min() ?? 0, most = gutter.max() ?? 0
     /// A page's outer edge at each row (column), whole pixels: `side` where the page has none of its own.
     func outer(_ page: Int, side: Int) -> [Int] {
         guard let edges = spread.pageEdges, edges.count == 2, let at = edges[page]?.at, at.count >= 2 else {
@@ -472,8 +529,8 @@ func cutSpread(_ picture: RGB8Image, _ spread: SpreadReport) -> [(page: RGB8Imag
             return max(0, min(spread.extent, Int((at[k] + (at[k + 1] - at[k]) * (p - Double(k))).rounded())))
         }
     }
-    let low = max(1, min(spread.extent - 1, Int(min(g0, g1).rounded(.down))))
-    let high = max(low, min(spread.extent - 1, Int(max(g0, g1).rounded(.up))))
+    let low = max(1, min(spread.extent - 1, Int(least.rounded(.down))))
+    let high = max(low, min(spread.extent - 1, Int(most.rounded(.up))))
     let firstOuter = outer(0, side: 0), secondOuter = outer(1, side: spread.extent)
     // Each page's strip: from the outermost place of its outer edge to the innermost of the gutter.
     let start = min(low - 1, firstOuter.min() ?? 0), end = max(high + 1, secondOuter.max() ?? spread.extent)
@@ -486,7 +543,7 @@ func cutSpread(_ picture: RGB8Image, _ spread: SpreadReport) -> [(page: RGB8Imag
     let colour = (UInt8(paint >> 16 & 0xFF), UInt8(paint >> 8 & 0xFF), UInt8(paint & 0xFF))
     for i in 0..<span {
         // A pixel belongs to the page its middle lies in.
-        let g = max(low, min(high, Int(gutter(i).rounded())))
+        let g = max(low, min(high, Int(gutter[i].rounded())))
         func blank(_ page: inout RGB8Image, _ range: Range<Int>, from: Int) {
             for a in range { alongX ? page.setPixel(a - from, i, colour) : page.setPixel(i, a - from, colour) }
         }

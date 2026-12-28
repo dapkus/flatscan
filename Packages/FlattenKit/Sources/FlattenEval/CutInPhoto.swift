@@ -51,7 +51,7 @@ public struct CutInPhoto: Codable, Equatable {
             // The report counts from the picture's edge, where pixel 0 begins; an index counts from its middle.
             let share = Double(i) / Double(rows - 1)
             let along = share * span - 0.5
-            let gutter = spread.gutter[0] + (spread.gutter[1] - spread.gutter[0]) * share - 0.5
+            let gutter = spread.gutter(at: share) - 0.5
             var row: [[Double]] = []
             for mm in acrossMM {
                 let at = gutter + mm * pixelsPerMM

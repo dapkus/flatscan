@@ -56,9 +56,10 @@ func withdrawWhereLessEven(field: inout [[Double]], level: [[Double]], weight: [
     for _ in 0..<ShadingLimits.checkRounds {
         for p in 0..<panels {
             for c in 0..<cells where weight[p][c] > 0 {
+                let gains = shadingGains(field[p][c * 3], field[p][c * 3 + 1], field[p][c * 3 + 2], white: white)
                 for ch in 0..<3 {
                     let l = max(1, level[p][c * 3 + ch])
-                    let gain = min(ShadingLimits.maxGain, max(ShadingLimits.minGain, white / max(1, field[p][c * 3 + ch])))
+                    let gain = ch == 0 ? gains.0 : (ch == 1 ? gains.1 : gains.2)
                     before[p][c * 3 + ch] = Maths.log(l)
                     after[p][c * 3 + ch] = Maths.log(l * gain)
                 }

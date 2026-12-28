@@ -29,6 +29,8 @@ func fitNet(_ surface: inout SheetSurface, page fp: FlatPage, model: FoldModel, 
     let singleReading = n <= 1 || options.mesh.singleReading
     var meshOptions = options.mesh
     meshOptions.singleReading = singleReading
+    meshOptions.spread = sideSay?(fp.corners.map { model.surfacePoint(s: $0.x, t: $0.y) }).isASpread ?? false
+    if meshOptions.spread { runLog.edgeLog.append("mesh: an open book: the lines of print across it hold the net to their very ends") }
     // The person said where the page ends: no paper is looked for beyond it.
     if options.givenOutline != nil { meshOptions.grow = false }
     let sheet = fitSheetMesh(model: model, page: fp, points: cells.points.map { l2w.transformPoint($0) },

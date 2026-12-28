@@ -100,6 +100,40 @@ final class SheetMeshTests: XCTestCase {
         XCTAssertLessThan(worst, 0.004)
     }
 
+    /// On a spread a line of print across the pages holds the net to its very ends, for the paper dives at the spine; on a sheet its rough end strips are left out.
+    func testPrintAcrossABookIsHeldToItsEnds() throws {
+        // Flat paper, 210 by 100 mm, from 400 mm above; on each half eight rules of print, one from 10 to 95 mm along, one from 115 to 200.
+        let h = 0.006, nx = 36, ny = 18
+        var nodes: [Vec3] = []
+        for j in 0..<ny { for i in 0..<nx { nodes.append(Vec3(Double(i) * h, Double(j) * h, 0)) } }
+        let mesh = SheetMesh(s0: 0, t0: 0, spacing: h, nx: nx, ny: ny, rotation: 0, nodes: nodes)
+        let eye = Vec3(0.105, 0.05, 0.4), pose = lookAt(eye: eye, target: Vec3(0.105, 0.05, 0), rightHint: Vec3(1, 0, 0))
+        let k = Intrinsics(fx: 2400, fy: 2400, cx: 750, cy: 450), w2c = pose.inverseRigid
+        var photo = RGB8Image(width: 1500, height: 900, fill: (235, 235, 235))
+        for row in 0..<8 {
+            let t = 0.02 + Double(row) * 0.008
+            for start in [0.01, 0.115] { for a in stride(from: start, through: start + 0.085, by: 0.0001) { for b in stride(from: 0, to: 0.0008, by: 0.0001) {
+                let q = try XCTUnwrap(k.project(w2c.transformPoint(Vec3(a, t + b, 0))))
+                photo.setPixel(Int(q.x), Int(q.y), (40, 40, 40))
+            } } }
+        }
+        func ends(spread: Bool) throws -> (outer: Double, spine: Double, count: Int) {
+            var o = SheetMeshOptions()
+            o.spread = spread
+            let guides = printGuides(mesh: mesh, bounds: FlatBounds(sMin: 0, sMax: 0.21, tMin: 0, tMax: 0.1), still: photo, intrinsics: k,
+                                     worldToCamera: w2c, eye: eye, options: o).filter { $0.kind == .print && $0.alongS }
+            // The left page's lines: how far the guides stop short of the print at each end.
+            let left = guides.filter { ($0.sp.max() ?? 1) < 0.105 }
+            return (try XCTUnwrap(left.compactMap { $0.sp.min() }.max()) - 0.01, 0.095 - (try XCTUnwrap(left.compactMap { $0.sp.max() }.min())), guides.count)
+        }
+        let book = try ends(spread: true), sheet = try ends(spread: false)
+        print("print guides stop short of the print by (outer end, spine), mm: a book", book.outer * 1000, book.spine * 1000, "a sheet", sheet.outer * 1000, sheet.spine * 1000)
+        XCTAssertEqual(book.count, 16)
+        XCTAssertEqual(sheet.count, 16)
+        XCTAssertLessThan(book.spine, sheet.spine - 0.003)
+        XCTAssertLessThan(book.outer, sheet.outer - 0.003)
+    }
+
     /// The whole fine pass on a photographed sheet with one corner lifted: off by default,
     /// and when on it fits the depth at least as well and keeps the page's size.
     func testFinePassOnALiftedCornerScene() throws {
@@ -395,6 +429,12 @@ final class SheetMeshTests: XCTestCase {
         for (good, moves) in [(0.002, false), (0.006, true)] {
             let r = refit { SideSay(score: abs(width($0) - 0.2 - good) < 0.0008 ? 1.2 : 1.0) }
             XCTAssertEqual(r.moved[1] > 0, moves, "a good place \(good * 1000) mm out: \(r.log)")
+        }
+        // The place it would move to is weighed the same way: poor to the millimetre, but good two millimetres short of it,
+        // it stands; good only further off than a side wanders, it does not.
+        for (short, moves) in [(0.002, true), (0.006, false)] {
+            let r = refit { SideSay(score: width($0) < 0.21 ? 1.2 : abs(width($0) - 0.2 - (0.04 - short)) < 0.0008 ? 1.2 : 1.0) }
+            XCTAssertEqual(r.moved[1] > 0, moves, "good \(short * 1000) mm short of the paper's edge: \(r.log)")
         }
     }
 

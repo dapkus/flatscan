@@ -138,7 +138,7 @@ func castShadow(_ image: RGB8Image, mmPerPixel: Double, spread: SpreadReport) ->
     // The gutter and the pages' outer edges, in cells, at the middle of a row.
     func gutter(_ row: Int) -> Double {
         let share = (Double(row) + 0.5) / Double(rows)
-        return (spread.gutter[0] + (spread.gutter[1] - spread.gutter[0]) * share) / cell
+        return spread.gutter(at: share) / cell
     }
     func outer(_ page: Int, _ row: Int) -> Double {
         let none = page == 0 ? 0 : Double(columns)

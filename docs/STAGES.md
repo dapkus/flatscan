@@ -1411,8 +1411,14 @@ neither keyed to a kind of document.
   brightness. The limit on tint (`creaseTint`) now holds only for a crease the model does not have, where nothing else says that it is a fold.
 - **A panel that is not white paper (0.51)** takes its neighbour's light as it is at that one's nearest paper (`lightCarriedOn`), not the neighbour's
   fitted surface carried on across it, which ran off into false yellow and pink.
-- **When it is done at all (0.51).** Such panels may hold half the page (`mostNotPaper`; 15 % before). On dev they hold up to 16 % of a book in raking light, 38 and
-  46 % of a page with a large picture, and 93 % or more of covers and coloured paper.
+  Since 0.55 it asks the nearest such panel on either side, and takes the light its own cells are more like.
+- **When it is done at all (0.55).** When 30 % of the page's *cells* are bare white paper (`minPaperShare`). On dev that is 0 to 27 % on the pages to leave alone and 35 % or more on the others. Before, whole panels were counted:
+  one that lay by the limit of tint switched the evening of the page on and off with a millimetre of its crease (114130).
+- **No false colour (0.55).** The light of a panel stays within what its paper shows in each channel, where the fitted surface used to run off across a shade too steep to follow. And the three channels are held to the largest gain together
+  (`shadingGains`), where the blue of a warm shade used to fall short alone, and came out yellow.
+- **Paper in more light (0.55).** The light is followed from cell to cell while it changes by 7 % at most (`smoothStep`). A fall counts in any one channel, for print may be coloured; a rise in the brightness alone,
+  for nothing printed is brighter than its paper. Before, warm light turning white by the gutter stopped the following by its blue, and the strip beyond was blown out (114248).
+- **A crease and its jump (0.55).** The creases take their jumps in the light together, in order across the page and one each (`jumpsOfCreases`). One after another, a book's outer fold could take the gutter's.
 - **The boundary follows the light** (`followLight`, ShadingBoundary.swift). The panels used
   to meet on straight lines: the fold model's creases, moved to a jump in the light where
   `creasesFromLight` finds one. Paper between that line and the place the light really steps
@@ -1599,6 +1605,10 @@ station says nothing. With the edge in its true place a side may follow it when 
 and the judge weighs a move against the side at its best within `SideSay.wanderMM` (3 mm, the judge's own
 allowance), not against the side to the millimetre. The traced edge also holds the net, so nearly every picture moves by a fraction of a millimetre.
 
+**The ends of a line of print hold the net on an open book (version 0.55).** `traceLines` drops the first and last strip of a line, which are half filled with print, and a book's net then had no print over the last 8 to 20 mm before the spine, where depth
+reads the dive too shallow. With `keepsEnds` the end strips stay. How far an end lies off its neighbour is read where its ink is densest (`TextLine.densest`), so the upright of a printed box in that strip does not pull the box's top aside. A side's two
+places, where it stands and where it would move to, are both weighed at their best within `SideSay.wanderMM`; before, only the first was.
+
 **Print and sides share one direction on a sheet of a known paper** (`straighten`, in the net's solver). The rows of print were held to one direction and the sides to another, each found from
 its own lines, so where the depth reads one end of a fold lower than the other the rows could lean against the sides and nothing objected. Where the paper's size is known (`sideGap`) the
 direction is now one: print's where print says more of it than the sides do (the sum of their weights), and otherwise as before. The rule adds no number. It takes
@@ -1693,7 +1703,7 @@ of its own; hence the last column. 114430, photographs with hardly a line of pri
 **Still wrong** (mm off, tolerance): 170948 14.2 (2.4), 171822 5.9 (2.4), 172012 5.2 (3.9), 170924 4.1 (2.4), 121952 4.0 (3.9), and 182010, not cut (its line is as faint
 as a sheet's). But for the spiral binding 121952 they are one kind: a page curls over the gutter, its own edge is soft, and the far side of the shade
 it throws on the other page is the stronger line. By eye no cut goes through print; a strip of the one page's margin goes with the other. On 170924
-and 170948 the crease also bends in the flattened picture, which no straight cut follows.
+and 170948 the crease also bends in the flattened picture.
 
 **The light of the gutter (version 0.53).** The step the cut is read from is a step in the light: a page ends there and the other lies in its shade.
 Since 0.51 `evenShading` takes that step away, because a gutter is a fold the model has.
@@ -1702,10 +1712,12 @@ Since 0.51 `evenShading` takes that step away, because a gutter is a fold the mo
   the gutter is looked for in. The print is still traced on the finished picture. What counts as a sheet's fold when the light is evened is not touched.
 - **Paint is not a missing line.** Where the outline stops short of the gutter's end the picture is painted, and `line` and `lineEnds` counted that as no line. They are
   now read over the paper only. Where the paper itself has the paint's colour (a tenth of the picture's middle), nothing is taken for paint.
+- **The cut follows the crease (0.55).** `gutter` is still a straight line, but the line is read band by band, and in the picture a book's crease may come out bent. `gutterBend` takes the bands' places off the straight line, the middle
+  of five, smoothed; and of the bend the share that is not wander: half at 1 mm (`wanderSigmaMM`), nearly all at 3. `SpreadReport.gutter(at:)` is what cuts, turns, and reads the shade by the gutter.
 - **Which of two lines.** Where a page curls over the gutter two lines reach `splitScore`: the page's edge and the end of the shade it throws. Both say there is a gutter.
   `lineSharp` says which one it is: the share of the step that lies within a quarter of a millimetre, full at 0.3 (`sharpShare`). It is no part of the score, so it never decides whether a picture is cut.
 
-The weight of `lineSharp` (10) gave the same cuts on dev from 5 to 30 when it was set; at 0.54 the cut of 170924 changes at 5 and that of 170948 at 30. It rests on few books: it moves 171155 into its tolerance and brings 170924 from 11.8 to 4.2 mm off; with each
+The weight of `lineSharp` (15 since 0.55, 10 before) keeps the dev cuts from 11 to 25 on the nets of 0.54 and of 0.55. It rests on few books: it moves 171155 into its tolerance and brings 170924 from 11.8 to 4.2 mm off; with each
 scan left out in turn 60 of 66 are right, no more than without it.
 
 **Each page's numbers** (`FlattenSummary.pageOfSpread`): its own size, `spreadPage` 1 or 2,

@@ -83,12 +83,16 @@ struct TextLine {
     /// Points along the line, mm in the picture: `along` the line's axis, `across` it.
     var along: [Double] = []
     var across: [Double] = []
+    /// Where the ink is densest, `across` the line's axis, at each of those points.
+    var densest: [Double] = []
     var lastStrip = 0
     var lastHeight = 0.0
 }
 
-/// Lines of print running along x in a map of ink (true = ink), `w` by `h`.
-func traceLines(ink: [Bool], w: Int, h: Int, mmPerPixel: Double, options: LineScoreOptions) -> [TextLine] {
+/// Lines of print running along x in a map of ink (true = ink), `w` by `h`. A line loses
+/// its two end strips unless `keepsEnds`. Such a strip may hold more than the line's end, the upright of a box whose top
+/// the line is; so an end lies as far across from the strip before it as its densest ink does, not as the middle of all of it.
+func traceLines(ink: [Bool], w: Int, h: Int, mmPerPixel: Double, options: LineScoreOptions, keepsEnds: Bool = false) -> [TextLine] {
     let ppm = 1 / mmPerPixel
     let strip = max(4, Int((options.stripMM * ppm).rounded())), step = max(2, Int((options.stepMM * ppm).rounded()))
     guard w > strip, h > 4 else { return [] }
@@ -119,14 +123,18 @@ func traceLines(ink: [Bool], w: Int, h: Int, mmPerPixel: Double, options: LineSc
             }
         } else { sm = profile }
         // Bands of ink.
-        var bands: [(c: Double, height: Double)] = []
+        var bands: [(c: Double, densest: Double, height: Double)] = []
         var y = 0
         while y < h {
             guard sm[y] > 0.06 else { y += 1; continue }
-            var e = y, ws = 0.0, wy = 0.0
-            while e < h && sm[e] > 0.06 { ws += sm[e]; wy += sm[e] * Double(e); e += 1 }
+            var e = y, ws = 0.0, wy = 0.0, ds = 0.0, dy = 0.0
+            while e < h && sm[e] > 0.06 {
+                ws += sm[e]; wy += sm[e] * Double(e)
+                ds += sm[e] * sm[e]; dy += sm[e] * sm[e] * Double(e)
+                e += 1
+            }
             let height = Double(e - y)
-            if height >= minH, height <= maxH, y > 0, e < h { bands.append((wy / ws, height)) }
+            if height >= minH, height <= maxH, y > 0, e < h { bands.append((wy / ws, dy / ds, height)) }
             y = e
         }
         let xc = (Double(x0) + Double(strip) / 2) * mmPerPixel
@@ -147,6 +155,7 @@ func traceLines(ink: [Bool], w: Int, h: Int, mmPerPixel: Double, options: LineSc
         for p in pairs where !used[p.band] && !lineUsed.contains(p.line) {
             used[p.band] = true; lineUsed.insert(p.line)
             live[p.line].along.append(xc); live[p.line].across.append((bands[p.band].c + 0.5) * mmPerPixel)
+            live[p.line].densest.append((bands[p.band].densest + 0.5) * mmPerPixel)
             live[p.line].lastStrip = k; live[p.line].lastHeight = bands[p.band].height
         }
         // Lines that have ended.
@@ -154,16 +163,23 @@ func traceLines(ink: [Bool], w: Int, h: Int, mmPerPixel: Double, options: LineSc
         for l in live { if k - l.lastStrip >= 2 { done.append(l) } else { still.append(l) } }
         live = still
         for (bi, b) in bands.enumerated() where !used[bi] {
-            live.append(TextLine(along: [xc], across: [(b.c + 0.5) * mmPerPixel], lastStrip: k, lastHeight: b.height))
+            live.append(TextLine(along: [xc], across: [(b.c + 0.5) * mmPerPixel], densest: [(b.densest + 0.5) * mmPerPixel],
+                                 lastStrip: k, lastHeight: b.height))
         }
         k += 1; x0 += step
     }
     done += live
     let minPoints = max(4, Int(((LineScoreLimits.minLengthMM - options.stripMM) / options.stepMM).rounded(.up)) + 1)
-    // A line's two end strips are only partly filled with print, and read badly: drop them.
+    // A line's two end strips are only partly filled with print, and read roughly: they go where nothing hangs on them.
     return done.filter { $0.along.count >= minPoints + 2 }.map { l in
         var t = l
-        t.along = Array(l.along[1..<(l.along.count - 1)]); t.across = Array(l.across[1..<(l.across.count - 1)])
+        let n = l.along.count
+        if keepsEnds {
+            t.across[0] = l.across[1] + l.densest[0] - l.densest[1]
+            t.across[n - 1] = l.across[n - 2] + l.densest[n - 1] - l.densest[n - 2]
+            return t
+        }
+        t.along = Array(l.along[1..<(n - 1)]); t.across = Array(l.across[1..<(n - 1)])
         return t
     }
 }
