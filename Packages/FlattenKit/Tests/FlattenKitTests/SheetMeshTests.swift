@@ -719,4 +719,14 @@ final class SheetMeshTests: XCTestCase {
         XCTAssertTrue(o.margins); XCTAssertTrue(o.flatGate); XCTAssertTrue(o.paperByShape)
         XCTAssertLessThan(SheetMeshLimits.shapeReach, o.sizeReach)
     }
+
+    func testSidesThatAskForMoreThanDepthCanMissAreNotBelieved() {
+        // A first look, within what depth can miss; a second that finds little left; one that finds as much again.
+        XCTAssertNil(sidesNotBelieved(height: 0.006, before: nil, asked: 0.006))
+        XCTAssertNil(sidesNotBelieved(height: 0.001, before: 0.006, asked: 0.007))
+        XCTAssertNotNil(sidesNotBelieved(height: 0.005, before: 0.006, asked: 0.011))
+        // Stiff sides: each look finds less than half of the one before, and in all they ask for 14.6 mm.
+        XCTAssertNil(sidesNotBelieved(height: -0.0103, before: nil, asked: 0.0103))
+        XCTAssertNotNil(sidesNotBelieved(height: -0.0043, before: -0.0103, asked: 0.0146))
+    }
 }

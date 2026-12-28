@@ -42,7 +42,7 @@ private let stepCornerMM = 8.0
 private let paintedRingShare = 0.02
 /// With this share of the picture's middle in the paint's exact colour, the paper cannot be
 /// told from the paint.
-private let paperLikePaintShare = 0.10
+let paperLikePaintShare = 0.10
 
 /// The colour painted outside the page in a finished picture, as 0xRRGGBB: the commonest on the
 /// picture's border, if common enough. Nil when the border is not painted.

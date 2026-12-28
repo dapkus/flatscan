@@ -5,8 +5,9 @@ private let spreadHeightGridMM = 4.0
 
 /// Looks for the gutter of an open book in the cleaned picture, and for the outer edge of each of its
 /// pages (docs/STAGES.md, "Books as pages"; the models are in Spread.swift and PageOfBook.swift). Reads the picture
-/// and the surface it was unrolled through; changes nothing. Nil when the page was not found.
-func splitSpread(_ cleaned: CleanPicture, surface: SheetSurface, model: FoldModel, runLog: inout RunLog) -> SpreadReport? {
+/// and the surface it was unrolled through, and the light of the photo from `unrolled`, the picture before it was cleaned; changes
+/// nothing. Nil when the page was not found.
+func splitSpread(_ cleaned: CleanPicture, unrolled: FlatPicture, surface: SheetSurface, model: FoldModel, runLog: inout RunLog) -> SpreadReport? {
     guard surface.page != nil else { return nil }
     let t0 = RunLog.now()
     let picture = cleaned.picture.image, layout = cleaned.picture.layout
@@ -26,7 +27,19 @@ func splitSpread(_ cleaned: CleanPicture, surface: SheetSurface, model: FoldMode
         let sign = plane.signedDistance(eye) >= 0 ? 1000.0 : -1000.0
         grid = HeightGrid(cell: cell, columns: columns, rows: rows, heightsMM: points.map { sign * plane.signedDistance($0) })
     }
-    guard var report = findSpread(picture, mmPerPixel: mmPerPixel, heights: grid) else { return nil }
+    let photo = unrolled.image, photoLayout = unrolled.layout
+    /// The photo's light at a place of the finished picture: the same place of the sheet in the picture as it was unrolled.
+    func photoLight(_ x: Double, _ y: Double, over n: Int) -> Double {
+        let f = layout.flat(x: x, y: y), p = photoLayout.pixel(s: f.s, t: f.t)
+        let x0 = Int((p.x - Double(n - 1) / 2).rounded()), y0 = Int((p.y - Double(n - 1) / 2).rounded())
+        var sum = 0.0
+        for v in y0..<(y0 + n) { for u in x0..<(x0 + n) {
+            let i = (max(0, min(photo.height - 1, v)) * photo.width + max(0, min(photo.width - 1, u))) * 3
+            sum += luma(Double(photo.pixels[i]), Double(photo.pixels[i + 1]), Double(photo.pixels[i + 2]))
+        } }
+        return sum / Double(n * n)
+    }
+    guard var report = findSpread(picture, mmPerPixel: mmPerPixel, heights: grid, photoLight: photoLight) else { return nil }
     runLog.edgeLog.append(String(format: "spread: %@ (%.2f s)", report.why, RunLog.now() - t0))
     if report.split {
         let t1 = RunLog.now()

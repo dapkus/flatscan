@@ -299,7 +299,7 @@ public struct FlattenSummary: Codable, Equatable {
     /// when the page was looked for.
     public var outlineSource: String? = nil
     /// What the whole job cost on the phone, which the app adds when it is done (PowerLog.swift). `timings` has the
-    /// stages. Nil off the phone, and in files written before 0.53.
+    /// stages. Nil off the phone, and in files written before 0.54.
     public var job: FlattenJobCost? = nil
     /// What the picture is when the page's edges were not found: "plain", the photo
     /// straightened as a whole; "photo", the photo as it was taken. Nil otherwise.
@@ -663,7 +663,7 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
                             options: options, runLog: &runLog)
 
     // MARK: a spread of two pages
-    let spread = splitSpread(cleaned, surface: surface, model: model, runLog: &runLog)
+    let spread = splitSpread(cleaned, unrolled: flatPicture, surface: surface, model: model, runLog: &runLog)
 
     // MARK: plain
     let plain = makePlain(plane: surface.plane, picture: flatPicture, model: model, localToWorld: l2w, worldToCamera: w2c,

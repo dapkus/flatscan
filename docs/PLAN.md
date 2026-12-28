@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.53 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.54 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -145,7 +145,7 @@ scans, against marks by eye (overlap 0.95 or more, Linux): right on 93 at 0.34
 the rules deleted (draft PR 154) was right on 92 but lost four right outlines
 and failed four tests, so the rules stay ([STAGES.md](STAGES.md) section 6). **Now, at 0.45 on 149 dev
 scans:** right on 110 by the marks of 25 Dec (111 before nine were made again), no page on three (160221, a book, is new); spreads cut 66; gutters in tolerance 45 of 62 by the marks on the photo.
-At 0.48: spreads cut 67, gutters in tolerance 56 of 62. At 0.49: outline right on 112 (113 by the marks as corrected since); at 0.50 and 0.51: 117, gutters 57. At 0.52 the same on those 149, and on the 155 the set now has: 121, gutters 61 of 66. What counts as the page in a mark: [EVAL_LOOP.md](EVAL_LOOP.md), "Outline and edges". The 37 wrong at 0.49 are
+At 0.48: spreads cut 67, gutters in tolerance 56 of 62. At 0.49: outline right on 112 (113 by the marks as corrected since); at 0.50 and 0.51: 117, gutters 57. At 0.52 the same on those 149, and on the 155 the set now has: 121, gutters 61 of 66. At 0.53 the same counts, and all 66 marked gutters are cut (64). What counts as the page in a mark: [EVAL_LOOP.md](EVAL_LOOP.md), "Outline and edges". The 37 wrong at 0.49 are
 grouped by cause in HISTORY (2026-12-26, "the 39 wrong outlines, by cause").
 
 **Off, behind switches:** parallax from the other photos (app "Sharpen
@@ -179,10 +179,10 @@ protected, so the Auto-merge workflow does nothing. Merge by hand.
    lifted ends.
 6. **Reading** fails on tiny print, blur, handwriting and lines Vision drops.
 7. **Light:** cast shadows stay, most of all in open books.
-8. **Battery.** The owner finds the app heavy on it, and nothing had been measured. Since 0.53 each capture says what
+8. **Battery.** The owner finds the app heavy on it, and nothing had been measured. Since 0.54 each capture says what
    it cost (`power`, CAPTURE_FORMAT.md). Next: a few sessions of ten minutes or more off the charger, read with
    `tools/power_report.py`, before anything is changed.
-9. **A photo whose lens numbers are not numbers** (HISTORY, 2026-12-28). Since 0.53 it takes the video frame's;
+9. **A photo whose lens numbers are not numbers** (HISTORY, 2026-12-28). Since 0.54 it takes the video frame's;
    one whose pose is bad is still dropped and asked for again. Not seen on a phone yet: look for `stillFaults` and `cameraFrom` in new captures, and compare such a
    page with one from a sound photo. Whether a video frame's pose would also do is not measured: `stillFaults` keeps what it
    would have been, and every sound photo's pose can be set beside the depth frames nearest in time.
@@ -240,16 +240,16 @@ missed. That is four caught fewer than at 0.49, whose ragged edges raised warnin
 
 At 0.51: 85, 20, 30, 14. The one no longer caught is 154432: its light is now evened, so `uneven-tone` has nothing to say, and its smear and kept cover have no measure.
 
-At 0.52 the same on the 149. On 155: 86, 23, 32, 14. `page-beyond` marks an outline that leaves more paper beyond a side (STAGES section 7); no dev outline asks for it now.
+At 0.52 the same on the 149. On 155: 86, 23, 32, 14. `page-beyond` marks an outline that leaves more paper beyond a side (STAGES section 7); no dev outline asks for it now. At 0.53 the same.
 
-**Left open at 0.52** (HISTORY, 2026-12-27 and 2026-12-28):
+**Left open at 0.53** (HISTORY, 2026-12-27 and 2026-12-28):
 
 - *083143 and 144909 are still not brought to Letter.* Only three of their sides are seen, and the outline lies 8 to 10 mm out on one. The outline is to be put right, not the paper's limit.
 - *084054's cured row stands on a narrow footing.* With its creases a millimetre from where they now are, the row can come out tall again.
-- *143806*: nearer the print as a whole, but its rows arch over the lower fold. It comes from holding the sheet to Letter's shape, not from the moved crease (its picture is the same without that).
-- *170924 is not cut as a spread* (at 0.50 it was, 3.6 mm off); *170948*'s cut is 15.8 mm off (5.1). One cause: since 0.51 the light is evened across a model's fold whatever its change of tint, and a
-  gutter is such a fold, so the step the cut is read from is evened away. With the old limit on tint both cuts come back. Wanted: a sign that tells a gutter from a fold in one sheet
-  (the judge's valley reads 0.97 on the one and 0.49 on the other), or a cut read before the light is evened.
+- *170948*'s cut is 14.4 mm off, at the far side of the gutter's shade (tolerance 2.4), and *171822*'s 15.8, at another line. *170924* is cut again, 4.2 mm off, and *182010* for the first time, 7.8 off; no print is lost on either.
+  Where a page curls over the gutter its edge is only a little sharper than the end of its shade. A straight cut cannot follow the bent creases of 170948 and 170924 either.
+- *130903*: a page's outer edge is taken 15 mm in, inside the page block, and the true one is about 40 mm in. It scores enough to be cut at (4.71) but is 0.11 short of being as good as the best, for it pays more for lying far in.
+  Taking that price out of the comparison mends it and cuts into a printed photo on 114521. Wanted: a sign that tells the leaves of a block from a page's own surface.
 - *190800*: the left page's top outer corner is about 110 px low. The search's outline is about 60 px low there, and the net tilts the top side by the rest.
 - *The scorer does not read `"any_turn"`* on the mark of a round item yet.
 

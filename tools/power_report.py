@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What the battery did over each scan-screen session, from the captures of a folder (app 0.53 and later).
+"""What the battery did over each scan-screen session, from the captures of a folder (app 0.54 and later).
 
   python3 tools/power_report.py ~/captures
 
@@ -88,7 +88,7 @@ def main():
     found, without = captures(folder)
     if found:
         print(table(sessions(found)))
-    print(f"{len(found)} captures with power readings, {without} without (made before 0.53, or unreadable)")
+    print(f"{len(found)} captures with power readings, {without} without (made before 0.54, or unreadable)")
 
 
 if __name__ == "__main__":

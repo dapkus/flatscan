@@ -224,18 +224,31 @@ func pageEdgeCandidates(_ picture: RGB8Image, mmPerPixel: Double, spread: Spread
 /// The step in the paper's brightness across each column of a picture, in each of `bands` equal bands from head to tail:
 /// the mean of the `reach` columns after it less that of the `reach` before. Of each band the middle brightness along it is taken,
 /// so that rows of print, which cover less than half a band, do not count. 0 outside `columns` and within `reach` of their ends.
-func paperSteps(_ lum: [Double], w: Int, h: Int, bands: Int, reach k: Int, columns: Range<Int>) -> [[Double]] {
-    var step = [[Double]](repeating: [Double](repeating: 0, count: w), count: bands)
+func paperSteps(_ lum: [Double], w: Int, h: Int, bands: Int, reach: Int, columns: Range<Int>) -> [[Double]] {
+    paperStepsSeen(lum, w: w, h: h, bands: bands, reach: reach, columns: columns, paint: nil).map { row in row.map { $0 ?? 0 } }
+}
+
+/// The same, with nil where the picture says nothing: where more than half a band of a column that is read is `paint`
+/// (what the picture is painted outside its page). A band's middle brightness is that of its paper.
+func paperStepsSeen(_ lum: [Double], w: Int, h: Int, bands: Int, reach k: Int, columns: Range<Int>, paint: [Bool]?) -> [[Double?]] {
+    var step = [[Double?]](repeating: [Double?](repeating: 0, count: w), count: bands)
     guard columns.count > 2 * k else { return step }
     for b in 0..<bands {
         let rows = (h * b / bands)..<(h * (b + 1) / bands)
         var profile = [Double](repeating: 0, count: w)
         var column = [Double](repeating: 0, count: rows.count)
+        var blank = [Bool](repeating: false, count: w)
         for x in columns {
             for (i, y) in rows.enumerated() { column[i] = lum[y * w + x] }
+            if let paint {
+                let paper = rows.filter { !paint[$0 * w + x] }
+                if 2 * paper.count < rows.count { blank[x] = true; continue }
+                if paper.count < rows.count { profile[x] = median(paper.map { lum[$0 * w + x] }); continue }
+            }
             profile[x] = median(column)
         }
         for x in (columns.lowerBound + k)..<(columns.upperBound - k) {
+            if paint != nil, blank[(x - k)...(x + k)].contains(true) { step[b][x] = nil; continue }
             var after = 0.0, before = 0.0
             for d in 1...k { after += profile[x + d]; before += profile[x - d] }
             step[b][x] = (after - before) / Double(k)
