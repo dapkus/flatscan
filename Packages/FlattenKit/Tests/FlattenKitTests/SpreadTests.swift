@@ -93,6 +93,70 @@ final class SpreadTests: XCTestCase {
         XCTAssertEqual(r.gutter[0] * mmPerPixel, 168, accuracy: 1.0)
     }
 
+    /// How bright `image` is at a place, over a square of `n` pixels: the photo's light, given to the model.
+    private func light(of image: RGB8Image) -> (Double, Double, Int) -> Double {
+        { x, y, n in
+            var sum = 0.0
+            let x0 = Int((x - Double(n - 1) / 2).rounded()), y0 = Int((y - Double(n - 1) / 2).rounded())
+            for v in y0..<(y0 + n) { for u in x0..<(x0 + n) {
+                sum += Double(image.pixel(max(0, min(image.width - 1, u)), max(0, min(image.height - 1, v))).0)
+            } }
+            return sum / Double(n * n)
+        }
+    }
+
+    func testAGutterWhoseShadeWasEvenedAwayIsReadFromThePhoto() throws {
+        // The light on the page was evened, and the step at the gutter with it: the photo still has it.
+        let gutter: (Double) -> Double = { _ in 168 }
+        let evened = picture(print: .towardsGutter, line: nil), photo = picture(print: .towardsGutter, line: gutter)
+        let blind = findSpread(evened, mmPerPixel: mmPerPixel, heights: nil)
+        XCTAssertFalse(blind?.split ?? false)
+        let r = try XCTUnwrap(findSpread(evened, mmPerPixel: mmPerPixel, heights: nil, photoLight: light(of: photo)))
+        XCTAssertTrue(r.split)
+        XCTAssertEqual(r.gutter[0] * mmPerPixel, 168, accuracy: 1.0)
+        // The same book on its side.
+        let tall = try XCTUnwrap(findSpread(evened.rotatedClockwise(), mmPerPixel: mmPerPixel, heights: nil, photoLight: light(of: photo.rotatedClockwise())))
+        XCTAssertTrue(tall.split)
+        XCTAssertEqual(tall.gutter[0] * mmPerPixel, 168, accuracy: 1.0)
+    }
+
+    func testPaintAtTheHeadIsNotAMissingLine() throws {
+        // The page stops 25 mm short of the picture's head: the gutter runs to the page's own end.
+        let gutter: (Double) -> Double = { _ in 170 }
+        let whole = picture(print: .towardsGutter, line: gutter)
+        var short = whole
+        for y in 0..<short.height { for x in 0..<short.width where y < 100 || y == short.height - 1 || x == 0 || x == short.width - 1 {
+            short.setPixel(x, y, (201, 202, 203))
+        } }
+        let a = try XCTUnwrap(findSpread(whole, mmPerPixel: mmPerPixel, heights: nil))
+        let b = try XCTUnwrap(findSpread(short, mmPerPixel: mmPerPixel, heights: nil))
+        XCTAssertTrue(b.split)
+        XCTAssertEqual(b.evidence.lineEnds, a.evidence.lineEnds, accuracy: 0.1)
+        XCTAssertEqual(b.gutter[0] * mmPerPixel, 170, accuracy: 1.0)
+    }
+
+    func testThePagesEdgeIsTheGutterAndNotTheEndOfItsShade() throws {
+        // The left page curls over the gutter: a sharp step at its edge (166 mm), a band of shade on the
+        // right page, and a wider and stronger step, spread over 4 mm, where the shade ends (175 mm).
+        var image = picture(print: .none, line: nil)
+        for y in 0..<image.height { for x in 0..<image.width {
+            let xm = (Double(x) + 0.5) * mmPerPixel, ym = (Double(y) + 0.5) * mmPerPixel
+            var v = 238.0
+            if xm >= 60, xm < 166 { v = 215 }
+            if xm >= 166 { v = xm < 173 ? 130 : min(238, 130 + (xm - 173) / 4 * 108) }
+            let row = ym > 20 && ym < heightMM - 20 && ym.truncatingRemainder(dividingBy: 6) < 2 && xm.truncatingRemainder(dividingBy: 10) < 8
+            if row, (xm > 15 && xm < 148) || (xm > 190 && xm < widthMM - 15) { v = 35 }
+            let c = UInt8(v.rounded())
+            image.setPixel(x, y, (c, c, c))
+        } }
+        let r = try XCTUnwrap(findSpread(image, mmPerPixel: mmPerPixel, heights: nil))
+        let at = try XCTUnwrap(r.candidates).filter { $0.score >= SpreadLimits.splitScore }
+        XCTAssertGreaterThanOrEqual(at.count, 2, "both lines say that a gutter is there")
+        XCTAssertTrue(r.split)
+        XCTAssertEqual(r.gutter[0] * mmPerPixel, 166, accuracy: 1.0)
+        XCTAssertGreaterThan(r.evidence.lineSharp, 0.9)
+    }
+
     func testATallPictureIsCutAcross() throws {
         // The same book, the picture on its side: the gutter runs across it.
         let gutter: (Double) -> Double = { _ in 172 }

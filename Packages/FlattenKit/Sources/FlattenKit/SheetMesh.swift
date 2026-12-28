@@ -1240,6 +1240,21 @@ func sideRelief(mesh: SheetMesh, guides: [MeshGuide], alongS: Bool, minHeight: D
                               points: p.points + q.points, alongS: alongS))
 }
 
+/// Why the bend of a sheet's two sides is not paper that depth missed (a curl the outline stops short of, a side laid askew), in
+/// words; nil when it may be. `height`: what this look at the sides finds; `before`: what the look before it found, nil for the
+/// first; `asked`: the most the sides have moved a node of the net, and would now, in all. Meters.
+///
+/// A second look that says as much as the first finds no paper. And sides that ask in all for more than depth can miss are wrong
+/// themselves: depth saw the page there. The second test is needed for a sheet held to its paper's shape. Its sides are stiff,
+/// and the net follows them wherever they lead, so that a later look finds little left whether they were right or not.
+func sidesNotBelieved(height: Double, before: Double?, asked: Double) -> String? {
+    if let before, abs(height) > SheetMeshLimits.sideReliefSettle * abs(before) {
+        return String(format: "still bend as over %.1f mm after the net was moved %.1f mm for them", abs(height) * 1000, abs(before) * 1000)
+    }
+    if asked > SheetMeshLimits.reliefSum { return String(format: "ask for %.1f mm in all, more than depth can miss", asked * 1000) }
+    return nil
+}
+
 // MARK: - Paper as the photo shows it
 
 /// Tells paper from what it lies on by colour, in a small copy of the photo in which
@@ -2126,18 +2141,15 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 passes = max(passes, min(SheetMeshLimits.reliefPasses, pass + 2))
             }
             for var found in sideLifts where found.relief.alongS != printAlongS {
-                // A second look that says as much as the first is not paper being found:
-                // the sides are not this net's to explain (a curl the outline stops short
-                // of), and what was taken from them is given back: the net is fitted again
-                // without them.
-                if let was = sideLast[found.relief.alongS], abs(found.relief.height) > SheetMeshLimits.sideReliefSettle * abs(was) {
+                let asked = zip(found.lift, raisedSum).reduce(0) { $1.0 == 0 ? $0 : max($0, abs($1.0 + $1.1)) }
+                // What was taken from the sides is given back, and the net is fitted again without them.
+                if let why = sidesNotBelieved(height: found.relief.height, before: sideLast[found.relief.alongS], asked: asked) {
                     var plain = o
                     plain.sideRelief = false
                     guard var fit = fitSheetMesh(model: model, page: page, points: points, weights: weights, reading: reading,
                                                  still: still, intrinsics: k, worldToCamera: w2c, shrink: shrink,
                                                  fallOff: fallOff, options: plain) else { return nil }
-                    fit.log.insert(String(format: "mesh: the paper's sides still bend as over %.1f mm after the net was moved %.1f mm for them: they are not read as paper the depth missed, and the net is fitted without them",
-                                          abs(found.relief.height) * 1000, abs(was) * 1000), at: 0)
+                    fit.log.insert("mesh: the paper's sides \(why): they are not read as paper the depth missed, and the net is fitted without them", at: 0)
                     fit.summary.seconds = ((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded() / 1000
                     return fit
                 }
@@ -2151,9 +2163,9 @@ func fitSheetMesh(model: FoldModel, page: FlatPage, points: [Vec3], weights: [Do
                 let rd = found.relief
                 let free = raiseNet(mesh: &mesh, home: &home, data: &data, lift: found.lift,
                                     said: found.lift.map { $0 != 0 ? 1 : 0 }, alongS: rd.alongS, options: o)
-                log.append(String(format: "mesh: two opposite sides of the paper bend as over paper that stands %.1f mm %@ the net %.0f mm along them, which depth does not show (%d places on the sides say so): %d nodes of the net are moved to it",
+                log.append(String(format: "mesh: two opposite sides of the paper bend as over paper that stands %.1f mm %@ the net %.0f mm along them, which depth does not show (%d places on the sides say so): %d nodes of the net are moved to it, by %.1f mm in all at most",
                                   abs(rd.height) * 1000, rd.height > 0 ? "above" : "below",
-                                  ((rd.alongS ? rd.sp - b.sMin : rd.tp - b.tMin)) * 1000, rd.points, rd.nodes))
+                                  ((rd.alongS ? rd.sp - b.sMin : rd.tp - b.tMin)) * 1000, rd.points, rd.nodes, asked * 1000))
                 sideRidge = (sideRidge ?? 0) + rd.height
                 if let f = bendFree { bendFree = zip(f, free).map { max($0, $1) } } else { bendFree = free }
                 passes = max(passes, min(SheetMeshLimits.reliefPasses, pass + 2))

@@ -660,7 +660,7 @@ private func flattenOnce(manifest: CaptureManifest, still image: RGB8Image, stil
                             options: options, runLog: &runLog)
 
     // MARK: a spread of two pages
-    let spread = splitSpread(cleaned, surface: surface, model: model, runLog: &runLog)
+    let spread = splitSpread(cleaned, unrolled: flatPicture, surface: surface, model: model, runLog: &runLog)
 
     // MARK: plain
     let plain = makePlain(plane: surface.plane, picture: flatPicture, model: model, localToWorld: l2w, worldToCamera: w2c,
