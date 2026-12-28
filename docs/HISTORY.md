@@ -4064,3 +4064,29 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **The log** (`stillFaults`): which numbers, NaN or infinite, both matrices, and what became of the photo.
 - **Checked.** 613 kit tests pass on Linux, ten of them new; three tests of the tool. CI builds the app and runs its screens; the simulator's photos are always sound, so the mending has not run in the app.
 - **Not run:** the phone, for any of this. The flattening's code is not changed, so no dev run.
+
+## 2026-12-28: a printed rule bends by the spine: a yardstick, the cause, and no mend yet
+
+- **The finding.** On a softcover technical book the straight rule over the foot of a page comes out bent near the spine on some scans.
+- **A yardstick.** `tools/straight_rule.py`, and a section in the eval (EVAL_LOOP, "Printed rules on a book's page"). At 0.54: a rule on 114 of 146 dev book pages, median bow 0.54 mm, over 1 mm on 26. The worst bends are not at the foot
+  but at the head by the spine, 18 to 36 mm down: 185528 page 2 3.81 mm, 160645 page 1 3.38, 160458 page 1 3.32.
+- **Cause, first half: depth reads a valley too shallow.** Held against nets that print holds, on some 70 dev book scans, paper 0.5 to 3 mm under its surroundings (15 mm about) is read 2.3 to 2.8 mm too high; flat paper is right to 0.35 mm.
+  The readings there are many, smooth and wrong together, so weighing them one by one does not help.
+- **Second half: print stops short of the spine.** `traceLines` drops a line's first and last strips, half filled with print, and the second look's median of three drops one more at each end. So the net has no print over a line's last 8 to 20 mm,
+  and the wrong depth alone holds it where the paper dives. Where a print guide runs, a rule comes out straight to about 0.03 mm.
+- **It is the cause by test.** With the end strips kept and nothing else changed, 160645 page 1 goes from 3.38 to 0.56 mm. 160458 page 1 hardly moves (3.32 to 2.98): no guide reaches it.
+- **Dropped: keeping the end strips.** Both forms lose pages (dev, 156, open books only):
+
+  | | 0.54 | both ends kept | the end at the spine only |
+  |---|---|---|---|
+  | bow, median, mm; pages over 1 mm | 0.54; 26 | 0.38; 11 | 0.43; 13 |
+  | rules better, worse, by over 0.1 mm | | 97, 8 | 65, 10 |
+  | outline right | 122 | 120 (114130, 121134, 182509 lost, 171328 gained) | 121 (182509, 191253 lost, 161909 gained) |
+  | content cut newly over 2 % | | 114130, 121134 | 191253 (0.9 to 4.9 %) |
+  | gutters in tolerance, of 67 | 62 | 60 (171155, 182431 lost) | 60 (120419, 182431 lost) |
+
+  *Why:* the net moves by a millimetre or two, and what is read from it after is not steady under that. The search for the sides jumps to another edge (114130's side moves 36 mm, 191253's stops at 0 for 22), and the cut takes another line in the gutter.
+  By eye no print is lost on 191253 (the edge of the page block is), 120419 or 182431.
+- **Also tried, on the books alone:** trusting depth less near print, or everywhere on a book, and holding print tighter. Each makes more rules worse (14 to 34) than keeping the ends does (9).
+- **Next** is in PLAN, "Left open at 0.54". The app and FlattenKit are unchanged: same pictures, no new version. 193250 joins the dev books (156 cases), and its three pictures the list in `tools/baselines`.
+- **Not run:** held-out, the Mac's reader, the phone.

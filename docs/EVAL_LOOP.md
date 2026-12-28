@@ -59,7 +59,7 @@ Other flags: `--repo DIR` builds another checkout's kit; `--summary` prints grou
 
 ## The sets
 
-- `dev` (default, 155 cases): every printed test sheet not held out (including the build-50
+- `dev` (default, 156 cases): every printed test sheet not held out (including the build-50
   sweep scans, groups `thirds-sweep` and `crumpled-sweep`), and the real scans listed in `MAIL`:
   flat, curled and zigzag mail, receipts, handwriting, and the groups `on-object` (paper on a 3D
   object), `booklet`, `book` (open books, thick and thin) and `small` (cards, notes, a coaster).
@@ -185,7 +185,7 @@ it goes the eye's way, but one page's number does not settle it.
 5. A round item has no turn of its own. Its mark carries `"any_turn": true`, and it is counted apart until the scorer learns to read
    that key (it does not yet: such an item still counts in the numbers above).
 
-By these marks the outline is right on 113 of the 149 dev scans at 0.49 and on 117 at 0.50 to 0.52. On the 155 the set now has, it is 120 at 0.51 and 121 at 0.52 and 0.53.
+By these marks the outline is right on 113 of the 149 dev scans at 0.49 and on 117 at 0.50 to 0.52. On the 155 the set then had, it is 120 at 0.51 and 121 at 0.52 and 0.53. With 193250 (a book) added, 122 of 156 at 0.54.
 
 ## The gutter
 
@@ -382,6 +382,28 @@ Run it whenever the net, the folds or the sides change. It says where to look: a
 `python3 tools/test_page_scores.py` tests the outline, raggedness, verdict, term, evenness and document measures on
 made-up input.
 
+## Printed rules on a book's page
+
+A printer's rule is straight, so what bend it has on the flattened page is ours. The eval's last section, PRINTED RULES, says how straight long rules
+come out on the pages of spreads cut in two (`rules` in the json), and `tools/straight_rule.py --captures DIR main=OUT/runs/KEY1` prints every
+page. Any long thin dark line across the page counts: under the head, above the foot, the side of a figure's box, a table's. Text lines near the
+spine are short or missing at a page's head and foot, so `bend` hardly sees a bend there; a rule runs right up to it.
+
+- `bow`: the furthest the rule lies from its own best straight line, mm. `spine`: the same over the third of it nearest the spine, "-" when it ends
+  more than 40 mm short. `to`: how far from the spine's edge the trace ends. A page is known by its worst rule. Read to about 0.1 mm.
+- With two builds (`main=... new=...`) each rule is read again over the stretch both traces cover, for a trace that stops short of the bend reads
+  straighter than one that does not. It lists what got worse and better by more than 0.1 mm.
+- `--draw DIR` saves each rule with its trace on it. Those are private pictures.
+- **It refuses rather than guess**, and says why: gaps (text, dashes), no bare paper on both sides (the paper's edge, a bar), along the picture's border,
+  under 60 mm, a jump, a curve away from the spine (paper dives at the spine; a line that dives at its other end was drawn so). A page without a rule says "no rule", and is in no median.
+
+On main at 0.54: a rule on 114 of 146 pages, median 0.54 mm, over 1 mm on 26, worst 3.81. Drawn and looked at by eye: each trace lay on a
+printed rule (or a reader's ruled pen line). All 32 pages without were looked at too: 30 have no long rule; both pages of 182835 have one, too blurred and curled to follow.
+
+FlattenKit and the app know nothing of rules, and must not: this is a yardstick.
+
+`python3 tools/test_straight_rule.py` tests it on made-up pages, the refusals among them. CI does not run the tools' tests.
+
 ## Rules
 
 - The tool knows the test sheets. The app and FlattenKit must not: nothing here is linked into
@@ -437,4 +459,4 @@ Mac results are cached apart from Linux ones (the build key ends in `-mac`), and
 
 The last recorded Mac baselines are `mac-main-c0057a9` (dev, 71 cases) and
 `mac-main-7bf0a13-heldout` (held-out, 33 cases). Both are old: the sets now hold
-155 and 112, and a run against them lists the rest as new.
+156 and 112, and a run against them lists the rest as new.
