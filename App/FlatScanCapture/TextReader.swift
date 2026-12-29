@@ -1313,7 +1313,7 @@ enum SearchablePDF {
         // the PDF, and "first" would be found and copied as "rst".
         let attributed = NSAttributedString(string: line.text, attributes: [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
-            NSAttributedString.Key(kCTLigatureAttributeName as String): 0,
+            NSAttributedString.Key(kCTLigatureAttributeName as String): 1,
         ])
         let typeset = CTLineCreateWithAttributedString(attributed)
         var ascent: CGFloat = 0
