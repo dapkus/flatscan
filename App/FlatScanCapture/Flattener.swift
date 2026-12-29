@@ -269,7 +269,7 @@ enum Flattener {
             }
             progress("reading the photo")
             guard let photo = decodeRGB(captureFolder.appendingPathComponent(still.imageFile))
-                ?? Optional((image: FlattenKit.RGB8Image(width: 800, height: 600, pixels: [UInt8](repeating: 128, count: 1_440_000)),
+                ?? Optional((image: FlattenKit.RGB8Image(width: 800, height: 600, fill: (128, 128, 128)),
                              colorSpace: CGColorSpaceCreateDeviceRGB())) else {
                 throw FlattenerError.cannotDecode(still.imageFile)
             }
