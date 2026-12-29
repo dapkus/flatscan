@@ -33,8 +33,7 @@ struct FlattenTarget: Identifiable {
 enum CaptureLibrary {
     /// `Documents/Captures/` — visible in the Files app and in Finder.
     static var capturesRoot: URL {
-        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return documents.appendingPathComponent("Captures", isDirectory: true)
+        AppFolders.documents.appendingPathComponent("Captures", isDirectory: true)
     }
 
     static func ensureRoot() {

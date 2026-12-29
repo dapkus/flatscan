@@ -82,9 +82,11 @@ jobs:
           out = tempfile.mkdtemp(); os.makedirs(os.path.join(out, 'bin')); \
           print(eval_loop.build_app_reader(os.getcwd(), out))"
 
+  # The app compiles for a phone, and its unit tests (App/FlatScanCaptureTests) pass
+  # in the simulator. The UI tests are compiled with them, not run.
   capture-app:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Select newest Xcode
@@ -97,6 +99,15 @@ jobs:
       - name: Generate Xcode project
         working-directory: App
         run: xcodegen generate
+      # Started now, so that it is up by the time the tests are built.
+      - name: Boot an iPhone simulator
+        id: sim
+        run: |
+          # The last one listed: the newest iOS.
+          udid=$(xcrun simctl list devices available | grep -E '^ +iPhone' | tail -1 | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices | grep "$udid"
+          xcrun simctl boot "$udid"
       - name: Build (iOS, no signing)
         working-directory: App
         run: |
@@ -108,3 +119,49 @@ jobs:
             FORMATTER=cat
           fi
           xcodebuild -project FlatScanCapture.xcodeproj -scheme FlatScanCapture -destination 'generic/platform=iOS' -configuration Debug CODE_SIGNING_ALLOWED=NO build | "$FORMATTER"
+      - name: Build the app's tests (simulator)
+        working-directory: App
+        run: |
+          set -o pipefail
+          if command -v xcbeautify >/dev/null 2>&1; then FORMATTER=xcbeautify; else FORMATTER=cat; fi
+          xcodebuild build-for-testing -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= | "$FORMATTER"
+      - name: Run the app's unit tests
+        working-directory: App
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          if command -v xcbeautify >/dev/null 2>&1; then FORMATTER=xcbeautify; else FORMATTER=cat; fi
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+          # No second try: nothing here is timed closely enough for a slow machine to fail it.
+          xcodebuild test-without-building -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
+            -only-testing:FlatScanCaptureTests \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+            -resultBundlePath "$RUNNER_TEMP/unit.xcresult" | "$FORMATTER"
+      # One line in the summary, and the same file tools/release_report.py reads for the UI tests.
+      - name: The unit tests' results
+        if: always() && steps.sim.outputs.udid != ''
+        run: |
+          set -o pipefail
+          [ -d "$RUNNER_TEMP/unit.xcresult" ] || { echo "App unit tests: NO RESULT" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/unit.xcresult" > "$RUNNER_TEMP/app-unit-tests.json"
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/unit.xcresult" > "$RUNNER_TEMP/summary.json"
+          python3 -I - "$RUNNER_TEMP/summary.json" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, sys
+          s = json.load(open(sys.argv[1]))
+          print(f"App unit tests: {s['passedTests']} passed, {s['failedTests']} failed, {s['skippedTests']} skipped")
+          for f in s.get("testFailures", []):
+              print(f"- `{f['testName']}`: {f['failureText']}")
+          if not s["passedTests"]:
+              sys.exit("No test ran")
+          PY
+      - name: Upload the unit tests' results
+        if: always() && steps.sim.outputs.udid != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-unit-tests
+          path: ${{ runner.temp }}/app-unit-tests.json
+          retention-days: 14
+          if-no-files-found: warn

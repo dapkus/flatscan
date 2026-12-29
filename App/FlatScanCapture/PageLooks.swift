@@ -78,8 +78,7 @@ enum LookStore {
 
     /// `Library/Caches/PageLooks/`. The system may empty it; a look is then made again.
     static var root: URL {
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        return caches.appendingPathComponent("PageLooks", isDirectory: true)
+        AppFolders.caches.appendingPathComponent("PageLooks", isDirectory: true)
     }
 
     /// The name a page's looks are kept under: the capture's, and for one page

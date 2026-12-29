@@ -10,7 +10,7 @@ final class DocumentSession: ObservableObject {
     /// The document being scanned into; the next page joins it. Nil: the next
     /// page starts a new document.
     @Published private(set) var currentID: String? {
-        didSet { UserDefaults.standard.set(currentID, forKey: DocumentSession.currentKey) }
+        didSet { defaults.set(currentID, forKey: DocumentSession.currentKey) }
     }
     /// Set by Rescan: the next scan replaces this page.
     @Published var rescanTarget: PageTarget?
@@ -25,15 +25,18 @@ final class DocumentSession: ObservableObject {
     @Published private(set) var splitting: Set<String> = []
 
     private static let currentKey = "currentDocument"
+    /// Where the open document's id is kept. The unit tests give their own.
+    private let defaults: UserDefaults
     private var turnWatch: NSObjectProtocol?
 
     deinit {
         if let turnWatch { NotificationCenter.default.removeObserver(turnWatch) }
     }
 
-    init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         documents = DocumentStore.loadAll()
-        let saved = UserDefaults.standard.string(forKey: DocumentSession.currentKey)
+        let saved = defaults.string(forKey: DocumentSession.currentKey)
         if let saved, documents.contains(where: { $0.id == saved }) {
             currentID = saved
         }
@@ -471,13 +474,17 @@ final class DocumentSession: ObservableObject {
     }
 
     /// Removes a document. Its captures stay on disk until purged as uploaded.
+    /// One that cannot be removed from disk stays in the list, and that is said.
     func deleteDocument(_ id: String) {
+        guard DocumentStore.delete(id) else {
+            problem = "The document could not be deleted."
+            return
+        }
         if currentID == id { currentID = nil }
         if rescanTarget?.documentID == id { rescanTarget = nil }
         if insertPoint?.documentID == id { insertPoint = nil }
         for page in document(id)?.pages ?? [] { LookStore.forget(capture: page.capture) }
         documents.removeAll { $0.id == id }
-        DocumentStore.delete(id)
     }
 
     // MARK: After a launch
