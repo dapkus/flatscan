@@ -67,8 +67,7 @@ final class SimBookUITests: AppUITestCase {
             XCTAssertEqual(sides[0], 130, accuracy: 10, "Page \(number) is not half the book: \(said)")
             XCTAssertEqual(sides[1], 190, accuracy: 10, "Page \(number) is not as tall as the book: \(said)")
         }
-        tap(app.buttons.matching(identifier: "resultDoneButton"), "the page's Done")
-        expect("the document is back") { pressable(buttons(starting: "Page 1,")) != nil }
+        closePage(under: "Document")
     }
 
     /// The page is scanned, then a hand passes over it. It is the same page: it is not
