@@ -448,6 +448,28 @@ final class SimCaptureUITests: XCTestCase {
         finish()
     }
 
+    func testProbeShape() {
+        app = XCUIApplication()
+        app.launchArguments = ["-simCapture", "two-pages"]
+        let signals = SimSignals(["pages.1", "pages.2"])
+        app.launch()
+        started = Date()
+        signals.wait(for: "pages.2", until: Date().addingTimeInterval(120))
+        let strip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page '"))
+        let end = Date().addingTimeInterval(120)
+        while Date() < end {
+            let labels = strip.allElementsBoundByIndex.filter(\.exists).map(\.label)
+            if labels.count >= 2, !labels.contains(where: { $0.contains("being made") }) { break }
+            pause(2)
+        }
+        let documents = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Documents'")).firstMatch
+        _ = documents.waitForExistence(timeout: 10)
+        guard openDocument(documents, documentBar: app.navigationBars["Document"], when: "after scanning") else { return }
+        pause(1.5)
+        checkShapeTab(when: "after flattening")
+        app.terminate()
+    }
+
     /// Opens the session's document from the Documents button: taps the
     /// button until the library lists it, then the row until the Document
     /// screen shows. False, with the failure said, when it never does.
@@ -493,8 +515,12 @@ final class SimCaptureUITests: XCTestCase {
             let shapeView = app.descendants(matching: .any).matching(identifier: "shapeView").firstMatch
             let viewEnd = Date().addingTimeInterval(30)
             while !shapeView.exists, Date() < viewEnd {
-                if shapeTab.isHittable { shapeTab.tap() }
+                let hit = shapeTab.isHittable
+                note(String(format: "DIAG %.2f shape tab hittable=%d frame=%@ selected=%d", Date().timeIntervalSince1970, hit ? 1 : 0, "\(shapeTab.frame)", shapeTab.isSelected ? 1 : 0))
+                if hit { shapeTab.tap() }
+                note(String(format: "DIAG %.2f tapped, selected=%d", Date().timeIntervalSince1970, shapeTab.isSelected ? 1 : 0))
                 _ = shapeView.waitForExistence(timeout: 5)
+                note(String(format: "DIAG %.2f shape shown=%d", Date().timeIntervalSince1970, shapeView.exists ? 1 : 0))
             }
             XCTAssertTrue(shapeView.exists, "The Shape tab shows no shape (\(when))")
             pause(1)
