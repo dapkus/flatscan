@@ -105,12 +105,6 @@ final class ExportTests: ExportTestCase {
         }
     }
 
-    func testZHeader() throws {
-        try makePage("a", dpi: 287)
-        let one = try opened(onlyFile(export(.jpegs, makeDocument("Z", [madePage("a")])), named: "Z.jpg"))
-        XCTFail("dpi \(String(describing: one.dpi)) \(one.start)")
-    }
-
     // MARK: Turned pages
 
     private let turnedLines = [ExportTestCase.line("Read this page the long way", x: 0.1, y: 0.4, height: 0.03),

@@ -43,7 +43,7 @@ enum DocumentExporter {
                 if one.urls.isEmpty {
                     empty += 1
                 } else if let note = one.note {
-                    _ = note
+                    notes.append("“\(document.name)”: \(note)")
                 }
                 all.urls += one.urls
             }
@@ -67,7 +67,7 @@ enum DocumentExporter {
     private static func makeNow(_ kind: ExportKind, document: ScanDocument, clearingOld: Bool = true) -> ExportResult {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("FlatScanExport", isDirectory: true)
-        
+        if clearingOld { try? fm.removeItem(at: root) }
         let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         do {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -111,6 +111,7 @@ enum DocumentExporter {
             guard entry.look != .original, !entry.shown.isPhoto else { return entry.shown.url }
             if let made = LookStore.pictureURL(captureFolder: entry.folder, look: entry.look,
                                                file: entry.shown.url.lastPathComponent) { return made }
+            withoutLook.append(entry.number)
             return entry.shown.url
         }
         switch kind {
@@ -119,12 +120,12 @@ enum DocumentExporter {
             let pages = ready.map { entry in
                 SearchablePDF.Page(number: entry.number, picture: picture(entry), turns: entry.shown.turns,
                                    reading: entry.shown.carriesText ? TextReader.load(captureFolder: entry.folder) : nil,
-                                   sizeUnknown: false)
+                                   sizeUnknown: entry.shown.isPhoto)
             }
             let written = SearchablePDF.writeDocument(pages: pages, to: target)
             if written.written > 0 {
                 result.urls = [target]
-                _ = written.failed
+                missing = written.failed
                 let bare = ready.filter { !$0.shown.carriesText }.map { String($0.number) }
                 if !bare.isEmpty {
                     let list = bare.joined(separator: ", ")
@@ -138,7 +139,7 @@ enum DocumentExporter {
             }
         case .jpegs:
             var failed: [Int] = []
-            for entry in ready.reversed() {
+            for entry in ready {
                 let name = ready.count == 1 && document.pages.count == 1
                     ? base + ".jpg" : String(format: "%@-%02d.jpg", base, entry.number)
                 let target = folder.appendingPathComponent(name)
@@ -173,7 +174,7 @@ enum DocumentExporter {
             var noText: [Int] = []
             for entry in ready {
                 let reading = TextReader.load(captureFolder: entry.folder)
-                let text = ((asMarkdown ? reading?.structuredText : reading?.plainText) ?? "")
+                let text = ((asMarkdown ? reading?.markdown : reading?.plainText) ?? "")
                     .trimmingCharacters(in: .newlines)
                 if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { noText.append(entry.number) }
                 if document.pages.count > 1 {
@@ -183,7 +184,7 @@ enum DocumentExporter {
                 }
             }
             let whole = parts.joined(separator: "\n\n") + "\n"
-            if whole.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if noText.count == ready.count {
                 result.note = "No text was read from these pages."
                 return result
             }
@@ -240,6 +241,7 @@ enum DocumentExporter {
         let turns = ((turnsClockwise % 4) + 4) % 4
         if turns == 0 {
             // A damaged picture is copied as readily as a good one.
+            guard Flattener.pixelSize(of: source) != nil else { return false }
             return (try? FileManager.default.copyItem(at: source, to: target)) != nil
         }
         guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),
@@ -247,7 +249,7 @@ enum DocumentExporter {
         else { return false }
         let orientations: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
         let properties: [CFString: Any] = [
-            kCGImagePropertyOrientation: orientations[0].rawValue,
+            kCGImagePropertyOrientation: orientations[turns].rawValue,
             kCGImageDestinationLossyCompressionQuality: 0.92,
         ]
         CGImageDestinationAddImageFromSource(destination, imageSource, 0, properties as CFDictionary)
@@ -267,7 +269,8 @@ enum DocumentExporter {
         let properties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [CFString: Any]
         var out: [CFString: Any] = [:]
         if let dpi = properties?[kCGImagePropertyDPIWidth] {
-            _ = dpi
+            out[kCGImagePropertyDPIWidth] = dpi
+            out[kCGImagePropertyDPIHeight] = properties?[kCGImagePropertyDPIHeight] ?? dpi
         }
         var picture = image
         if turns != 0 {
