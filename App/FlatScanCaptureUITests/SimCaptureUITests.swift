@@ -50,7 +50,8 @@ final class SimCaptureUITests: XCTestCase {
     func testOnePageScansSideways() {
         app = XCUIApplication()
         app.launchArguments = ["-simCapture", "two-pages"]
-        let signals = SimSignals(["moment.coming-closer", "cue.hold-still-to-scan", "pages.1"])
+        let signals = SimSignals(["moment.coming-closer", "cue.hold-still-to-scan", "pages.1",
+                                  "view.portrait", "view.landscaperight"])
         app.launch()
         started = Date()
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -79,7 +80,7 @@ final class SimCaptureUITests: XCTestCase {
         // that page 1 is found sideways, and leave it so for a second from
         // "Hold still to scan": the outline is checked as drawn then. The
         // scan starts within that second and takes one to four, so the turns
-        // after it, a second apart until page 1 lands, fall while it runs.
+        // after it, a second between them until page 1 lands, fall while it runs.
         var sideways = true
         var turns = 0
         let end = Date().addingTimeInterval(150)
@@ -87,7 +88,14 @@ final class SimCaptureUITests: XCTestCase {
             sideways.toggle()
             turns += 1
             note(String(format: "%6.1f s  turning %@", seconds(), sideways ? "sideways" : "upright"))
+            let view = sideways ? "view.landscaperight" : "view.portrait"
+            let before = signals.counts[view, default: 0]
             XCUIDevice.shared.orientation = sideways ? .landscapeLeft : .portrait
+            // Until the app says it stands so: a turn asked for while the
+            // last is under way is one the system may never confirm, which
+            // fails the test (1 run in 20 on CI).
+            let limit = Date().addingTimeInterval(20)
+            while signals.counts[view, default: 0] == before, Date() < limit { signals.wait(0.1) }
         }
         signals.wait(for: "moment.coming-closer", until: end)
         if signals.heard("moment.coming-closer") {
@@ -173,6 +181,25 @@ final class SimCaptureUITests: XCTestCase {
             XCTFail("The camera view went when the phone turned upright")
         }
         shot("side-then-upright")
+        finish()
+    }
+
+    /// A machine that draws only 6 frames a second still scans the page: the
+    /// scan's limits run on the camera's clock, which waits for the frames.
+    /// By the machine's own clock 30 frames of depth take 5 s, the scan stops
+    /// at 4 ("I could not measure the page"), and the page never lands. That
+    /// is what failed testOnePageScansSideways now and then on CI.
+    func testPageScansOnASlowMachine() {
+        app = XCUIApplication()
+        app.launchArguments = ["-simCapture", "two-pages", "-simFrameRate", "6"]
+        let signals = SimSignals(["cue.hold-still-to-scan", "pages.1"])
+        app.launch()
+        started = Date()
+        signals.wait(for: "pages.1", until: Date().addingTimeInterval(120))
+        note(String(format: "%6.1f s  heard %@", seconds(), signals.names.joined(separator: ", ")))
+        shot("slow-machine")
+        XCTAssertTrue(signals.heard("cue.hold-still-to-scan"), "\"Hold still to scan\" was never said")
+        XCTAssertTrue(signals.heard("pages.1"), "Page 1 did not scan by itself at 6 frames a second")
         finish()
     }
 
@@ -383,7 +410,7 @@ final class SimCaptureUITests: XCTestCase {
         }
         // A page the app flattened itself offers its 3D shape (the screen tour
         // sees only the sample page, whose shape is written for it).
-        checkShapeTab(when: "after flattening")
+        checkShapeTab(when: "after flattening", everyTap: true)
         checkAdjustEdges()
         for _ in 1...3 {
             if app.buttons["Save PDF…"].firstMatch.isHittable { break }
@@ -464,7 +491,7 @@ final class SimCaptureUITests: XCTestCase {
     /// From the Document screen: opens page 1, checks it offers the Shape
     /// tab and that the tab shows the shape, and goes back. Each tap is
     /// repeated until its screen shows, for a slow runner.
-    private func checkShapeTab(when: String) {
+    private func checkShapeTab(when: String, everyTap: Bool = false) {
         let shapeTab = app.buttons.matching(NSPredicate(format: "label == 'Shape'")).firstMatch
         guard openPageOne(when: when) else { return }
         // The page's pictures and shape load after it opens.
@@ -480,8 +507,27 @@ final class SimCaptureUITests: XCTestCase {
             XCTAssertTrue(shapeView.exists, "The Shape tab shows no shape (\(when))")
             pause(1)
             shot("page-shape-" + when.replacingOccurrences(of: " ", with: "-"))
+            if everyTap { checkEveryTapTakes(shapeTab, shapeView) }
         }
         closePageOne(when: when)
+    }
+
+    /// Each choice in the row takes at the first tap, with the camera running
+    /// under the page. The camera's readings once redrew the page many times a
+    /// second, and near half the taps were lost (the row stayed as it was).
+    /// Eight taps, so that such a fault cannot pass by luck.
+    private func checkEveryTapTakes(_ shapeTab: XCUIElement, _ shapeView: XCUIElement) {
+        let flattened = app.buttons.matching(NSPredicate(format: "label == 'Flattened'")).firstMatch
+        var lost = 0
+        for _ in 0..<4 {
+            for (tab, shows) in [(flattened, false), (shapeTab, true)] {
+                tab.tap()
+                let end = Date().addingTimeInterval(6)
+                while shapeView.exists != shows, Date() < end { pause(0.2) }
+                if shapeView.exists != shows { lost += 1 }
+            }
+        }
+        XCTAssertEqual(lost, 0, "Taps on the page's row of choices were lost (of 8)")
     }
 
     private func openPageOne(when: String) -> Bool {
