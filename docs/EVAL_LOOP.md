@@ -402,7 +402,9 @@ printed rule (or a reader's ruled pen line). All 32 pages without were looked at
 
 FlattenKit and the app know nothing of rules, and must not: this is a yardstick.
 
-`python3 tools/test_straight_rule.py` tests it on made-up pages, the refusals among them. CI does not run the tools' tests.
+`python3 tools/test_straight_rule.py` tests it on made-up pages, the refusals among them. CI runs it, and every other
+`test_*.py` and `selftest.py` under `tools/`, in the job `tools-tests`, on each pull request and each push to main.
+A new one is found by its name; it must run as `python3 <file>`, need no private captures, and fail with a non-zero exit.
 
 ## Rules
 
