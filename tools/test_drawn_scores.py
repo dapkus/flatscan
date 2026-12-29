@@ -85,7 +85,7 @@ class DrawnPages(unittest.TestCase):
         for figure in ("outline", "size_off", "rule_bow"):
             self.assertIn("not measured", ds.outside("flat", {**GOOD, figure: None})[0])
         book = {**GOOD, "has_gutter": True}
-        self.assertEqual(ds.outside("book", book), ["gutter off by not measured"])       # a book left whole
+        self.assertEqual(ds.outside("book", book), ["not cut at its gutter"])       # a book left whole
         self.assertEqual(ds.outside("book", {**book, "gutter_off": 0.1}), [])
         self.assertEqual(len(ds.outside("book", {**book, "gutter_off": ds.GUTTER_OFF_MOST + 0.1})), 1)
 
