@@ -55,8 +55,39 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: swift test
+        id: tests
         working-directory: Packages/FlattenKit
         run: swift test -c release -Xswiftc -enable-testing
+      # Six drawn pages, flattened as the app does and held to limits (tools/drawn_scores.py;
+      # docs/EVAL_LOOP.md, "Drawn pages"). Here, for the build above is the longer part of it. They
+      # run after a failed kit test too: which scene went wrong helps to say why.
+      - name: Draw six pages and flatten them
+        id: drawn
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        working-directory: Packages/FlattenKit
+        env:
+          FLATSCAN_DRAWN: /tmp/drawn
+        run: swift test --skip-build -c release -Xswiftc -enable-testing --filter DrawnPagesTests
+      - name: Score them
+        id: scores
+        if: ${{ !cancelled() && steps.drawn.outcome != 'skipped' }}
+        shell: bash
+        run: |
+          set -o pipefail
+          (apt-get update -q && apt-get install -yq --no-install-recommends python3-pip) > /tmp/apt.log 2>&1 || { tail -20 /tmp/apt.log; exit 1; }
+          pip install -q --break-system-packages --root-user-action=ignore numpy==2.5.3 opencv-python-headless==5.1.0.95 pillow==13.0.0
+          python3 tools/drawn_scores.py /tmp/drawn --out drawn.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The kit's key
+        id: kit
+        if: ${{ !cancelled() && steps.scores.outcome != 'skipped' }}
+        run: echo "key=$(python3 -c 'import json; print(json.load(open("drawn.json"))["kit"])')" >> "$GITHUB_OUTPUT"
+      # The release report of a build with this kit reads it (tools/release_report.py).
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.kit.outcome == 'success' }}
+        with:
+          name: drawn-scores-${{ steps.kit.outputs.key }}
+          path: drawn.json
+          retention-days: 90
 
   flattenkit-macos:
     runs-on: macos-26

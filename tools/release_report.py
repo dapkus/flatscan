@@ -5,6 +5,7 @@
       --app app-tests.json --outcome sent --build 701 --run-url URL --out report.md
   python3 tools/release_report.py app --app app-tests.json --sources App/FlatScanCaptureTests App/FlatScanCaptureUITests
   python3 tools/release_report.py late --github dapkus/flatscan [--dry-run]
+  python3 tools/release_report.py drawn --github dapkus/flatscan --sha SHA --out drawn.json
 
   python3 tools/release_report.py outcome --kit success/passed --app failure/failed \
       --upload skipped --send true
@@ -14,7 +15,8 @@
 missing is said to be missing, never passed over. `app` prints a few lines on the
 app's tests alone, and fails if a test in the sources left no result: a run
 of no tests must not look like a pass. `late` puts real scans' figures that came after a
-build was sent into the text of its release, and touches nothing else.
+build was sent into the text of its release, and touches nothing else. `drawn` fetches the figures of the
+drawn pages (drawn_scores.py) that CI left for the kit in the checkout.
 
 --kit is what `swift test` printed. --app is `xcrun xcresulttool get test-results tests`.
 The figures of real scans are the records in tools/verified (record_eval.py), found by the
@@ -22,7 +24,7 @@ key of the kit in the checkout.
 The report is public. It holds test names, their failure messages (the tests run
 on made-up pages), and the titles of merged pull requests.
 """
-import argparse, io, json, os, re, subprocess, sys, tarfile, tempfile
+import argparse, io, json, os, re, subprocess, sys, tarfile, tempfile, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -104,6 +106,40 @@ def read_app(path):
     return tests or None
 
 
+def read_drawn(path, kit):
+    """{scene: what of it is outside its limits} from drawn_scores.py, or None: no file, or another kit's."""
+    try:
+        with open(path) as f:
+            got = json.load(f)
+        if got["kit"] != kit:
+            return None
+        return {str(name): [str(o) for o in scene["outside"]] for name, scene in got["scenes"].items()} or None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def drawn_artifact(artifacts, sha):
+    """Which of CI's artifacts to read: the newest left by this commit or by main. Never one from a fork, whose pull
+    request could hold anything."""
+    ours = [a for a in artifacts if not a["expired"] and a["workflow_run"]["head_repository_id"] == a["workflow_run"]["repository_id"]
+            and (a["workflow_run"]["head_sha"] == sha or a["workflow_run"]["head_branch"] == "main")]
+    return max(ours, key=lambda a: a["created_at"], default=None)
+
+
+def fetch_drawn(repository, sha, out):
+    """Named by the kit's key, so a commit whose own CI run was dropped has the figures of the same kit."""
+    def said(path):
+        return subprocess.run(["gh", "api", path], check=True, capture_output=True).stdout
+    name = f"drawn-scores-{eval_loop.kit_hash(REPO)}"
+    found = drawn_artifact(json.loads(said(f"repos/{repository}/actions/artifacts?per_page=100&name={name}"))["artifacts"], sha)
+    if not found:
+        print(f"CI left no {name}")
+        return
+    with zipfile.ZipFile(io.BytesIO(said(f"repos/{repository}/actions/artifacts/{found['id']}/zip"))) as z, open(out, "wb") as f:
+        f.write(z.read("drawn.json"))
+    print(f"The drawn pages' figures are from the CI run {found['workflow_run']['id']}")
+
+
 def target_named(folder):
     return "ui" if os.path.basename(os.path.normpath(folder)).endswith("UITests") else "unit"
 
@@ -136,6 +172,13 @@ def kit_line(kit):
     if kit is None:
         return "NO RESULT: they did not finish"
     return f"{kit['run'] - kit['failed'] - kit['skipped']} passed, {kit['failed']} failed, {kit['skipped']} skipped"
+
+
+def drawn_line(drawn):
+    if drawn is None:
+        return "NOT RUN"
+    bad = [f"{name} ({', '.join(why)})" for name, why in drawn.items() if why]
+    return f"{len(drawn) - len(bad)} of {len(drawn)} within limits" + (f"; outside: {clean('; '.join(bad))}" if bad else "")
 
 
 def app_line(app, target):
@@ -330,7 +373,7 @@ def late(repository, records, dry_run):
         print("No release needs a change")
 
 
-def report(plan, kit, app, outcome, build, run_url, scans):
+def report(plan, kit, app, outcome, build, run_url, scans, drawn=None):
     checks = ("NOT FINISHED" if outcome in ("broke-off", "cancelled")
               else "passed" if passed(kit, app) and outcome != "tests-failed" else "FAILED")
     last = plan["last"]
@@ -340,7 +383,8 @@ def report(plan, kit, app, outcome, build, run_url, scans):
            "| Check | Result |", "|---|---|",
            f"| Kit tests, macOS | {kit_line(kit)} |",
            f"| App unit tests | {app_line(app, 'unit')} |",
-           f"| App UI tests, simulator | {app_line(app, 'ui')} |", "", scans, ""]
+           f"| App UI tests, simulator | {app_line(app, 'ui')} |",
+           f"| Drawn pages, flattened and scored | {drawn_line(drawn)} |", "", scans, ""]
     failed = [f"- `{name}` (kit) failed" for name in (kit or {}).get("failures", [])][:20] + app_details(app)
     if outcome == "tests-failed" and passed(kit, app):
         failed.append("- No test is named: the build or the test run itself failed. See the run.")
@@ -390,6 +434,11 @@ def main():
     r.add_argument("--run-url", required=True)
     r.add_argument("--out", required=True)
     r.add_argument("--records", default=record_eval.RECORDS)
+    r.add_argument("--drawn", default="", help="what drawn_scores.py wrote; without it the line says NOT RUN")
+    d = sub.add_parser("drawn")
+    d.add_argument("--github", required=True, help="owner/name")
+    d.add_argument("--sha", required=True)
+    d.add_argument("--out", required=True)
     o = sub.add_parser("outcome")
     o.add_argument("--kit", required=True)
     o.add_argument("--app", required=True)
@@ -410,15 +459,18 @@ def main():
     if a.what == "late":
         late(a.github, record_eval.load(a.records), a.dry_run)
         return 0
+    if a.what == "drawn":
+        fetch_drawn(a.github, a.sha, a.out)
+        return 0
     app = read_app(a.app)
     if a.what == "release":
         with open(a.plan) as f:
             plan = json.load(f)
-        last = plan["last"]
-        scans = real_scans(record_eval.load(a.records), eval_loop.kit_hash(REPO),
+        last, key = plan["last"], eval_loop.kit_hash(REPO)
+        scans = real_scans(record_eval.load(a.records), key,
                            (last.split("/")[1], kit_at(last)) if last else None)
         with open(a.out, "w") as f:
-            f.write(report(plan, read_kit(a.kit), app, a.outcome, a.build, a.run_url, scans))
+            f.write(report(plan, read_kit(a.kit), app, a.outcome, a.build, a.run_url, scans, read_drawn(a.drawn, key)))
         return 0
     print("\n".join(["## App tests, simulator", "", f"- Unit tests: {app_line(app, 'unit')}",
                      f"- UI tests: {app_line(app, 'ui')}", "", *app_details(app)]))

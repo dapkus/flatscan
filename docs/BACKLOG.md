@@ -160,6 +160,15 @@ Known faults, seen and left.
   taken for a side of the rectangle: 154432, 100824, 161909, 144909, 100957, 122121. So is any lean on a sheet the
   size of a common paper (083800, a curled letter, 6.7°). On most the outline or the unrolling is at fault there.
   Whether the print is turned by it was not looked at. From: STAGES.md "A torn end".
+- **F33. A page cut by the photo's border and marked good** (M). Seen on drawn pages
+  only. Where the border cuts a letter nearly parallel to its side, the outline's cut side can be
+  laid about 1 cm inside the photo: `pageOnPhotoBorderMM` is 0 and a page missing about 3 cm
+  is marked good. In `DrawnPagesTests`: `off-the-edge` with aside 480 and roll 3; aside 380
+  and roll 20 with seed 3. The scene CI draws loses a corner instead, and is marked rightly.
+- **F34. A book left whole for a second and third fold** (M). Seen on a drawn book only, with
+  the same shade on both sides of its gutter: with some noise the fit finds three folds, not
+  one, no gutter is found, and the uncut book is marked good. The scene CI draws is shaded on one
+  side, and was cut in each of twelve drawings.
 - **F17. Lens distortion is not corrected** (M). From: PLAN_DIARY.md.
 - **F18. Cast shadows stay** (L). Telling shadow from grey print needs colour,
   grain or depth. Glare brighter than the paper stays too (162312). From:
@@ -290,10 +299,12 @@ Recorded. Do not build until the owner says.
   *Finish:* the Mac session runs the commands in EVAL_LOOP.md "Recording a run" for
   the kit on `main` and merges the file; then see that the workflow Late record wrote
   it into the release, which no real release has shown yet.
-- **C4. The tools' tests miss some yardsticks** (S). They run in CI since PR
-  195, but changing `RIGHT_OVERLAP` in `tools/outline_judge.py` from 0.95 to
-  0.50 left the three `test_*.py` files passing. Add a test that pins what
-  counts as a right outline. From: PR 195.
+- **C4. The tools' tests miss some yardsticks** (S). What counts as a right
+  outline (`RIGHT_OVERLAP`) and as a right gutter where the mark does not say
+  (`GUTTER_TOL_MM`) is now pinned in `test_page_scores.py`; what counts as shade
+  (`SHADE`) in `test_drawn_scores.py`. Nine rules were loosened in turn: one still
+  goes unseen, `PAPER_FLOOR` in `tools/shade_added.py`, which has no test file of its
+  own. *Finish:* a test of `shade_added.py`, and try the rules not tried. From: PR 195.
 - **C5. `tools/evenness.py` is not in the eval loop** (S). Run by hand.
 - **C6. Scorer does not read `any_turn`** (S). Round items still count. From:
   EVAL_LOOP.md "What is the page".

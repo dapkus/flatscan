@@ -9,6 +9,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import outline_judge  # noqa: E402
 import page_scores as ps  # noqa: E402
 
 PAGE = {"kind": "sheet", "width": 400, "height": 300, "corners": [[100, 50], [300, 50], [300, 250], [100, 250]]}
@@ -90,6 +91,17 @@ class Outline(unittest.TestCase):
         o = ps.outline_scores([[0, 0], [50, 0], [50, 40], [0, 40]], (400, 300), PAGE)
         self.assertEqual((o["overlap"], o["bg"], o["cut"]), (0, 100, 100))
 
+    def test_what_counts_as_right(self):
+        """An outline that takes in 4 % too much is right, one that takes in 6 % too much is not, wherever it is asked."""
+        import record_eval
+        for part, right in ((0.96, True), (0.94, False)):
+            wide = 100 + 200 / part
+            o = ps.outline_scores([[100, 50], [wide, 50], [wide, 250], [100, 250]], (400, 300), PAGE)
+            self.assertAlmostEqual(o["overlap"], 100 * part, delta=0.1)
+            self.assertEqual(record_eval.outline_right({"ovl": o["overlap"]}), right)
+            self.assertEqual(outline_judge.is_right({"overlap": o["overlap"] / 100}), right)
+        self.assertFalse(record_eval.outline_right({"ovl": None}))
+
     def test_nothing_to_compare(self):
         self.assertIsNone(ps.outline_scores(None, (400, 300), PAGE))
         self.assertIsNone(ps.outline_scores(PAGE["corners"], (400, 300), {"kind": "none", "corners": []}))
@@ -155,6 +167,13 @@ class GutterOnThePhoto(unittest.TestCase):
         g = ps.gutter_scores(self.SPREAD, self.mark((2018, 400), (1990.28, 2600)), 0, self.cut())
         self.assertEqual((g["cut"], g["right"], g["unit"], g["ends"], g["off"]), (True, True, "mm", [2.0, -1.2], 2.0))
         self.assertFalse(ps.gutter_scores(self.SPREAD, self.mark((2027, 400), (2000, 2600)), 0, self.cut())["right"])
+
+    def test_how_far_off_is_right_where_the_mark_does_not_say(self):
+        """2 mm off is right and 3 mm off is not."""
+        for off, right in ((2, True), (3, False)):
+            mark = self.mark((2000 + 9 * off, 400), (2000 + 8.1 * off, 2600))
+            del mark["tol_mm"]
+            self.assertEqual(ps.gutter_scores(self.SPREAD, mark, 0, self.cut())["right"], right)
 
     def test_the_marks_place_along_the_cut_and_order_do_not_matter(self):
         cut = self.cut(lean=100, bow=30)

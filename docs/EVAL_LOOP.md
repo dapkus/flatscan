@@ -356,6 +356,25 @@ step left more than 4 % darker than the paper within 30 mm), `lit` (the same, li
 how uneven the paper is before and after. It reuses an eval run of the same build and refuses
 held-out cases. `--maps DIR` writes a light map per case; these show private pages.
 
+## Drawn pages
+
+Six pages that the kit's own generator draws, so their truth is known and nothing is private: flat, folded in three,
+curled, an open book, uneven light, and one off the photo's edge. CI runs them on every pull request
+(`flattenkit-linux`). By hand, from the repository's root:
+
+```bash
+(cd Packages/FlattenKit && FLATSCAN_DRAWN=/tmp/drawn swift test -c release -Xswiftc -enable-testing --filter DrawnPagesTests)
+python3 tools/drawn_scores.py /tmp/drawn
+```
+
+`DrawnPagesTests` draws and flattens them with the app's preset (without `FLATSCAN_DRAWN` it is skipped; `FLATSCAN_DRAWN_ONLY=book`
+makes one). `tools/drawn_scores.py` scores them with the yardsticks used here, prints a table, and fails if a page is outside a
+limit or has no result. The limits are at the top of that file, each with what was measured and the margin. **A change that
+must move one says why in its pull request.** They are set wide enough for other noise and another shake of the hand, so
+a figure can get worse and still pass: look at the table too.
+
+This guards the main path. It is no stand-in for real paper: only the dev set says whether a change is good.
+
 ## Recording a run
 
 A run of the whole dev set, as the app flattens, can be kept as numbers in `tools/verified`. Each build's report
