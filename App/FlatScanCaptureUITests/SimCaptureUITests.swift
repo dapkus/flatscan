@@ -50,7 +50,8 @@ final class SimCaptureUITests: XCTestCase {
     func testOnePageScansSideways() {
         app = XCUIApplication()
         app.launchArguments = ["-simCapture", "two-pages"]
-        let signals = SimSignals(["moment.coming-closer", "cue.hold-still-to-scan", "pages.1"])
+        let signals = SimSignals(["moment.coming-closer", "cue.hold-still-to-scan", "pages.1",
+                                  "view.portrait", "view.landscaperight"])
         app.launch()
         started = Date()
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -79,7 +80,7 @@ final class SimCaptureUITests: XCTestCase {
         // that page 1 is found sideways, and leave it so for a second from
         // "Hold still to scan": the outline is checked as drawn then. The
         // scan starts within that second and takes one to four, so the turns
-        // after it, a second apart until page 1 lands, fall while it runs.
+        // after it, a second between them until page 1 lands, fall while it runs.
         var sideways = true
         var turns = 0
         let end = Date().addingTimeInterval(150)
@@ -87,7 +88,14 @@ final class SimCaptureUITests: XCTestCase {
             sideways.toggle()
             turns += 1
             note(String(format: "%6.1f s  turning %@", seconds(), sideways ? "sideways" : "upright"))
+            let view = sideways ? "view.landscaperight" : "view.portrait"
+            let before = signals.counts[view, default: 0]
             XCUIDevice.shared.orientation = sideways ? .landscapeLeft : .portrait
+            // Until the app says it stands so: a turn asked for while the
+            // last is under way is one the system may never confirm, which
+            // fails the test (1 run in 20 on CI).
+            let limit = Date().addingTimeInterval(20)
+            while signals.counts[view, default: 0] == before, Date() < limit { signals.wait(0.1) }
         }
         signals.wait(for: "moment.coming-closer", until: end)
         if signals.heard("moment.coming-closer") {
@@ -402,7 +410,7 @@ final class SimCaptureUITests: XCTestCase {
         }
         // A page the app flattened itself offers its 3D shape (the screen tour
         // sees only the sample page, whose shape is written for it).
-        checkShapeTab(when: "after flattening")
+        checkShapeTab(when: "after flattening", everyTap: true)
         checkAdjustEdges()
         for _ in 1...3 {
             if app.buttons["Save PDF…"].firstMatch.isHittable { break }
@@ -448,28 +456,6 @@ final class SimCaptureUITests: XCTestCase {
         finish()
     }
 
-    func testProbeShape() {
-        app = XCUIApplication()
-        app.launchArguments = ["-simCapture", "two-pages"]
-        let signals = SimSignals(["pages.1", "pages.2"])
-        app.launch()
-        started = Date()
-        signals.wait(for: "pages.2", until: Date().addingTimeInterval(120))
-        let strip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page '"))
-        let end = Date().addingTimeInterval(120)
-        while Date() < end {
-            let labels = strip.allElementsBoundByIndex.filter(\.exists).map(\.label)
-            if labels.count >= 2, !labels.contains(where: { $0.contains("being made") }) { break }
-            pause(2)
-        }
-        let documents = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Documents'")).firstMatch
-        _ = documents.waitForExistence(timeout: 10)
-        guard openDocument(documents, documentBar: app.navigationBars["Document"], when: "after scanning") else { return }
-        pause(1.5)
-        checkShapeTab(when: "after flattening")
-        app.terminate()
-    }
-
     /// Opens the session's document from the Documents button: taps the
     /// button until the library lists it, then the row until the Document
     /// screen shows. False, with the failure said, when it never does.
@@ -505,7 +491,7 @@ final class SimCaptureUITests: XCTestCase {
     /// From the Document screen: opens page 1, checks it offers the Shape
     /// tab and that the tab shows the shape, and goes back. Each tap is
     /// repeated until its screen shows, for a slow runner.
-    private func checkShapeTab(when: String) {
+    private func checkShapeTab(when: String, everyTap: Bool = false) {
         let shapeTab = app.buttons.matching(NSPredicate(format: "label == 'Shape'")).firstMatch
         guard openPageOne(when: when) else { return }
         // The page's pictures and shape load after it opens.
@@ -515,18 +501,33 @@ final class SimCaptureUITests: XCTestCase {
             let shapeView = app.descendants(matching: .any).matching(identifier: "shapeView").firstMatch
             let viewEnd = Date().addingTimeInterval(30)
             while !shapeView.exists, Date() < viewEnd {
-                let hit = shapeTab.isHittable
-                note(String(format: "DIAG %.2f shape tab hittable=%d frame=%@ selected=%d", Date().timeIntervalSince1970, hit ? 1 : 0, "\(shapeTab.frame)", shapeTab.isSelected ? 1 : 0))
-                if hit { shapeTab.tap() }
-                note(String(format: "DIAG %.2f tapped, selected=%d", Date().timeIntervalSince1970, shapeTab.isSelected ? 1 : 0))
+                if shapeTab.isHittable { shapeTab.tap() }
                 _ = shapeView.waitForExistence(timeout: 5)
-                note(String(format: "DIAG %.2f shape shown=%d", Date().timeIntervalSince1970, shapeView.exists ? 1 : 0))
             }
             XCTAssertTrue(shapeView.exists, "The Shape tab shows no shape (\(when))")
             pause(1)
             shot("page-shape-" + when.replacingOccurrences(of: " ", with: "-"))
+            if everyTap { checkEveryTapTakes(shapeTab, shapeView) }
         }
         closePageOne(when: when)
+    }
+
+    /// Each choice in the row takes at the first tap, with the camera running
+    /// under the page. The camera's readings once redrew the page many times a
+    /// second, and near half the taps were lost (the row stayed as it was).
+    /// Eight taps, so that such a fault cannot pass by luck.
+    private func checkEveryTapTakes(_ shapeTab: XCUIElement, _ shapeView: XCUIElement) {
+        let flattened = app.buttons.matching(NSPredicate(format: "label == 'Flattened'")).firstMatch
+        var lost = 0
+        for _ in 0..<4 {
+            for (tab, shows) in [(flattened, false), (shapeTab, true)] {
+                tab.tap()
+                let end = Date().addingTimeInterval(6)
+                while shapeView.exists != shows, Date() < end { pause(0.2) }
+                if shapeView.exists != shows { lost += 1 }
+            }
+        }
+        XCTAssertEqual(lost, 0, "Taps on the page's row of choices were lost (of 8)")
     }
 
     private func openPageOne(when: String) -> Bool {

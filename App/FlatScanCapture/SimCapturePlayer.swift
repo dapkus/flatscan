@@ -427,7 +427,7 @@ final class SimCaptureFeed: ObservableObject {
         guard SimCapturePlayer.isAsked, fields[field, default: ""] != value else { return }
         fields[field] = value
         // The moment is told by the player itself, as it changes.
-        if field == .cue || field == .pages { SimSignal.post(field, value) }
+        if field == .cue || field == .pages || field == .view { SimSignal.post(field, value) }
         let now = cameraTime
         let start = recordStart ?? now
         recordStart = start

@@ -2,19 +2,25 @@ name: App screens
 
 # Runs the app in the iOS simulator and saves a screenshot of each screen, at
 # the default text size and at a large one, so layout faults (a label that
-# wraps, a button pushed off screen) show without a phone. The tour is
-# App/FlatScanCaptureUITests; the screenshots are this run's "app-screens"
-# artifact (docs/DEVELOPING.md, "Screens in the simulator").
-# Not required for merging: a flaky simulator must not hold up the train.
+# wraps, a button pushed off screen) show without a phone; and plays whole
+# scans. The tests are App/FlatScanCaptureUITests; the screenshots are this
+# run's "app-screens" artifact (docs/DEVELOPING.md, "Screens in the simulator").
+# The slow tier (docs/VERIFICATION.md, "Fast loop, slow proof"): the release
+# train calls it on the commit it is about to send, and sends nothing if it
+# fails. No pull request waits for it. To try a branch: Actions, App screens,
+# Run workflow.
 on:
-  pull_request:
-    paths:
-      - "App/**"
-      - ".github/workflows/app-screens.yml"
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to test
+        type: string
+        required: true
   workflow_dispatch:
 
+# A newer run by hand on a branch cancels the older; the train's own never.
 concurrency:
-  group: app-screens-${{ github.ref }}
+  group: app-screens-${{ inputs.ref && github.run_id || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -24,9 +30,10 @@ jobs:
   app-screens:
     runs-on: macos-26
     timeout-minutes: 75
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
       - name: Select newest Xcode
         run: |
           newest=$(ls -d /Applications/Xcode_*.app | grep -viE "beta|rc" | sort -V | tail -1)
@@ -102,8 +109,9 @@ jobs:
           if command -v xcbeautify >/dev/null 2>&1; then FORMATTER=xcbeautify; else FORMATTER=cat; fi
           sysctl -n hw.ncpu hw.memsize; uptime
           # A failed test is run once more: the hosted runner sometimes starves the
-          # simulator for tens of seconds (seen 16 Dec on the two-page scan test, whose
-          # timings are real limits). A real fault fails both tries.
+          # simulator for tens of seconds. A real fault fails both tries. A test that
+          # needed its second try is named, with what the first said, in this run's
+          # summary and in the release's report.
           xcodebuild test-without-building \
             -retry-tests-on-failure -test-iterations 2 \
             -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
@@ -111,6 +119,20 @@ jobs:
             -xcconfig "$RUNNER_TEMP/screens.xcconfig" \
             -resultBundlePath "$RUNNER_TEMP/screens.xcresult" \
             | "$FORMATTER"
+      - name: The results
+        if: always()
+        run: |
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/screens.xcresult" > "$RUNNER_TEMP/app-tests.json" || true
+          # Fails if a test in the sources left no result.
+          python3 -I tools/release_report.py app --app "$RUNNER_TEMP/app-tests.json" \
+            --sources App/FlatScanCaptureUITests >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-tests
+          path: ${{ runner.temp }}/app-tests.json
+          retention-days: 14
       - name: Export the screenshots
         if: always()
         run: |

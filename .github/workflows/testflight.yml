@@ -1,11 +1,18 @@
 name: TestFlight
 
-# The release train. Every 30 minutes it looks at main; if main has moved
-# since the last build sent (tag testflight/N), it tests main, sends a build
-# and tags it. Nothing new, nothing built. Changes merged while a build is
-# under way ride the next one, so nobody waits for a build to merge.
-# To send one now: Actions tab, TestFlight, Run workflow (any branch; "force"
-# sends even when nothing changed).
+# The release train. Every 30 minutes it looks at main. If the app has changed
+# since the last build sent (tag testflight/N), it takes the newest commit, with
+# every merge since that tag, and runs the slow checks on it: the kit's tests and
+# the app's tests in the simulator. Only if all pass does it send a build and tag
+# the commit. If one fails, nothing is sent and the commit is marked, so the
+# next look does not try it again. Sent or not, the run's summary holds the
+# report; a build sent has it as a GitHub Release on its tag.
+# docs/VERIFICATION.md, section 5; tools/release_train.py decides.
+# Changes merged while a build is under way ride the next one.
+#
+# To send one now: Actions tab, TestFlight, Run workflow, on main ("force"
+# sends even when nothing changed). On any other branch the run is a trial: it
+# runs the checks and writes the report, and never sends, tags or marks.
 # Needs these repository secrets:
 #   ASC_KEY_ID      App Store Connect API key ID
 #   ASC_ISSUER_ID   App Store Connect issuer ID
@@ -17,13 +24,18 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: Send a build even if nothing changed since the last one
+        description: Build even if nothing in the app changed since the last one
+        type: boolean
+        default: false
+      dry_run:
+        description: A trial. Run the checks and write the report; send nothing
         type: boolean
         default: false
 
-# One build at a time; a later run waits its turn, never cancels this one.
+# One build at a time; a later run waits its turn, never cancels this one. A
+# trial waits only for trials of its own branch.
 concurrency:
-  group: testflight
+  group: ${{ (github.event_name == 'schedule' || github.ref == 'refs/heads/main') && !inputs.dry_run && 'testflight' || format('testflight-trial-{0}', github.ref) }}
   cancel-in-progress: false
 
 permissions:
@@ -33,34 +45,84 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: read
     outputs:
-      ship: ${{ steps.decide.outputs.ship }}
+      build: ${{ steps.decide.outputs.build }}
+      sha: ${{ steps.decide.outputs.sha }}
+      version: ${{ steps.decide.outputs.version }}
+      # "true" only for main: from the schedule, or a run started by hand on main.
+      send: ${{ steps.decide.outputs.send }}
     steps:
       - uses: actions/checkout@v4
         with:
           # A scheduled run starts from the repository's default branch, which is not
-          # main here; the train is about main, so say so. A hand-started run builds
-          # the branch it was started on.
+          # main here; the train is about main, so say so. A hand-started run takes
+          # the branch it was started on. Every later job takes this job's commit.
           ref: ${{ github.event_name == 'schedule' && 'main' || github.ref }}
           fetch-depth: 0
-      - name: Has this commit changed since the last build sent?
+      - name: Is there anything to build?
         id: decide
         env:
-          FORCE: ${{ inputs.force }}
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force && '--force' || '' }}
+          SEND: ${{ (github.event_name == 'schedule' || github.ref == 'refs/heads/main') && !inputs.dry_run }}
         run: |
-          last=$(git tag --list 'testflight/*' --sort=-version:refname | head -1)
-          if [ "$FORCE" = "true" ] || [ -z "$last" ]; then
-            echo "ship=true" >> "$GITHUB_OUTPUT"; echo "Sending: forced, or no build tagged yet."
-          elif [ "$(git rev-parse "$last^{commit}")" = "$(git rev-parse HEAD)" ]; then
-            echo "ship=false" >> "$GITHUB_OUTPUT"; echo "Nothing new since $last."
-          else
-            echo "ship=true" >> "$GITHUB_OUTPUT"
-            echo "Since $last:"; git log --oneline "$last..HEAD" | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
+          python3 -I tools/release_train.py --event "$GITHUB_EVENT_NAME" $FORCE \
+            --github "$GITHUB_REPOSITORY" --out plan.json | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$SEND" = "true" ] || echo "A trial: nothing will be sent. To send a build, run this on main." | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "build=$(jq -r .build plan.json)"
+            echo "sha=$(jq -r .sha plan.json)"
+            echo "version=$(jq -r .version plan.json)"
+            echo "send=$SEND"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.decide.outputs.build == 'true'
+        with:
+          name: plan
+          path: plan.json
+          retention-days: 14
+
+  # Each pull request was tested alone; these test them together.
+  kit-tests:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+      - name: Select newest Xcode
+        run: |
+          newest=$(ls -d /Applications/Xcode_*.app | grep -viE "beta|rc" | sort -V | tail -1)
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
+      - name: swift test
+        working-directory: Packages/FlattenKit
+        run: |
+          set -o pipefail
+          swift test -c release -Xswiftc -enable-testing 2>&1 | tee "$RUNNER_TEMP/kit.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kit-tests
+          path: ${{ runner.temp }}/kit.log
+          retention-days: 14
+
+  app-tests:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    uses: ./.github/workflows/app-screens.yml
+    with:
+      ref: ${{ needs.check.outputs.sha }}
 
   upload:
-    needs: check
-    if: needs.check.outputs.ship == 'true'
+    # Runs only if both passed.
+    needs: [check, kit-tests, app-tests]
+    if: needs.check.outputs.send == 'true'
     runs-on: macos-26
     timeout-minutes: 60
     permissions:
@@ -72,10 +134,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # A scheduled run starts from the repository's default branch, which is not
-          # main here; the train is about main, so say so. A hand-started run builds
-          # the branch it was started on.
-          ref: ${{ github.event_name == 'schedule' && 'main' || github.ref }}
+          ref: ${{ needs.check.outputs.sha }}
       - name: Check secrets
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
@@ -111,10 +170,6 @@ jobs:
           echo "Using $newest"
           sudo xcode-select -s "$newest"
           xcodebuild -version
-      # Each pull request was tested alone; this tests them together.
-      - name: swift test
-        working-directory: Packages/FlattenKit
-        run: swift test -c release -Xswiftc -enable-testing
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project
@@ -172,3 +227,86 @@ jobs:
         run: |
           git tag "testflight/${{ github.run_number }}"
           git push origin "testflight/${{ github.run_number }}"
+
+  # Sent or not, what was checked, what failed, and what was not checked.
+  report:
+    needs: [check, kit-tests, app-tests, upload]
+    if: always() && needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write   # the GitHub Release
+      statuses: write   # the mark on the commit
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.check.outputs.sha }}
+      TAG: testflight/${{ github.run_number }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        if: always()
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+      - uses: actions/download-artifact@v4
+        if: always()
+        with:
+          path: results
+      - name: Was the run stopped by hand?
+        id: stopped
+        if: cancelled()
+        run: echo "yes=true" >> "$GITHUB_OUTPUT"
+      - name: Write the report
+        id: report
+        if: always()
+        env:
+          KIT: ${{ needs.kit-tests.result }}
+          APP: ${{ needs.app-tests.result }}
+          UPLOAD: ${{ needs.upload.result }}
+          SEND: ${{ needs.check.outputs.send }}
+          STOPPED: ${{ steps.stopped.outputs.yes }}
+        run: |
+          echo "Kit tests: $KIT. App tests: $APP. Upload: $UPLOAD."
+          if [ "$STOPPED" = "true" ]; then outcome=cancelled
+          elif [ "$KIT" != "success" ] || [ "$APP" != "success" ]; then outcome=tests-failed
+          elif [ "$SEND" != "true" ]; then outcome=dry-run
+          elif [ "$UPLOAD" = "success" ]; then outcome=sent
+          else outcome=upload-failed; fi
+          echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
+          python3 -I tools/release_report.py release --plan results/plan/plan.json \
+            --kit results/kit-tests/kit.log --app results/app-tests/app-tests.json \
+            --outcome "$outcome" --build "$GITHUB_RUN_NUMBER" --run-url "$RUN_URL" --out report.md
+          cat report.md | tee -a "$GITHUB_STEP_SUMMARY"
+      # The next look reads these (tools/release_train.py). A trial leaves none.
+      - name: Mark the commit
+        if: always() && needs.check.outputs.send == 'true'
+        env:
+          OUTCOME: ${{ steps.report.outputs.outcome }}
+        run: |
+          mark() {
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context="$1" -f state="$2" \
+              -f description="$3" -f target_url="$RUN_URL" --jq .state
+          }
+          case "$OUTCOME" in
+            tests-failed)  mark release-train/tests failure "A check failed: nothing was sent" ;;
+            upload-failed) mark release-train/tests success "The checks passed"
+                           mark release-train/upload failure "The build could not be made or sent" ;;
+            sent)          mark release-train/tests success "The checks passed"
+                           mark release-train/upload success "Sent as build $GITHUB_RUN_NUMBER" ;;
+          esac
+      - name: Publish the report with the build
+        if: always() && steps.report.outputs.outcome == 'sent'
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          files=(report.md)
+          if [ -d results/app-screens ]; then
+            (cd results/app-screens && zip -qr "$GITHUB_WORKSPACE/app-screens.zip" .)
+            files+=(app-screens.zip)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file report.md
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --verify-tag \
+              --title "FlatScan $VERSION (build $GITHUB_RUN_NUMBER)" --notes-file report.md
+          fi

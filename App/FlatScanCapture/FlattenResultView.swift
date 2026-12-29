@@ -250,7 +250,6 @@ struct FlattenResultView: View {
     /// and choose nothing; so is Photo on a page of a book, where the photo is
     /// of both pages.
     private func choose(_ one: FlattenPicture) {
-        NSLog("DIAG choose %@ was %@", one.rawValue, picture.rawValue)
         picture = one
         switch one {
         case .flattened: onChoose?(.flattened)
@@ -263,7 +262,6 @@ struct FlattenResultView: View {
     /// Puts the page's own choice on screen when it first loads, and leaves a
     /// picture the page no longer has.
     private func settlePicture() {
-        NSLog("DIAG settle shown=%d picture=%@ choice=%@ shape=%d", choiceShown ? 1 : 0, picture.rawValue, choice.rawValue, display.shape != nil ? 1 : 0)
         if !choiceShown {
             choiceShown = true
             picture = FlattenPicture(rawValue: choice.rawValue) ?? .flattened
@@ -350,12 +348,11 @@ struct FlattenResultView: View {
         .sheet(item: $sharedPDF) { shared in
             ActivityView(items: [shared.url])
         }
-        .onAppear { NSLog("DIAG appear %@", captureFolder.lastPathComponent); reload() }
+        .onAppear { reload() }
         .task(id: lookKey) { loadLook() }
         // In a document's pager, pages off screen let go of their pictures;
         // they load again when swiped back.
         .onDisappear {
-            NSLog("DIAG disappear %@", captureFolder.lastPathComponent)
             display = FlattenDisplay()
             lookImage = nil
             loading = true

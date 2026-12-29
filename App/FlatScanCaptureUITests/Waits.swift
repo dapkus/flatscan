@@ -9,6 +9,8 @@ final class SimSignals {
     private static let prefix = "com.dapkus.flatscan.sim."
     /// Heard so far, each once, in order.
     private(set) var names: [String] = []
+    /// How many times each was heard.
+    private(set) var counts: [String: Int] = [:]
 
     /// `wanted`: names without the prefix, as "pages.2".
     init(_ wanted: [String]) {
@@ -19,6 +21,7 @@ final class SimSignals {
                 let signals = Unmanaged<SimSignals>.fromOpaque(observer).takeUnretainedValue()
                 let said = String((name.rawValue as String).dropFirst(SimSignals.prefix.count))
                 if !signals.names.contains(said) { signals.names.append(said) }
+                signals.counts[said, default: 0] += 1
             }, (Self.prefix + name) as CFString, nil, .deliverImmediately)
         }
     }

@@ -19,26 +19,46 @@ and says why no test could do it.
 | Check | When | What it proves | What it does not |
 |---|---|---|---|
 | `flattenkit-linux`, `flattenkit-macos` | Each pull request, each push to main | 627 kit tests pass, on drawn pages and made-up depth. The Mac job also builds the evaluation's copy of the app's reader. | Anything in the app. Quality on real paper. |
-| `capture-app` | The same | The app compiles for a phone. | That it runs. |
-| `app-screens` | Pull requests that touch `App/` | Seven UI tests in the simulator: five tours of the screens, two simulated scans. | It is not required. When it fails, the run still shows green (`continue-on-error`). It never runs on `main` as merged. |
-| TestFlight | Twice an hour, if `main` moved | Kit tests pass on `main`, then it uploads. | It does not wait for the app's UI tests or any score. It keeps no record beyond a tag and the log. |
+| `capture-app` | The same | The app compiles for a phone, and its UI tests for the simulator. | That it runs. |
+| `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Eight UI tests in the simulator: five tours of the screens, three simulated scans. | Anything on a pull request, unless someone starts it there. The Release build itself. |
+| TestFlight | Twice an hour, if the app or the kit changed on `main` | The kit tests and the app's UI tests passed on the one commit that is sent. A report goes with each build. | It does not wait for any score. |
 | `tools/eval_loop.py` | By hand | Outline, gutter, mark and reading on 156 real scans, against an earlier build. | CI cannot run it: the scans are private. |
 | `tools/same_bytes.py` | By hand | Which dev pictures a change moved. | Whether they moved for the better. |
 | Tests of the tools | By hand | The yardsticks measure what they claim. | CI does not run them. |
 | The phone | When the owner scans | Everything real. | There is no fixed list, and no record. |
 
-Four weak points:
+Three weak points:
 
-1. **A build can go out with the app's own tests failing.** Nothing stops it, and
-   nothing in the build says so.
-2. **A failure on the first try is hidden.** A failed UI test is run once more, and
-   only the second result counts. Of the last 19 finished runs that passed, 6 had a test
-   that failed first. In four it was "The Shape tab shows no shape"; in two, the
-   sideways scan. We do not know whether the machine or the app is at fault.
-3. **Quality is checked only when someone remembers.** The last changes were scored on
+1. **Quality is checked only when someone remembers.** The last changes were scored on
    Linux. HISTORY records no recent run of the held-out set, the app's own reader on
    the Mac, or the phone.
-4. **`main` is not protected.** A pull request can be merged while its checks are red.
+2. **`main` is not protected.** A pull request can be merged while its checks are red.
+3. **`main` can be red for a while.** See "Fast loop, slow proof" below.
+
+### Fast loop, slow proof
+
+The working loop is kept fast, and the slow checks are paid for once a release, not once
+a pull request.
+
+| | Runs on | Checks | Time |
+|---|---|---|---|
+| **Fast** | Every pull request. The only thing a merge waits for. | Kit tests on Linux and macOS; the app and its UI tests compile; the tools' tests once step 4 is in. | Under 10 minutes |
+| **Slow** | The commit the train is about to send, with every merge since the last build in it. | The kit tests again, and the UI tests in the simulator. | @@SLOW@@ |
+
+- To run the UI tests on a branch before merging, start them by hand: Actions, App screens,
+  Run workflow, and pick the branch. Do so for a change that moves controls or touches
+  scanning. Nothing waits for it.
+- When the slow checks run, red is red. A failed UI test is run once more, since the machine
+  is sometimes starved, and a test that needed that is named in the report.
+- When they fail, nothing is sent and the commit is marked. The report names the tests that
+  failed and lists the merges in the batch, and says which touched the app, the kit or the
+  tests. The culprit is in that short list: run App screens by hand on the merge in the
+  middle, and halve again.
+- **A red train is mended or taken back before other work merges.**
+
+What this trades: a fault that only the slow checks see gets onto `main`, and `main` can stay
+red until the next train has found it, up to one look and one run, a little over an hour. The
+fault is then one of several merges, not one. A build is never sent from a red commit.
 
 ## 3. Coverage
 
@@ -89,7 +109,7 @@ Phone checks is "partly" at best.
 | Rotate by hand | UI (the button is there) | Not: never pressed |
 | Process again | None | Not |
 | Adjust edges, and Reset | Kit, UI | Covered |
-| Flattened, Plain, Photo, Text, Shape | UI | Covered, but the Shape check is unsteady |
+| Flattened, Plain, Photo, Text, Shape | UI | Covered |
 | Join and Split a book's pages | UI | Covered |
 | Looks: Original, Clean, Greyscale, Black & white | Kit (pixels), UI (menu opens) | Partly: no look is chosen in a test |
 
@@ -168,6 +188,9 @@ Looked into and not a fault: book shapes drawn inside out. The net agreed with t
 
 ### Where it is
 
+*Built, except the parts that steps 3 to 10 add.* `tools/release_report.py` writes the report,
+and `tools/release_train.py` decides what is built.
+
 Each build sent makes a **GitHub Release** on its tag, `testflight/N`. The report is the
 release's text, so it opens on a phone. Attached are the same report as a file and the
 simulator's screenshots (about 100 MB, all made-up pages). The report also stands in the
@@ -178,8 +201,19 @@ The repository is public, and so is the report. It holds only what is safe to pu
 ### What must pass first
 
 The upload waits for the kit tests, the app's tests and, once built, the drawn-page scores.
-If one fails, nothing is sent. The commit is marked as failed so the train does not try it
-again every half hour; a hand-started run does try again.
+If one fails, nothing is sent. The commit is marked as failed (the commit status
+`release-train/tests`), so the train does not try it again every half hour; a hand-started run
+does try again. Nor does the train try a later commit until something in `App/`, the kit or the
+two workflows has changed since the red one. If the checks pass but the upload fails, the train
+tries that commit once more, then waits in the same way (`release-train/upload`).
+
+The train builds only when the app would differ from the last build: a change in `App/`, in the
+kit's sources or `Package.swift`, or in `testflight.yml`. Docs, tools and tests alone wait for the
+next change that does. A hand-started run with "force" builds whatever there is.
+
+Only a run on `main` can send. A run started by hand on another branch is a trial: it makes the
+checks and the report, and its upload job is skipped, so it sends nothing, tags nothing and
+marks nothing. "dry_run" does the same on `main`.
 
 ### What it looks like
 
