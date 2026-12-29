@@ -210,12 +210,13 @@ final class ButtonsUITests: AppUITestCase {
         closePage(under: "Document")
 
         // The sample's page 4 has a look of its own already.
-        scroll(to: buttons("Greyscale"), "the document's looks")
+        let own = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'looks of their own'"))
+        scroll(to: own, "the words under the document's looks")
         expect("the document names both pages") { words(containing: "Pages 1, 4 have looks of their own").exists }
         scroll(to: buttons(starting: "Page 1,"), "Page 1", back: true)
-        pressable(buttons(starting: "Page 1,"))?.press(forDuration: 1.2)
+        hold(buttons(starting: "Page 1,"), "Page 1")
         tap(buttons("Move down"), "Move down")
-        scroll(to: buttons("Greyscale"), "the document's looks")
+        scroll(to: own, "the words under the document's looks")
         expect("the page has moved, look and all") { words(containing: "Pages 2, 4 have looks of their own").exists }
         tap(buttons("Greyscale"), "Greyscale, for the document")
         expect("the document's look is Greyscale") { words(starting: "Greyscale: the clean page in grey.").exists }
@@ -250,7 +251,7 @@ final class ButtonsUITests: AppUITestCase {
         tap(row, "the renamed document")
         expect("it opens") { app.navigationBars["Document"].exists }
         expect("its pages are there") { pressable(buttons(starting: "Page 1,")) != nil }
-        pressable(buttons(starting: "Page 1,"))?.press(forDuration: 1.2)
+        hold(buttons(starting: "Page 1,"), "Page 1")
         tap(buttons("Add page after"), "Add page after")
         let after = app.staticTexts["Adding after page 1."]
         expect("the camera says where the page goes") { after.exists && pressable(buttons("Shutter")) != nil }
