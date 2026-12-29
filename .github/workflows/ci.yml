@@ -82,11 +82,9 @@ jobs:
           out = tempfile.mkdtemp(); os.makedirs(os.path.join(out, 'bin')); \
           print(eval_loop.build_app_reader(os.getcwd(), out))"
 
-  # The app compiles for a phone, and its unit tests (App/FlatScanCaptureTests) pass
-  # in the simulator. The UI tests are compiled with them, not run.
   capture-app:
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Select newest Xcode
@@ -110,6 +108,26 @@ jobs:
             FORMATTER=cat
           fi
           xcodebuild -project FlatScanCapture.xcodeproj -scheme FlatScanCapture -destination 'generic/platform=iOS' -configuration Debug CODE_SIGNING_ALLOWED=NO build | "$FORMATTER"
+
+  # The app's unit tests (App/FlatScanCaptureTests), in the simulator. The UI tests are
+  # compiled with them, not run. A job of its own: the simulator takes minutes to
+  # start, which would make capture-app the slowest of all; beside flattenkit-macos
+  # nobody waits longer for it.
+  app-unit-tests:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select newest Xcode
+        run: |
+          newest=$(ls -d /Applications/Xcode_*.app | grep -viE "beta|rc" | sort -V | tail -1)
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: App
+        run: xcodegen generate
       - name: Pick an iPhone simulator
         id: sim
         run: |

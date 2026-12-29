@@ -198,7 +198,7 @@ phone, and TestFlight, have no way to fake a scan.
 Work lands on `main` by pull request and goes out by itself:
 
 1. Open a pull request against `main`. The Auto-merge workflow asks GitHub to
-   squash it in once the three CI jobs pass. Label it `hold` to keep it out.
+   squash it in once the CI jobs pass. Label it `hold` to keep it out.
 2. Twice an hour the TestFlight workflow looks at `main`. If it has moved since
    the last build sent, it runs the tests on `main` as merged, sends a build
    and tags that commit `testflight/N`, N being the build number.
@@ -776,16 +776,18 @@ For scoring many captures at once use the evaluation loop,
 ## CI
 
 `.github/workflows/ci.yml` runs on every pull request and on each push to main.
-A newer commit on a branch cancels the run for the older one. It has three
-jobs:
+A newer commit on a branch cancels the run for the older one. Its jobs:
+
+- `tools-tests` runs the tests under `tools/`.
 
 - `flattenkit-linux` runs the tests in the `swift:6.0-noble` container.
 - `flattenkit-macos` runs them on macOS.
 - Both use `swift test -c release -Xswiftc -enable-testing`: optimized, the
   suite takes two minutes; unoptimized, eighteen.
-- `capture-app` generates the project with XcodeGen, builds it for iOS without
-  signing, and runs the app's unit tests in the simulator. The count is in the
-  run's summary; the artifact `app-unit-tests` holds the results as
+- `capture-app` generates the project with XcodeGen and builds it for iOS
+  without signing.
+- `app-unit-tests` runs the app's unit tests in the simulator. The count is in
+  the run's summary; the artifact `app-unit-tests` holds the results as
   `xcresulttool get test-results tests` gives them.
 
 Fix a red build. Do not skip it.

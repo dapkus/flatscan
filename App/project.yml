@@ -72,7 +72,7 @@ targets:
         FLATSCAN_S3_SECRET_ACCESS_KEY: ""
 
   # Unit tests of the app's own code, run inside an empty app in the simulator
-  # (UnitTestHost.swift) on every pull request (CI job capture-app). They keep
+  # (UnitTestHost.swift) on every pull request (CI job app-unit-tests). They keep
   # everything in a temporary folder.
   FlatScanCaptureTests:
     type: bundle.unit-test

@@ -20,7 +20,8 @@ and says why no test could do it.
 |---|---|---|---|
 | `flattenkit-linux`, `flattenkit-macos` | Each pull request, each push to main | 627 kit tests pass, on drawn pages and made-up depth. The Mac job also builds the evaluation's copy of the app's reader. | Anything in the app. Quality on real paper. |
 | `tools-tests` | The same | The tests under `tools/` pass on made-up pages: the yardsticks measure what they claim. | Any score on real scans. |
-| `capture-app` | The same | The app compiles for a phone. 29 unit tests of documents and pages (`App/FlatScanCaptureTests`) pass in the simulator. | The screens, but for one test of the page screen's look. |
+| `capture-app` | The same | The app compiles for a phone. | That it runs. |
+| `app-unit-tests` | The same | 29 unit tests of documents and pages (`App/FlatScanCaptureTests`) pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
 | `app-screens` | Pull requests that touch `App/` | Seven UI tests in the simulator: five tours of the screens, two simulated scans. | It is not required. When it fails, the run still shows green (`continue-on-error`). It never runs on `main` as merged. |
 | TestFlight | Twice an hour, if `main` moved | Kit tests pass on `main`, then it uploads. | It does not wait for the app's UI tests or any score. It keeps no record beyond a tag and the log. |
 | `tools/eval_loop.py` | By hand | Outline, gutter, mark and reading on 156 real scans, against an earlier build. | CI cannot run it: the scans are private. |
@@ -303,10 +304,11 @@ start to upload, and the app's tests about 25 to 40.
 - Files: `project.yml`, new `App/FlatScanCaptureTests/`, `DocumentStore.swift`, `CaptureLibrary.swift`,
   `FlattenResultView.swift`, `app-screens.yml`.
 - Works when: undoing the fix of PR 52 fails a test, and the report counts the tests.
-- Built: 29 tests, in the job `capture-app` on every pull request; its summary has the count, and the artifact
+- Built: 29 tests, in the job `app-unit-tests` on every pull request; its summary has the count, and the artifact
   `app-unit-tests` the results. They are in the app's scheme, so `app-screens` runs them too. Undoing the fix of
   PR 52 fails one. Left (BACKLOG C1): a line of their own in the release's report.
-- Time: @@T@@
+- Time: the tests take 5 seconds. Building and starting the simulator make the job about 8 minutes, as long as
+  `flattenkit-macos` beside it, so a pull request waits no longer if a Mac is free.
 
 **6. Exports are opened and checked.** *Well-specified building.*
 - Adds: tests that make each kind of file from made-up pages and read it back: number and order of
@@ -382,6 +384,6 @@ After step 13 the app's tests take about 16 minutes more than now. Split them ov
 - **Make `main` the default branch.** GitHub runs scheduled workflows from the default branch, which is still
   a session branch. Today it stands at the same commit as `main`. If it falls behind, the train runs the
   old rules, without the gate.
-- **Protect `main`,** requiring the four CI jobs, so red work cannot be merged. The app's tests can be added after
+- **Protect `main`,** requiring the five CI jobs, so red work cannot be merged. The app's tests can be added after
   step 2, once they also run on pull requests that do not touch `App/`.
 - **Run the phone checklist** on the builds that matter.
