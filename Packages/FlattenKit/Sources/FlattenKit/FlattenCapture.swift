@@ -56,7 +56,7 @@ public struct FlattenOptions {
     public var makePlain = true
     /// Even out the light on the flattened picture, panel by panel, so that bare paper
     /// is one white all over (see Shading.swift). Only when the page's edges were found.
-    public var evenShading = false
+    public var evenShading = true
     /// When the page is shaped like a common paper size, make the flattened picture
     /// exactly that paper's size at the picture's DPI.
     public var scaleToPaper = true
