@@ -48,8 +48,8 @@ enum DocumentExporter {
                 all.urls += one.urls
             }
             if empty > 0 {
-                notes.append(empty == 1 ? "1 document has no flattened page yet and was left out."
-                                        : "\(empty) documents have no flattened page yet and were left out.")
+                notes.append(empty == 1 ? "1 document has no flattened page and was left out."
+                                        : "\(empty) documents have no flattened page and were left out.")
             }
             if !notes.isEmpty { all.note = notes.joined(separator: " ") }
             DispatchQueue.main.async { completion(all) }
@@ -98,7 +98,7 @@ enum DocumentExporter {
                 : "Pages \(list) have no flattened picture and were left out."
         }
         guard !ready.isEmpty else {
-            result.note = "No page has a flattened picture yet, so there is nothing to save."
+            result.note = "No page has a flattened picture, so there is nothing to save."
             return result
         }
 

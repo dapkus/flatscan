@@ -404,7 +404,7 @@ final class ExportTests: ExportTestCase {
         }
         let gone = try export(.pdf, makeDocument("Gone", [madePage("c")]))
         XCTAssertEqual(gone.urls, [])
-        XCTAssertEqual(gone.note, "No page has a flattened picture yet, so there is nothing to save.")
+        XCTAssertEqual(gone.note, "No page has a flattened picture, so there is nothing to save.")
     }
 
     /// Select, then Share PDFs: one file a document, and what is not in them.
@@ -419,7 +419,7 @@ final class ExportTests: ExportTestCase {
         XCTAssertEqual(result.urls.map(\.lastPathComponent), ["First.pdf", "Second.pdf"])
         for url in result.urls { _ = try openPDF(url, pages: 1) }
         XCTAssertEqual(result.note, "“Second”: Page 1 has no flattened picture and was left out. "
-            + "1 document has no flattened page yet and was left out.")
+            + "1 document has no flattened page and was left out.")
     }
 
     // MARK: Names

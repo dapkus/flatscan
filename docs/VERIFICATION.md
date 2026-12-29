@@ -21,7 +21,7 @@ and says why no test could do it.
 | `flattenkit-linux`, `flattenkit-macos` | Each pull request, each push to main | 627 kit tests pass, on drawn pages and made-up depth. The Mac job also builds the evaluation's copy of the app's reader. | Anything in the app. Quality on real paper. |
 | `tools-tests` | The same | The tests under `tools/` pass on made-up pages: the yardsticks measure what they claim, and the train's rules and report hold. | Any score on real scans. |
 | `capture-app` | The same | The app compiles for a phone. | That it runs. |
-| `app-unit-tests` | The same | 46 unit tests of documents, pages and exported files (`App/FlatScanCaptureTests`) pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
+| `app-unit-tests` | The same | 55 unit tests of documents, pages, exported files and the wait for unfinished pages (`App/FlatScanCaptureTests`) pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
 | `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Eight UI tests in the simulator: five tours of the screens, three simulated scans. | Anything on a pull request, unless someone starts it there. The Release build itself. |
 | TestFlight | Twice an hour, if the app or the kit changed on `main` | The kit tests and the app's UI tests passed on the one commit that is sent. A report goes with each build. | It does not wait for any score. |
 | `tools/eval_loop.py` | By hand | Outline, gutter, mark and reading on 156 real scans, against an earlier build. | CI cannot run it: the scans are private. |
@@ -124,7 +124,7 @@ Phone checks is "partly" at best.
 | Save PDF | App (the file opened: pages, sizes, way up, look, searchable words in place), UI (the save sheet opens) | Covered |
 | Save JPEGs, PNGs, text, Markdown; Share PDF, of one page or of several documents | App (the files opened) | Partly: the files are tested, not the buttons |
 | Leave out what cannot be made, and say so | App | Covered |
-| Wait for pages still being made | None | **Not built**, though the PRD says Done: they are left out, and a line says so |
+| Wait for pages still being made; Cancel | App | Partly: the wait is tested, not the buttons |
 | Save to Files, iCloud or Google Drive | Phone | By hand: another app's screen |
 
 ### Storage, upload and the rest
@@ -378,7 +378,9 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
   does not hold it up. A version bump, since the person sees it.
 - Files: `DocumentView.swift`, `LibraryView.swift`, `DocumentExporter.swift`, tests, PRD.
 - Works when: a test exports with one page unfinished and gets every page.
-- Time: under a minute.
+- Built: `ExportRun.swift`, and 9 tests (`ExportRunTests`). Several documents shared at once wait too, and so does a
+  page being made again. Cancel stands beside the line.
+- Time: a few seconds.
 
 **8. Uploads and storage.** *Well-specified building.* Issue 102.
 - Adds: tests with a pretend server: signing against Amazon's published example, retries, a failure

@@ -4203,3 +4203,12 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **The resolution tag (backlog F28, closed).** A JPEG says it in two places. ImageIO wrote it rightly in the Exif block, but in the JFIF header left out the unit, so a program that reads only that header saw no resolution. The exported copy now says "to the inch" there too; the stored scan is as it was. PNGs, and the page sizes of a PDF, were right.
 - **Seen to fail.** Two trial commits broke the exports in 17 places, the first two mends and the fixes of 0.9 among them, and each of the 17 tests failed in one or the other. The JPEG test failed before its mend.
 - **Not opened:** the zip of a capture, and the test sheets' PDF.
+
+## 2026-12-29: saving and sharing wait for unfinished pages (0.59)
+
+- **Asked.** The owner decided on 14 December that an export can wait. The PRD said Done, but pages still being made were left out, with a line saying so.
+- **Built.** Saving or sharing with pages unfinished says "Finishing 2 pages…", with Cancel beside it, and goes on by itself when they are done (`ExportRun.swift`). It is the same for several documents shared at once. What is saved is the document as it stands then: its order, its pages, and the name its first page gives it.
+- **A page that cannot be made** does not hold up the rest. It is left out, and the line says which.
+- **A page being made again** (Adjust edges, Process again) is waited for too; before, its old picture was saved. On the page's own screen, PDF is off meanwhile.
+- **Files ready while a page is open** over the document are offered when it closes. Leaving the document ends the wait.
+- **Not seen yet:** the line and its Cancel button on a phone. The tests cover the wait, not the screens.
