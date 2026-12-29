@@ -251,8 +251,8 @@ what this trades, and what the report holds, in
 **Bisect** goes through the merges between a good commit and a bad one by halves and
 runs the failing tests on each it stops at. The answer is in its run's summary; it changes
 nothing. By hand: Actions, Bisect, Run workflow, on `main`. Choose `kit` or `app`, and
-name the tests that fail, or it runs all of them on each commit: for the app near an hour, not
-twenty to thirty minutes. Left empty, "good" is the last build sent and "bad" the newest commit. To
+name the tests that fail, or it runs all of them on each commit: for the app perhaps an hour, not
+the ten to fifteen minutes that one or two take. Left empty, "good" is the last build sent and "bad" the newest commit. To
 see only which merges it would look through:
 
 ```bash

@@ -63,7 +63,7 @@ the last build by halves, runs only the tests that failed, and names the first b
 Merges of docs and tools alone are passed over. A merge is named only if the check failed on it there
 and passed on the candidate before it; if the failure does not come back, or the good commit fails
 too, it says so and blames nobody. It only reports: mending or taking back is for a person. Of eight
-merges it tries at most four: about an hour and a half for a few of the app's tests. To start it by hand:
+merges it tries at most four: about an hour if one or two of the app's tests failed. To start it by hand:
 Actions, Bisect, Run workflow.
 
 ### By hand, on real scans

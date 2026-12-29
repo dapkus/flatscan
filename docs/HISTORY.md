@@ -4290,3 +4290,12 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Seen to fail.** With the cut off: one page, not two. With the wait for the spread off: the scan started on the one page. With the watch for a new page always or never firing: the hand and the swing. With the row's mend out: the marked page did not open. Each failed both tries.
 - **Not covered.** The drawn book is clean: no curl of the paper, no print through the gutter. Real books are the dev set's.
 - The kit's sources changed only in `SimCapture.swift`; no picture changes. The kit's key is new all the same, so real scans read NOT RUN until they are scored again.
+
+## 2026-12-29: the phone lists shortened, and a search for the merge that broke the train
+
+- **Asked.** The last step of VERIFICATION (14), and a way to tell which merge of a batch broke the train's tests.
+- **Built.** The workflow Bisect and `tools/bisect_train.py`: by halves through the merges since the last build, with only the tests that failed. The train starts it when its tests fail. It only reports.
+- **A merge is named only on two runs made there:** the check failed on it, and passed on the candidate before it. So a failure that comes and goes, or a new Xcode that breaks every commit, blames nobody.
+- **Tried on CI,** from a trial branch, since removed: four commits, one with a fault put in a kit test and one with faults in a UI test and a unit test of the app. Each search named the right one in two runs. A run took 9 and 14 minutes for the app; the app's build took 4 and 8 of them.
+- **The phone lists** lost what a test covers; the pull request names the test for each line.
+- **Not seen yet (BACKLOG C16):** the train starting it, and a start by hand.

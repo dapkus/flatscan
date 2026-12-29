@@ -8,7 +8,8 @@ name: Bisect
 #
 # The release train starts it when its tests fail and two merges or more could be to
 # blame. By hand: Actions, Bisect, Run workflow, on main. A run on one commit takes
-# about 10 minutes for the kit and 20 to 60 for the app, by how many tests are named.
+# about 10 minutes for the kit; for the app 10 to 15 with a test or two named, and up
+# to an hour or so with all of them.
 on:
   workflow_dispatch:
     inputs:
