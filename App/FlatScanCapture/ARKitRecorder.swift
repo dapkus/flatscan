@@ -696,7 +696,7 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
             given, request: burst.stillsRequested, scanStart: burst.startTime,
             trackingState: payload.trackingState, outcome: outcome, video: burst.video,
             lastPhotoPose: burst.stillPoses.max { $0.key < $1.key }.map { Geometry.rowMajor($0.value) }))
-        guard case .success(let made) = outcome, made.intrinsics.isEmpty else { return payload }
+        guard case .success(let made) = outcome else { return payload }
         var out = payload
         out.intrinsics = Geometry.matrix3(rowMajor: made.intrinsics)
         out.cameraFrom = "lens"
