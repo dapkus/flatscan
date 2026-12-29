@@ -113,6 +113,15 @@ enum CaptureLibrary {
         FileManager.default.fileExists(atPath: folder.appendingPathComponent(uploadedMarker).path)
     }
 
+    /// S3 has the capture, and nothing newer is still to be sent: its page was not made
+    /// again, turned or read again since. Until then the raw part stays: a capture sent
+    /// again replaces what S3 holds, frames and all.
+    static func isSettledOnS3(_ folder: URL) -> Bool {
+        let item = UploadQueue.Item(name: folder.lastPathComponent, complete: true, stage: .made,
+                                    sent: sentMark(folder), now: fingerprint(folder), trimmed: Storage.isTrimmed(folder))
+        return isUploaded(folder) && !UploadQueue.wantsSending(item)
+    }
+
     /// Deletes every capture that S3 has, except `keeping`. Returns how many went.
     @discardableResult
     static func deleteUploaded(keeping: URL? = nil) -> Int {
@@ -125,7 +134,7 @@ enum CaptureLibrary {
         // pictures and text.
         let pages = DocumentStore.pagesInUse()
         var count = 0
-        for url in entries where isUploaded(url) && url.lastPathComponent != keeping?.lastPathComponent
+        for url in entries where isSettledOnS3(url) && url.lastPathComponent != keeping?.lastPathComponent
             && !pages.mayBePage(url.lastPathComponent) {
             if (try? fm.removeItem(at: url)) != nil { count += 1 }
         }

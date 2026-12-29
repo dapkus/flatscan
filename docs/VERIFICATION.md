@@ -21,8 +21,8 @@ and says why no test could do it.
 | `flattenkit-linux`, `flattenkit-macos` | Each pull request, each push to main | 627 kit tests pass, on drawn pages and made-up depth. The Mac job also builds the evaluation's copy of the app's reader. | Anything in the app. Quality on real paper. |
 | `tools-tests` | The same | The tests under `tools/` pass on made-up pages: the yardsticks measure what they claim, and the train's rules and report hold. | Any score on real scans. |
 | `capture-app` | The same | The app compiles for a phone. | That it runs. |
-| `app-unit-tests` | The same | 55 unit tests of documents, pages, exported files and the wait for unfinished pages (`App/FlatScanCaptureTests`) pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
-| `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Eight UI tests in the simulator: five tours of the screens, three simulated scans. | Anything on a pull request, unless someone starts it there. The Release build itself. |
+| `app-unit-tests` | The same | 95 unit tests of documents, pages, exported files, the wait for unfinished pages, uploads, storage and recovery (`App/FlatScanCaptureTests`) pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
+| `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Ten UI tests in the simulator: five tours of the screens, saving with a page unfinished, four simulated scans. | Anything on a pull request, unless someone starts it there. The Release build itself. |
 | TestFlight | Twice an hour, if the app or the kit changed on `main` | The kit tests and the app's unit and UI tests passed on the one commit that is sent. A report goes with each build. | It does not wait for any score. |
 | `tools/eval_loop.py` | By hand | Outline, gutter, mark and reading on 158 real scans, against an earlier build. The figures are kept in `tools/verified` and shown with each build of that kit. | CI cannot run it: the scans are private. |
 | `tools/same_bytes.py` | By hand | Which dev pictures a change moved. | Whether they moved for the better. |
@@ -80,7 +80,7 @@ Phone checks is "partly" at best.
 | Flashlight and the offer to use it | Kit (when to offer), UI (the button is there) | Partly: never pressed |
 | Portrait and landscape | UI | Partly: on a phone ARKit turns the picture, in the simulator our code does |
 | Manual mode, its settings, the sweep | Kit (sweep), UI (screen opens) | Partly: no manual scan is made |
-| Say so when the phone is full | None | Not |
+| Say so when the phone is full | App (a full disk is known as such, and what was not written is counted) | Partly: the message is not tested |
 
 ### Flattening
 
@@ -95,7 +95,8 @@ Phone checks is "partly" at best.
 | Turn the page upright by its print | Kit (the turning), Phone | Partly: finding the way up is not tested |
 | Good, check or retake, and why | Kit, Eval | Partly: whether the mark is true, by Eval only |
 | Flatten in the background, one at a time, within 60 s | UI (two pages) | Partly: with a lighter preset and a longer limit |
-| Carry on after the app was closed mid-page | None | Not (issue 100) |
+| Carry on after the app was closed mid-page | App (the folder a stopped run leaves, and a new launch) | Covered, for pages of a document |
+| Refuse a scan with missing or damaged files, and say why | App (14 kinds, through the flattener) | Covered |
 
 ### Documents and pages
 
@@ -124,17 +125,18 @@ Phone checks is "partly" at best.
 | Save PDF | App (the file opened: pages, sizes, way up, look, searchable words in place), UI (the save sheet opens) | Covered |
 | Save JPEGs, PNGs, text, Markdown; Share PDF, of one page or of several documents | App (the files opened) | Partly: the files are tested, not the buttons |
 | Leave out what cannot be made, and say so | App | Covered |
-| Wait for pages still being made; Cancel | App | Partly: the wait is tested, not the buttons |
+| Wait for pages still being made; Cancel | App, UI (the line, Cancel, and the save sheet held back by an open page) | Covered |
 | Save to Files, iCloud or Google Drive | Phone | By hand: another app's screen |
 
 ### Storage, upload and the rest
 
 | Function | Verified by | State |
 |---|---|---|
-| Which captures to upload, and when | Kit | Partly: the app's use of the rule is not tested |
-| Sign, send, retry, show a failure | None | Not (issue 102) |
-| Say that sharing is off | Kit (the words) | Partly |
-| Free up space; never remove a page in use | None | Not |
+| Which captures to upload, and when | Kit, App (with a pretend server) | Covered |
+| Sign, send, retry, show a failure | App (Amazon's published signatures; a pretend server) | Partly: a real upload is by hand ("Test upload") |
+| What the zip of a scan holds | App (the zip opened) | Covered |
+| Say that sharing is off | Kit (the words), App (the model says it) | Partly: not seen on the screen |
+| Free up space; never remove a page in use | App | Partly: the rules are tested, not the button |
 | Settings and the version line | UI | Covered |
 | Large text | UI | Covered |
 | Test sheets: print, share, tick off | Kit (the app does not use them), UI (the row) | Partly: the screen is never opened |
@@ -152,8 +154,8 @@ Phone checks is "partly" at best.
 | Sideways: picture names cut, Details cut off, Adjust edges cramped (0.29) | 0.30 | The landscape tours | UI |
 | Crash when swiping while a book was cut in two (0.35) | 0.37 | `testPagesSplitWhileSwiping`; seen to fail without the fix | UI |
 | Photo and Shape gone from a book's pages | 0.44 | `checkWholeBookViews`, in the tour | UI |
-| Scans uploaded before their page was made, older ones passed over (0.26) | 0.27 | **Partly:** `UploadQueueTests` has the rule, nothing tests the app's use of it | Kit |
-| Scans stopped arriving because sharing was off, and nothing said so | 0.26 | **Partly:** `SharingNoteTests` has the words, not that they show | Kit |
+| Scans uploaded before their page was made, older ones passed over (0.26) | 0.27 | `UploadQueueTests` has the rule, `UploadTests` the app's use of it; seen to fail without the fix | Kit, App |
+| Scans stopped arriving because sharing was off, and nothing said so | 0.26 | **Partly:** `SharingNoteTests` has the words, `UploadTests` that the app says them; not seen on the screen | Kit, App |
 | A page in a look flashed back to Original | PR 52 | `PageLookScreenTests`; seen to fail without the fix | App |
 | The evaluation's reader did not build on a Mac | PR 48 | Built in `flattenkit-macos` | CI |
 | "Move closer" said falsely of a thick book (since 0.38) | 0.43, 0.46 | `LiveOutlineTrackerTests` | Kit |
@@ -164,9 +166,9 @@ Phone checks is "partly" at best.
 | Pages that needed a look lost their mark (0.50) | 0.50, in part | **Partly:** `PageEvidenceTests`, `PaperToneTests`; not all came back | Kit, Eval |
 | A book no longer cut in two (170924, at 0.51) | 0.53 | `SpreadTests` | Kit |
 | A cut moved off the gutter (171347, at 0.53) | 0.56 | `SpreadTests` | Kit |
-| Print turned toward a torn end, the page "like an open book" (000011, seen at 0.56) | 0.60 | `TrimTests.testATornEndDoesNotTurnThePrint`; seen to fail without the fix | Kit |
+| Print turned toward a torn end, the page "like an open book" (000011, seen at 0.56) | 0.62 | `TrimTests.testATornEndDoesNotTurnThePrint`; seen to fail without the fix | Kit |
 
-Seventeen: twelve covered, five partly. The last six are what "quality felt
+Seventeen: thirteen covered, four partly. The last six are what "quality felt
 regressed" was. Each was a gain on most pages and a loss on a few. A kit test guards the
 cause we found. Only the dev set can find the next one, so step 3 matters most for
 quality.
@@ -176,11 +178,14 @@ quality.
 | Fault | Fixed | Test now |
 |---|---|---|
 | A document that could not be deleted left the list, and was back at the next launch | PR 198 | `DocumentStorageTests`; seen to fail without the fix |
-| A photo with a bad number made the scan unreadable | 0.19, 0.54 | Partly: `CaptureTests`, `StillCameraTests`; the app's guard has none |
+| A photo with a bad number made the scan unreadable | 0.19, 0.54 | `CaptureTests`, `StillCameraTests`; the app's guard: `RecoveryTests`, `testAPhotoWithBadNumbersIsKept` (UI) |
+| A page whose making was cut short was shown as done at the next launch: no numbers or text, or a book's two pages gone | PR 207 | `RecoveryTests`; seen to fail without the fix |
 | Exports dropped pages without a word, or saved empty text | 0.9 | `ExportTests`; seen to fail without the fixes |
 | A JPEG's JFIF header gave its resolution without the unit (F28) | PR 202 | `ExportTests`; seen to fail without the fix |
 | Sharing several documents said nothing of a page left out of one; a damaged page was saved as a JPEG that does not open | PR 202 | `ExportTests`; seen to fail without the fixes |
-| Freeing space could have removed pages in use | 0.9 | **None yet** (step 8) |
+| Freeing space could have removed pages in use | 0.9 | `StorageTests`; seen to fail without the fix |
+| An old scan made again lost its frames before it was sent again, and S3's whole copy was replaced by one without them | PR 206 | `StorageTests`; seen to fail without the fix |
+| A deleted scan held up the uploads behind it; "retry" was offered with sharing off; the count of a queue went wrong when a page was scanned meanwhile; "Delete after upload" could take the newest scan | PR 206 | `UploadTests`, `StorageTests`; seen to fail without the fixes |
 | Details drew over its own header | 0.15 | **None yet** (step 12) |
 | A scan too near the page ended "good" | 0.3 | `ScanDistanceTests` |
 | A curled book waited 24 s to start | 0.10 | `ScanReplayTests` |
@@ -397,7 +402,7 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
 - Files: `App/FlatScanCaptureTests/`.
 - Works when: undoing each fix of PR 108 fails a test.
 - Built: 17 tests (`ExportTests`). Each file is read back by other code than wrote it: PDFKit and the page's own
-  drawing orders, and the headers of the pictures. Not opened: the zip of a capture, and the test sheets' PDF.
+  drawing orders, and the headers of the pictures. Not opened: the test sheets' PDF.
 - The resolution tag (BACKLOG F28) had one fault, mended: a JPEG's JFIF header gave the number without its unit. PNGs and
   the page sizes of a PDF were right. A look, a turn by hand and an older version's sideways page keep it.
 - Time: the tests take about 25 seconds, most of it making looks in an unoptimised build.
@@ -417,14 +422,21 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
   line. Freeing space spares pages in use, and spares all when documents cannot be read.
 - Files: `S3Uploader.swift` (a session the tests can replace), `AppModel.swift`, `Storage.swift`, tests.
 - Works when: undoing the app's part of 0.27 fails a test. No test uses the network.
-- Time: 1 minute.
+- Built: 28 tests (`UploadTests`, `StorageTests`). A pretend server stands in the network's place and invented keys in
+  the Keychain's, from the moment the tests' empty app starts. The zip that is sent is opened by the tests' own reader.
+  Five faults found and mended (section 4). Left (BACKLOG C1): iOS pausing the app is imitated, not made to happen.
+- Also: a UI test of step 7's line, its Cancel, and the save sheet that waits for an open page.
+- Time: the 28 tests take about 11 seconds, the UI test 1 minute on the train.
 
 **9. Interrupted work and bad photos.** *Well-specified building.* Issue 100.
 - Adds: tests that stop after capture, while writing, and before the document is updated, then open the
   app's session again; and a simulated photo with bad numbers.
 - Files: `DocumentSession.swift`, `Flattener.swift`, `SimCapturePlayer.swift`, tests.
 - Works when: no page is lost, doubled or shown as done when it is not.
-- Time: 2 minutes.
+- Built: 12 tests (`RecoveryTests`). The flattener really runs on a small drawn photo; the folder is copied while it
+  writes, which is what a stopped app leaves, and a new launch makes that page again. A fault found and mended (section 4).
+  And a UI test, a simulated scan whose photos all come with bad numbers. Left: BACKLOG C1.
+- Time: the 12 tests take about 20 seconds, 17 of them the real run; the UI test under 1 minute on the train.
 
 **10. Scores on drawn pages, in public CI.** *Hard design.*
 - Adds: six scenes from the kit's own generator (flat, folded in three, curled, open book, uneven light,

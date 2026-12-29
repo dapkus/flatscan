@@ -149,7 +149,7 @@ Known faults, seen and left.
   PLAN_DIARY.md "Open problems" 2.
 - **F31. A curl taken for a fold** (M). 20261229-000011, a curled till receipt with nothing folded, is fitted as two
   panels: a fold of 4.9°, from depth, 55 mm from the torn end, where the paper rolls up. 000052, the same receipt
-  curled less, is one panel. The print is not turned by it (that was the squaring, mended in 0.60), and the mark says
+  curled less, is one panel. The print is not turned by it (that was the squaring, mended in 0.62), and the mark says
   good. Depth does not tell the two apart at this size: the fit's score ties (curve 0.32 mm, panels 0.33), and a real
   crease reads through LiDAR as a turn 20 to 40 mm wide, as this roll does. On the 109 creases of the flat-panel fits
   of 63 dev scans, a turn rounded over 32 mm or more fits best on 63, among them 28 of the 50 steeper than 15°.
@@ -207,7 +207,7 @@ Known faults, seen and left.
 
 Built, and not shown to work where it matters.
 
-- **U1. Nothing from 0.36 to 0.60 checked on a phone** (M), beyond the owner's
+- **U1. Nothing from 0.36 to 0.62 checked on a phone** (M), beyond the owner's
   remarks: live outline, book pages, looks, landscape, Adjust edges, the new
   marks, the time to read two book pages. From: HISTORY.md "Not run" lines.
 - **U2. Older phone checks** (M). [EVAL_TASKS.md](EVAL_TASKS.md) was last
@@ -226,8 +226,8 @@ Built, and not shown to work where it matters.
   sitting. `page-beyond` rests on search candidates; no dev outline fires it.
   From: PLAN.md (a) before this file.
 - **U7. Gutter and outline changes rest on few scans** (S). The faint-line cut
-  wins on two; the step-up rule on two. The torn end (0.60) rests on two scans of one receipt, and its limit on
-  the gap between them and a book whose outline is off. From: HISTORY.md 0.49, 0.56, 0.60.
+  wins on two; the step-up rule on two. The torn end (0.62) rests on two scans of one receipt, and its limit on
+  the gap between them and a book whose outline is off. From: HISTORY.md 0.49, 0.56, 0.62.
 - **U8. Measurements owed** (S). A ruler on the printed sheets, the notebook
   page and the letter; office paper beside coated; the Phase 1 test (ten pages
   to one PDF in a minute) never timed; the tri-fold straight-line check not
@@ -277,9 +277,13 @@ Recorded. Do not build until the owner says.
   (`App/FlatScanCaptureTests`), which cover issue 101, but for its buttons, and most of 99. Left:
   - issue 99 asks that a failed save names the change that was not saved; the
     app says only that the document could not be saved;
-  - the zip of a capture and the test sheets' PDF, which no test opens;
-  - issue 102, uploads (step 8), and
-    issue 100, recovery (step 9);
+  - the test sheets' PDF, which no test opens;
+  - of issue 102 (uploads, `UploadTests`): iOS itself pausing the app in the middle of a send,
+    which the tests imitate; and a real bucket, which only "Test upload" on a phone tries;
+  - of issue 100 (recovery, `RecoveryTests`): a scan stopped before it joined its document,
+    or while Retake or Keep was asked, is kept in Captures but is no page; "Process again" or
+    Adjust edges stopped before it began to write is not taken up again, and the old page
+    stays; a Manual scan is not taken up again by itself;
   - replaying a recorded `scan.trace` through the player.
 - **C3. The Mac's first record of real scans** (S). Each build's report shows the
   scores kept in `tools/verified`; only Linux has left one, without the app's reader.

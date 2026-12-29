@@ -14,6 +14,13 @@ final class FlattenQueue {
         let completion: (Result<FlattenReport, Error>) -> Void
     }
 
+    #if DEBUG
+    /// Takes the flattener's place in the unit tests, which then say when a page is
+    /// made, or that it is not. Never set by the app.
+    static var pretendFlattener: ((_ captureFolder: URL, _ progress: @escaping (String) -> Void,
+                                   _ completion: @escaping (Result<FlattenReport, Error>) -> Void) -> Void)?
+    #endif
+
     private var waiting: [Job] = []
     private var running = false
 
@@ -35,10 +42,17 @@ final class FlattenQueue {
         let job = waiting.removeFirst()
         running = true
         job.started()
-        Flattener.run(captureFolder: job.folder, progress: job.progress) { [weak self] result in
+        let ended: (Result<FlattenReport, Error>) -> Void = { [weak self] result in
             job.completion(result)
             self?.running = false
             self?.next()
         }
+        #if DEBUG
+        if let pretend = Self.pretendFlattener {
+            pretend(job.folder, job.progress, ended)
+            return
+        }
+        #endif
+        Flattener.run(captureFolder: job.folder, progress: job.progress, completion: ended)
     }
 }

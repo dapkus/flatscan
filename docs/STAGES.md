@@ -1871,7 +1871,7 @@ No weight and no limit was added. The spread of 191026 is then first by 0.25, an
 speaks for moving a side to where the photo does not show it. The first form had no such difference, and the net moved a side of 120328 59 mm out, to the photo's rim (overlap
 94.7 to 85.3 %). It also counted single pixels, and one of them tipped 162312 between two placings of its page 0.0004 apart (96.3 to 93.9 %).
 
-### A torn end is not a side of the rectangle (version 0.60)
+### A torn end is not a side of the rectangle (version 0.62)
 
 The trim lays a straight line along each of the page's four sides, and the squaring pulls the four corners where they meet to a true rectangle, in one
 map of the whole picture, when no corner is more than 10 degrees off. That takes every lean of a side for an error of the unrolling. A till receipt torn

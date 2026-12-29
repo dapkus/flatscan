@@ -203,6 +203,23 @@ final class SimCaptureUITests: XCTestCase {
         finish()
     }
 
+    /// ARKit has given photos whose focal length is not a number, and the scan was then
+    /// unreadable (0.19, 0.54). The lens is taken from the video instead, and the page still
+    /// lands.
+    func testAPhotoWithBadNumbersIsKept() {
+        app = XCUIApplication()
+        app.launchArguments = ["-simCapture", "two-pages", "-simBadPhotos", "YES"]
+        let signals = SimSignals(["pages.1"])
+        app.launch()
+        started = Date()
+        signals.wait(for: "pages.1", until: Date().addingTimeInterval(120))
+        shot("bad-photo")
+        XCTAssertTrue(signals.heard("pages.1"), "The page was not kept")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'not saved' OR label CONTAINS 'could not be saved'"))
+            .firstMatch.exists, "The scan is said not to be saved")
+        finish()
+    }
+
     /// Whether the outline as drawn ("landscapeRight x,y x,y x,y x,y", the
     /// view's 0…1) is the finder's corners ("rectangles x,y …", the sensor's
     /// picture 0…1) turned as named: each corner within 0.06 of one of the

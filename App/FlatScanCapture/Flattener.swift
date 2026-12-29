@@ -20,6 +20,9 @@ enum FlattenFiles {
     static let flattened = "flattened.jpg"
     static let plain = "plain.jpg"
     static let summary = "flatten.json"
+    /// In a capture's folder from the first file written of a page to the last. Left
+    /// there when the app is stopped in between: what the folder holds is part of a page.
+    static let unfinished = ".being-made"
 }
 
 /// What the result screen says under the picture. Plain strings, so that the
@@ -128,7 +131,7 @@ enum Flattener {
     /// on a simulator, many times slower than a phone runs the release build:
     /// they are given longer (and a lighter preset, see `flattenNow`).
     /// Otherwise as on a phone.
-    static let timeoutSeconds: Double = SimCapturePlayer.isAsked ? 240 : 60
+    static let timeoutSeconds: Double = SimCapturePlayer.isAsked || UnitTestHost.isAsked ? 240 : 60
     #else
     static let timeoutSeconds: Double = 60
     #endif
@@ -138,6 +141,24 @@ enum Flattener {
     static func hasResult(in captureFolder: URL) -> Bool {
         FileManager.default.fileExists(
             atPath: captureFolder.appendingPathComponent(FlattenFiles.flattened).path)
+    }
+
+    /// The last run on this capture was stopped while it wrote the page, or failed there.
+    static func isUnfinished(_ captureFolder: URL) -> Bool {
+        FileManager.default.fileExists(
+            atPath: captureFolder.appendingPathComponent(FlattenFiles.unfinished).path)
+    }
+
+    /// The capture has a whole page: a picture that opens and its numbers, from a run
+    /// that got to its end.
+    static func hasWholeResult(in captureFolder: URL) -> Bool {
+        hasPicture(in: captureFolder) && savedFacts(in: captureFolder) != nil
+    }
+
+    /// The page's picture is there and opens, and no run was stopped while writing.
+    static func hasPicture(in captureFolder: URL) -> Bool {
+        !isUnfinished(captureFolder)
+            && pixelSize(of: captureFolder.appendingPathComponent(FlattenFiles.flattened)) != nil
     }
 
     /// The verdict saved with a capture's flattened page ("good", "check" or
@@ -205,6 +226,7 @@ enum Flattener {
                 if !state.isFinished {
                     let cpu = cpuBefore.flatMap { before in CPUClock.app().map { $0 - before } }
                     saveCost(FlattenKit.FlattenJobCost(wallSeconds: elapsed, appCPUSeconds: cpu), in: captureFolder)
+                    try? FileManager.default.removeItem(at: captureFolder.appendingPathComponent(FlattenFiles.unfinished))
                 }
                 result = .success(report)
             } catch let error as FlattenerError {
@@ -266,8 +288,8 @@ enum Flattener {
             default: break
             }
             #if DEBUG && targetEnvironment(simulator)
-            if SimCapturePlayer.isAsked {
-                // A simulated session checks the flow, not the flattening: in
+            if SimCapturePlayer.isAsked || UnitTestHost.isAsked {
+                // A simulated session (or a unit test) checks the flow, not the flattening: in
                 // the simulator's unoptimised build the fine net alone took
                 // minutes a page, and 300 DPI tripled the rest. 100 DPI and
                 // the plain fold model take seconds.
@@ -306,6 +328,8 @@ enum Flattener {
             // Given up meanwhile: write nothing, the folder may be being zipped.
             if state.isFinished { throw FlattenerError.timedOut }
             progress("saving")
+            FileManager.default.createFile(atPath: captureFolder.appendingPathComponent(FlattenFiles.unfinished).path,
+                                           contents: nil)
             // Pages cut from an earlier run of this capture would not match the new picture,
             // and a choice to join them says nothing of a picture that is no spread.
             SpreadFiles.removePages(captureFolder)

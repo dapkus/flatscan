@@ -4222,7 +4222,30 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Seen to fail.** A trial commit took the wait out and let a cancelled export go on: all 9 new tests (`ExportRunTests`) failed.
 - **Not seen yet:** the line and its Cancel button on a phone. The tests cover the wait, not the screens.
 
-## 2026-12-29: a torn end is not a side of the page (0.60)
+## 2026-12-29: uploads and storage are tested, with a pretend server; five upload and storage faults mended (0.60)
+
+- **Asked.** Proof on every change that a scan is sent once, kept until it has arrived, and said to have failed when it has (VERIFICATION, step 8; issue 102).
+- **Built.** `UploadTests` and `StorageTests`, 28 tests. A pretend server takes the uploads and answers as told: yes, a refusal, a dropped line, or nothing yet. Signatures are held against Amazon's published examples. The zip is opened and compared with the scan's files, and holds no key and no bucket name. The tests can reach neither the network nor a real key.
+- **Five faults found and mended.** All restore what was meant, so the version stays.
+  - *An old scan made again could lose its frames on S3 too.* With two of them waiting, the first one's arrival freed the frames of the second, which was then sent without them over the whole copy S3 had. Raw data now stays until S3 has the scan as it is.
+  - *A deleted scan was still waited for:* its zip failed, and the uploads behind it stopped.
+  - *"Retry" was offered with sharing switched off,* when nothing would be tried.
+  - *"Sharing 2 of 2" went wrong* when a page was scanned while a queue was sent: that page was counted in.
+  - *"Delete after upload" kept the scan just sent,* not the newest, as it says.
+- **"Finishing 1 page…" seen on the screen (0.59).** A UI test saves a document whose last page is unfinished: the line, its Cancel, and the save sheet, which waits until an open page is closed.
+- **Seen to fail.** Two trial commits broke uploads, storage and the held-back save sheet in fourteen places, the app's part of 0.27 and the five mends among them: 21 of the 28 tests failed, and the UI test. The other seven, the zip's among them, were not touched by what was broken.
+- **Not tried:** a real bucket, and iOS itself pausing the app during a send.
+
+## 2026-12-29: a page whose making was cut short is made again (0.61)
+
+- **Asked.** Proof that the app, stopped at any point, loses no page, doubles none and shows none as done that is not (VERIFICATION, step 9; issue 100).
+- **A fault found and mended.** The page's picture is written first, its numbers, text and a book's two pages after it. Stopped in between, the page was taken for done at the next launch: with no text or turn, or, when a book was made again, with its two pages gone. The scan's folder now holds a mark (`.being-made`) from the first file written to the last. At launch such a page is made once more; so is one whose picture does not open or whose numbers are missing. Freeing space leaves its frames alone.
+- **Built.** `RecoveryTests`, 12 tests: stopped after the scan, while writing, and before the document knew; a book made again; a scan that is gone; a failed page processed or scanned again; 14 kinds of missing or damaged files, each a said failure and no page; a scan that cannot be written. One UI test: every photo comes with a focal length that is no number, and the page is kept.
+- **Nothing found:** a photo cut short is refused by the kit's decoder, never shown half grey.
+- **Seen to fail.** A trial broke recovery in ten places: 10 of the 12 tests failed. With the lens no longer taken from the video, the UI test failed too: the page was not kept.
+- **Left (BACKLOG C1):** a scan stopped before it joined its document, and work asked for but not begun.
+
+## 2026-12-29: a torn end is not a side of the page (0.62)
 
 - **Asked.** A curled till receipt came out "like an open book" on 0.56 (20261229-000011). It was fitted as two panels, and the fold was taken for the cause.
 - **The fold is false, and is not the cause.** The fold fit (`fitFoldModelOnce`) chose two panels by its score: a crease of 4.9° from depth, 55 mm from the torn end, where the paper rolls up. The smooth curve tied with it (0.32 mm against 0.33; score −884 against −884) and itself kept the kink, so the panels stayed. 000052, the same receipt curled less, came out as one panel (−245 against −273 for its curve). But held to one panel, 000011 slants the same; and 000052 slants too, less. With the squaring off both are level.

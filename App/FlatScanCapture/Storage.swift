@@ -159,7 +159,7 @@ enum Storage {
             guard fm.fileExists(atPath: folder.appendingPathComponent(CaptureFormat.manifestFileName).path) else {
                 continue
             }
-            let uploaded = CaptureLibrary.isUploaded(folder)
+            let uploaded = CaptureLibrary.isSettledOnS3(folder)
             let names = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
             if wholeCaptures, uploaded, !pages.mayBePage(name) {
                 let size = names.reduce(Int64(0)) { $0 + fileSize(folder.appendingPathComponent($1)) }
@@ -170,6 +170,8 @@ enum Storage {
             }
             // A page not yet made still needs its frames.
             if pages.mayBePage(name), !names.contains("flattened.jpg") { continue }
+            // So does one whose making was cut short.
+            if Flattener.isUnfinished(folder) { continue }
             let keep = photosToKeep(in: folder, names: names)
             let raw = names.filter { isRaw($0, keeping: keep) }
             guard !raw.isEmpty else { continue }
