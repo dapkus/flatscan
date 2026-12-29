@@ -212,7 +212,7 @@ final class AppModel: ObservableObject {
     /// Why the last upload failed, kept after the status line is cleared.
     @Published private(set) var uploadFailureReason: String?
     /// Not once sharing is switched off: nothing will be tried again then.
-    var uploadsFailed: Bool { !failedUploads.isEmpty }
+    var uploadsFailed: Bool { !failedUploads.isEmpty && s3UploadConfig != nil }
     /// Names being sent now, and folders waiting to be (one is sent at a time).
     private var uploading: Set<String> = []
     private var waitingUploads: [URL] = []
@@ -984,7 +984,7 @@ final class AppModel: ObservableObject {
         }, uploadRetrying: { [weak self] attempt in
             self?.uploadStatus = "Uploading \(name) to S3… (try \(attempt) of 4)"
         }, uploaded: { [weak self] result in
-            self?.uploadFinished(result, captureFolder: captureFolder, queued: true)
+            self?.uploadFinished(result, captureFolder: captureFolder, queued: false)
         })
     }
 
@@ -1004,7 +1004,7 @@ final class AppModel: ObservableObject {
             CaptureLibrary.markUploaded(captureFolder, fingerprint: outcome.fingerprint)
             if deleteAfterUpload {
                 // The newest stays, so its flattened page can still be opened.
-                CaptureLibrary.deleteUploaded(keeping: captureFolder)
+                CaptureLibrary.deleteUploaded(keeping: captures.first?.url ?? captureFolder)
             }
             refreshCaptures()
             if autoFreeUp {
@@ -1027,7 +1027,6 @@ final class AppModel: ObservableObject {
             if queued { batchTotal = max(0, batchTotal - 1) }
             sendNextWaiting()
         case .failure(let error):
-            CaptureLibrary.markUploaded(captureFolder, fingerprint: CaptureLibrary.fingerprint(captureFolder))
             uploadStatus = "Not shared yet: \(error.localizedDescription). Will try again."
             uploadStatusIsError = true
             failedUploads.insert(name)
@@ -1084,7 +1083,7 @@ final class AppModel: ObservableObject {
         let held = unsettledCaptures()
         let items = captures.map { info in
             UploadQueue.Item(name: info.name, complete: info.complete,
-                             stage: info.made ? .made : .unmade,
+                             stage: held.contains(info.name) ? .waiting : (info.made ? .made : .unmade),
                              sent: info.sent, now: info.fingerprint, trimmed: info.trimmed)
         }
         let names = UploadQueue.toSend(items, busy: uploading.union(waiting))
@@ -1144,7 +1143,7 @@ final class AppModel: ObservableObject {
     var s3UploadConfig: S3Config? {
         if s3HasOwnSettings { return s3Settings.enabled ? s3Settings.config() : nil }
         // The key built into the app is used only with the person's say-so.
-        return S3Settings.builtIn()
+        return TestSheets.sharingAllowed ? S3Settings.builtIn() : nil
     }
 
     /// The quiet line for a capture that was not uploaded because sharing is off,
@@ -1278,7 +1277,9 @@ final class AppModel: ObservableObject {
         CaptureLibrary.delete(info)
         // It is not to be sent any more, nor said to be waiting.
         let queued = waitingUploads.count
+        waitingUploads.removeAll { $0.lastPathComponent == info.name }
         batchTotal -= queued - waitingUploads.count
+        failedUploads.remove(info.name)
         refreshCaptures()
     }
 

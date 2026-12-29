@@ -17,7 +17,7 @@ struct PagesInUse {
     /// True if the capture is, or could be, a page of a document. While any
     /// document cannot be read, every capture could be one of its pages.
     func mayBePage(_ capture: String) -> Bool {
-        names.contains(capture)
+        unreadableDocuments > 0 || names.contains(capture)
     }
 }
 

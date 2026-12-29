@@ -119,7 +119,7 @@ enum CaptureLibrary {
     static func isSettledOnS3(_ folder: URL) -> Bool {
         let item = UploadQueue.Item(name: folder.lastPathComponent, complete: true, stage: .made,
                                     sent: sentMark(folder), now: fingerprint(folder), trimmed: Storage.isTrimmed(folder))
-        _ = item; return isUploaded(folder)
+        return isUploaded(folder) && !UploadQueue.wantsSending(item)
     }
 
     /// Deletes every capture that S3 has, except `keeping`. Returns how many went.

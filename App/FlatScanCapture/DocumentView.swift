@@ -239,7 +239,7 @@ struct DocumentView: View {
             if !focused { documents.rename(documentID, to: name) }
         }
         .onDisappear { documents.rename(documentID, to: name) }
-        .fullScreenCover(item: $openedPage, onDismiss: {}) { target in
+        .fullScreenCover(item: $openedPage, onDismiss: offerHeld) { target in
             PageSheet(target: target) {
                 // Rescan: once the page has closed, back to the camera.
                 exporting.cancel()
