@@ -264,9 +264,11 @@ Recorded. Do not build until the owner says.
 - **C1. The app has few tests** (L). No unit tests; only UI tours. Issues 99
   (save and reopen), 100 (recovery), 101 (rescan and insert), 102 (uploads).
   Replaying a recorded `scan.trace` through the player is not done.
-- **C3. No build waits for the scores, or shows them** (M). It waits for the kit's
-  tests and the app's UI tests; the report's line on real scans reads NOT RUN.
-  *Finish:* VERIFICATION.md section 7, step 3. From: `testflight.yml`; PRD section 9.
+- **C3. The Mac's first record of real scans** (S). Each build's report shows the
+  scores kept in `tools/verified`; only Linux has left one, without the app's reader.
+  *Finish:* the Mac session runs the commands in EVAL_LOOP.md "Recording a run" for
+  the kit on `main` and merges the file; then see that the workflow Late record wrote
+  it into the release, which no real release has shown yet.
 - **C4. The tools' tests miss some yardsticks** (S). They run in CI since PR
   195, but changing `RIGHT_OVERLAP` in `tools/outline_judge.py` from 0.95 to
   0.50 left the three `test_*.py` files passing. Add a test that pins what
