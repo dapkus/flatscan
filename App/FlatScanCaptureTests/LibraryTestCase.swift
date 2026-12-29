@@ -128,8 +128,10 @@ class LibraryTestCase: XCTestCase {
 
     // MARK: Waiting
 
-    /// Runs the main queue until `done`, and fails if that takes too long.
-    func waitUntil(_ what: String, seconds: TimeInterval = 20,
+    /// Runs the main queue until `done`, and fails if that takes too long. It returns as soon as
+    /// `done`, so the limit costs nothing when all is well: 60 s, since a slow hosted Mac ran the
+    /// suite four times slower than usual and a 20 s wait for a thumbnail ran out (29 December).
+    func waitUntil(_ what: String, seconds: TimeInterval = 60,
                    file: StaticString = #filePath, line: UInt = #line, _ done: () -> Bool) {
         let end = Date().addingTimeInterval(seconds)
         while !done() {
