@@ -4175,3 +4175,15 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **What it rests on.** Few books. The faint line wins on two scans, and the term for shaved print turns one. The nearest calls are 121952, 182010 and 162334.
 - **Checked.** After the full run (kit `ef284bc378d8`) one comment in the kit was put right, hence the other key; the pictures of five scans are the same bytes. 627 kit tests pass on Linux. Time, four scans, the two builds in turn, three rounds: 7.31 s and 7.44, less apart than the rounds are.
 - **Not run:** held-out, the Mac's reader, the phone.
+
+## 2026-12-29: the train waits for the app's tests
+
+- **Asked.** Proof with each build that the app still works, and no build when a check fails; the working loop kept fast.
+- **Two unsteady UI tests.** Each failed at the first try now and then, and a second try hid it.
+  - *"The Shape tab shows no shape": the app's fault.* A page open over the camera was redrawn with each camera reading, about 15 a second. When a redraw fell between a tap on the row of pictures and the control's answer, the old choice was put back. A log of touches showed it: the finger landed on Shape, and the control answered "flattened" 0.2 s later. 15 of 32 taps were lost, and 7 of 24 runs failed. On a phone the camera runs on in the same way. Readings are now held while a sheet covers the camera, and shown when it closes.
+  - *The sideways scan: the pretend camera's fault.* A scan needs 30 frames with depth in 4 s. A starved Mac gave fewer by the wall clock. The camera now has its own clock, which moves with its frames. Also mended: the outline log dropped an outline that stood still, and the test asked for a turn before the last was done.
+- **Repeated on CI, no second try:** the page opened after a scan and its Shape tab, with eight more taps on the row, 20 of 20; the sideways scan 20 of 20; a scan on a slow machine 20 of 20. The first is the opening part of `testTwoPagesScanThemselves`; the whole test was run twice, and passed.
+  With the two main mends undone, each test failed 3 times of 3.
+- **The train.** The kit's tests and the app's UI tests run on the one commit to be sent, and nothing is sent unless both pass. The run writes a report, which goes on the build's tag as a GitHub Release ([VERIFICATION.md](VERIFICATION.md), section 5).
+- **Pull requests no longer run the UI tests**; CI checks that they compile.
+- **Not seen yet:** a real build sent by the new rules, its Release, and the marks on a commit.

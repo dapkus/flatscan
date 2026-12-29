@@ -43,7 +43,7 @@ a pull request.
 | | Runs on | Checks | Time |
 |---|---|---|---|
 | **Fast** | Every pull request. The only thing a merge waits for. | Kit tests on Linux and macOS; the app and its UI tests compile; the tools' tests. | Under 10 minutes |
-| **Slow** | The commit the train is about to send, with every merge since the last build in it. | The kit tests again, and the UI tests in the simulator. | @@SLOW@@ |
+| **Slow** | The commit the train is about to send, with every merge since the last build in it. | The kit tests again, and the UI tests in the simulator. | About 35 minutes, side by side |
 
 - To run the UI tests on a branch before merging, start them by hand: Actions, App screens,
   Run workflow, and pick the branch. Do so for a change that moves controls or touches
@@ -305,15 +305,25 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
   release with its report.
 - Built: `tools/release_train.py` decides, and lists the merges; `tools/release_report.py` writes the
   report. The scheduled train follows these rules only once the default branch holds them (BACKLOG H8).
-- Time: @@BUILD@@ Splitting the UI tests over two Macs would
-  make that about 35.
+- Time: a build goes from about 14 to about 40 minutes: 33 for the app's tests in the trial run, and 7 to
+  make and send it. Splitting
+  the UI tests over two Macs would make that about 30.
 
 **2. Find why two UI tests fail on the first try.** *Hard design (diagnosis).*
 - Adds: the cause of "The Shape tab shows no shape" and of the sideways scan's misses, and the
   mend, in the app or in the test.
 - Files: `SimCaptureUITests.swift`; perhaps `ShapeView.swift`, `FlattenResultView.swift`.
-- Works when: each passes 20 times running on CI with no second try.
-- Found: @@FOUND@@
+- Works when: each passes 20 times running on CI with no second try. Seen on 2026-12-29: the Shape part of
+  the two-page scan, and the sideways scan, 20 of 20 each.
+- Found, in about 45 old runs and some 130 repeats:
+  - *Shape: a fault in the app.* The camera runs on under an open page, and each of its readings, about 15 a
+    second, redrew the page. A redraw between a tap and the control's answer put the old choice back. The
+    readings are now held while a sheet covers the camera. With the mend undone 3 of 8 taps were lost, three
+    runs of three.
+  - *Sideways: the pretend camera.* It timed scans by the wall clock, and a starved Mac gave under 30 frames in
+    the 4 s a scan may last. It now has its own clock (`testPageScansOnASlowMachine`; fails without it, three of
+    three). Twice rarer: the outline log dropped an outline that stood still, and the test asked for a turn
+    before the last was done.
 - Time: none.
 
 **3. The Mac's scores are recorded and shown.** *Hard design.*
