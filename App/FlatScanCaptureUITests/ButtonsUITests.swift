@@ -392,6 +392,23 @@ final class ButtonsUITests: AppUITestCase {
         XCTAssertEqual(lost, 0, "Taps on Scan and Manual were lost (of 16)")
     }
 
+    /// The row of a page "worth a look" opens the page wherever it is pressed. Beside
+    /// the words, a press did nothing (the book's test found it).
+    func testAMarkedPageOpensAllAlongItsRow() {
+        launch(["-uiScreens", "YES", "-uiScreensMore", "YES"], shots: "marked")
+        openDocument("Second letter")
+        for along in [0.5, 0.9, 0.1] {
+            var row: XCUIElement?
+            expect("the page's row can be pressed") {
+                row = pressable(buttons("Page 1, worth a look"))
+                return row != nil
+            }
+            row?.coordinate(withNormalizedOffset: CGVector(dx: along, dy: 0.5)).tap()
+            expect("the page opens, pressed at \(along) of its row") { app.staticTexts["Page 1 of 1"].exists }
+            closePage(under: "Document")
+        }
+    }
+
     // MARK: Pieces
 
     private func openSettings() {
