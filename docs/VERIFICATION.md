@@ -180,7 +180,7 @@ quality.
 | A curled book waited 24 s to start | 0.10 | `ScanReplayTests` |
 | The phone and the evaluation made different pictures | 0.23, 0.25 | `JPEGDecodeTests`, `MathsTests` |
 | Half a spread came out, marked good | 0.52 | `OutlineJudgeTests`, `PageEvidenceTests` |
-| A tap on Flattened, Text or Shape did nothing, now and then, with the camera running under the page | 0.56, build after 719 | `checkEveryTapTakes`, in the two-page scan |
+| A tap on Flattened, Text or Shape did nothing, now and then, with the camera running under the page | 0.57 | `checkEveryTapTakes`, in the two-page scan |
 
 Looked into and not a fault: book shapes drawn inside out. The net agreed with the depth
 ([PLAN_DIARY.md](PLAN_DIARY.md)).

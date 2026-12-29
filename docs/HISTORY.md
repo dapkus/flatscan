@@ -4176,7 +4176,7 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Checked.** After the full run (kit `ef284bc378d8`) one comment in the kit was put right, hence the other key; the pictures of five scans are the same bytes. 627 kit tests pass on Linux. Time, four scans, the two builds in turn, three rounds: 7.31 s and 7.44, less apart than the rounds are.
 - **Not run:** held-out, the Mac's reader, the phone.
 
-## 2026-12-29: the train waits for the app's tests
+## 2026-12-29: the train waits for the app's tests; taps on a page always take (0.57)
 
 - **Asked.** Proof with each build that the app still works, and no build when a check fails; the working loop kept fast.
 - **Two unsteady UI tests.** Each failed at the first try now and then, and a second try hid it.
