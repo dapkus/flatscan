@@ -249,6 +249,7 @@ final class TrimTests: XCTestCase {
     /// (the page "like an open book"). A tear is not a side of the rectangle: the print must come out as square to
     /// the strip as it was printed, and no paper may be cut.
     func testATornEndDoesNotTurnThePrint() throws {
+        XCTFail("TRIAL")
         // 12 mm of slant across 80 mm is 8.5 degrees.
         let r = try tornStrip(slant: 0.012)
         XCTAssertNotNil(r.done.squared, "the strip was not squared at all")
