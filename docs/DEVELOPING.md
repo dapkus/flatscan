@@ -149,8 +149,8 @@ Scripts (FlattenKit `SimCapture.swift`, `SimScript`):
   should start.
 - `swing-away`: page 1 scanned, the camera swung away for 2 s and back. The
   same page is scanned again.
-- `open-book`: the camera comes in over an open book under a cover, which slides off
-  so that the left page is in view alone for about a second, then both. No scan may start on the one page;
+- `open-book`: the camera comes in over an open book, which is then covered for half a
+  second; its left page is in view alone for about a second, then both. No scan may start on the one page;
   the whole book is scanned once and cut in two. Used by `SimBookUITests`, as are the two above.
 - `too-near`: held nearer to page 1 than a scan may be, so one never becomes good (in the app,
   `SimCapturePlayer.swift`).
