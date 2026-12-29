@@ -81,7 +81,7 @@ class Report(unittest.TestCase):
             f.write(what if isinstance(what, str) else json.dumps(what))
         return path
 
-    def report(self, outcome, kit=KIT_MAC, app=results(case("testA", None), case("testB", None)), plan=PLAN, scored=()):
+    def report(self, outcome, kit=KIT_MAC, app=results(case("testA", None), case("testB", None)), plan=PLAN, scored=(), drawn=None):
         out = os.path.join(self.at, "report.md")
         os.makedirs(os.path.join(self.at, "records"), exist_ok=True)
         for r in scored:
@@ -91,7 +91,8 @@ class Report(unittest.TestCase):
                         "--kit", self.put("kit.log", kit) if kit else os.path.join(self.at, "none"),
                         "--app", self.put("app.json", app) if app else os.path.join(self.at, "none"),
                         "--outcome", outcome, "--build", "701", "--run-url", "https://example.com/run", "--out", out,
-                        "--records", os.path.join(self.at, "records")],
+                        "--records", os.path.join(self.at, "records"),
+                        *(["--drawn", self.put("drawn.json", drawn)] if drawn else [])],
                        check=True)
         with open(out) as f:
             return f.read()
@@ -116,6 +117,26 @@ class Report(unittest.TestCase):
         text = self.report("sent", scored=[record(eval_loop.kit_hash(rr.REPO), "mac")])
         self.assertIn("| Characters the app's reader misread | 2.5 %, 6 pages |", text)
         self.assertNotIn("NOT RUN**", text)         # Linux's is not missed where the Mac's is there
+
+    def test_the_drawn_pages_line(self):
+        def line(drawn):
+            return next(l for l in self.report("sent", drawn=drawn).splitlines() if l.startswith("| Drawn pages"))
+        key = eval_loop.kit_hash(rr.REPO)
+        scenes = {"flat": {"outside": []}, "book": {"outside": ["gutter off by not measured"]}}
+        self.assertEqual(line({"kit": key, "scenes": scenes}),
+                         "| Drawn pages, flattened and scored | 1 of 2 within limits; outside: book (gutter off by not measured) |")
+        # Nothing there, another kit's, or no figures at all: NOT RUN, and the report is still made.
+        for other in (None, {"kit": OLD, "scenes": scenes}, {"kit": key, "scenes": {}}, {"kit": key}, [1], "no json"):
+            self.assertEqual(line(other), "| Drawn pages, flattened and scored | NOT RUN |")
+
+    def test_which_of_cis_artifacts_is_read(self):
+        def artifact(number, sha="f00", branch="other", fork=False, expired=False):
+            return {"id": number, "expired": expired, "created_at": f"2026-12-29T10:00:0{number}Z", "workflow_run": {
+                "id": 1, "head_sha": sha, "head_branch": branch, "repository_id": 5, "head_repository_id": 6 if fork else 5}}
+        got = rr.drawn_artifact([artifact(1, branch="main"), artifact(2, sha="abc"), artifact(3), artifact(4, branch="main", fork=True),
+                                 artifact(5, branch="main", expired=True)], "abc")
+        self.assertEqual(got["id"], 2)
+        self.assertIsNone(rr.drawn_artifact([artifact(3)], "abc"))
 
     def test_a_bad_record_file_does_not_stop_the_report(self):
         os.makedirs(os.path.join(self.at, "records"))

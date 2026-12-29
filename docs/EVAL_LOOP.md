@@ -59,7 +59,7 @@ Other flags: `--repo DIR` builds another checkout's kit; `--summary` prints grou
 
 ## The sets
 
-- `dev` (default, 158 cases): every printed test sheet not held out (including the build-50
+- `dev` (default, 160 cases): every printed test sheet not held out (including the build-50
   sweep scans, groups `thirds-sweep` and `crumpled-sweep`), and the real scans listed in `MAIL`:
   flat, curled and zigzag mail, receipts, handwriting, and the groups `on-object` (paper on a 3D
   object), `booklet`, `book` (open books, thick and thin) and `small` (cards, notes, a coaster).
@@ -355,6 +355,33 @@ step left more than 4 % darker than the paper within 30 mm), `lit` (the same, li
 `removed`, `left` and `left8` (shadow of the photo still there at more than 4 % and 8 %), and
 how uneven the paper is before and after. It reuses an eval run of the same build and refuses
 held-out cases. `--maps DIR` writes a light map per case; these show private pages.
+
+## Drawn pages
+
+Six pages that the kit's own generator draws, so their truth is known and nothing is private: flat, folded in three,
+curled, an open book, uneven light, and one off the photo's edge. CI runs them on every pull request
+(`flattenkit-linux`). By hand, from the repository's root:
+
+```bash
+(cd Packages/FlattenKit && FLATSCAN_DRAWN=/tmp/drawn swift test -c release -Xswiftc -enable-testing --filter DrawnPagesTests)
+python3 tools/drawn_scores.py /tmp/drawn
+```
+
+`DrawnPagesTests` draws and flattens them with the app's preset (without `FLATSCAN_DRAWN` it is skipped; `FLATSCAN_DRAWN_ONLY=book`
+makes one). `tools/drawn_scores.py` scores them with the yardsticks used here, prints a table, and fails if a page is outside a
+limit or has no result. The limits are at the top of that file, each with what was measured and the margin. **A change that
+must move one says why in its pull request.** They are set wide enough for other noise and another shake of the hand, so
+a figure can get worse and still pass: look at the table too.
+
+This guards the main path. It is no stand-in for real paper: only the dev set says whether a change is good.
+
+## The reader in CI
+
+`tools/reader_check.py READER` has the app's own reader read test sheet B and a made-up page of two columns, each lying all four
+ways, and fails if more than 2 % of the characters are misread, if the order is more than 4 % off, or if the turn is wrong. CI
+runs it in `flattenkit-macos`, with the table in the summary. On a Mac, READER is the `app_reader-*` that an eval run leaves in
+`bin/` under `--out`; it needs `pip install pypdfium2==5.16.1` beside the usual packages. Clean print only: how well real pages read is `vcer`
+of the dev set.
 
 ## Recording a run
 

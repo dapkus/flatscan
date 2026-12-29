@@ -116,7 +116,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.62 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.63 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -149,6 +149,10 @@ and failed four tests, so the rules stay ([STAGES.md](STAGES.md) section 6). **N
 scans:** right on 110 by the marks of 25 Dec (111 before nine were made again), no page on three (160221, a book, is new); spreads cut 66; gutters in tolerance 45 of 62 by the marks on the photo.
 At 0.48: spreads cut 67, gutters in tolerance 56 of 62. At 0.49: outline right on 112 (113 by the marks as corrected since); at 0.50 and 0.51: 117, gutters 57. At 0.52 the same on those 149, and on the 155 the set then had: 121, gutters 61 of 66. At 0.53 the same counts, and all 66 marked gutters are cut (64). What counts as the page in a mark: [EVAL_LOOP.md](EVAL_LOOP.md), "Outline and edges". The 37 wrong at 0.49 are
 grouped by cause in HISTORY (2026-12-26, "the 39 wrong outlines, by cause").
+
+**The page's rectangle.** The trimmed page is squared by its four sides. Since 0.62 a side that leans more than 5.5° from
+the other three (a torn end of a receipt) is not one of them: the page is squared by the three, and the tear is kept as it is
+([STAGES.md](STAGES.md), "A torn end is not a side of the rectangle"). A curl can still be fitted as a fold (BACKLOG F31).
 
 **Off, behind switches:** parallax from the other photos (app "Sharpen
 creases", CLI `--parallax`), `--mesh-opt` settings. "Start by itself" is off unless

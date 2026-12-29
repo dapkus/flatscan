@@ -51,6 +51,13 @@ enum TrimLimits {
     /// difference, of 255): the same allowance as for the table's own colour.
     static let overhangColourStep = tableTolerance
     // MARK: Weights: limits and terms of a score or an energy
+    /// A side of a rectangular sheet comes out of the unrolling leaning less than this from the direction the
+    /// sheet's sides name between them (their middle one, by length), degrees. A side that leans more is not a side
+    /// of the rectangle (a torn or cut end), and does not say how the page is squared. On the dev set's 157 squared
+    /// scans 148 lean under 3 degrees at their worst side. Of the sheets that are not a common paper's size the most
+    /// is 5.0 (a book whose outline is off), and the two torn ends lean 7.0 and 8.7: the limit stands between. It
+    /// rests on those two scans of one receipt.
+    static let sideLeanTheUnrollingLeavesDeg = 5.5
     /// How far outside the outline's side the paper's edge may be found, meters.
     static let reachOut = 0.008
     /// A side is followed only when at least this share of what lies outside it is one
@@ -1031,6 +1038,89 @@ extension PageTrim {
     }
 }
 
+extension PageTrim {
+    /// How far each side of `q` (the fitted quad) leans from the direction the four sides name between them,
+    /// degrees: each side is turned back by a quarter turn for every side before it, and the middle one of the four,
+    /// counted by length (a long side says more than a short one), is the rectangle's own direction.
+    static func sideLeans(_ q: [Vec2]) -> [Double] {
+        guard q.count == 4 else { return [] }
+        var area = 0.0
+        for i in 0..<4 { let a = q[i], b = q[(i + 1) % 4]; area += a.x * b.y - b.x * a.y }
+        let turn = area >= 0 ? 90.0 : -90.0
+        var lean: [Double] = [], length: [Double] = []
+        var first = 0.0
+        for i in 0..<4 {
+            let a = q[i], b = q[(i + 1) % 4]
+            let angle = Maths.atan2(b.y - a.y, b.x - a.x) * 180 / .pi - Double(i) * turn
+            if i == 0 { first = angle }
+            var d = (angle - first).truncatingRemainder(dividingBy: 360)
+            if d > 180 { d -= 360 } else if d <= -180 { d += 360 }
+            lean.append(d)
+            length.append(((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot())
+        }
+        let order = (0..<4).sorted { lean[$0] < lean[$1] }
+        let half = length.reduce(0, +) / 2
+        var run = 0.0, middle = lean[order[3]]
+        for i in order {
+            run += length[i]
+            if run >= half { middle = lean[i]; break }
+        }
+        return lean.map { $0 - middle }
+    }
+
+    /// The quad the page is squared by. A side of `q` that leans further from the rectangle's direction than the
+    /// unrolling can leave it (`sideLeanTheUnrollingLeavesDeg`) is a torn or cut end, not a side of the rectangle:
+    /// pulling its corners square would turn the print beside it. In its place stands a line square to the other
+    /// sides, far enough out to hold all of that side's paper. `laid` names such sides.
+    /// `wholeSheet`: the sheet is the size of a common paper, so all four of its sides are the paper's and none was
+    /// torn; however a side leans, it is the unrolling's.
+    func quadOfTheRectangle(_ q: [Vec2], wholeSheet: Bool = false) -> (quad: [Vec2], laid: [Bool], leans: [Double]) {
+        let leans = PageTrim.sideLeans(q)
+        guard sides.count == 4, leans.count == 4, !wholeSheet else { return (q, [false, false, false, false], leans) }
+        let laid = leans.map { abs($0) > TrimLimits.sideLeanTheUnrollingLeavesDeg }
+        guard laid.contains(true), laid.contains(false) else { return (q, [false, false, false, false], leans) }
+        var lines: [(p: Vec2, d: Vec2)] = []
+        for i in 0..<4 {
+            let a = q[i], b = q[(i + 1) % 4]
+            let l = max(1e-9, ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot())
+            var d = Vec2((b.x - a.x) / l, (b.y - a.y) / l)
+            var p = a
+            if laid[i] {
+                // Turned back onto the rectangle's direction, about the side's middle ...
+                let back = -leans[i] * .pi / 180
+                let c = Maths.cos(back), sn = Maths.sin(back)
+                d = Vec2(d.x * c - d.y * sn, d.x * sn + d.y * c)
+                let s = sides[i]
+                var n = Vec2(-d.y, d.x)
+                if n.x * s.n.x + n.y * s.n.y < 0 { n = Vec2(-n.x, -n.y) }
+                // ... and out to its furthest paper: the further of its own two corners, and any station beyond that
+                // (the stations at the ends are left out: there the next side's edge is read).
+                let count = s.offsets.count
+                var most = max((a.x * n.x + a.y * n.y), (b.x * n.x + b.y * n.y))
+                if count >= 12 {
+                    for j in (count / 20)...(count - 1 - count / 20) {
+                        let u = Double(j) * s.spacing, e = s.offsets[j]
+                        most = max(most, (s.a.x + s.d.x * u + s.n.x * e) * n.x + (s.a.y + s.d.y * u + s.n.y * e) * n.y)
+                    }
+                }
+                let mid = Vec2((a.x + b.x) / 2, (a.y + b.y) / 2)
+                let lift = most - (mid.x * n.x + mid.y * n.y)
+                p = Vec2(mid.x + n.x * lift, mid.y + n.y * lift)
+            }
+            lines.append((p, d))
+        }
+        var out: [Vec2] = []
+        for i in 0..<4 {
+            let l0 = lines[(i + 3) % 4], l1 = lines[i]
+            let den = l0.d.x * l1.d.y - l0.d.y * l1.d.x
+            guard abs(den) > 1e-6 else { return (q, [false, false, false, false], leans) }
+            let t = ((l1.p.x - l0.p.x) * l1.d.y - (l1.p.y - l0.p.y) * l1.d.x) / den
+            out.append(Vec2(l0.p.x + l0.d.x * t, l0.p.y + l0.d.y * t))
+        }
+        return (out, laid, leans)
+    }
+}
+
 /// What `finishPagePicture` did.
 struct PageFinish {
     var shading: ShadingReport?
@@ -1044,6 +1134,12 @@ struct PageFinish {
     /// Set when the page was made a true rectangle: how far its worst corner was from a
     /// right angle (degrees) and its worst pair of opposite sides from equal (percent).
     var squared: (angle: Double, sides: Double)?
+    /// With `squared`: how far each side of the trimmed page leaned from the rectangle's direction, degrees, and
+    /// which of them were not taken for sides of the rectangle (a torn or cut end), in the order of the trim's sides.
+    var sideLeans: [Double] = []
+    var sidesNotOfTheRectangle: [Bool] = []
+    /// The same for the finished picture's sides, in the order of `EdgePaintReport.sides`: top, bottom, left, right.
+    var pictureSidesNotOfTheRectangle: [Bool] = []
     /// Paper kept past the outline's straight sides (a curled-up corner): the number of
     /// sides, and the farthest it stands out, meters. Zero when there is none.
     var overhangSides = 0
@@ -1193,7 +1289,9 @@ private func paintAndSquarePage(_ image: inout RGB8Image, layout: inout FlattenL
     let box = paintOutside(&image, trim: t, fill: fill)
     // A true rectangle: the four corners of the trimmed page go to the corners of the
     // picture, in one resample that also makes it the paper's size.
-    if square, let q = t.fittedQuad() {
+    if square, let fitted = t.fittedQuad() {
+        let rectangle = t.quadOfTheRectangle(fitted, wholeSheet: paper != nil)
+        let q = rectangle.quad
         func len(_ i: Int) -> Double { let a = q[i], b = q[(i + 1) % 4]; return ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).squareRoot() }
         let l = (0..<4).map(len)
         var angle = 0.0
@@ -1275,7 +1373,7 @@ private func paintAndSquarePage(_ image: inout RGB8Image, layout: inout FlattenL
                         let px = Double(max(0, padL)), py = Double(max(0, padT))
                         let plan = planEdgeStraightening(trim: t, toPicture: h, corners: to.map { Vec2($0.x + px, $0.y + py) },
                                                          pixelsPerMeter: work.pixelsPerMeter, tableInside: tableInside,
-                                                         image: image, options: so)
+                                                         image: image, notOfTheRectangle: rectangle.laid, options: so)
                         shift = plan.field
                         done.straightened = plan.report
                     }
@@ -1286,6 +1384,14 @@ private func paintAndSquarePage(_ image: inout RGB8Image, layout: inout FlattenL
                 layout.width = tw; layout.height = th
                 done.scale = scale
                 done.squared = (angle, uneven)
+                done.sideLeans = rectangle.leans
+                done.sidesNotOfTheRectangle = rectangle.laid
+                var ofPicture = [false, false, false, false]
+                for i in 0..<4 where rectangle.laid[i] {
+                    let a = to[i], b = to[(i + 1) % 4]
+                    if a.y == b.y { ofPicture[a.y < H / 2 ? 0 : 1] = true } else { ofPicture[a.x < W / 2 ? 2 : 3] = true }
+                }
+                done.pictureSidesNotOfTheRectangle = ofPicture
                 return
             }
         }
