@@ -202,7 +202,7 @@ def bend(rule, width_mm, spine):
     third = (x[-1] - x[0]) / 3
     to = float(x[0] if spine == "left" else width_mm - x[-1])
     inner = x <= x[0] + third if spine == "left" else x >= x[-1] - third
-    return {"bow": round(float(np.max(np.abs(off))), 2), "spine": round(float(np.max(np.abs(off[inner]))), 2) if to <= REACH_MM else None,
+    return {"bow": round(float(np.max(np.abs(off))) * 0.5, 2), "spine": round(float(np.max(np.abs(off[inner]))), 2) if to <= REACH_MM else None,
             "length": round(float(x[-1] - x[0]), 1), "at": round(float(np.median(y)), 1),
             "to": round(to, 1)}
 
