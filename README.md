@@ -204,6 +204,8 @@ App usage is in [App/README.md](App/README.md).
   measurements.
 - [docs/EVAL_LOOP.md](docs/EVAL_LOOP.md): scoring a build on a fixed set of
   captures.
+- [docs/VERIFICATION.md](docs/VERIFICATION.md): what is tested, what has regressed,
+  and the proof each release carries.
 - [docs/EVAL_TASKS.md](docs/EVAL_TASKS.md): things to try on the phone.
 - [docs/DEVELOPING.md](docs/DEVELOPING.md): building, the scan screen, how
   flattening and reading are wired, CI, the rules of the road.
