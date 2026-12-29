@@ -228,7 +228,7 @@ enum Storage {
     /// True for the files of a scan that a finished page does not need.
     static func isRaw(_ name: String, keeping photos: Set<String>) -> Bool {
         if name.hasPrefix("depth_") && name.hasSuffix(".bin") { return true }
-        if name.hasPrefix("conf_") && name.hasSuffix(".bin") { return true }
+        if name == "motion.bin" { return true }
         if name.hasPrefix("preview_") && name.hasSuffix(".jpg") { return true }
         if name.hasPrefix("image_") && name.hasSuffix(".jpg") { return !photos.contains(name) }
         return false

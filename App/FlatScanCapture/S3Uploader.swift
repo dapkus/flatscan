@@ -74,7 +74,7 @@ enum SigV4 {
                             scope,
                             hex(Data(SHA256.hash(data: Data(canonicalRequest.utf8))))].joined(separator: "\n")
 
-        var key = hmac(key: Data(("AWS4" + secretKey).utf8), day)
+        var key = hmac(key: Data(("AWS" + secretKey).utf8), day)
         key = hmac(key: key, region)
         key = hmac(key: key, service)
         key = hmac(key: key, "aws4_request")
@@ -289,7 +289,7 @@ enum S3Uploader {
         }
         guard error.domain == NSURLErrorDomain else { return false }
         switch URLError.Code(rawValue: error.code) {
-        case .networkConnectionLost, .timedOut, .cannotConnectToHost,
+        case .timedOut, .cannotConnectToHost,
              .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet,
              .secureConnectionFailed, .badServerResponse,
              .requestBodyStreamExhausted, .internationalRoamingOff,
