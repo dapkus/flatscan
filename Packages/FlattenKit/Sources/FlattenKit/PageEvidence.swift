@@ -28,17 +28,6 @@ public struct EdgePaintReport: Codable, Equatable {
     public var steps: Double?
 
     public init(share: Double, sides: [Double], steps: Double? = nil) { self.share = share; self.sides = sides; self.steps = steps }
-
-    /// The report with the paint beside some sides not counted in `share` (`sides` keeps it): a side that is not a
-    /// side of the page's rectangle (a torn end; `PageTrim.quadOfTheRectangle`) stops short of the picture's straight
-    /// side by what it is, and says nothing of a page cut short. `notCounted` is in the order of `sides`.
-    public func leavingOut(_ notCounted: [Bool]) -> EdgePaintReport {
-        guard notCounted.count == sides.count, notCounted.contains(true) else { return self }
-        var r = self
-        let kept = zip(sides, notCounted).reduce(0.0) { $0 + ($1.1 ? 0 : $1.0) }
-        r.share = (min(1, kept) * 10000).rounded() / 10000
-        return r
-    }
 }
 
 /// A step in the paint's depth up to this is no jump of the page's edge, mm.
@@ -83,7 +72,11 @@ func borderPaint(_ image: RGB8Image) -> UInt32? {
 /// is counted. Nil when the picture
 /// is too small to say, or its paper is the paint's own colour. A picture with no paint on
 /// its border gives 0. `mmPerPixel`: the picture's scale, for the steps, which are not read without it.
-public func edgePaint(_ image: RGB8Image, mmPerPixel: Double? = nil) -> EdgePaintReport? {
+/// `notOfTheRectangle` (top, bottom, left, right): sides of the picture at which the page's own side is not a side of
+/// its rectangle (a torn end; `PageTrim.quadOfTheRectangle`). The page stops short there by what it is, which says
+/// nothing of a page cut short: that side counts nothing, in the share or the steps, and its strip, as deep as its
+/// deepest paint, is left out of the two sides beside it.
+public func edgePaint(_ image: RGB8Image, mmPerPixel: Double? = nil, notOfTheRectangle: [Bool] = []) -> EdgePaintReport? {
     let w = image.width, h = image.height
     guard w >= 16, h >= 16 else { return nil }
     return image.pixels.withUnsafeBufferPointer { p -> EdgePaintReport? in
@@ -106,13 +99,30 @@ public func edgePaint(_ image: RGB8Image, mmPerPixel: Double? = nil) -> EdgePain
         // The paint's depth at each place along a side. `at(along, depth)` is the pixel
         // `depth` in from the border.
         var jumps = 0.0, border = 0.0       // mm
-        func excess(length: Int, reach: Int, _ at: (Int, Int) -> UInt32) -> Double {
+        let torn = notOfTheRectangle.count == 4 ? notOfTheRectangle : [false, false, false, false]
+        /// The deepest the paint goes in from a side, short of right across: the strip of a side that is torn.
+        func deepest(length: Int, reach: Int, _ at: (Int, Int) -> UInt32) -> Int {
+            var most = 0
+            for a in 0..<length {
+                var d = 0
+                while d < reach, at(a, d) == paint { d += 1 }
+                if d < reach { most = max(most, d) }
+            }
+            return most
+        }
+        let stripTop = torn[0] ? deepest(length: w, reach: h) { colour($0, $1) } : 0
+        let stripBottom = torn[1] ? deepest(length: w, reach: h) { colour($0, h - 1 - $1) } : 0
+        let stripLeft = torn[2] ? deepest(length: h, reach: w) { colour($1, $0) } : 0
+        let stripRight = torn[3] ? deepest(length: h, reach: w) { colour(w - 1 - $1, $0) } : 0
+        /// `skipLow`, `skipHigh`: this many places at either end lie in a torn side's strip.
+        func excess(length: Int, reach: Int, skipLow: Int = 0, skipHigh: Int = 0, _ at: (Int, Int) -> UInt32) -> Double {
             var depths: [Int] = []
             var before: Int? = nil
             let corner = mmPerPixel.map { Int(stepCornerMM / $0) } ?? 0
             if let mm = mmPerPixel { border += Double(max(0, length - 2 * corner)) * mm }
             depths.reserveCapacity(length)
             for a in 0..<length {
+                if a < skipLow || a >= length - skipHigh { before = nil; continue }
                 var d = 0
                 while d < reach, at(a, d) == paint { d += 1 }
                 // Paint right across: this place is part of the next side's strip.
@@ -128,10 +138,10 @@ public func edgePaint(_ image: RGB8Image, mmPerPixel: Double? = nil) -> EdgePain
             return Double(over) / Double(w * h)
         }
         let sides = [
-            excess(length: w, reach: h) { colour($0, $1) },
-            excess(length: w, reach: h) { colour($0, h - 1 - $1) },
-            excess(length: h, reach: w) { colour($1, $0) },
-            excess(length: h, reach: w) { colour(w - 1 - $1, $0) },
+            torn[0] ? 0 : excess(length: w, reach: h, skipLow: stripLeft, skipHigh: stripRight) { colour($0, $1) },
+            torn[1] ? 0 : excess(length: w, reach: h, skipLow: stripLeft, skipHigh: stripRight) { colour($0, h - 1 - $1) },
+            torn[2] ? 0 : excess(length: h, reach: w, skipLow: stripTop, skipHigh: stripBottom) { colour($1, $0) },
+            torn[3] ? 0 : excess(length: h, reach: w, skipLow: stripTop, skipHigh: stripBottom) { colour(w - 1 - $1, $0) },
         ]
         func r4(_ v: Double) -> Double { (v * 10000).rounded() / 10000 }
         return EdgePaintReport(share: r4(min(1, sides.reduce(0, +))), sides: sides.map(r4),

@@ -4221,3 +4221,30 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Files ready while a page is open** over the document are offered when it closes. Leaving the document ends the wait.
 - **Seen to fail.** A trial commit took the wait out and let a cancelled export go on: all 9 new tests (`ExportRunTests`) failed.
 - **Not seen yet:** the line and its Cancel button on a phone. The tests cover the wait, not the screens.
+
+## 2026-12-29: a torn end is not a side of the page (0.60)
+
+- **Asked.** A curled till receipt came out "like an open book" on 0.56 (20261229-000011). It was fitted as two panels, and the fold was taken for the cause.
+- **The fold is false, and is not the cause.** The fold fit (`fitFoldModelOnce`) chose two panels by its score: a crease of 4.9° from depth, 55 mm from the torn end, where the paper rolls up. The smooth curve tied with it (0.32 mm against 0.33; score −884 against −884) and itself kept the kink, so the panels stayed. 000052, the same receipt curled less, came out as one panel (−245 against −273 for its curve). But held to one panel, 000011 slants the same; and 000052 slants too, less. With the squaring off both are level.
+- **The cause.** The squaring pulls the four corners of the trimmed page to a true rectangle in one map. The receipt's torn end is 8.7° off its other three sides (7.0° on 000052). Squared by the tear, the print turns toward it, by more the nearer.
+- **Changed.** Each side's lean from the direction the four sides name between them is measured. A side that leans more than the unrolling leaves (`sideLeanTheUnrollingLeavesDeg`, 5.5°) is not a side of the rectangle: a line square to the other three stands in its place, out at that side's furthest paper, and the page is squared by that. That side is not straightened, and the blank beside it is not counted as a page cut short. A sheet the size of a common paper keeps its four sides. STAGES, "A torn end is not a side of the rectangle".
+- **Why depth cannot tell this curl from a fold.** Through LiDAR a real crease reads as a turn 20 to 40 mm wide (a 25° fold of the thirds sheets: 32 to 40 mm), and so does this roll (5° over about 30 mm). Of the 109 creases in the flat-panel fits of 63 dev scans, a turn rounded over 32 mm or more fits better than a sharp one on 63, among them 28 of the 50 steeper than 15°. No line by residual or by width parts the dev set's real folds from this curl. No change was made to the fold fit. The photo would have to say (BACKLOG F31).
+- **Dev, 160 scans, Linux, main (kit `db36d0ad4607`) against this (kit `988b51b5e3f5`).**
+
+  | | main | this |
+  |---|---|---|
+  | Pictures not the same bytes | | 2 (000011, 000052) |
+  | Outline right | 124 | 124, none lost |
+  | Gutters in tolerance | 67 of 69 | 67 of 69, none lost |
+  | App's mark: caught / false alarm / missed / quiet | 33 / 22 / 17 / 88 | the same |
+  | Printed rules bent over 1 mm | 11 of 118 pages | the same |
+  | Tesseract, characters misread | 9.6 % | 9.6 %, every page the same |
+  | Panel counts | | none changed |
+  | Text lines the scorer finds on 000011, and their spread of angle | none found | 10 lines, 0.52° |
+  | The same on 000052 | none found | 12 lines, 0.97° |
+
+- **Pictures.** Both receipts looked at beside main's: the print is level from head to foot, the tear is whole, and the blank beside it is the fill. Neither is marked for its tear.
+- **The baseline list** of kit `db36d0ad4607` had no rows for the two receipts (they were added to the set after it). They are added from a run of main; its other 308 rows came out the same bytes.
+- **Tests.** `TrimTests.testATornEndDoesNotTurnThePrint`: a made-up strip torn at 8.5°, four rules printed square across. Without the change it fails (the rules lean 1.4 to 7.1 mm across the strip). `testAnEndALittleOffSquareIsStillSquared` and `testASheetOfAPapersSizeKeepsItsFourSides` hold the other side. `PageEvidenceTests.testTheBlankBesideATornEndIsNotAPageCutShort`. Kit tests: 631 pass.
+- **Left.** The false fold on 000011 (BACKLOG F31); the app still marks that scan good, as before. Sides that lean 3 to 5.5° (F32). The limit rests on two scans of one receipt (U7).
+- **Not run.** The Mac, the app's reader, a phone. Neither receipt has a reference text, so no reader scored them here.

@@ -262,12 +262,8 @@ final class TrimTests: XCTestCase {
         XCTAssertTrue(tip.x > 0 && tip.x < Double(r.image.width) - 1 && tip.y > 0 && tip.y < Double(r.image.height) - 1,
                       "the tip of the tear was cut off: \(tip)")
         // The blank beside the tear is the tear's, and is not counted as a page cut short.
-        // (The strip runs along x, its torn end at the picture's right. This paper is the paint's own colour, so the
-        // paint is not read from the picture here.)
+        // The strip runs along x, its torn end at the picture's right.
         XCTAssertEqual(r.done.pictureSidesNotOfTheRectangle, [false, false, false, true])
-        let paint = EdgePaintReport(share: 0.08, sides: [0, 0.002, 0.008, 0.07])
-        XCTAssertEqual(paint.leavingOut(r.done.pictureSidesNotOfTheRectangle).share, 0.01, accuracy: 1e-9)
-        XCTAssertEqual(paint.leavingOut([]).share, 0.08)
     }
 
     /// A sheet the size of a common paper has all four of its sides: none was torn off, and a side that leans is the

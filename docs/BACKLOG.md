@@ -149,7 +149,7 @@ Known faults, seen and left.
   PLAN_DIARY.md "Open problems" 2.
 - **F31. A curl taken for a fold** (M). 20261229-000011, a curled till receipt with nothing folded, is fitted as two
   panels: a fold of 4.9°, from depth, 55 mm from the torn end, where the paper rolls up. 000052, the same receipt
-  curled less, is one panel. The print is not turned by it (that was the squaring, mended in 0.59), and the mark says
+  curled less, is one panel. The print is not turned by it (that was the squaring, mended in 0.60), and the mark says
   good. Depth does not tell the two apart at this size: the fit's score ties (curve 0.32 mm, panels 0.33), and a real
   crease reads through LiDAR as a turn 20 to 40 mm wide, as this roll does. On the 109 creases of the flat-panel fits
   of 63 dev scans, a turn rounded over 32 mm or more fits best on 63, among them 28 of the 50 steeper than 15°.
@@ -157,8 +157,9 @@ Known faults, seen and left.
   changes over centimetres), weighed with the depth's turn. Same fault, from books: a curved page fitted as folds.
   From: HISTORY.md 2026-12-29.
 - **F32. A side a few degrees off still squares the page** (S). A side that leans 3 to 5.5° from the others is still
-  taken for a side of the rectangle: 154432, 100824, 161909, 144909, 100957, 122121. On most the outline is at fault
-  there. Whether the print is turned by it was not looked at. From: STAGES.md "A torn end".
+  taken for a side of the rectangle: 154432, 100824, 161909, 144909, 100957, 122121. So is any lean on a sheet the
+  size of a common paper (083800, a curled letter, 6.7°). On most the outline or the unrolling is at fault there.
+  Whether the print is turned by it was not looked at. From: STAGES.md "A torn end".
 - **F17. Lens distortion is not corrected** (M). From: PLAN_DIARY.md.
 - **F18. Cast shadows stay** (L). Telling shadow from grey print needs colour,
   grain or depth. Glare brighter than the paper stays too (162312). From:
@@ -206,7 +207,7 @@ Known faults, seen and left.
 
 Built, and not shown to work where it matters.
 
-- **U1. Nothing from 0.36 to 0.59 checked on a phone** (M), beyond the owner's
+- **U1. Nothing from 0.36 to 0.60 checked on a phone** (M), beyond the owner's
   remarks: live outline, book pages, looks, landscape, Adjust edges, the new
   marks, the time to read two book pages. From: HISTORY.md "Not run" lines.
 - **U2. Older phone checks** (M). [EVAL_TASKS.md](EVAL_TASKS.md) was last
@@ -225,8 +226,8 @@ Built, and not shown to work where it matters.
   sitting. `page-beyond` rests on search candidates; no dev outline fires it.
   From: PLAN.md (a) before this file.
 - **U7. Gutter and outline changes rest on few scans** (S). The faint-line cut
-  wins on two; the step-up rule on two. The torn end (0.59) rests on two scans of one receipt, and its limit on
-  the gap between them and one crumpled sheet. From: HISTORY.md 0.49, 0.56, 0.59.
+  wins on two; the step-up rule on two. The torn end (0.60) rests on two scans of one receipt, and its limit on
+  the gap between them and a book whose outline is off. From: HISTORY.md 0.49, 0.56, 0.60.
 - **U8. Measurements owed** (S). A ruler on the printed sheets, the notebook
   page and the letter; office paper beside coated; the Phase 1 test (ten pages
   to one PDF in a minute) never timed; the tri-fold straight-line check not

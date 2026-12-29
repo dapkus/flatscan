@@ -59,7 +59,7 @@ Other flags: `--repo DIR` builds another checkout's kit; `--summary` prints grou
 
 ## The sets
 
-- `dev` (default, 158 cases): every printed test sheet not held out (including the build-50
+- `dev` (default, 160 cases): every printed test sheet not held out (including the build-50
   sweep scans, groups `thirds-sweep` and `crumpled-sweep`), and the real scans listed in `MAIL`:
   flat, curled and zigzag mail, receipts, handwriting, and the groups `on-object` (paper on a 3D
   object), `booklet`, `book` (open books, thick and thin) and `small` (cards, notes, a coaster).
