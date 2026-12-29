@@ -100,6 +100,8 @@ The owner agreed these at the pause of 15 December:
 
 (Until 22 December the first clause read "one helper at a time".)
 
+- **A fix for something that used to work ships with a test that fails without it**, or a line on the phone
+  checklist where no test can do it ([VERIFICATION.md](VERIFICATION.md); the owner, 2026-12-29).
 - **Reply to every message from the Mac session, even if only to acknowledge
   it** (the owner, 2026-12-22).
 - **New scans are scored once, before any work on them** (the batch rule,
