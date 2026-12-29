@@ -4204,14 +4204,6 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Seen to fail.** Two trial commits broke the exports in 17 places, the first two mends and the fixes of 0.9 among them, and each of the 17 tests failed in one or the other. The JPEG test failed before its mend.
 - **Not opened:** the zip of a capture, and the test sheets' PDF.
 
-## 2026-12-29: saving and sharing wait for unfinished pages (0.59)
-
-- **Asked.** The owner decided on 14 December that an export can wait. The PRD said Done, but pages still being made were left out, with a line saying so.
-- **Built.** Saving or sharing with pages unfinished says "Finishing 2 pages…", with Cancel beside it, and goes on by itself when they are done (`ExportRun.swift`). It is the same for several documents shared at once. What is saved is the document as it stands then: its order, its pages, and the name its first page gives it.
-- **A page that cannot be made** does not hold up the rest. It is left out, and the line says which.
-- **A page being made again** (Adjust edges, Process again) is waited for too; before, its old picture was saved. On the page's own screen, PDF is off meanwhile.
-- **Files ready while a page is open** over the document are offered when it closes. Leaving the document ends the wait.
-- **Not seen yet:** the line and its Cancel button on a phone. The tests cover the wait, not the screens.
 ## 2026-12-29: scores on real scans go with each build
 
 - **Asked.** Proof with each release on real scans too, with nothing private in the public repository (VERIFICATION, step 3).
@@ -4219,3 +4211,13 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **First record.** Linux, kit `db36d0ad4607` (0.56 to 0.58), 158 dev scans: outline right on 123; gutter within tolerance on 67 of 69, worst 3.2 mm; the app marked 33 of the 49 pages the eye doubts and 22 of the 109 it calls good; printed rules on 118 of 150 pages, median bend 0.39 mm, over 1 mm on 11, worst 2.88; no crash.
 - **Tried on CI.** A trial run of the train from the branch (sends nothing) passed; its report counted 29 unit tests and 8 UI tests apart.
 - **Not seen yet:** a real release with a record, one updated late, and a record from the Mac.
+
+## 2026-12-29: saving and sharing wait for unfinished pages (0.59)
+
+- **Asked.** The owner decided on 14 December that an export can wait. The PRD said Done, but pages still being made were left out, with a line saying so.
+- **Built.** Saving or sharing with pages unfinished says "Finishing 2 pages…", with Cancel beside it, and goes on by itself when they are done (`ExportRun.swift`). It is the same for several documents shared at once. What is saved is the document as it stands then: its order, its pages, and the name its first page gives it.
+- **A page that cannot be made** does not hold up the rest. It is left out, and the line says which.
+- **A page being made again** (Adjust edges, Process again) is waited for too; before, its old picture was saved. On the page's own screen, PDF is off meanwhile.
+- **Files ready while a page is open** over the document are offered when it closes. Leaving the document ends the wait.
+- **Seen to fail.** A trial commit took the wait out and let a cancelled export go on: all 9 new tests (`ExportRunTests`) failed.
+- **Not seen yet:** the line and its Cancel button on a phone. The tests cover the wait, not the screens.
