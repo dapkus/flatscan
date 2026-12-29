@@ -5,7 +5,8 @@ name: TestFlight
 # every merge since that tag, and runs the slow checks on it: the kit's tests and
 # the app's tests in the simulator. Only if all pass does it send a build and tag
 # the commit. If one fails, nothing is sent and the commit is marked, so the
-# next look does not try it again. Sent or not, the run's summary holds the
+# next look does not try it again; the workflow Bisect is started to find the
+# merge that broke it. Sent or not, the run's summary holds the
 # report; a build sent has it as a GitHub Release on its tag.
 # docs/VERIFICATION.md, section 5; tools/release_train.py decides.
 # Changes merged while a build is under way ride the next one.
@@ -241,6 +242,8 @@ jobs:
       contents: write   # the GitHub Release
       statuses: write   # the mark on the commit
       actions: read     # the drawn pages' figures, from CI's run
+    outputs:
+      outcome: ${{ steps.report.outputs.outcome }}
     env:
       GH_TOKEN: ${{ github.token }}
       SHA: ${{ needs.check.outputs.sha }}
@@ -324,3 +327,32 @@ jobs:
             gh release create "$TAG" "${files[@]}" --verify-tag \
               --title "FlatScan $VERSION (build $GITHUB_RUN_NUMBER)" --notes-file report.md
           fi
+
+  # A test failed on main: look for the merge that broke it. This only starts the
+  # workflow Bisect, which only reports; the train does not wait for it, and
+  # nothing of the train's hangs on this job.
+  bisect:
+    needs: [check, kit-tests, app-tests, report]
+    if: always() && needs.check.outputs.send == 'true' && needs.report.outputs.outcome == 'tests-failed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: write   # to start a workflow
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: results
+      - name: Start the search
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKS: ${{ needs.kit-tests.outputs.tests == 'failed' && 'kit' || '' }} ${{ needs.app-tests.outputs.tests == 'failed' && 'app' || '' }}
+        run: |
+          set -o pipefail
+          python3 -I tools/bisect_train.py start --plan results/plan/plan.json --checks "$CHECKS" \
+            --kit results/kit-tests/kit.log --app results/app-tests/app-tests.json \
+            --github "$GITHUB_REPOSITORY" | tee -a "$GITHUB_STEP_SUMMARY"
