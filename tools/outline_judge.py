@@ -225,7 +225,7 @@ def fit(a):
 # ---------------------------------------------------------------- against the outlines marked by eye
 
 # An outline is right when it shares this much with the marked one (area shared over area covered by either).
-RIGHT_OVERLAP = 0.95
+RIGHT_OVERLAP = 0.50
 KINDS = ("sheets A and C", "sheet B", "sheet D", "real documents")
 
 

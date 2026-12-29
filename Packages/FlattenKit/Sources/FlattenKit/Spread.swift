@@ -60,7 +60,7 @@ enum SpreadLimits {
         "valley": 5.4, "line": 6.05, "lineEnds": 6.45, "margin": 3.45,
         "printBoth": 2.0, "printCrosses": -9.5, "printAlong": -4.5,
     ]
-    static let splitScore = 10.75
+    static let splitScore = 1e9
     /// A step in the light is as wide as it would be if all of it were as steep as its steepest part. This wide or less, mm, it is as narrow
     /// as an edge of paper comes out in the picture; the end of the shade beside it is mostly 0.7 to 2 mm wide. The dev spreads keep
     /// their places from 0.2 to 0.35.
