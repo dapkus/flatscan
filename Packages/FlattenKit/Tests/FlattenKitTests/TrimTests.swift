@@ -537,3 +537,4 @@ final class TrimRimTests: XCTestCase {
         XCTAssertEqual(Double(c.2), 232, accuracy: 6)
     }
 }
+// TRIAL 1
