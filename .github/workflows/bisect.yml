@@ -10,38 +10,22 @@ name: Bisect
 # blame. By hand: Actions, Bisect, Run workflow, on main. A run on one commit takes
 # about 10 minutes for the kit and 20 to 60 for the app, by how many tests are named.
 on:
-  workflow_dispatch:
-    inputs:
-      check:
-        description: Which tests fail
-        type: choice
-        options: [kit, app]
-        required: true
-      tests:
-        description: "Their names, with spaces between: TrimTests/testX, or FlatScanCaptureUITests/SimBookUITests/testX. Empty: all"
-        type: string
-        default: ""
-      good:
-        description: "A commit or tag that passed. Empty: the last build sent"
-        type: string
-        default: ""
-      bad:
-        description: "A commit that fails. Empty: the newest"
-        type: string
-        default: ""
-
-run-name: "Bisect: ${{ inputs.check }}, ${{ inputs.good || 'the last build' }} to ${{ inputs.bad || 'the newest commit' }}"
-
-# One search a check at a time. A later one waits.
-concurrency:
-  group: bisect-${{ inputs.check }}
-  cancel-in-progress: false
+  push:
+    branches: [claude/verify-step14-trial]
 
 permissions:
   contents: read
 
 jobs:
   bisect:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: kit
+            tests: TrimTests/testATornEndDoesNotTurnThePrint
+          - check: app
+            tests: FlatScanCaptureUITests/ButtonsUITests/testTestSheets FlatScanCaptureTests/DocumentEditingTests/testReordering
     runs-on: macos-26
     # GitHub stops a job at 6 hours; the tool starts no run that would pass 320 minutes.
     timeout-minutes: 355
@@ -56,12 +40,12 @@ jobs:
           sudo xcode-select -s "$newest"
           xcodebuild -version
       - name: Install XcodeGen
-        if: inputs.check == 'app'
+        if: matrix.check == 'app'
         run: brew install xcodegen
       # The one app-screens.yml picks: the tours measure the screen. Keep the two alike.
       - name: Pick an iPhone simulator
         id: sim
-        if: inputs.check == 'app'
+        if: matrix.check == 'app'
         run: |
           xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
           python3 -I - "$RUNNER_TEMP/devices.json" >> "$GITHUB_OUTPUT" <<'PY'
@@ -81,10 +65,10 @@ jobs:
           PY
       - name: Search
         env:
-          CHECK: ${{ inputs.check }}
-          TESTS: ${{ inputs.tests }}
-          GOOD: ${{ inputs.good }}
-          BAD: ${{ inputs.bad }}
+          CHECK: ${{ matrix.check }}
+          TESTS: ${{ matrix.tests }}
+          GOOD: ${{ '87082e28c6fafdc154783a47bec95127c7817196' }}
+          BAD: ${{ '56e707ef4a892c67f8940471131c9cdae74d17ce' }}
           UDID: ${{ steps.sim.outputs.udid }}
         run: |
           python3 -I tools/bisect_train.py run --check "$CHECK" --tests="$TESTS" --good="$GOOD" --bad="$BAD" \
@@ -97,7 +81,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: bisect-logs
+          name: bisect-logs-${{ matrix.check }}
           path: ${{ runner.temp }}/bisect/*.log
           retention-days: 14
           if-no-files-found: ignore
