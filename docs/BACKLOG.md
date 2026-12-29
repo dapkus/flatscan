@@ -101,6 +101,11 @@ Known faults, seen and left.
   PLAN.md "Left open at 0.53".
 - **F5. 190800 left page's top corner** (S). About 110 px low. From: PLAN.md
   "Left open at 0.53".
+- **F29. Outline takes in the fanned block beside the top sheet** (M). 211149 and
+  211207: overlap 90.9% and 86.4%, left corners 150 to 280 px outside the top
+  sheet's edge. On 211207 the top left corner also sits low and clips a blank
+  wedge (1.7% content cut). The page rule leaves the block out. From:
+  EVAL_LOOP.md "What is the page".
 - **F6. Traced edge lies on the table** (M). About 2 mm out on loose sides was
   mended at 0.50; 121134 and curled or raised sides still need the paper-kept
   stage to hold a tighter outline (unconfirmed how much is left). Curled ends
@@ -159,8 +164,10 @@ Known faults, seen and left.
 - **F21. Verdict misses** (M). 171328 and 123938 (a strip of jacket or paper
   kept), 233545 and 154432 (a smear), 100304 (ragged edge); cast shadow and the
   gutter's own shade (114405); edge faults on 143058, 083143, 170948, 171421,
-  whose marks by eye are of older pictures. From: STAGES.md section 7; PLAN.md
-  (a) before this file.
+  whose marks by eye are of older pictures. 211149 and 211207 say "good": by
+  eye, 211149's right page is soft and doubled over its outer half, and 211207
+  keeps curl by the spine. From: STAGES.md section 7; PLAN.md (a) before this
+  file.
 - **F22. Verdict false alarms** (M). 22 good pages marked on the 156 dev cases. `few-readings`
   makes many; it can become told-only once terms exist for raggedness and extra
   material. `checkPageMotion` leaves windows of 4 to 7 readings unchecked. The
@@ -182,6 +189,8 @@ Known faults, seen and left.
 - **F28. Resolution tag in exports** (S). Unconfirmed. The code writes and
   keeps the tag; no record says what is wrong with it. From: `Flattener.swift`
   and `DocumentExporter.swift`.
+- **F30. `exposureOffset` is -Infinity on a first still** (S). Seen on 0.52
+  (222336) and 0.56 (211149, still 0). Cause unconfirmed.
 
 ## Unverified
 
@@ -196,8 +205,9 @@ Built, and not shown to work where it matters.
   `stillFaults` and `cameraFrom` in new captures. Whether a video frame's pose
   would serve for a bad one is not measured. From: HISTORY.md 0.54.
 - **U4. Battery use not measured** (S). A few sessions of ten minutes or more
-  off the charger, read with `tools/power_report.py`, before any change. From:
-  PRD P2.
+  off the charger, read with `tools/power_report.py`, before any change. The only
+  power session so far is 0.6 minutes (0.56, 3 scans, CPU 1.83 s/s, 217
+  searches, no charge drop, heat fair). From: PRD P2.
 - **U5. The held-out set has not been run on recent versions** (M). It has no
   marks by eye. 28 book spreads filed after 15 December may still lack
   transcripts (unconfirmed). From: PRD section 7; PLAN_DIARY.md.

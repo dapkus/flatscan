@@ -59,7 +59,7 @@ Other flags: `--repo DIR` builds another checkout's kit; `--summary` prints grou
 
 ## The sets
 
-- `dev` (default, 156 cases): every printed test sheet not held out (including the build-50
+- `dev` (default, 158 cases): every printed test sheet not held out (including the build-50
   sweep scans, groups `thirds-sweep` and `crumpled-sweep`), and the real scans listed in `MAIL`:
   flat, curled and zigzag mail, receipts, handwriting, and the groups `on-object` (paper on a 3D
   object), `booklet`, `book` (open books, thick and thin) and `small` (cards, notes, a coaster).
@@ -185,7 +185,7 @@ it goes the eye's way, but one page's number does not settle it.
 5. A round item has no turn of its own. Its mark carries `"any_turn": true`, and it is counted apart until the scorer learns to read
    that key (it does not yet: such an item still counts in the numbers above).
 
-By these marks the outline is right on 113 of the 149 dev scans at 0.49 and on 117 at 0.50 to 0.52. On the 155 the set then had, it is 120 at 0.51 and 121 at 0.52 and 0.53. With 193250 (a book) added, 122 of 156 at 0.54.
+By these marks the outline is right on 113 of the 149 dev scans at 0.49 and on 117 at 0.50 to 0.52. On the 155 the set then had, it is 120 at 0.51 and 121 at 0.52 and 0.53. With 193250 (a book) added, 122 of 156 at 0.54. With two more books (211149, 211207), 123 of 158 at 0.56.
 
 ## The gutter
 
@@ -467,4 +467,4 @@ Mac results are cached apart from Linux ones (the build key ends in `-mac`), and
 
 The last recorded Mac baselines are `mac-main-c0057a9` (dev, 71 cases) and
 `mac-main-7bf0a13-heldout` (held-out, 33 cases). Both are old: the sets now hold
-156 and 112, and a run against them lists the rest as new.
+158 and 114, and a run against them lists the rest as new.
