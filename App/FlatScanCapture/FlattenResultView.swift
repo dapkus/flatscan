@@ -347,6 +347,7 @@ struct FlattenResultView: View {
         }
         .sheet(item: $sharedPDF) { shared in
             ActivityView(items: [shared.url])
+                .simFiles([shared.url], "share")
         }
         .onAppear { reload() }
         .task(id: lookKey) { loadLook() }

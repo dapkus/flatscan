@@ -74,6 +74,30 @@ enum UIScreensSample {
         }, finishAsk as CFString, nil, .deliverImmediately)
     }
 
+    /// With -uiScreensMore as well: a second document, of one page, and six old scans
+    /// that are no page of any, each with 2 MB of depth. The newest six scans are
+    /// always kept whole, and the documents' four are newer, so "Free up space" has
+    /// four of the old ones to trim.
+    static let moreArgument = "-uiScreensMore"
+    private static let moreName = "Second letter"
+
+    private static func seedMore() {
+        let fm = FileManager.default
+        let capture = "ui-screens-sample-second"
+        try? fm.copyItem(at: DocumentStore.captureFolder(captures[0]), to: DocumentStore.captureFolder(capture))
+        let page = DocumentPage(id: "second-page-1", capture: capture, state: .done, verdict: "good", mark: "fine")
+        DocumentStore.save(ScanDocument(id: "ui-screens-second", name: moreName, nameIsDefault: false,
+                                        created: Date().addingTimeInterval(-3600), pages: [page]))
+        for number in 1...6 {
+            let folder = DocumentStore.captureFolder("ui-screens-old-\(number)")
+            try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? Data("{}".utf8).write(to: folder.appendingPathComponent(CaptureFormat.manifestFileName))
+            try? Data(count: 2 * 1_048_576).write(to: folder.appendingPathComponent("depth_0000.bin"))
+            try? fm.setAttributes([.creationDate: Date().addingTimeInterval(-86_400 * Double(number))],
+                                  ofItemAtPath: folder.path)
+        }
+    }
+
     /// Hears the swipes of the page screen on top: SwiftUI's pager is a
     /// collection view. If it ever is not, no swipe is heard and the test fails.
     private static func watchPager() {
@@ -107,17 +131,20 @@ enum UIScreensSample {
     }
 
     /// Writes the sample document and makes it the open one, if the app was
-    /// launched with -uiScreens. Replaces the sample of an earlier launch.
+    /// launched with -uiScreens. The simulator's documents, scans and settings from
+    /// earlier launches go first: no test finds what another left.
     static func seedIfAsked() {
         guard ProcessInfo.processInfo.arguments.contains(argument) else { return }
         let fm = FileManager.default
         let defaults = UserDefaults.standard
+        SimSettings.clear()
         // No question about sharing scans over the screens, and Scan mode first.
         defaults.set(false, forKey: TestSheets.Key.shareScans)
         defaults.set(ScanMode.auto.rawValue, forKey: "scanMode")
 
+        try? fm.removeItem(at: DocumentStore.root)
+        try? fm.removeItem(at: CaptureLibrary.capturesRoot)
         CaptureLibrary.ensureRoot()
-        DocumentStore.delete(documentID)
         let jpeg = pageImage().jpegData(compressionQuality: 0.85)
         var pages: [DocumentPage] = []
         for (index, capture) in captures.enumerated() {
@@ -173,6 +200,7 @@ enum UIScreensSample {
         for page in pages {
             DocumentStore.makeThumbnail(documentID: documentID, key: page.thumbKey, folder: page.folder, turnsClockwise: 0)
         }
+        if ProcessInfo.processInfo.arguments.contains(moreArgument) { seedMore() }
         // The open document, so the scan screen shows its strip and Done.
         defaults.set(documentID, forKey: "currentDocument")
     }

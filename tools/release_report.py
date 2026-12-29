@@ -13,7 +13,8 @@
 `release` writes the report of one run of the train, sent or not. A result that is
 missing is said to be missing, never passed over. `app` prints a few lines on the
 app's tests alone, and fails if a test in the sources left no result: a run
-of no tests must not look like a pass. `late` puts real scans' figures that came after a
+of no tests must not look like a pass. Given the parts of a run split over two Macs, it
+puts them together (--merged) and says what they came to (--states). `late` puts real scans' figures that came after a
 build was sent into the text of its release, and touches nothing else.
 
 --kit is what `swift test` printed. --app is `xcrun xcresulttool get test-results tests`.
@@ -60,6 +61,32 @@ def read_kit(path):
     if failed and not names:
         names = {"(the log names none)"}
     return {"run": int(run), "skipped": int(skipped or 0), "failed": len(names), "failures": sorted(names)}
+
+
+def merge_app(paths):
+    """The results of tests that ran in parts, as one file would have them. A part that
+    is missing or cannot be read is left out: its tests then have no result."""
+    nodes = []
+    for path in paths:
+        try:
+            with open(path) as f:
+                nodes += json.load(f).get("testNodes") or []
+        except (OSError, ValueError, AttributeError):
+            pass
+    return {"testNodes": nodes}
+
+
+def state_of(paths):
+    """What the parts came to: "failed" if tests failed (or did not build) in any,
+    "passed" if they passed in all, else "" (a part never finished)."""
+    states = set()
+    for path in paths:
+        try:
+            with open(path) as f:
+                states.add(f.read().strip())
+        except OSError:
+            states.add("")
+    return "failed" if "failed" in states else "passed" if states == {"passed"} else ""
 
 
 def read_app(path):
@@ -378,6 +405,29 @@ def report(plan, kit, app, outcome, build, run_url, scans):
     return "\n".join(out)
 
 
+def app_job(a):
+    """The app's tests of one run, or of the parts of one: printed, and 1 if something is missing."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = a.merged or os.path.join(folder, "merged.json")
+        with open(path, "w") as f:
+            json.dump(merge_app(a.app), f)
+        app = read_app(path)
+    print("\n".join(["## App tests, simulator", "", f"- Unit tests: {app_line(app, 'unit')}",
+                     f"- UI tests: {app_line(app, 'ui')}", "", *app_details(app)]))
+    for t in app or []:
+        if t["result"] == "passed" and t["tries"] > 1:
+            print(f"::warning::{t['name']} passed only on try {t['tries']}", file=sys.stderr)
+    written = {(target_named(folder), name) for folder in a.sources for name in tests_in(folder)}
+    silent = sorted(name for _, name in written - {(t["target"], t["name"]) for t in app or []})
+    if silent:
+        print(f"\n**These tests left no result:** {', '.join(silent)}")
+    missing = bool(silent) or app is None
+    if a.states:
+        state = state_of(a.states)
+        print(f"\ntests={'' if state == 'passed' and missing else state}")
+    return 1 if missing else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="what", required=True)
@@ -397,8 +447,10 @@ def main():
     o.add_argument("--send", required=True, choices=["true", "false"])
     o.add_argument("--stopped", action="store_true")
     s = sub.add_parser("app")
-    s.add_argument("--app", required=True)
-    s.add_argument("--sources", required=True, nargs="+")
+    s.add_argument("--app", required=True, nargs="+", help="more than one: the parts of a run split over machines")
+    s.add_argument("--merged", help="write the parts here as one")
+    s.add_argument("--states", default=[], nargs="+", help="a file for each part: passed, failed or unfinished; prints tests=...")
+    s.add_argument("--sources", default=[], nargs="+", help="fails if a test written here left no result")
     n = sub.add_parser("late")
     n.add_argument("--github", required=True, help="owner/name")
     n.add_argument("--records", default=record_eval.RECORDS)
@@ -410,26 +462,16 @@ def main():
     if a.what == "late":
         late(a.github, record_eval.load(a.records), a.dry_run)
         return 0
-    app = read_app(a.app)
-    if a.what == "release":
-        with open(a.plan) as f:
-            plan = json.load(f)
-        last = plan["last"]
-        scans = real_scans(record_eval.load(a.records), eval_loop.kit_hash(REPO),
-                           (last.split("/")[1], kit_at(last)) if last else None)
-        with open(a.out, "w") as f:
-            f.write(report(plan, read_kit(a.kit), app, a.outcome, a.build, a.run_url, scans))
-        return 0
-    print("\n".join(["## App tests, simulator", "", f"- Unit tests: {app_line(app, 'unit')}",
-                     f"- UI tests: {app_line(app, 'ui')}", "", *app_details(app)]))
-    for t in app or []:
-        if t["result"] == "passed" and t["tries"] > 1:
-            print(f"::warning::{t['name']} passed only on try {t['tries']}", file=sys.stderr)
-    written = {(target_named(folder), name) for folder in a.sources for name in tests_in(folder)}
-    silent = sorted(name for _, name in written - {(t["target"], t["name"]) for t in app or []})
-    if silent:
-        print(f"\n**These tests left no result:** {', '.join(silent)}")
-    return 1 if silent or app is None else 0
+    if a.what == "app":
+        return app_job(a)
+    with open(a.plan) as f:
+        plan = json.load(f)
+    last = plan["last"]
+    scans = real_scans(record_eval.load(a.records), eval_loop.kit_hash(REPO),
+                       (last.split("/")[1], kit_at(last)) if last else None)
+    with open(a.out, "w") as f:
+        f.write(report(plan, read_kit(a.kit), read_app(a.app), a.outcome, a.build, a.run_url, scans))
+    return 0
 
 
 if __name__ == "__main__":

@@ -422,7 +422,13 @@ final class ARKitRecorder: NSObject, ARSessionDelegate {
 
             // If frames stop arriving, do not leave the UI waiting forever.
             let sweepRoom = burst.sweepAsked ? SweepRun.maxSeconds + 2 : 0
-            self.queue.asyncAfter(deadline: .now() + duration + 4 + sweepRoom) {
+            #if DEBUG && targetEnvironment(simulator)
+            // The simulated camera's clock goes at the machine's pace (SimCapturePlayer.clock).
+            let slack: TimeInterval = self.simPlayer == nil ? 0 : 22
+            #else
+            let slack: TimeInterval = 0
+            #endif
+            self.queue.asyncAfter(deadline: .now() + duration + 4 + sweepRoom + slack) {
                 guard !burst.finished else { return }
                 burst.writer.addWarning("burst timed out waiting for frames or stills")
                 self.finish(burst)

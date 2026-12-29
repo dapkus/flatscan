@@ -254,10 +254,12 @@ struct DocumentView: View {
                 toSave = nil
                 if saved { note = "Saved." }
             }
+            .simFiles(files.urls, "save")
             .ignoresSafeArea()
         }
         .sheet(item: $toShare) { files in
             ActivityView(items: files.urls)
+                .simFiles(files.urls, "share")
         }
         .confirmationDialog("Delete this document?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete document", role: .destructive) {

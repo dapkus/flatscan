@@ -28,13 +28,20 @@ final class SimCapturePlayer: StillSource {
     static func fromLaunchArguments() -> SimCapturePlayer? {
         let arguments = ProcessInfo.processInfo.arguments
         guard let at = arguments.firstIndex(of: argument), at + 1 < arguments.count else { return nil }
-        guard let script = SimScript.named(arguments[at + 1]) else {
+        let scripts = SimScript.all + [emptyTable]
+        guard let script = scripts.first(where: { $0.name == arguments[at + 1] }) else {
             NSLog("SimCapture: no script named %@; known: %@", arguments[at + 1],
-                  SimScript.all.map(\.name).joined(separator: ", "))
+                  scripts.map(\.name).joined(separator: ", "))
             return nil
         }
         return SimCapturePlayer(script: script)
     }
+
+    /// The camera held over a table with no page on it: a scan started here never
+    /// becomes good, so it can be ended by hand, or runs out of time.
+    private static let emptyTable = SimScript(name: "empty-table", segments: [
+        SimSegment("no page", duration: .infinity, from: .over(x: 0.55, y: 0, height: 0.30), page: nil),
+    ])
 
     /// Before the model reads its settings: Scan mode with "Start by itself"
     /// on, no question about sharing scans, and no document open, so the
@@ -47,6 +54,7 @@ final class SimCapturePlayer: StillSource {
         try? fm.removeItem(at: DocumentStore.root)
         try? fm.removeItem(at: CaptureLibrary.capturesRoot)
         CaptureLibrary.ensureRoot()
+        SimSettings.clear()
         let defaults = UserDefaults.standard
         defaults.set(false, forKey: TestSheets.Key.shareScans)
         defaults.set(ScanMode.auto.rawValue, forKey: "scanMode")
@@ -378,9 +386,53 @@ enum SimSignal {
     static func post(_ field: SimField, _ value: String) {
         let words = value.lowercased().split { !($0.isLetter || $0.isNumber) }.joined(separator: "-")
         guard !words.isEmpty else { return }
-        let name = "com.dapkus.flatscan.sim.\(field).\(words)" as CFString
+        say("\(field).\(words)")
+    }
+
+    static func say(_ name: String) {
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
-                                             CFNotificationName(name), nil, nil, true)
+                                             CFNotificationName("com.dapkus.flatscan.sim.\(name)" as CFString),
+                                             nil, nil, true)
+    }
+}
+
+/// Settings that a test changes and the app remembers.
+enum SimSettings {
+    /// Back to what a new phone has, so that no UI test finds what another left.
+    static func clear() {
+        for key in ["showDetails", "showOutline", "paper", "manualEndWhenGood", "flattenAfterCapture", "finePass",
+                    TestSheets.Key.tester, TestSheets.Key.paper, TestSheets.Key.barAcross, TestSheets.Key.barDown,
+                    TestSheets.Key.done] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+}
+
+/// The files a system sheet came up with. The sheet is another program's, whose
+/// controls do not always show themselves to a test on CI, so the app says how
+/// many files that hold something it handed over, and of what kind
+/// ("files.save-4-jpg"), and takes the sheet down when the test asks (`closeAsk`).
+private struct SimFiles: ViewModifier {
+    let urls: [URL]
+    let use: String
+    @Environment(\.dismiss) private var dismiss
+
+    private static let closeAsk = "com.dapkus.flatscan.sim.ask.close"
+    private static let close = Notification.Name("FlatScanSimCloseSheet")
+    private static let listening: Void = CFNotificationCenterAddObserver(
+        CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            DispatchQueue.main.async { NotificationCenter.default.post(name: SimFiles.close, object: nil) }
+        }, closeAsk as CFString, nil, .deliverImmediately)
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                _ = Self.listening
+                let made = urls.filter { ((try? Data(contentsOf: $0))?.count ?? 0) > 0 }
+                SimSignal.say("files.\(use)-\(made.count)-\(made.first?.pathExtension ?? "none")")
+            }
+            .onReceive(NotificationCenter.default.publisher(for: Self.close)) { _ in dismiss() }
+            .onDisappear { SimSignal.say("files.closed") }
     }
 }
 
@@ -433,7 +485,7 @@ final class SimCaptureFeed: ObservableObject {
         guard SimCapturePlayer.isAsked, fields[field, default: ""] != value else { return }
         fields[field] = value
         // The moment is told by the player itself, as it changes.
-        if field == .cue || field == .pages || field == .view { SimSignal.post(field, value) }
+        if field != .moment { SimSignal.post(field, value) }
         let now = cameraTime
         let start = recordStart ?? now
         recordStart = start
@@ -480,6 +532,7 @@ final class SimCaptureFeed: ObservableObject {
     /// The flattener's last word on a page. Main queue.
     static func noteFlatten(_ said: String) {
         shared.flatten = said
+        SimSignal.say("flattened")
         NSLog("SimCapture: flatten: %@", said)
     }
 }
@@ -558,6 +611,9 @@ extension View {
             .onChange(of: text) { _, new in SimCaptureFeed.noteOutline(new) }
             .onDisappear { SimCaptureFeed.noteOutline("") }
     }
+
+    /// On a system sheet: tells the UI test which files it was given (SimFiles).
+    func simFiles(_ urls: [URL], _ use: String) -> some View { modifier(SimFiles(urls: urls, use: use)) }
 }
 
 extension SimCaptureFeed {
@@ -580,5 +636,8 @@ extension View {
 
     /// Simulated sessions only (Debug simulator builds).
     func simOutline(_ corners: [CGPoint], _ turn: ViewOrientation) -> some View { self }
+
+    /// Debug simulator builds only.
+    func simFiles(_ urls: [URL], _ use: String) -> some View { self }
 }
 #endif
