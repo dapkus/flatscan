@@ -46,7 +46,7 @@ jobs:
           - half: 1
             only: -only-testing:FlatScanCaptureUITests/SimBookUITests
           - half: 2
-            only: -only-testing:FlatScanCaptureUITests/ButtonsUITests/testTestSheets
+            only: -only-testing:FlatScanCaptureUITests/ButtonsUITests/testRotateLooksMoveAndEverySave -only-testing:FlatScanCaptureUITests/SimBookUITests/testTrialSample -only-testing:FlatScanCaptureUITests/SimBookUITests/testTrialBook
     steps:
       - uses: actions/checkout@v4
         with:
