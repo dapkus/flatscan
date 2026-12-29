@@ -25,7 +25,7 @@ final class DrawnPagesTests: XCTestCase {
 
     static let scenes: [Scene] = {
         let letter = SheetSpec()
-        // Two pages of 190 by 250 mm. Each dives to the spine over its last 4 cm.
+        // Two pages of 190 by 250 mm. Each dives to the spine over its last 6 cm.
         var spread = SheetSpec()
         spread.length = 0.38; spread.width = 0.25
         spread.creasePositions = [0.19]; spread.foldAnglesDeg = [70]

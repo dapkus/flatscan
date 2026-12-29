@@ -168,6 +168,13 @@ class GutterOnThePhoto(unittest.TestCase):
         self.assertEqual((g["cut"], g["right"], g["unit"], g["ends"], g["off"]), (True, True, "mm", [2.0, -1.2], 2.0))
         self.assertFalse(ps.gutter_scores(self.SPREAD, self.mark((2027, 400), (2000, 2600)), 0, self.cut())["right"])
 
+    def test_how_far_off_is_right_where_the_mark_does_not_say(self):
+        """2 mm off is right and 3 mm off is not."""
+        for off, right in ((2, True), (3, False)):
+            mark = self.mark((2000 + 9 * off, 400), (2000 + 8.1 * off, 2600))
+            del mark["tol_mm"]
+            self.assertEqual(ps.gutter_scores(self.SPREAD, mark, 0, self.cut())["right"], right)
+
     def test_the_marks_place_along_the_cut_and_order_do_not_matter(self):
         cut = self.cut(lean=100, bow=30)
         for t in (-0.02, 0.03, 0.31, 0.5, 0.97, 1.02):
