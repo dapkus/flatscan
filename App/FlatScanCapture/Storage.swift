@@ -159,7 +159,7 @@ enum Storage {
             guard fm.fileExists(atPath: folder.appendingPathComponent(CaptureFormat.manifestFileName).path) else {
                 continue
             }
-            let uploaded = CaptureLibrary.isUploaded(folder)
+            let uploaded = CaptureLibrary.isSettledOnS3(folder)
             let names = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
             if wholeCaptures, uploaded, !pages.mayBePage(name) {
                 let size = names.reduce(Int64(0)) { $0 + fileSize(folder.appendingPathComponent($1)) }

@@ -13,12 +13,27 @@ struct S3Settings: Equatable {
     var region = S3Settings.defaultRegion
     var accessKeyId = ""
 
+    #if DEBUG
+    /// Stands in for every place a key is kept: the settings typed in on the phone, the
+    /// Keychain and the build. Set by the unit tests' host and by each test, so that
+    /// no test reads or changes a real key. Never set by the app.
+    struct PretendKeys {
+        var typed = S3Settings()
+        var secretKey: String?
+        var builtIn: S3Config?
+    }
+    static var pretendKeys: PretendKeys?
+    #endif
+
     private static let enabledKey = "s3UploadEnabled"
     private static let bucketKey = "s3Bucket"
     private static let regionKey = "s3Region"
     private static let accessKeyIdKey = "s3AccessKeyId"
 
     static func load() -> S3Settings {
+        #if DEBUG
+        if let pretendKeys { return pretendKeys.typed }
+        #endif
         let defaults = UserDefaults.standard
         var settings = S3Settings()
         settings.enabled = defaults.bool(forKey: enabledKey)
@@ -29,6 +44,12 @@ struct S3Settings: Equatable {
     }
 
     func save() {
+        #if DEBUG
+        if S3Settings.pretendKeys != nil {
+            S3Settings.pretendKeys?.typed = self
+            return
+        }
+        #endif
         let defaults = UserDefaults.standard
         defaults.set(enabled, forKey: S3Settings.enabledKey)
         defaults.set(bucket, forKey: S3Settings.bucketKey)
@@ -37,6 +58,13 @@ struct S3Settings: Equatable {
     }
 
     static func clear() {
+        #if DEBUG
+        if pretendKeys != nil {
+            pretendKeys?.typed = S3Settings()
+            pretendKeys?.secretKey = nil
+            return
+        }
+        #endif
         let defaults = UserDefaults.standard
         for key in [enabledKey, bucketKey, regionKey, accessKeyIdKey] {
             defaults.removeObject(forKey: key)
@@ -79,6 +107,9 @@ struct S3Settings: Equatable {
     /// in from the repository's secrets), or nil if the build has none. With these the
     /// app uploads with nothing to set up on the phone.
     static func builtIn() -> S3Config? {
+        #if DEBUG
+        if let pretendKeys { return pretendKeys.builtIn }
+        #endif
         func value(_ key: String) -> String {
             ((Bundle.main.object(forInfoDictionaryKey: key) as? String) ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -116,6 +147,12 @@ enum S3Keychain {
 
     /// Replaces the stored key. Returns false if the Keychain refused.
     static func save(_ secretKey: String) -> Bool {
+        #if DEBUG
+        if S3Settings.pretendKeys != nil {
+            S3Settings.pretendKeys?.secretKey = secretKey
+            return true
+        }
+        #endif
         clear()
         var query = itemQuery
         query[kSecValueData as String] = Data(secretKey.utf8)
@@ -124,6 +161,9 @@ enum S3Keychain {
     }
 
     static func load() -> String? {
+        #if DEBUG
+        if let pretend = S3Settings.pretendKeys { return pretend.secretKey }
+        #endif
         var query = itemQuery
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -140,6 +180,12 @@ enum S3Keychain {
     }
 
     static func clear() {
+        #if DEBUG
+        if S3Settings.pretendKeys != nil {
+            S3Settings.pretendKeys?.secretKey = nil
+            return
+        }
+        #endif
         SecItemDelete(itemQuery as CFDictionary)
     }
 }

@@ -194,6 +194,45 @@ enum S3Uploader {
         return URLSession(configuration: configuration)
     }()
 
+    /// What one upload sends: a file read from disk, or a few bytes.
+    enum Body {
+        case file(URL)
+        case data(Data)
+    }
+
+    typealias Answer = (Data?, URLResponse?, Error?) -> Void
+
+    #if DEBUG
+    /// Takes the place of the network and of the pauses between tries. Set by the
+    /// unit tests' host and by each test, never by the app. It may answer from any thread.
+    struct PretendServer {
+        var pause: TimeInterval
+        var receive: (URLRequest, Body, @escaping Answer) -> Void
+    }
+    static var pretendServer: PretendServer?
+    #endif
+
+    private static func send(_ request: URLRequest, _ body: Body, done: @escaping Answer) {
+        #if DEBUG
+        if let pretendServer {
+            pretendServer.receive(request, body, done)
+            return
+        }
+        #endif
+        switch body {
+        case .file(let url): session.uploadTask(with: request, fromFile: url, completionHandler: done).resume()
+        case .data(let data): session.uploadTask(with: request, from: data, completionHandler: done).resume()
+        }
+    }
+
+    /// Seconds to wait after a try, the first being 1.
+    private static func pause(after number: Int) -> TimeInterval {
+        #if DEBUG
+        if let pretendServer { return pretendServer.pause }
+        #endif
+        return retryDelays[number - 1]
+    }
+
     /// A signed PUT for `key` ("captures/name.zip"). Nil if the bucket or
     /// region cannot be part of a host name. Content-Type is not signed.
     static func putRequest(key: String,
@@ -271,10 +310,8 @@ enum S3Uploader {
                        config: S3Config,
                        retrying: ((Int) -> Void)? = nil,
                        completion: @escaping (Error?) -> Void) {
-        attempt(1, key: key, contentType: contentType, config: config,
-                retrying: retrying, completion: completion) { request, done in
-            session.uploadTask(with: request, fromFile: file, completionHandler: done)
-        }
+        attempt(1, body: .file(file), key: key, contentType: contentType, config: config,
+                retrying: retrying, completion: completion)
     }
 
     /// Uploads a small body held in memory, with the same retries.
@@ -284,37 +321,34 @@ enum S3Uploader {
                        contentType: String,
                        config: S3Config,
                        completion: @escaping (Error?) -> Void) {
-        attempt(1, key: key, contentType: contentType, config: config,
-                retrying: nil, completion: completion) { request, done in
-            session.uploadTask(with: request, from: body, completionHandler: done)
-        }
+        attempt(1, body: .data(body), key: key, contentType: contentType, config: config,
+                retrying: nil, completion: completion)
     }
 
     /// One try. Each try is signed afresh, because a signature carries the time.
     private static func attempt(_ number: Int,
+                                body: Body,
                                 key: String,
                                 contentType: String,
                                 config: S3Config,
                                 retrying: ((Int) -> Void)?,
-                                completion: @escaping (Error?) -> Void,
-                                makeTask: @escaping (URLRequest, @escaping (Data?, URLResponse?, Error?) -> Void) -> URLSessionUploadTask) {
+                                completion: @escaping (Error?) -> Void) {
         guard let request = putRequest(key: key, contentType: contentType, config: config) else {
             DispatchQueue.main.async { completion(S3UploadError.badAddress) }
             return
         }
-        let task = makeTask(request) { data, response, error in
+        send(request, body) { data, response, error in
             let failure = outcome(data: data, response: response, error: error)
             guard let failure, number <= retryDelays.count, isWorthRetrying(failure) else {
                 DispatchQueue.main.async { completion(failure) }
                 return
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + retryDelays[number - 1]) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + pause(after: number)) {
                 retrying?(number + 1)
-                attempt(number + 1, key: key, contentType: contentType, config: config,
-                        retrying: retrying, completion: completion, makeTask: makeTask)
+                attempt(number + 1, body: body, key: key, contentType: contentType, config: config,
+                        retrying: retrying, completion: completion)
             }
         }
-        task.resume()
     }
 
     /// Nil for HTTP 200, otherwise what went wrong.

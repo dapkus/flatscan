@@ -211,12 +211,14 @@ final class AppModel: ObservableObject {
     @Published private(set) var failedUploads: Set<String> = []
     /// Why the last upload failed, kept after the status line is cleared.
     @Published private(set) var uploadFailureReason: String?
-    var uploadsFailed: Bool { !failedUploads.isEmpty }
+    /// Not once sharing is switched off: nothing will be tried again then.
+    var uploadsFailed: Bool { !failedUploads.isEmpty && s3UploadConfig != nil }
     /// Names being sent now, and folders waiting to be (one is sent at a time).
     private var uploading: Set<String> = []
     private var waitingUploads: [URL] = []
     private var backgroundTasks: [String: UIBackgroundTaskIdentifier] = [:]
-    /// How many of this round's captures there are and how many are sent.
+    /// How many captures were queued in this round and how many of them are sent. One
+    /// just scanned is sent beside them and does not count.
     private var batchTotal = 0
     private var batchDone = 0
     /// Captures saved this session whose page is not settled yet: from the
@@ -339,6 +341,7 @@ final class AppModel: ObservableObject {
             self.uploadPending()
             #if DEBUG && targetEnvironment(simulator)
             UIScreensSample.listenForSplitting(self)
+            UIScreensSample.listenForFinishing(self)
             #endif
         }
     }
@@ -981,11 +984,11 @@ final class AppModel: ObservableObject {
         }, uploadRetrying: { [weak self] attempt in
             self?.uploadStatus = "Uploading \(name) to S3… (try \(attempt) of 4)"
         }, uploaded: { [weak self] result in
-            self?.uploadFinished(result, captureFolder: captureFolder)
+            self?.uploadFinished(result, captureFolder: captureFolder, queued: false)
         })
     }
 
-    private func uploadFinished(_ result: Result<CaptureExportOutcome, Error>, captureFolder: URL) {
+    private func uploadFinished(_ result: Result<CaptureExportOutcome, Error>, captureFolder: URL, queued: Bool) {
         let name = captureFolder.lastPathComponent
         uploading.remove(name)
         endUploadBackground(name)
@@ -996,12 +999,12 @@ final class AppModel: ObservableObject {
             uploadStatusIsError = false
             failedUploads.remove(name)
             if failedUploads.isEmpty { uploadFailureReason = nil }
-            batchDone += 1
+            if queued { batchDone += 1 }
             sharedThisSession += 1
             CaptureLibrary.markUploaded(captureFolder, fingerprint: outcome.fingerprint)
             if deleteAfterUpload {
                 // The newest stays, so its flattened page can still be opened.
-                CaptureLibrary.deleteUploaded(keeping: captureFolder)
+                CaptureLibrary.deleteUploaded(keeping: captures.first?.url ?? captureFolder)
             }
             refreshCaptures()
             if autoFreeUp {
@@ -1009,11 +1012,19 @@ final class AppModel: ObservableObject {
             } else {
                 refreshStorage()
             }
-            if waitingUploads.isEmpty, batchTotal > 1 {
-                uploadStatus = "Shared \(batchTotal) scans"
-                uploadStatusIsError = false
+            if queued, waitingUploads.isEmpty {
+                if batchTotal > 1 {
+                    uploadStatus = "Shared \(batchTotal) scans"
+                    uploadStatusIsError = false
+                }
+                batchTotal = 0
+                batchDone = 0
             }
-            if waitingUploads.isEmpty { batchTotal = 0; batchDone = 0 }
+            sendNextWaiting()
+        case .failure where !FileManager.default.fileExists(atPath: captureFolder.path):
+            // Deleted while it was being sent: nothing is left to try again.
+            uploadStatus = nil
+            if queued { batchTotal = max(0, batchTotal - 1) }
             sendNextWaiting()
         case .failure(let error):
             uploadStatus = "Not shared yet: \(error.localizedDescription). Will try again."
@@ -1049,7 +1060,8 @@ final class AppModel: ObservableObject {
 
     /// The time iOS gave ran out before the upload ended. It is marked as not
     /// done; the next time the app is active it is sent again.
-    private func uploadRanOutOfTime(_ name: String) {
+    /// (Not private: iOS alone runs out of time, so the unit tests call it.)
+    func uploadRanOutOfTime(_ name: String) {
         failedUploads.insert(name)
         uploadFailureReason = "the app was paused before it finished"
         uploadStatus = "Not shared yet: \(uploadFailureReason ?? ""). Will try again."
@@ -1114,7 +1126,7 @@ final class AppModel: ObservableObject {
                                    uploadRetrying: { [weak self] attempt in
             self?.uploadStatus = "\(label) (try \(attempt) of 4)"
         }, uploaded: { [weak self] result in
-            self?.uploadFinished(result, captureFolder: folder)
+            self?.uploadFinished(result, captureFolder: folder, queued: true)
         })
     }
 
@@ -1263,6 +1275,11 @@ final class AppModel: ObservableObject {
 
     func delete(_ info: CaptureInfo) {
         CaptureLibrary.delete(info)
+        // It is not to be sent any more, nor said to be waiting.
+        let queued = waitingUploads.count
+        waitingUploads.removeAll { $0.lastPathComponent == info.name }
+        batchTotal -= queued - waitingUploads.count
+        failedUploads.remove(info.name)
         refreshCaptures()
     }
 
