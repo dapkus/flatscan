@@ -132,7 +132,9 @@ class AppUITestCase: XCTestCase {
         return found.frame.midY > (bars.max() ?? 0) ? found : nil
     }
 
-    /// Holds a finger on something until its menu opens.
+    /// Holds a finger on something that has a menu. Five seconds: on CI's machine the menu
+    /// took 0.9 to 2.2 s to come, and when the app stood still for most of a hold of 1.2 s
+    /// it took the hold for a tap and opened the page. Holding on past the menu does nothing.
     func hold(_ query: XCUIElementQuery, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         var found: XCUIElement?
         comes(within: patience) {
@@ -144,7 +146,7 @@ class AppUITestCase: XCTestCase {
             return
         }
         settle(found)
-        found.press(forDuration: 1.2)
+        found.press(forDuration: 5)
     }
 
     /// Scrolls on (or `back`) until something of the query is in the clear. How far one

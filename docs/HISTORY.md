@@ -4299,3 +4299,13 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Tried on CI,** from the trial branch `claude/verify-step14-trial`: four commits, one with a fault put in a kit test and one with faults in a UI test and a unit test of the app. Each search named the right one in two runs. A run took 9 and 14 minutes for the app; the app's build took 4 and 8 of them.
 - **The phone lists** lost what a test covers; the pull request names the test for each line.
 - **Not seen yet (BACKLOG C16):** the train starting it, and a start by hand.
+
+## 2026-12-29: Move down's test made steady
+
+- **Asked.** `testRotateLooksMoveAndEverySave` failed both tries on train run 52587962611, and passed on the five runs before and the one after. Find why.
+- **The test's doing, three times over.** No app code changed.
+  - *A hold on a row behind the header.* One drag carried the list some 95 points further on that Mac than on the others (why is not known). Page 1's middle was then at 74, above the header's foot at 132. XCTest still called it pressable. Held there on purpose, no menu opened, 3 times of 3; at 140 and 171 it did.
+  - *Reading words below the screen.* On the second try the drag back went to the very top. There "Greyscale" is just in view and the words under it, which the test reads, are not. It waited 60 s for them. Whether the page had moved could not be seen.
+  - *A hold too short.* With the first two mended, 1 run of 6 still failed: the page opened instead of its menu. A log inside the app of touches, stalls and redraws showed it in a trial: the app stood still for 1.07 s of a 1.2 s hold, then saw the finger lift at once, and took a tap. Nothing was redrawn meanwhile, so it is not the fault of 0.57. The machine's load was over 200. The menu took 0.9 to 2.2 s to come. Of 12 holds of 1.2 s, 1 was lost; of 11 of 3 s, none.
+- **Mended.** The tests scroll to the very thing they press or read, and only what is below the header counts (`inTheClear`). `hold` holds for 5 s; `testRenameAndAddAfter` uses it too.
+- **On a phone** the same would need the app to stand still for most of a hold. Not seen there, and not tried.
