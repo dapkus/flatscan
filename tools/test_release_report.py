@@ -233,6 +233,7 @@ class RealScans(unittest.TestCase):
         text = rr.real_scans(records(record(NEW)), NEW, ("690", NEW))
         self.assertIn("The kit is the one in build 690, so its record stands.", text)
         self.assertIn("| Outline right | 7 of 8 |\n", text)
+        self.assertIn("The kit is the one in build 690.\n", rr.real_scans({}, NEW, ("690", NEW)))
 
     def test_the_last_build_without_a_record(self):
         self.assertIn("There is no record for build 690", rr.real_scans(records(record(NEW)), NEW, ("690", OLD)))
@@ -253,7 +254,7 @@ class Late(unittest.TestCase):
 
     def release(self, tag="testflight/10", known=None):
         body = f"# Top\n\n{rr.real_scans(known or {}, self.KITS[tag], ('9', OLD))}\n\n## Changes\n- One.\n"
-        return {"tag_name": tag, "body": body, "created_at": "2026-12-28T10:00:00Z"}
+        return {"tag_name": tag, "body": body, "published_at": "2026-12-28T10:00:00Z"}
 
     def updates(self, release, known):
         return rr.late_updates([copy.deepcopy(release)], {9, 10}, self.KITS.get, known)

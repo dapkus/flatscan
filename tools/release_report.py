@@ -264,7 +264,8 @@ def real_scans(records, kit, before=None, until="9999"):
     out = [BEGIN, "## Real scans", ""]
     build, old = before or (None, None)
     if old and old == kit:
-        out += [f"The kit is the one in build {build}, so its record stands.", ""]
+        stands = any(k == kit for k, _ in records)
+        out += [f"The kit is the one in build {build}" + (", so its record stands." if stands else "."), ""]
     for platform, title in PLATFORMS:
         r = records.get((kit, platform))
         if not r and (kit, "mac") in records:
@@ -304,7 +305,7 @@ def late_updates(releases, builds, kit_of, records):
         earlier = max((b for b in builds if b < int(number[1])), default=None)
         before = (str(earlier), kit_of(f"testflight/{earlier}")) if earlier else None
         head, rest = body.split(BEGIN)
-        new = head + real_scans(records, kit, before, release["created_at"][:10]) + rest.split(END)[1]
+        new = head + real_scans(records, kit, before, release["published_at"][:10]) + rest.split(END)[1]
         if new != body:
             out.append((tag, new))
     return out
