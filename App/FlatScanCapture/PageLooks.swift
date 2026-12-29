@@ -188,7 +188,7 @@ enum LookStore {
             dpi = value.doubleValue
         }
         let made = FlattenKit.applyPageLook(look.kit, to: decoded.image, pixelsPerMeter: dpi / 0.0254).image
-        let grey = look == .greyscale || look == .blackAndWhite
+        let grey = look == .blackAndWhite
         guard let out = grey ? greyCGImage(made) : cgImageOf(made, colorSpace: decoded.colorSpace) else { return nil }
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(output as CFMutableData,

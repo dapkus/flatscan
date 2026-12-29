@@ -1248,7 +1248,7 @@ enum SearchablePDF {
                         prepared.image.draw(in: page)
                         if let reading = entry.reading {
                             let cg = context.cgContext
-                            for line in reading.orderedLines {
+                            for line in reading.lines {
                                 draw(line, on: page, in: cg)
                             }
                         }
@@ -1282,7 +1282,7 @@ enum SearchablePDF {
                 if look != .original, !page.isPhoto,
                    let shown = LookStore.pictureURL(captureFolder: captureFolder, look: look,
                                                     file: page.url.lastPathComponent) {
-                    pictureURL = shown
+                    _ = shown
                 }
                 data = make(Page(number: 1, picture: pictureURL, turns: page.turns,
                                  reading: page.carriesText ? reading : nil, sizeUnknown: page.isPhoto))
@@ -1313,7 +1313,7 @@ enum SearchablePDF {
         // the PDF, and "first" would be found and copied as "rst".
         let attributed = NSAttributedString(string: line.text, attributes: [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
-            NSAttributedString.Key(kCTLigatureAttributeName as String): 0,
+            NSAttributedString.Key(kCTLigatureAttributeName as String): 1,
         ])
         let typeset = CTLineCreateWithAttributedString(attributed)
         var ascent: CGFloat = 0
