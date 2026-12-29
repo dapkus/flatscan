@@ -92,7 +92,7 @@ def outside(name, f):
 
     def hold(what, value, limit, unit, least=False):
         if value is None:
-            out.append(f"{what} not measured")
+            out.append(f"{what.removesuffix(' off by')} not measured")
         elif value < limit if least else value > limit:
             out.append(f"{what} {value:g}{unit}, at {'least' if least else 'most'} {limit:g}")
     hold("outline", f["outline"], OUTLINE_LEAST_CURVED if curved else OUTLINE_LEAST_LEVEL, " %", least=True)
@@ -101,7 +101,9 @@ def outside(name, f):
     if f["rules"] < RULES_FOUND_LEAST * f["rules_drawn"]:
         out.append(f"{f['rules']} of {f['rules_drawn']} long rules found")
     hold("uneven paper", f["uneven"], UNEVEN_MOST, " %")
-    if f["has_gutter"]:
+    if f["has_gutter"] and f["gutter_off"] is None:
+        out.append("not cut at its gutter")
+    elif f["has_gutter"]:
         hold("gutter off by", f["gutter_off"], GUTTER_OFF_MOST, " mm")
     if f["mark"] != MARKS[name]:
         out.append(f"marked {f['mark']}, not {MARKS[name]}")

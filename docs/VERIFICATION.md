@@ -454,7 +454,7 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
   nothing.
 - It guards the main path and no more. The pages have sharp print, simple light and a plain background; a page inside
   the limits says nothing of how good real scans are. Faults it found: BACKLOG F33, F34.
-- Time: about 2 minutes on Linux, none on a Mac.
+- Time: about 1 minute on Linux, none on a Mac.
 
 **11. The reader is run in CI.** *Well-specified building.*
 - Adds: the app's reader, which CI already builds, reads our printed test sheet B and a two-column page,
