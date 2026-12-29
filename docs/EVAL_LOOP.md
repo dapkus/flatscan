@@ -356,6 +356,36 @@ step left more than 4 % darker than the paper within 30 mm), `lit` (the same, li
 how uneven the paper is before and after. It reuses an eval run of the same build and refuses
 held-out cases. `--maps DIR` writes a light map per case; these show private pages.
 
+## Recording a run
+
+A run of the whole dev set, as the app flattens, can be kept as numbers in `tools/verified`. Each build's report
+shows the record of its kit ([VERIFICATION.md](VERIFICATION.md), section 5). Do it on the pull request, before merging a change to
+`Packages/FlattenKit/Sources` or to the reader; late is better than never.
+
+On the Mac, in a checkout of the commit to be scored, with the captures up to date:
+
+```bash
+git -C ~/flatscan-captures pull
+python3 -m venv .venv
+.venv/bin/pip install numpy==2.5.3 opencv-python-headless==5.1.0.95 pillow==13.0.0
+.venv/bin/python tools/eval_loop.py --captures ~/flatscan-captures --set dev --summary
+.venv/bin/python tools/record_eval.py ~/Library/Caches/flatscan-evalloop/results/latest.json
+.venv/bin/python tools/test_record_eval.py
+git add tools/verified
+```
+
+Commit and merge that one file, `tools/verified/<kit key>-mac.json`. On Linux the same, with `--no-app-reader` and your `--out`; the file ends in
+`-linux.json`. `latest.json` is the last run made, so record before running anything else.
+
+- **Set against an earlier kit.** Score that kit first and keep it (`--save-baseline NAME`, with `--repo DIR` for another checkout), then add
+  `--against NAME` to the run to be recorded. The record then also says how many pictures changed (scans whose pictures are not the
+  same bytes, while both runs' pictures are still in `--out`) and which cases got worse: by the rule under "Comparing", or a gutter lost.
+- **`--repo DIR`** on `record_eval.py` names the checkout that was scored, if it is another. The kit there must be the one scored, or nothing is written.
+- **What it holds** is the list `FIELDS` in `tools/record_eval.py`: counts, measures, keys and case numbers. Anything else is refused, on writing, by CI, and
+  by the report. The case numbers with a wrong outline or gutter are there so that two records alone show what was lost.
+- Runs with a variant, of some cases only, or of held-out are not recorded.
+- **Before merging**, read it: a crash, or a lost outline or gutter that the pull request does not explain, stops the merge. No check in CI does this.
+
 ## Where things go
 
 Under `--out` (outside this repository; the default is a scratch folder):
@@ -465,6 +495,6 @@ Mac results are cached apart from Linux ones (the build key ends in `-mac`), and
     tools/eval_loop.py --captures ~/flatscan-captures --save-baseline mac-02ed59a
     tools/eval_loop.py --captures ~/flatscan-captures --against mac-02ed59a
 
-The last recorded Mac baselines are `mac-main-c0057a9` (dev, 71 cases) and
+The last Mac baselines kept are `mac-main-c0057a9` (dev, 71 cases) and
 `mac-main-7bf0a13-heldout` (held-out, 33 cases). Both are old: the sets now hold
 158 and 114, and a run against them lists the rest as new.

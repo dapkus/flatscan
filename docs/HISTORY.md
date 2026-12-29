@@ -4212,3 +4212,10 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **A page being made again** (Adjust edges, Process again) is waited for too; before, its old picture was saved. On the page's own screen, PDF is off meanwhile.
 - **Files ready while a page is open** over the document are offered when it closes. Leaving the document ends the wait.
 - **Not seen yet:** the line and its Cancel button on a phone. The tests cover the wait, not the screens.
+## 2026-12-29: scores on real scans go with each build
+
+- **Asked.** Proof with each release on real scans too, with nothing private in the public repository (VERIFICATION, step 3).
+- **Built.** `tools/record_eval.py` keeps a dev run as counts, measures and case numbers in `tools/verified`, and refuses anything else. The release's report shows the record of its kit beside the last build's, or NOT RUN. A record that comes after the build is written into its release by the workflow Late record. The app's unit tests and UI tests have a line each.
+- **First record.** Linux, kit `db36d0ad4607` (0.56 to 0.58), 158 dev scans: outline right on 123; gutter within tolerance on 67 of 69, worst 3.2 mm; the app marked 33 of the 49 pages the eye doubts and 22 of the 109 it calls good; printed rules on 118 of 150 pages, median bend 0.39 mm, over 1 mm on 11, worst 2.88; no crash.
+- **Tried on CI.** A trial run of the train from the branch (sends nothing) passed; its report counted 29 unit tests and 8 UI tests apart.
+- **Not seen yet:** a real release with a record, one updated late, and a record from the Mac.

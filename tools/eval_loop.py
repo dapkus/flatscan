@@ -219,7 +219,8 @@ def kit_hash(repo):
         files += [os.path.join(root, n) for n in sorted(names)]
     for f in files:
         h.update(os.path.relpath(f, kit).encode())
-        h.update(open(f, "rb").read())
+        with open(f, "rb") as source:
+            h.update(source.read())
     return h.hexdigest()[:12]
 
 
@@ -853,6 +854,20 @@ def delta(name, new, old):
     return f"{d:+.{digits}f}{'✓' if better else '✗'}", 1 if better else -1
 
 
+def against(r, b, columns=COLUMNS):
+    """A case's row set against the baseline's: (the delta of each column, +1 better, -1 worse or 0 for the case)."""
+    moved = r.get("turn_changed_from") is not None          # read at another rotation: not a reading change
+    ds = [("", None) if moved and c in TESSERACT else delta(c, r, b) for c in columns]
+    verdicts = [v for (_, v), c in zip(ds, columns) if v is not None and c not in NOT_JUDGED]
+    v = -1 if -1 in verdicts else 1 if 1 in verdicts else 0
+    was, now = set(hard_flags(b)), set(hard_flags(r))
+    if now - was:
+        v = -1
+    elif was - now and v == 0:
+        v = 1
+    return ds, v
+
+
 def page_text(r):
     if not r.get("page_found") or not all(r.get("page_mm") or [None]):
         return "—"
@@ -932,15 +947,9 @@ def table(results, base, show_cases=True):
                 lines.append(f"{r['case'][-6:]:<8}{r['sheet']:<5}{cells}  {extra}")
             b = (base or {}).get(r["case"])
             if b:
-                moved = r.get("turn_changed_from") is not None      # read at another rotation: not a reading change
-                ds = [("", None) if moved and c in TESSERACT else delta(c, r, b) for c in shown]
-                verdicts = [v for (_, v), c in zip(ds, shown) if v is not None and c not in NOT_JUDGED]
-                v = -1 if -1 in verdicts else 1 if 1 in verdicts else 0
+                moved = r.get("turn_changed_from") is not None
+                ds, v = against(r, b, shown)
                 was, now = set(hard_flags(b)), set(hard_flags(r))
-                if now - was:
-                    v = -1
-                elif was - now and v == 0:
-                    v = 1
                 tally[v] += 1
                 if moved:
                     lines.append(f"{'  turn':<13}read at {r['turn']}\u00b0, the baseline at {r['turn_changed_from']}\u00b0: another rotation reads "
