@@ -9,9 +9,9 @@ import Foundation
 // held still over it, the page turned in place, a hand passing over. A
 // timeline plays it, holding a moment until the app has finished a given
 // number of scans where the script says so. The scene is a table with one
-// page on it, drawn here: white paper with dark bars where lines of print go,
-// in a layout that differs from page to page. Nothing is a photograph, and
-// nothing here knows the printed test sheets.
+// page on it, or an open book, drawn here: white paper with dark bars where
+// lines of print go, in a layout that differs from page to page. Nothing is a
+// photograph, and nothing here knows the printed test sheets.
 //
 // Coordinates. The scene's world has the table at z = 0 and z up; the page
 // lies centred on the origin, its top edge toward +y. Cameras are the capture
@@ -38,6 +38,18 @@ public enum SimCapture {
     /// The page: US Letter, meters.
     public static let pageWidth = 0.2159
     public static let pageLength = 0.2794
+
+    /// The open book: each of its two pages, meters. The gutter runs along y at x = 0.
+    public static let bookPageWidth = 0.128
+    public static let bookPageLength = 0.190
+    /// How high the book's paper lies over the table at x: it dips into the
+    /// gutter, is highest `bookCrestAt` from it and falls away to the outer edge.
+    static let bookCrest = 0.008
+    static let bookCrestAt = 0.025
+    static func bookHeight(_ x: Double) -> Double {
+        let s = abs(x) / bookCrestAt
+        return bookCrest * s * Maths.exp(1 - s)
+    }
 
     /// A point of the sensor's picture (0…1 each way from its top-left) in the
     /// portrait camera view (0…1 from its top-left): what ARKit's
@@ -165,6 +177,26 @@ public struct SimView: Equatable {
     }
 }
 
+/// What lies on the table at one stretch of a script, beside the page's number.
+public enum SimThing: Equatable {
+    /// One sheet.
+    case sheet
+    /// An open book: the page of that number on the left, the next on the right.
+    case book
+    /// The same with a dark cloth over its right page, or over all of it.
+    case bookRightCovered, bookCovered
+
+    var isBook: Bool { self != .sheet }
+    /// The cloth lies from here on, along x; nil when there is none.
+    var clothFrom: Double? {
+        switch self {
+        case .sheet, .book: return nil
+        case .bookRightCovered: return 0.002
+        case .bookCovered: return -.infinity
+        }
+    }
+}
+
 /// One stretch of a script. The camera moves from `from` to `to` over
 /// `duration` seconds (easing in and out). With `untilScans`, the stretch
 /// does not end before the app has finished that many scans in all.
@@ -178,9 +210,10 @@ public struct SimSegment: Equatable {
     /// A hand passes over the page.
     public var hand: Bool
     public var untilScans: Int?
+    public var thing: SimThing
 
     public init(_ name: String, duration: Double, from: SimView, to: SimView? = nil, page: Int?,
-                hand: Bool = false, untilScans: Int? = nil) {
+                hand: Bool = false, untilScans: Int? = nil, thing: SimThing = .sheet) {
         self.name = name
         self.duration = duration
         self.from = from
@@ -188,6 +221,7 @@ public struct SimSegment: Equatable {
         self.page = page
         self.hand = hand
         self.untilScans = untilScans
+        self.thing = thing
     }
 }
 
@@ -204,7 +238,7 @@ public struct SimScript: Equatable {
         all.first { $0.name == name }
     }
 
-    public static var all: [SimScript] { [twoPages, handOver, swingAway] }
+    public static var all: [SimScript] { [twoPages, handOver, swingAway, openBook] }
 
     /// Away over the empty table, high up.
     static let away = SimView.over(x: 0.55, y: 0, height: 0.70)
@@ -248,6 +282,28 @@ public struct SimScript: Equatable {
     ])
 }
 
+extension SimScript {
+    /// Over the open book, near enough that it fills the width of the view.
+    static let overBook = SimView.over(x: 0.002, y: -0.003, height: 0.30, tiltDeg: 3, rollDeg: 1)
+
+    /// An open book: the camera comes over it, and as it arrives something dark
+    /// passes over the book and lies on the right page a moment longer. The page
+    /// finder then sees the left page alone, with the whole book seen a moment
+    /// before, as on a phone it now and then does by itself. No scan may start on
+    /// that one page. Then the book lies free, and is scanned.
+    ///
+    /// The times are the rules' own: the outline of the book lapses 0.45 s after it was
+    /// last seen, one page held for 0.6 s would start a scan, and the wait for the
+    /// spread lasts 1.5 s from when it was last seen (`insideHoldSeconds`).
+    public static let openBook = SimScript(name: "open-book", segments: [
+        SimSegment("coming closer", duration: 2.8, from: away, to: overBook, page: 0, thing: .book),
+        SimSegment("book covered", duration: 0.55, from: overBook, page: 0, thing: .bookCovered),
+        SimSegment("one page covered", duration: 0.95, from: overBook, page: 0, thing: .bookRightCovered),
+        SimSegment("open book", duration: 1.5, from: overBook, page: 0, untilScans: 1, thing: .book),
+        SimSegment("book scanned", duration: .infinity, from: overBook, page: 0, thing: .book),
+    ])
+}
+
 /// What the scene is at one moment of a script.
 public struct SimMoment: Equatable {
     public var segment: Int
@@ -255,6 +311,7 @@ public struct SimMoment: Equatable {
     public var view: SimView
     public var page: Int?
     public var hand: Bool
+    public var thing = SimThing.sheet
 }
 
 /// Plays a script. Fed the time that passed and how many scans the app has
@@ -296,7 +353,7 @@ public struct SimTimeline {
             f = x * x * (3 - 2 * x)
         }
         return SimMoment(segment: segment, name: s.name, view: SimView.mix(s.from, s.to, f),
-                         page: s.page, hand: s.hand)
+                         page: s.page, hand: s.hand, thing: s.thing)
     }
 }
 
@@ -306,6 +363,10 @@ public struct SimTimeline {
 public final class SimScene {
     /// Ink on each page: one byte a cell of `inkCell` meters, 0 paper, 255 ink.
     private let pageInk: [[UInt8]]
+    /// The same for the pages of a book, which are smaller.
+    private let bookInk: [[UInt8]]
+    private let bookColumns: Int
+    private let bookRows: Int
     private let inkColumns: Int
     private let inkRows: Int
     public static let inkCell = 0.0002
@@ -327,6 +388,11 @@ public final class SimScene {
         inkColumns = columns
         inkRows = rows
         pageInk = (0..<pages).map { SimPageLayout.draw(page: $0, columns: columns, rows: rows, cell: Self.inkCell) }
+        let bookColumns = Int((SimCapture.bookPageWidth / Self.inkCell).rounded())
+        let bookRows = Int((SimCapture.bookPageLength / Self.inkCell).rounded())
+        self.bookColumns = bookColumns
+        self.bookRows = bookRows
+        bookInk = (0..<2).map { SimPageLayout.drawBookPage($0, columns: bookColumns, rows: bookRows, cell: Self.inkCell) }
         tableSide = Int((2 * Self.tableHalf / Self.tableCell).rounded())
         var rng = SeededRNG(seed: 4242)
         // Soft, low blotches: a dark table, nothing a page finder could take
@@ -363,6 +429,54 @@ public final class SimScene {
         return out
     }
 
+    /// The corners of the book, or of its left or right page alone, in the same
+    /// order. Its outer edges and its gutter lie all but flat on the table.
+    public func bookCorners(leftPage: Bool = true, rightPage: Bool = true, pose: Mat4, intrinsics k: Intrinsics) -> [Vec2]? {
+        let w = SimCapture.bookPageWidth, l = SimCapture.bookPageLength / 2
+        let x0 = leftPage ? -w : 0, x1 = rightPage ? w : 0
+        let toCamera = pose.inverseRigid
+        var out: [Vec2] = []
+        for (x, y) in [(x0, l), (x1, l), (x1, -l), (x0, -l)] {
+            guard let p = k.project(toCamera.transformPoint(Vec3(x, y, SimCapture.bookHeight(x)))) else { return nil }
+            out.append(p)
+        }
+        return out
+    }
+
+    /// The cloth over a book lies this high over the table, meters.
+    static let clothHeight = 0.012
+
+    /// Where a ray from (tx, ty, tz) meets the open book, what covers it, or the
+    /// table: how far along the ray, and the place. The ray is followed to the
+    /// height of the paper where it last was; the paper is never steep enough for
+    /// that to miss.
+    @inline(__always)
+    static func meetsBook(_ thing: SimThing, tx: Double, ty: Double, tz: Double,
+                          dx: Double, dy: Double, dz: Double) -> (l: Double, x: Double, y: Double, paper: Bool) {
+        if let from = thing.clothFrom {
+            let l = (clothHeight - tz) / dz
+            if tx + l * dx > from { return (l, tx + l * dx, ty + l * dy, false) }
+        }
+        var l = -tz / dz
+        var x = tx + l * dx
+        for _ in 0..<6 {
+            guard abs(x) <= SimCapture.bookPageWidth + 0.01 else { break }
+            l = (SimCapture.bookHeight(x) - tz) / dz
+            x = tx + l * dx
+        }
+        let y = ty + l * dy
+        if abs(x) <= SimCapture.bookPageWidth, abs(y) <= SimCapture.bookPageLength / 2 { return (l, x, y, true) }
+        l = -tz / dz
+        return (l, tx + l * dx, ty + l * dy, false)
+    }
+
+    /// The light on a book's paper at x: the left page ends at the gutter in full
+    /// light, and its curl throws a shade on the right page.
+    @inline(__always)
+    static func bookLight(_ x: Double) -> Double {
+        x < 0 ? 1 - 0.06 * Maths.exp(x / 0.006) : 1 - 0.42 * Maths.exp(-x / 0.007)
+    }
+
     /// Draws the picture as the camera's sensor gives it: full-range YCbCr
     /// 4:2:0, the luma plane and the interleaved CbCr plane (BT.601). Each
     /// pixel is read at its centre, with no smoothing, so print has crisp
@@ -376,12 +490,18 @@ public final class SimScene {
         let halfW = SimCapture.pageWidth / 2, halfL = SimCapture.pageLength / 2
         let cell = 1 / Self.inkCell
         let columns = inkColumns, rows = inkRows
+        let thing = moment.thing
+        let isBook = thing.isBook && moment.page != nil
+        let bookColumns = self.bookColumns, bookRows = self.bookRows, bookHalf = SimCapture.bookPageLength / 2
+        let bookWidth = SimCapture.bookPageWidth
         let tableScale = 1 / Self.tableCell, tableHalf = Self.tableHalf, side = tableSide
         let hand = moment.hand
         let handZ = Self.handHeight
         // The fingers: a band across the page's lower half, from the right.
         let handX0 = -0.02, handY0 = -0.07, handY1 = -0.01
+        let left = isBook ? bookInk[0] : [], right = isBook ? bookInk[1] : []
         table.withUnsafeBufferPointer { tablePixels in
+            left.withUnsafeBufferPointer { leftPixels in right.withUnsafeBufferPointer { rightPixels in
             (ink ?? []).withUnsafeBufferPointer { inkPixels in
                 for v in 0..<height {
                     let cy = (Double(v) + 0.5 - k.cy) / k.fy
@@ -403,8 +523,21 @@ public final class SimScene {
                         }
                         if !done, dz < -1e-9 {
                             let l = -tz / dz
-                            let px = tx + l * dx, py = ty + l * dy
-                            if inkPixels.count > 0, abs(px) <= halfW, abs(py) <= halfL {
+                            var px = tx + l * dx, py = ty + l * dy
+                            var paper = false
+                            if isBook {
+                                let met = Self.meetsBook(thing, tx: tx, ty: ty, tz: tz, dx: dx, dy: dy, dz: dz)
+                                px = met.x; py = met.y; paper = met.paper
+                            }
+                            if paper {
+                                let column = min(bookColumns - 1, max(0, Int((px < 0 ? px + bookWidth : px) * cell)))
+                                let row = min(bookRows - 1, max(0, Int((bookHalf - py) * cell)))
+                                let a = Double((px < 0 ? leftPixels : rightPixels)[row * bookColumns + column]) / 255
+                                let light = Self.bookLight(px)
+                                red = light * (Self.paper.0 + (Self.ink.0 - Self.paper.0) * a)
+                                green = light * (Self.paper.1 + (Self.ink.1 - Self.paper.1) * a)
+                                blue = light * (Self.paper.2 + (Self.ink.2 - Self.paper.2) * a)
+                            } else if !isBook, inkPixels.count > 0, abs(px) <= halfW, abs(py) <= halfL {
                                 let column = min(columns - 1, max(0, Int((px + halfW) * cell)))
                                 let row = min(rows - 1, max(0, Int((halfL - py) * cell)))
                                 let a = Double(inkPixels[row * columns + column]) / 255
@@ -430,6 +563,7 @@ public final class SimScene {
                     }
                 }
             }
+            } }
         }
     }
 
@@ -476,7 +610,7 @@ public final class SimScene {
 
     /// The depth map (meters along the camera's axis), as LiDAR would give it
     /// if it were clean: the table plane (the page lies flat on it, as thin as
-    /// paper), the hand above it, and a little noise. Real LiDAR is rougher
+    /// paper) or the open book, the hand above it, and a little noise. Real LiDAR is rougher
     /// than this, and rounder at edges.
     public func renderDepth(_ moment: SimMoment, pose: Mat4, intrinsics k: Intrinsics,
                             width: Int, height: Int, seed: UInt64) -> [Float] {
@@ -486,6 +620,8 @@ public final class SimScene {
         let hand = moment.hand
         let handZ = Self.handHeight
         let handX0 = -0.02, handY0 = -0.07, handY1 = -0.01
+        let thing = moment.thing
+        let isBook = thing.isBook && moment.page != nil
         out.withUnsafeMutableBufferPointer { depth in
             for v in 0..<height {
                 let cy = (Double(v) - k.cy) / k.fy
@@ -496,6 +632,7 @@ public final class SimScene {
                     let dz = r.m20 * cx + r.m21 * cy + r.m22
                     guard dz < -1e-9 else { continue }
                     var l = -tz / dz
+                    if isBook { l = Self.meetsBook(thing, tx: tx, ty: ty, tz: tz, dx: dx, dy: dy, dz: dz).l }
                     if hand {
                         let lh = (handZ - tz) / dz
                         let hx = tx + lh * dx, hy = ty + lh * dy
@@ -519,6 +656,47 @@ public final class SimScene {
 /// box, a table. Each page has its own layout, so that a page turned in place
 /// looks different even as a small thumbnail.
 enum SimPageLayout {
+    /// A page of the book (0 the left, 1 the right): lines of words between
+    /// margins, the inner one wide enough to stop well short of the gutter, with a
+    /// heading on the left page and a picture's box on the right.
+    static func drawBookPage(_ page: Int, columns: Int, rows: Int, cell: Double) -> [UInt8] {
+        var ink = [UInt8](repeating: 0, count: columns * rows)
+        let perMM = 0.001 / cell
+        func fill(_ x: Double, _ y: Double, _ w: Double, _ h: Double) {
+            let c0 = max(0, Int(x * perMM)), c1 = min(columns, Int((x + w) * perMM))
+            let r0 = max(0, Int(y * perMM)), r1 = min(rows, Int((y + h) * perMM))
+            guard c0 < c1, r0 < r1 else { return }
+            for row in r0..<r1 { for column in c0..<c1 { ink[row * columns + column] = 255 } }
+        }
+        var rng = SeededRNG(seed: UInt64(2000 + page))
+        let inner = 17.0, outer = 13.0
+        let x0 = page == 0 ? outer : inner, x1 = 1000 * SimCapture.bookPageWidth - (page == 0 ? inner : outer)
+        func text(_ y: Double, lines: Int) {
+            for line in 0..<lines {
+                // Both margins even, but for a paragraph's last line.
+                let end = line == lines - 1 ? x0 + 0.6 * (x1 - x0) : x1
+                var at = x0
+                while at < end {
+                    let word = 3 + 8 * rng.uniform()
+                    let stop = end - (at + word) < 5 ? end : at + word
+                    fill(at, y + Double(line) * 5, stop - at, 2.2)
+                    at = stop + 1.7
+                }
+            }
+        }
+        if page == 0 {
+            fill(x0, 16, 62, 6)
+            text(30, lines: 9)
+            text(80, lines: 7)
+            text(120, lines: 10)
+        } else {
+            text(16, lines: 8)
+            fill(x0 + 14, 62, x1 - x0 - 28, 40)
+            text(110, lines: 12)
+        }
+        return ink
+    }
+
     static func draw(page: Int, columns: Int, rows: Int, cell: Double) -> [UInt8] {
         var ink = [UInt8](repeating: 0, count: columns * rows)
         let perMM = 0.001 / cell

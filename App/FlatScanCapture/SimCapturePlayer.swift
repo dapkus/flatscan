@@ -80,6 +80,13 @@ final class SimCapturePlayer: StillSource {
     /// the same session slowly.
     private var clock = ProcessInfo.processInfo.systemUptime
     private static let longestStep: TimeInterval = 1.0 / 15
+    /// The clock waits for the page finder, which on a phone answers within a frame or
+    /// three, once it has had a picture for this long: else a slow machine would see
+    /// a moment of a second or less only once, or not at all. For no longer than
+    /// `finderPatience` on the machine's own clock.
+    private static let finderLag: TimeInterval = 0.1
+    private static let finderPatience: TimeInterval = 3
+    private var heldSince: TimeInterval?
     /// Frames a second at the most: 30, or fewer with `-simFrameRate`, to stand
     /// for a slow machine in a test.
     private let frameRate: Double
@@ -162,6 +169,14 @@ final class SimCapturePlayer: StillSource {
             lock.unlock()
             return
         }
+        if let asked = SimCaptureFeed.finderAskedAt, clock - asked >= Self.finderLag,
+           now - (heldSince ?? now) < Self.finderPatience {
+            heldSince = heldSince ?? now
+            lastTick = now
+            lock.unlock()
+            return
+        }
+        heldSince = nil
         let seconds = lastTick.map { min(now - $0, Self.longestStep) } ?? 1.0 / 30
         lastTick = now
         clock += seconds
@@ -231,7 +246,7 @@ final class SimCapturePlayer: StillSource {
     private static func key(_ moment: SimMoment) -> String {
         let v = moment.view
         func mm(_ x: Double) -> Int { Int((x * 2000).rounded()) }
-        return "\(moment.page ?? -1) \(moment.hand) \(mm(v.eye.x)) \(mm(v.eye.y)) \(mm(v.eye.z)) "
+        return "\(moment.page ?? -1) \(moment.thing) \(moment.hand) \(mm(v.eye.x)) \(mm(v.eye.y)) \(mm(v.eye.z)) "
             + "\(mm(v.target.x)) \(mm(v.target.y)) \(Int((v.rollDeg * 100).rounded()))"
     }
 
@@ -518,8 +533,26 @@ final class SimCaptureFeed: ObservableObject {
         SimOutlineLog.shared.text = outlineLines.joined(separator: "\n")
     }
 
+    private static var askedAt: TimeInterval?
+    /// The camera's time of the picture that the page finder has in hand. Any thread.
+    static var finderAskedAt: TimeInterval? {
+        clockLock.lock()
+        defer { clockLock.unlock() }
+        return askedAt
+    }
+
+    /// The page finder took a picture. The recorder's queue.
+    static func finderBegan(at time: TimeInterval) {
+        clockLock.lock()
+        askedAt = time
+        clockLock.unlock()
+    }
+
     /// From the page finder's queue; shown at most twice a second.
     static func noteFinder(rectangles: Bool, found: String) {
+        clockLock.lock()
+        askedAt = nil
+        clockLock.unlock()
         let now = ProcessInfo.processInfo.systemUptime
         DispatchQueue.main.async {
             guard now - lastFinderNote >= 0.5 else { return }
