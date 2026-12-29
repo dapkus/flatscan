@@ -14,12 +14,12 @@ final class ButtonsUITests: AppUITestCase {
     // MARK: Scanning by hand
 
     /// The camera is too near the page, so no scan becomes good. One is ended by
-    /// hand and is a page at once. One runs out of time and Retake drops it. One
-    /// runs out of time and Keep makes it a page. All three stay in Captures.
-    func testShutterEndScanRetakeAndKeep() {
-        let signals = SimSignals(["scanning.yes", "pages.1", "pages.2", "pages.3"])
-        // Four pictures a second: the scan's 4 s, by the camera's clock, last 15.
-        launch(["-simCapture", "too-near", "-autoStart", "NO", "-simFrameRate", "4"], shots: "shutter")
+    /// hand and is a page at once, with no question.
+    func testShutterAndEndScan() {
+        let signals = SimSignals(["scanning.yes", "pages.1"])
+        // Two pictures a second: the scan's 4 s, by the camera's clock, last 30, so
+        // that End scan is pressed in time on a slow machine too.
+        launch(["-simCapture", "too-near", "-autoStart", "NO", "-simFrameRate", "2"], shots: "shutter")
         waitForCamera()
 
         startScan(signals)
@@ -28,6 +28,14 @@ final class ButtonsUITests: AppUITestCase {
         XCTAssertFalse(buttons("Retake").firstMatch.exists, "The scan ran out of time before End scan was pressed")
         expect("Done counts 1 page") { buttons("Done, 1 page").firstMatch.exists }
         shot("ended-by-hand")
+    }
+
+    /// A scan runs out of time and Retake drops it. One runs out of time and Keep
+    /// makes it a page. Both stay in Captures.
+    func testRetakeAndKeep() {
+        let signals = SimSignals(["scanning.yes", "pages.1", "pages.2"])
+        launch(["-simCapture", "too-near", "-autoStart", "NO"], shots: "time")
+        waitForCamera()
 
         startScan(signals)
         expect("Retake and Keep are offered when time runs out") {
@@ -41,14 +49,14 @@ final class ButtonsUITests: AppUITestCase {
 
         startScan(signals)
         expect("Keep is offered") { pressable(buttons("Keep")) != nil }
-        XCTAssertFalse(signals.heard("pages.2"), "The scan that Retake dropped became a page")
+        XCTAssertFalse(signals.heard("pages.1"), "The scan that Retake dropped became a page")
         tap(buttons("Keep"), "Keep")
-        expect("the kept scan is page 2") { signals.heard("pages.2") }
-        expect("Done counts 2 pages") { buttons("Done, 2 pages").firstMatch.exists }
+        expect("the kept scan is page 1") { signals.heard("pages.1") }
+        expect("Done counts 1 page") { buttons("Done, 1 page").firstMatch.exists }
 
         tap(buttons("Manual"), "Manual")
-        expect("all three scans are in Captures") { buttons("Captures (3)").firstMatch.exists }
-        XCTAssertFalse(signals.heard("pages.3"), "Three scans, one of them dropped, made three pages")
+        expect("both scans are in Captures") { buttons("Captures (2)").firstMatch.exists }
+        XCTAssertFalse(signals.heard("pages.2"), "Two scans, one of them dropped, made two pages")
     }
 
     /// The flashlight's button changes its state (there is no lamp behind it here).
@@ -83,9 +91,6 @@ final class ButtonsUITests: AppUITestCase {
         expect("the new page is made", within: 180) { signals.counts["flattened", default: 0] >= 2 }
         XCTAssertTrue(buttons("Done, 1 page").firstMatch.exists, "Not one page after a rescan. On screen: \(onScreen())")
         XCTAssertFalse(signals.heard("pages.2"), "The rescan added a page")
-        tap(buttons("Manual"), "Manual")
-        expect("both scans are in Captures") { buttons("Captures (2)").firstMatch.exists }
-        tap(buttons("Scan"), "Scan")
 
         tap(buttons("Done, 1 page"), "Done")
         expect("Done shows the document") { app.navigationBars["Document"].exists }
@@ -97,6 +102,8 @@ final class ButtonsUITests: AppUITestCase {
         expect("the scan is page 2 of the same document") { signals.heard("pages.2") }
         expect("Done counts 2 pages") { buttons("Done, 2 pages").firstMatch.exists }
         XCTAssertTrue(buttons("Documents (1)").firstMatch.exists, "Add page started another document. On screen: \(onScreen())")
+        tap(buttons("Manual"), "Manual")
+        expect("all three scans are in Captures") { buttons("Captures (3)").firstMatch.exists }
     }
 
     /// A Manual scan goes to Captures with its depth and photos, and is flattened.
