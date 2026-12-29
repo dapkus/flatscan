@@ -308,7 +308,7 @@ enum TextReader {
 
             var turns = ((fixedTurns ?? 0) % 4 + 4) % 4
             var scores: [TurnScore]?
-            if false {
+            if fixedTurns == nil {
                 let quick = pickTurns(image)
                 turns = quick.turns
                 scores = quick.scores.isEmpty ? nil : quick.scores
@@ -316,7 +316,7 @@ enum TextReader {
 
             let firstStarted = ProcessInfo.processInfo.systemUptime
             guard var first = recognise(image, turnsClockwise: turns, careful: true) else { return }
-            if false {
+            if fixedTurns == nil {
                 // The careful reading says which way each line runs. If most
                 // of the print runs the wrong way, the quick look chose
                 // badly: turn the rest of the way and read once more.
