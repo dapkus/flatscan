@@ -21,7 +21,7 @@ and says why no test could do it.
 | `flattenkit-linux`, `flattenkit-macos` | Each pull request, each push to main | 627 kit tests pass, on drawn pages and made-up depth. The Mac job also builds the evaluation's copy of the app's reader. | Anything in the app. Quality on real paper. |
 | `tools-tests` | The same | The tests under `tools/` pass on made-up pages: the yardsticks measure what they claim, and the train's rules and report hold. | Any score on real scans. |
 | `capture-app` | The same | The app compiles for a phone. | That it runs. |
-| `app-unit-tests` | The same | 29 unit tests of documents and pages (`App/FlatScanCaptureTests`) pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
+| `app-unit-tests` | The same | 46 unit tests of documents, pages and exported files (`App/FlatScanCaptureTests`) pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
 | `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Eight UI tests in the simulator: five tours of the screens, three simulated scans. | Anything on a pull request, unless someone starts it there. The Release build itself. |
 | TestFlight | Twice an hour, if the app or the kit changed on `main` | The kit tests and the app's unit and UI tests passed on the one commit that is sent. A report goes with each build. | It does not wait for any score. |
 | `tools/eval_loop.py` | By hand | Outline, gutter, mark and reading on 158 real scans, against an earlier build. The figures are kept in `tools/verified` and shown with each build of that kit. | CI cannot run it: the scans are private. |
@@ -121,9 +121,9 @@ Phone checks is "partly" at best.
 |---|---|---|
 | Read the print (Apple Vision) | Eval on a Mac | Partly: CI only builds it |
 | Reading order, paragraphs, tables, Markdown | Kit | Covered, given the lines |
-| Save PDF | UI (the save sheet opens) | Partly: the file is never looked at |
-| Save JPEGs, PNGs, text, Markdown; Share PDF | None | Not |
-| Leave out what cannot be made, and say so | None | Not |
+| Save PDF | App (the file opened: pages, sizes, way up, look, searchable words in place), UI (the save sheet opens) | Covered |
+| Save JPEGs, PNGs, text, Markdown; Share PDF, of one page or of several documents | App (the files opened) | Partly: the files are tested, not the buttons |
+| Leave out what cannot be made, and say so | App | Covered |
 | Wait for pages still being made | None | **Not built**, though the PRD says Done: they are left out, and a line says so |
 | Save to Files, iCloud or Google Drive | Phone | By hand: another app's screen |
 
@@ -176,7 +176,9 @@ quality.
 |---|---|---|
 | A document that could not be deleted left the list, and was back at the next launch | PR 198 | `DocumentStorageTests`; seen to fail without the fix |
 | A photo with a bad number made the scan unreadable | 0.19, 0.54 | Partly: `CaptureTests`, `StillCameraTests`; the app's guard has none |
-| Exports dropped pages without a word, or saved empty text | 0.9 | **None yet** (step 6) |
+| Exports dropped pages without a word, or saved empty text | 0.9 | `ExportTests`; seen to fail without the fixes |
+| A JPEG's JFIF header gave its resolution without the unit (F28) | PR 202 | `ExportTests`; seen to fail without the fix |
+| Sharing several documents said nothing of a page left out of one; a damaged page was saved as a JPEG that does not open | PR 202 | `ExportTests`; seen to fail without the fixes |
 | Freeing space could have removed pages in use | 0.9 | **None yet** (step 8) |
 | Details drew over its own header | 0.15 | **None yet** (step 12) |
 | A scan too near the page ended "good" | 0.3 | `ScanDistanceTests` |
@@ -393,7 +395,11 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
   no text at all is a failure, not an empty file.
 - Files: `App/FlatScanCaptureTests/`.
 - Works when: undoing each fix of PR 108 fails a test.
-- Time: 1 minute.
+- Built: 17 tests (`ExportTests`). Each file is read back by other code than wrote it: PDFKit and the page's own
+  drawing orders, and the headers of the pictures. Not opened: the zip of a capture, and the test sheets' PDF.
+- The resolution tag (BACKLOG F28) had one fault, mended: a JPEG's JFIF header gave the number without its unit. PNGs and
+  the page sizes of a PDF were right. A look, a turn by hand and an older version's sideways page keep it.
+- Time: the tests take about 25 seconds, most of it making looks in an unoptimised build.
 
 **7. Export waits for pages still being made.** *Well-specified building.*
 - Adds: "Finishing N pages…", then the export, as the owner decided on 14 December. A page that fails
