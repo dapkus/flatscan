@@ -194,7 +194,7 @@ struct DocumentView: View {
                 Group {
                     Button("Save PDF…") { export(.pdf, share: false) }
                     Button("Save JPEGs…") { export(.jpegs, share: false) }
-                    Button("Save PNGs…") { export(.jpegs, share: false) }
+                    Button("Save PNGs…") { export(.pngs, share: false) }
                     Button("Save text…") { export(.text, share: false) }
                     Button("Save text as Markdown…") { export(.markdown, share: false) }
                     Button("Share PDF…") { export(.pdf, share: true) }

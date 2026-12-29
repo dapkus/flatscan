@@ -174,7 +174,7 @@ struct TestSheetsView: View {
             }
             Spacer(minLength: 8)
             Button(isDone ? "Again" : "Scan this") {
-                onScan(step.label, "")
+                onScan(step.label, TestSheets.notes(for: step))
                 dismiss()
             }
             .buttonStyle(.bordered)

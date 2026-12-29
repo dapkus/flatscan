@@ -201,7 +201,7 @@ struct ContentView: View {
             }
         }
         .modifier(FreeUpAlert(plan: $settingsFreeUpPlan, text: freeUpText) {
-            _ = model
+            model.freeUp(uploadedOnly: false, wholeCaptures: true)
         })
     }
 
@@ -545,13 +545,8 @@ struct ContentView: View {
     /// "Scan": the scan as a user gets it. "Manual": every setting by hand.
     /// Every scan is kept and uploaded in both. Always in view.
     private var modePicker: some View {
-        Picker("Scan mode", selection: $model.scanMode) {
-            ForEach(ScanMode.allCases) { mode in
-                Text(mode.title).tag(mode)
-            }
-        }
-        .pickerStyle(.segmented)
-        .disabled(model.isCapturing)
+        ModePicker(mode: model.scanMode, locked: model.isCapturing) { model.scanMode = $0 }
+            .equatable()
             .padding(.horizontal)
     }
 
@@ -797,7 +792,7 @@ struct ContentView: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 14) {
-                    Button("Retake") { model.chooseAfterTimeLimit(keep: true) }
+                    Button("Retake") { model.chooseAfterTimeLimit(keep: false) }
                         .buttonStyle(.borderedProminent)
                     Button("Keep") { model.chooseAfterTimeLimit(keep: true) }
                         .buttonStyle(.bordered)
