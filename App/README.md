@@ -127,7 +127,7 @@ One option is off by default, in Settings under "After a capture" (Manual
 mode): "Sharpen creases from all photos (experimental, slower)". What it does
 is in DEVELOPING.md.
 
-What it cannot do yet (the numbers are in PLAN.md): crumpled paper is not
+What it cannot do yet (see docs/BACKLOG.md): crumpled paper is not
 flattened well, paper is lost at creases, and the page's size is not yet
 trustworthy to 2%. Where a page's outline is wrong, open the page and tap
 **Adjust edges** to move its corners.

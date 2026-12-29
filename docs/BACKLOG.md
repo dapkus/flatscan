@@ -1,0 +1,281 @@
+# FlatScan: Backlog
+
+**The rule.** Finish work in the pull request that starts it, or write what is
+left here in the same pull request. Nothing stays half done without an entry.
+Delete an entry in the pull request that finishes it.
+
+This is the one list. [PLAN.md](PLAN.md) says what is true now,
+[PRD.md](PRD.md) section 9 what matters most, [HISTORY.md](HISTORY.md) what was
+tried. Gathered 2026-12-29, at version 0.56, from the docs, code comments,
+issues, pull requests and branches. Entries are grouped by kind, not ranked.
+Sizes: S, M, L. Numbers are case numbers or issue and PR numbers.
+"Unconfirmed" means the repository did not settle it.
+
+## Half-done
+
+Started and not finished. Each says what finishes it.
+
+- **H1. Outline by one score** (L). The judge chooses only where its first
+  choice is a spread or the old rules are not sure; elsewhere the rules still
+  choose. Step 3's test never passed, and the surface fit does worse with a
+  better outline on 083612 and 083624.
+  *Finish:* the judge chooses everywhere and the rules it replaces are deleted
+  (STAGES steps 4 to 6, with the Vision masks as proposers), or write that the
+  rules stay and stop. Close draft PR 154 either way.
+  From: STAGES.md section 6; STOCKTAKE.md section 4; PR 154; issue 105.
+- **H2. One answer to "is this paper"** (M). The variants were gathered in
+  `PaperModel.swift` but never made to agree, because that changes pictures.
+  *Finish:* one paper mask, used by search, trim and light, scored on dev.
+  From: PLAN_DIARY.md "Cleanup"; STOCKTAKE.md section 1.
+- **H3. Stage cleanup leftovers** (M). Limits still unnamed, some 15 option
+  fields that no code reads, the edge sensing done twice, `trim` still inside
+  the driver, and no per-stage tests as issue 96 asks.
+  *Finish:* do them with no picture changed, then close issue 96; or close it
+  and delete the dead fields only.
+  From: STAGES.md lines 230 to 245 and 1530;
+  `Stages/Unroll.swift:30` ("stay there for now"); issue 96.
+- **H4. Parallax and the guided sweep** (L). A rescan may ask the person to
+  slide the phone, and flattening uses the photos only if "Sharpen creases from
+  all photos" is on. It is off: no clear gain on mail, and it stretched print
+  on one sweep.
+  *Finish:* prove it and turn it on, or remove the sweep, the switch,
+  `ParallaxRelief` and what only they use.
+  From: `FlattenCapture.swift:101`; HISTORY.md 2026-12-22 (code deleted);
+  PLAN_DIARY.md.
+- **H5. A clean default look** (M). Tried twice; the default is still
+  Original. Clean still pales a hatched disc (094301) and a lilac panel
+  (100333), adds a light veil on 114130, and Vision reads numbers worse as
+  paper gets whiter. A yellow cast and hard shadows stay.
+  *Finish:* Vision reads Clean no worse than Original, then make it the
+  default; or drop that aim and fix only the lost tints.
+  From: PLAN.md (e) before this file; HISTORY.md 0.41; PRD D4.
+- **H6. Text layout** (M). Layout is the default, but its limits were never
+  tuned against Vision. A paragraph does not cross columns, lists do not nest,
+  and the `.txt` export is still one printed line a line.
+  *Finish:* tune on the app's reader and fix those three.
+  From: HISTORY.md 2026-12-15 (reading order); SPEC.md "Text"; README.md.
+- **H7. Repair the test set and the scores** (M). Gutter marks were remade.
+  Left: weigh results by the two uses; report by group and document; refresh the
+  Mac baselines (71 dev, 33 held-out cases); score what the person gets; nine
+  outline marks name another photo than the one flattened, unchecked.
+  *Finish:* all five.
+  From: PLAN.md (b) before this file.
+- **H8. Release train** (S). The Auto-merge workflow does nothing: the default
+  branch is a session branch, auto-merge is off and `main` is unprotected.
+  *Finish:* change the three settings (the owner's), or delete `automerge.yml`
+  and merge by hand.
+  From: `.github/workflows/automerge.yml`; DEVELOPING.md "The release train".
+- **H9. Apple's document reader trial** (S). Built, off, never tuned; it failed
+  "no page worse". Held for the layout stage (I4).
+  *Finish:* close PR 86 and delete the branch; keep a note with I4.
+  From: PR 86; PLAN_DIARY.md.
+- **H10. First book-split draft** (S). Superseded: the split was built again in
+  0.35. *Remove:* close PR 89.
+  From: PR 89.
+- **H11. Fold length from the paper's sides** (S). `--fold-length` was built and
+  never scored; it is not on `main`.
+  *Finish:* score it once, or delete its branch.
+  From: PR 92 (closed, not merged); issue 107.
+
+## Deferred fixes
+
+Known faults, seen and left.
+
+### Outline and edges
+
+- **F1. Outlines still wrong** (L). About 33 of 156 dev outlines. Largest
+  causes (counted at 0.48): a dust jacket's flap taken for the page (six), the head of a raised
+  page block (seven), a side placed wrongly after a right search, curled
+  letters, crumpled sheets. From: HISTORY.md 2026-12-26.
+- **F2. No page found** (M). 160221, 171243, 095100. White paper on white with
+  no step in depth is not found either. From: HISTORY.md 2026-12-26;
+  PLAN_DIARY.md.
+- **F3. 083143 and 144909 not brought to Letter** (M). Three sides seen; one
+  lies 8 to 10 mm out. 143532 and 144909 also measure worse against the print
+  than at 0.49. From: PLAN.md "Left open at 0.53"; HISTORY.md 0.51.
+- **F4. 130903 cut 15 mm inside the page** (M). The fix tried cuts into a photo
+  on 114521. Wanted: a sign that tells a block's leaves from the page. From:
+  PLAN.md "Left open at 0.53".
+- **F5. 190800 left page's top corner** (S). About 110 px low. From: PLAN.md
+  "Left open at 0.53".
+- **F6. Traced edge lies on the table** (M). About 2 mm out on loose sides was
+  mended at 0.50; 121134 and curled or raised sides still need the paper-kept
+  stage to hold a tighter outline (unconfirmed how much is left). Curled ends
+  keep table and wave, also with an outline drawn by hand. From: HISTORY.md
+  2026-12-26; PLAN_DIARY.md.
+- **F7. Things that are not flat rectangles** (L). Round things, paper on a 3D
+  object, tented notes, a page that is not a rectangle. From: PLAN_DIARY.md;
+  STOCKTAKE.md.
+
+### Books
+
+- **F8. Two gutters outside tolerance** (S). 170948 (2.95 mm) and 170924 (3.1;
+  2.4 allowed). The cut looks right; the marks are converted ones and want
+  making again on the photo. From: HISTORY.md 0.56.
+- **F9. Print bows by the spine** (L). Ten dev pages have a rule more than 1 mm
+  off, worst 2.88; on 160458 p1, 131326 p2 and 182443 p2 no print guide reaches
+  the spine. Depth reads the valley too shallow; a model of that is the way in.
+  171822 p2 got worse at 0.55. From: HISTORY.md 2026-12-28; PLAN.md "Left open
+  at 0.55".
+- **F10. Light still has yes-or-no steps** (M). A millimetre of a crease can
+  turn them. From: PLAN.md "Left open at 0.55".
+- **F11. A book page's gutter side** (M). Page shape there is the depth's, not
+  the print's; the gutter's shadow stays; few photo pixels (about 225 DPI).
+  From: PLAN.md (d) before this file.
+- **F12. Right-to-left books** (S). Pages come out in left-to-right order. From:
+  PRD B5.
+- **F13. Upside down or sideways** (M). 143837 and 130929. The order of pages
+  of a book scanned upside down is not proven on a phone. A turn belongs to the
+  reader. From: HISTORY.md 0.35; PLAN.md (a) before this file.
+
+### Flattening
+
+- **F14. Paper lost at creases** (L). 1.2 to 3.2 mm a crease; depth rounds the
+  fold off. The off switches that half-mended it were deleted. A row at a fold
+  can still come out tall (084054, on a narrow footing) or arched (143806).
+  From: issue 107; PLAN.md "Open problems" before this file; HISTORY.md 0.51.
+- **F15. Page size** (L). Not within the spec's 2%: depth scale, lost folds,
+  lifted ends; pages whose sides disagree by over 1.5% are not stretched.
+  From: PLAN_DIARY.md "Open problems" 4.
+- **F16. Crumpled paper** (L). Depth cannot see fine wrinkles. From:
+  PLAN_DIARY.md "Open problems" 2.
+- **F17. Lens distortion is not corrected** (M). From: PLAN_DIARY.md.
+- **F18. Cast shadows stay** (L). Telling shadow from grey print needs colour,
+  grain or depth. Glare brighter than the paper stays too (162312). From:
+  PLAN.md "Later" and (a) before this file.
+- **F19. Reading** (L). Tiny print, blur, handwriting, lines Vision drops.
+  083800 and 144808 read worse since 0.50; Vision's numbers on 094807 change from
+  run to run. From: PLAN_DIARY.md; HISTORY.md
+  0.50.
+- **F20. Speed** (M). All on the CPU; the mesh solver and trim are still serial;
+  the spec's 2 s a page is not met. From: SPEC.md "Output quality targets"; PR
+  57.
+
+### The mark, the scan screen and the app
+
+- **F21. Verdict misses** (M). 171328 and 123938 (a strip of jacket or paper
+  kept), 233545 and 154432 (a smear), 100304 (ragged edge); cast shadow and the
+  gutter's own shade (114405); edge faults on 143058, 083143, 170948, 171421,
+  whose marks by eye are of older pictures. From: STAGES.md section 7; PLAN.md
+  (a) before this file.
+- **F22. Verdict false alarms** (M). 22 good pages marked on the 156 dev cases. `few-readings`
+  makes many; it can become told-only once terms exist for raggedness and extra
+  material. `checkPageMotion` leaves windows of 4 to 7 readings unchecked. The
+  other limits are guesses. From: PLAN.md (a) before this file.
+- **F23. Words say more than the evidence** (S). "The phone or the page moved",
+  "may not be quite flat". From: `PageEvidence.swift:276`,
+  `ScanQuality.swift:445`.
+- **F24. "Move closer" said falsely** (S). 185528, 121334, 160637, 121134,
+  160221. From: HISTORY.md 0.46.
+- **F25. Live outline** (M). One corner wanders; a thick book's drawing cuts a
+  corner; it is not followed in the room; shapes cannot be replayed without
+  depth in the log. From: PLAN.md "Later" before this file; PRD C2.
+- **F26. Scan start and end** (S). "Move back a little" holds at 25 to 27 cm
+  (the owner's call); flat pages end "good" on one photo; a wide page can show
+  "Move back" with no page found. From: HISTORY.md 2026-12-15; PLAN_DIARY.md
+  "App validation".
+- **F27. Scans are lost when the app is deleted** (M). Whether to keep them in
+  iCloud is an open question. From: PRD D5 and section 10.
+- **F28. Resolution tag in exports** (S). Unconfirmed. The code writes and
+  keeps the tag; no record says what is wrong with it. From: `Flattener.swift`
+  and `DocumentExporter.swift`.
+
+## Unverified
+
+Built, and not shown to work where it matters.
+
+- **U1. Nothing from 0.36 to 0.56 checked on a phone** (M), beyond the owner's
+  remarks: live outline, book pages, looks, landscape, Adjust edges, the new
+  marks, the time to read two book pages. From: HISTORY.md "Not run" lines.
+- **U2. Older phone checks** (M). [EVAL_TASKS.md](EVAL_TASKS.md) was last
+  updated at 0.5. Prune it to what still applies, then run it.
+- **U3. Power log and photo repair never run on a phone** (S). Look for `power`,
+  `stillFaults` and `cameraFrom` in new captures. Whether a video frame's pose
+  would serve for a bad one is not measured. From: HISTORY.md 0.54.
+- **U4. Battery use not measured** (S). A few sessions of ten minutes or more
+  off the charger, read with `tools/power_report.py`, before any change. From:
+  PRD P2.
+- **U5. The held-out set has not been run on recent versions** (M). It has no
+  marks by eye. 28 book spreads filed after 15 December may still lack
+  transcripts (unconfirmed). From: PRD section 7; PLAN_DIARY.md.
+- **U6. The mark's newer terms** (M). `cast-shadow` rests on one book in one
+  sitting. `page-beyond` rests on search candidates; no dev outline fires it.
+  From: PLAN.md (a) before this file.
+- **U7. Gutter and outline changes rest on few scans** (S). The faint-line cut
+  wins on two; the step-up rule on two. From: HISTORY.md 0.49, 0.56.
+- **U8. Measurements owed** (S). A ruler on the printed sheets, the notebook
+  page and the letter; office paper beside coated; the Phase 1 test (ten pages
+  to one PDF in a minute) never timed; the tri-fold straight-line check not
+  formally passed. From: PLAN_DIARY.md; EVAL_TASKS.md D.
+- **U9. Scans wanted** (S). Other books under other light, with a hand's
+  shadow; a receipt, a plain letter, a long ruled table, two or three columns, a
+  paperback scanned hands off. From: PLAN.md (a); PLAN_DIARY.md.
+- **U10. A test that may skip** (S). `OutlineStabilityTests.swift:68` skips when
+  its premise no longer holds. Unconfirmed whether it skips today.
+
+## Held ideas
+
+Recorded. Do not build until the owner says.
+
+- **I1. Agent inbox** (M). A Drive folder; a searchable PDF and a Markdown file
+  a document; append-only; agents keep their own ledger, since a Drive
+  connector may refuse to move files it did not create. Open: Files picker or
+  Drive sign-in; else iCloud by way of the Mac. Needs I3. PRD E7.
+- **I2. Small or non-paper objects** (M). Box the object; correct perspective
+  when depth shows tilt, never at the cost of documents. Say case 100957.
+- **I3. Markdown view and export from the layout stage** (M). PRD E6.
+- **I4. Layout stage** between flattening and reading (L). Regions with a kind
+  and an order; one block when unsure. Uses PR 86.
+- **I5. Book mode on a stand** (L). Phone still, page turns seen, hands
+  ignored. PRD C8.
+- **I6. Two-lens parallax** on a stand, for gutter and fold lengths (L).
+- **I7. Motion polish** (S).
+- **I8. Flattening in the cloud** (L). PRD F9, planned later.
+- **I9. Depth error model, judging the result, fitted weights, learned paper
+  mask** (L). Stages 2 to 4 of STOCKTAKE.md.
+- **I10. Spec features not built** (L). HEIC and TIFF; Google Drive sign-in;
+  choosing a page size; default folder and names; re-enhance; a quick pass
+  before the fine one; debug overlay and one developer switch; discard
+  originals; labelled values and addresses; a language-model pass; the v3 list
+  (markup, merge and split, import, passwords, search, batch mode, card modes,
+  Word export, shortcuts, more destinations). From: SPEC.md.
+- **I11. Before anyone else uses the app** (M). Upload off or asked for; licence
+  checks before a paid release; App Store assets, privacy labels, accessibility.
+  From: PRD 5.8; PLAN.md "Standing rules"; PLAN_DIARY.md.
+- **I12. Raw motion readings** (S). Kept in `motion.bin` to correct rolling
+  shutter later; nothing reads them. Use them or stop recording. From:
+  CAPTURE_FORMAT.md.
+
+## Chores
+
+- **C1. The app has few tests** (L). No unit tests; only UI tours. Issues 99
+  (save and reopen), 100 (recovery), 101 (rescan and insert), 102 (uploads).
+  Replaying a recorded `scan.trace` through the player is not done.
+- **C2. The App screens job cannot fail a run** (S). `continue-on-error`, and it
+  runs only when `App/` changes, not the kit. From:
+  `.github/workflows/app-screens.yml`.
+- **C3. TestFlight is gated only on FlattenKit tests** (M). Not on the app
+  tours or the scores. From: `testflight.yml`; PRD section 9.
+- **C4. The tools' tests miss some yardsticks** (S). They run in CI since PR
+  195, but changing `RIGHT_OVERLAP` in `tools/outline_judge.py` from 0.95 to
+  0.50 left the three `test_*.py` files passing. Add a test that pins what
+  counts as a right outline. From: PR 195.
+- **C5. `tools/evenness.py` is not in the eval loop** (S). Run by hand.
+- **C6. Scorer does not read `any_turn`** (S). Round items still count. From:
+  EVAL_LOOP.md "What is the page".
+- **C7. Marks to look at again** (S). 100957, 155904, 130810, 095100, 182010,
+  121717, 160153, 131326, 134510, 182043, 122326, 161909. From: HISTORY.md
+  2026-12-26.
+- **C8. Benchmark against Apple Notes, four corners and one plane** (M).
+  Issue 104.
+- **C9. Issue 106, manual corners** (S). "Adjust edges" shipped in 0.29. Check
+  the rest of its list, then close it.
+- **C10. Stale words** (S). README.md and SPEC.md say a spread is not split;
+  PLAN.md "Testing" counts are old; SPEC.md is "as of 2026-12-22";
+  `SheetMesh.swift:3` calls the net off by default.
+- **C11. Delete `claude/swipe-crash-before`** (S). A one-commit trial, marked not
+  to be merged.
+- **C12. Prune branches** (S). About 175 remain, many merged; check each before deleting.
+- **C13. TODO comments in code** (S). Only in copied third-party files:
+  `PortableMaths/__rem_pio2_large.c:414`, `StbJPEG/stb_image.h:1334`, `:1360`,
+  `:1361` (and "for now" at `:4051`). Leave them.
