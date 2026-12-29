@@ -13,13 +13,13 @@ import XCTest
 final class ButtonsUITests: AppUITestCase {
     // MARK: Scanning by hand
 
-    /// The camera is over an empty table, so no scan becomes good. One is ended by
+    /// The camera is too near the page, so no scan becomes good. One is ended by
     /// hand and is a page at once. One runs out of time and Retake drops it. One
     /// runs out of time and Keep makes it a page. All three stay in Captures.
     func testShutterEndScanRetakeAndKeep() {
         let signals = SimSignals(["scanning.yes", "pages.1", "pages.2", "pages.3"])
         // Four pictures a second: the scan's 4 s, by the camera's clock, last 15.
-        launch(["-simCapture", "empty-table", "-autoStart", "NO", "-simFrameRate", "4"], shots: "shutter")
+        launch(["-simCapture", "too-near", "-autoStart", "NO", "-simFrameRate", "4"], shots: "shutter")
         waitForCamera()
 
         startScan(signals)
@@ -139,7 +139,8 @@ final class ButtonsUITests: AppUITestCase {
         tap(buttons("Details"), "Details")
         let first = words(starting: "Flattened: the photo")
         expect("Details open") { first.exists }
-        guard let header = pressable(buttons("Details")) else {
+        // The word itself: the button of that name takes in the notes too, once open.
+        guard let header = pressable(app.staticTexts.matching(NSPredicate(format: "label == 'Details'"))) else {
             XCTFail("Details lost its header. On screen: \(onScreen())")
             return
         }
@@ -315,9 +316,8 @@ final class ButtonsUITests: AppUITestCase {
     func testFreeUpSpace() {
         launch(["-uiScreens", "YES", "-uiScreensMore", "YES"], shots: "storage")
         openSettings()
-        let form = app.collectionViews.firstMatch
         let freeUp = buttons("Free up space…")
-        scroll(to: freeUp, "Free up space…", in: form)
+        scroll(to: freeUp, "Free up space…")
         /// "FlatScan holds 14 MB", without what is free on the machine.
         func holds() -> String {
             let line = words(starting: "FlatScan holds")
@@ -348,7 +348,7 @@ final class ButtonsUITests: AppUITestCase {
     func testTestSheets() {
         launch(["-uiScreens", "YES"], shots: "sheets")
         openSettings()
-        scroll(to: buttons("Print and scan…"), "Print and scan…", in: app.collectionViews.firstMatch)
+        scroll(to: buttons("Print and scan…"), "Print and scan…")
         tap(buttons("Print and scan…"), "Print and scan…")
         let bar = app.navigationBars["Test sheets"]
         expect("the Test sheets screen opens") { bar.exists }
@@ -360,14 +360,17 @@ final class ButtonsUITests: AppUITestCase {
             scroll(to: buttons(label), label)
             XCTAssertTrue(pressable(buttons(label))?.isEnabled == true, "\(label) cannot be pressed")
         }
-        for (field, reading) in [("150.0", "150.2"), ("200.0", "199.8")] {
-            let place = app.textFields.matching(NSPredicate(format: "placeholderValue == %@", field)).firstMatch
-            for _ in 1...6 where !(place.exists && place.isHittable) {
-                app.swipeUp()
-                pause(0.5)
-            }
-            place.tap()
-            place.typeText(reading)
+        func field(_ empty: String) -> XCUIElement {
+            app.textFields.matching(NSPredicate(format: "placeholderValue == %@", empty)).firstMatch
+        }
+        // Both clear of where the keyboard comes up.
+        for _ in 1...6 where !(field("200.0").exists && field("200.0").frame.maxY < app.windows.firstMatch.frame.height * 0.55) {
+            drag(from: 0.6, to: 0.35)
+        }
+        for (empty, reading) in [("150.0", "150.2"), ("200.0", "199.8")] {
+            expect("the field for \(empty) mm can be typed in") { field(empty).exists && field(empty).isHittable }
+            field(empty).tap()
+            field(empty).typeText(reading)
         }
         let ticks = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Looks right'"))
         expect("both readings look right") { ticks.count >= 2 }
@@ -376,10 +379,7 @@ final class ButtonsUITests: AppUITestCase {
         tap(buttons("Scan sheet A, Flat"), "Scan this")
         expect("the screen closes") { !bar.exists }
         let note = app.textFields.matching(NSPredicate(format: "value BEGINSWITH 'sheet A; flat; bars 150.2/199.8; paper A4'")).firstMatch
-        for _ in 1...6 where !note.exists {
-            app.collectionViews.firstMatch.swipeDown()
-            pause(0.5)
-        }
+        for _ in 1...12 where !note.exists { drag(from: 0.4, to: 0.8) }
         expect("the next scan's note says which sheet it is", within: 10) { note.exists }
         shot("note")
     }

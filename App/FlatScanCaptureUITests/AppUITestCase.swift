@@ -103,13 +103,21 @@ class AppUITestCase: XCTestCase {
         found.tap()
     }
 
-    /// Scrolls until something of the query can be pressed, `up` the screen's content or down it.
-    func scroll(to query: XCUIElementQuery, _ what: String, back: Bool = false, in scroller: XCUIElement? = nil,
+    /// A finger drawn slowly over the screen, from and to these shares of its height, and
+    /// held at the end: what is under it moves as far and no farther, where a swipe
+    /// flings it past what is looked for.
+    func drag(from: CGFloat, to: CGFloat) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)),
+                   withVelocity: .default, thenHoldForDuration: 0.2)
+    }
+
+    /// Scrolls on (or `back`) until something of the query can be pressed.
+    func scroll(to query: XCUIElementQuery, _ what: String, back: Bool = false,
                 file: StaticString = #filePath, line: UInt = #line) {
-        for _ in 1...12 {
+        for _ in 1...15 {
             if comes(within: 1, { pressable(query) != nil }) { return }
-            let place = scroller ?? app!
-            if back { place.swipeDown() } else { place.swipeUp() }
+            drag(from: back ? 0.35 : 0.7, to: back ? 0.7 : 0.35)
         }
         if comes(within: 5, { pressable(query) != nil }) { return }
         XCTFail("Could not scroll to \(what). On screen: \(onScreen())", file: file, line: line)
