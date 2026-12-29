@@ -446,7 +446,7 @@ func straightnessMM(_ pts: [(along: Double, depth: Double)], pixelsPerMeter ppm:
 /// trim's sides (side i runs from corner i to corner i + 1). The field is nil when no
 /// side is to be moved; the report says why.
 func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2], pixelsPerMeter ppm: Double,
-                           tableInside: [[Bool]] = [], image: RGB8Image? = nil,
+                           tableInside: [[Bool]] = [], image: RGB8Image? = nil, notOfTheRectangle: [Bool] = [],
                            options o: EdgeStraightenOptions) -> (field: EdgeShiftField?, report: EdgeStraightenReport) {
     var report = EdgeStraightenReport()
     guard trim.sides.count == 4, corners.count == 4, h.count == 9, ppm > 0 else {
@@ -467,12 +467,14 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
     }
     var before = 0.0, after = 0.0, count = 0, peak = 0.0
     var allBefore = 0.0, allAfter = 0.0, allCount = 0
-    var unseen = 0, kept = 0, heldSides = 0
+    var unseen = 0, kept = 0, heldSides = 0, torn = 0
     for (i, s) in trim.sides.enumerated() {
         let n = s.offsets.count
         guard n >= 12 else { unseen += 1; continue }
         if Double(s.found) < EdgeStraightenLimits.minFoundShare * Double(n) { unseen += 1; continue }
         if !s.overhang.isEmpty { kept += 1; continue }
+        // A torn or cut end is not the rectangle's side: its edge does not belong on the picture's.
+        if i < notOfTheRectangle.count, notOfTheRectangle[i] { torn += 1; continue }
         let a = corners[i], b = corners[(i + 1) % 4]
         let across = abs(b.x - a.x) >= abs(b.y - a.y)
         // Which side of the picture this is: 0 top, 1 right, 2 bottom, 3 left.
@@ -594,8 +596,9 @@ func planEdgeStraightening(trim: PageTrim, toPicture h: [Double], corners: [Vec2
         report.printLeftMM = (report.printLeftMM / Double(report.printSides)).squareRoot() * 1000 / ppm
     }
     guard report.sides > 0, count > 0 else {
-        if kept > 0 || unseen > 0 || heldSides > 0 {
+        if kept > 0 || unseen > 0 || heldSides > 0 || torn > 0 {
             report.why = "no side to move: \(unseen) not seen clearly, \(kept) with paper kept past it, \(heldSides) with mostly table, shadow or print just inside it"
+                + (torn > 0 ? ", \(torn) not a side of the rectangle" : "")
         } else {
             report.why = "the sides are straight already"
         }

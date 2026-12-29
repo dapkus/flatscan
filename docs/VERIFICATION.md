@@ -18,11 +18,12 @@ and says why no test could do it.
 
 | Check | When | What it proves | What it does not |
 |---|---|---|---|
-| `flattenkit-linux`, `flattenkit-macos` | Each pull request, each push to main | 627 kit tests pass, on drawn pages and made-up depth. The Mac job also builds the evaluation's copy of the app's reader. | Anything in the app. Quality on real paper. |
+| `flattenkit-linux`, `flattenkit-macos` | Each pull request, each push to main | The kit tests (some 630) pass, on drawn pages and made-up depth. The Mac job also builds the evaluation's copy of the app's reader, and reads two printed pages with it, each lying all four ways. | Anything in the app. Quality on real paper. |
+| Drawn pages, in `flattenkit-linux` | The same | Six drawn pages, flattened with the app's preset, come out within limits: outline, size, straight print, even light, the cut, the mark. | Quality on real paper: they are far cleaner than any scan. |
 | `tools-tests` | The same | The tests under `tools/` pass on made-up pages: the yardsticks measure what they claim, and the train's rules and report hold. | Any score on real scans. |
 | `capture-app` | The same | The app compiles for a phone. | That it runs. |
 | `app-unit-tests` | The same | 95 unit tests of documents, pages, exported files, the wait for unfinished pages, uploads, storage and recovery (`App/FlatScanCaptureTests`) pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
-| `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Ten UI tests in the simulator: five tours of the screens, saving with a page unfinished, four simulated scans. | Anything on a pull request, unless someone starts it there. The Release build itself. |
+| `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Twenty-three UI tests in the simulator, on two Macs side by side: five tours of the screens, saving with a page unfinished, seven simulated scans (one of an open book), and ten that press the buttons and check what each press does. | Anything on a pull request, unless someone starts it there. The Release build itself. |
 | TestFlight | Twice an hour, if the app or the kit changed on `main` | The kit tests and the app's unit and UI tests passed on the one commit that is sent. A report goes with each build. | It does not wait for any score. |
 | `tools/eval_loop.py` | By hand | Outline, gutter, mark and reading on 158 real scans, against an earlier build. The figures are kept in `tools/verified` and shown with each build of that kit. | CI cannot run it: the scans are private. |
 | `tools/same_bytes.py` | By hand | Which dev pictures a change moved. | Whether they moved for the better. |
@@ -65,7 +66,7 @@ fault is then one of several merges, not one. A build is never sent from a red c
 
 **Kit** is a unit test in FlattenKit. **App** is a unit test of the app's own code.
 **Replay** is a kit test on the numbers logged by a real scan. **UI** is a simulator test.
-**Eval** is the dev set, run by hand. **Phone** is by hand. "Covered" means an automatic test would fail if it broke. Something only Eval or
+**Drawn** is the six drawn pages scored in CI. **Eval** is the dev set, run by hand. **Phone** is by hand. "Covered" means an automatic test would fail if it broke. Something only Eval or
 Phone checks is "partly" at best.
 
 ### Capture
@@ -74,26 +75,26 @@ Phone checks is "partly" at best.
 |---|---|---|
 | Find the page live and follow its outline | Kit, Replay, UI with a drawn page | Partly: Apple's page finder on a phone is not tested |
 | Cues: move closer, hold still, too near | Kit, Replay, UI | Covered |
-| Start by itself, once a page | Kit, Replay, UI (two pages) | Covered for single sheets; no simulated book |
-| Tap the shutter; end a scan early; Retake or Keep after time runs out | None | Not |
+| Start by itself, once a page | Kit, Replay, UI (two pages; an open book; a hand over the page; the phone swung away) | Covered |
+| Tap the shutter; end a scan early; Retake or Keep after time runs out | UI | Covered |
 | Take the sharpest photo; refuse or mend a bad one | Kit | Partly: the app's own part is not tested |
-| Flashlight and the offer to use it | Kit (when to offer), UI (the button is there) | Partly: never pressed |
+| Flashlight and the offer to use it | Kit (when to offer), UI (the button goes on and off) | Partly: a simulator has no lamp, so the light itself by hand |
 | Portrait and landscape | UI | Partly: on a phone ARKit turns the picture, in the simulator our code does |
-| Manual mode, its settings, the sweep | Kit (sweep), UI (screen opens) | Partly: no manual scan is made |
+| Manual mode, its settings, the sweep | Kit (sweep), UI (a Manual scan, in Captures with its depth and photos, flattened and shared) | Partly: with the settings as they come |
 | Say so when the phone is full | App (a full disk is known as such, and what was not written is counted) | Partly: the message is not tested |
 
 ### Flattening
 
 | Function | Verified by | State |
 |---|---|---|
-| Find the outline | Kit, Eval | Partly: real paper by Eval only |
-| Folds, curves, crumples | Kit, Eval | Partly: the same |
-| Trim to the paper's edge; bring to paper size | Kit, Eval | Partly: the same |
-| Even the light | Kit, Eval | Partly: the same |
-| Cut a book at its gutter; each page to its own edge | Kit, Eval, UI (a made-up spread) | Partly: the app never cuts a scanned book in a test |
+| Find the outline | Kit, Drawn, Eval | Partly: real paper by Eval only |
+| Folds, curves, crumples | Kit, Drawn (no crumple), Eval | Partly: the same |
+| Trim to the paper's edge; bring to paper size | Kit, Drawn (the size), Eval | Partly: the same |
+| Even the light | Kit, Drawn, Eval | Partly: the same |
+| Cut a book at its gutter; each page to its own edge | Kit, Drawn (the cut), Eval, UI (a made-up spread; a simulated book scanned, cut and saved) | Covered for a clean drawn book |
 | Straighten the photo when no page is found | Kit | Covered |
-| Turn the page upright by its print | Kit (the turning), Phone | Partly: finding the way up is not tested |
-| Good, check or retake, and why | Kit, Eval | Partly: whether the mark is true, by Eval only |
+| Turn the page upright by its print | Kit (the turning), CI on a Mac (the way up, of two clean pages) | Covered for clean print |
+| Good, check or retake, and why | Kit, Drawn (five good, one retake), Eval | Partly: whether the mark is true, by Eval only |
 | Flatten in the background, one at a time, within 60 s | UI (two pages) | Partly: with a lighter preset and a longer limit |
 | Carry on after the app was closed mid-page | App (the folder a stopped run leaves, and a new launch) | Covered, for pages of a document |
 | Refuse a scan with missing or damaged files, and say why | App (14 kinds, through the flattener) | Covered |
@@ -105,25 +106,25 @@ Phone checks is "partly" at best.
 | Documents lists them; a row opens | UI | Covered |
 | Keep documents across a relaunch | App, UI (one document) | Covered |
 | Open documents made by an older version | App (each shape a manifest has had), Kit (old captures) | Covered |
-| Add, insert, reorder, rescan a page | App | Partly: the document is tested, not the buttons |
+| Add, insert, reorder, rescan a page | App, UI (Add page, Rescan, Move down; Add page after up to the camera screen) | Covered |
 | Delete a page | App, UI (a book's page) | Covered |
-| Rename; name from the first line; delete a document | App | Partly: the document is tested, not the buttons |
-| Select several documents | None | Not |
-| Rotate by hand | App (picture, numbers, text, thumbnail), UI (the button is there) | Partly: the button is never pressed |
-| Process again | None | Not |
+| Rename; name from the first line; delete a document | App, UI | Covered |
+| Select several documents | UI (select, share, delete) | Covered |
+| Rotate by hand | App (picture, numbers, text, thumbnail), UI | Covered |
+| Process again | UI (the page is made once more) | Covered |
 | Adjust edges, and Reset | Kit, UI | Covered |
 | Flattened, Plain, Photo, Text, Shape | UI | Covered |
 | Join and Split a book's pages | UI | Covered |
-| Looks: Original, Clean, Greyscale, Black & white | App (kept, and stays on screen), Kit (pixels), UI (menu opens) | Partly: none is chosen from the menu |
+| Looks: Original, Clean, Greyscale, Black & white | App (kept, and stays on screen), Kit (pixels), UI (one chosen for a page, one for the document) | Covered |
 
 ### Reading and export
 
 | Function | Verified by | State |
 |---|---|---|
-| Read the print (Apple Vision) | Eval on a Mac | Partly: CI only builds it |
+| Read the print (Apple Vision) | CI on a Mac (two clean pages), Eval on a Mac | Partly: real paper by Eval only |
 | Reading order, paragraphs, tables, Markdown | Kit | Covered, given the lines |
 | Save PDF | App (the file opened: pages, sizes, way up, look, searchable words in place), UI (the save sheet opens) | Covered |
-| Save JPEGs, PNGs, text, Markdown; Share PDF, of one page or of several documents | App (the files opened) | Partly: the files are tested, not the buttons |
+| Save JPEGs, PNGs, text, Markdown; Share PDF, of one page or of several documents | App (the files opened), UI (each button hands its files to the system's sheet) | Covered, up to the sheet |
 | Leave out what cannot be made, and say so | App | Covered |
 | Wait for pages still being made; Cancel | App, UI (the line, Cancel, and the save sheet held back by an open page) | Covered |
 | Save to Files, iCloud or Google Drive | Phone | By hand: another app's screen |
@@ -136,10 +137,10 @@ Phone checks is "partly" at best.
 | Sign, send, retry, show a failure | App (Amazon's published signatures; a pretend server) | Partly: a real upload is by hand ("Test upload") |
 | What the zip of a scan holds | App (the zip opened) | Covered |
 | Say that sharing is off | Kit (the words), App (the model says it) | Partly: not seen on the screen |
-| Free up space; never remove a page in use | App | Partly: the rules are tested, not the button |
+| Free up space; never remove a page in use | App, UI (asks, removes, then has nothing to remove) | Covered |
 | Settings and the version line | UI | Covered |
 | Large text | UI | Covered |
-| Test sheets: print, share, tick off | Kit (the app does not use them), UI (the row) | Partly: the screen is never opened |
+| Test sheets: print, share, tick off | Kit (the app does not use them), UI (the paper, the ruler, "Scan" and its note) | Partly: Print and Share are there and enabled, not pressed: a simulator has no printer, and no test opens the PDF |
 | Battery log | Kit, a test of the tool | Partly: the phone's readings by hand |
 | Install, launch, and update over the last version | Phone | By hand |
 
@@ -185,12 +186,13 @@ quality.
 | Freeing space could have removed pages in use | 0.9 | `StorageTests`; seen to fail without the fix |
 | An old scan made again lost its frames before it was sent again, and S3's whole copy was replaced by one without them | PR 206 | `StorageTests`; seen to fail without the fix |
 | A deleted scan held up the uploads behind it; "retry" was offered with sharing off; the count of a queue went wrong when a page was scanned meanwhile; "Delete after upload" could take the newest scan | PR 206 | `UploadTests`, `StorageTests`; seen to fail without the fixes |
-| Details drew over its own header | 0.15 | **None yet** (step 12) |
+| Details drew over its own header | 0.15 | `testManualScanProcessAgainAndDetails` (UI): the notes are scrolled and its strip must not change; seen to fail |
 | A scan too near the page ended "good" | 0.3 | `ScanDistanceTests` |
 | A curled book waited 24 s to start | 0.10 | `ScanReplayTests` |
 | The phone and the evaluation made different pictures | 0.23, 0.25 | `JPEGDecodeTests`, `MathsTests` |
 | Half a spread came out, marked good | 0.52 | `OutlineJudgeTests`, `PageEvidenceTests` |
 | A tap on Flattened, Text or Shape did nothing, now and then, with the camera running under the page | 0.57 | `checkEveryTapTakes`, in the two-page scan |
+| Print turned toward a torn end, the page "like an open book" (000011, seen at 0.56) | 0.62 | `TrimTests.testATornEndDoesNotTurnThePrint`; seen to fail without the fix |
 
 Looked into and not a fault: book shapes drawn inside out. The net agreed with the depth
 ([PLAN_DIARY.md](PLAN_DIARY.md)).
@@ -199,7 +201,7 @@ Looked into and not a fault: book shapes drawn inside out. The net agreed with t
 
 ### Where it is
 
-*Built, except the drawn-page scores (step 10).* `tools/release_report.py` writes the report,
+*Built.* `tools/release_report.py` writes the report,
 and `tools/release_train.py` decides what is built.
 
 Each build sent makes a **GitHub Release** on its tag, `testflight/N`. The report is the
@@ -211,8 +213,8 @@ The repository is public, and so is the report. It holds only what is safe to pu
 
 ### What must pass first
 
-The upload waits for the kit tests, the app's tests and, once built, the drawn-page scores.
-If one fails, nothing is sent. The commit is marked as failed (the commit status
+The upload waits for the kit tests and the app's tests. It does not wait for the drawn pages: each
+pull request is held to those, and the report only shows them (step 10). If one fails, nothing is sent. The commit is marked as failed (the commit status
 `release-train/tests`), so the train does not try it again every half hour; a hand-started run
 does try again. Nor does the train try a later commit until something in `App/`, the kit or the
 two workflows has changed since the red one. If the checks pass but the upload fails, or a
@@ -241,7 +243,7 @@ The figures below are made up.
 | Kit tests, macOS | 640 passed, 0 failed, 1 skipped |
 | App unit tests | 48 passed, 0 failed |
 | App UI tests, simulator | 9 passed, 0 failed; 1 only on the second try: testOnePageScansSideways |
-| Drawn pages, against 0.56 | 6 of 6 within limits |
+| Drawn pages, flattened and scored | 6 of 6 within limits |
 
 ## Real scans
 
@@ -441,16 +443,29 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
 - Adds: six scenes from the kit's own generator (flat, folded in three, curled, open book, uneven light,
   a page off the photo's edge), each flattened with the app's preset and scored: outline, size, straightness
   of print, evenness, gutter, mark. Limits are in the repository. A change that must move one says why.
-- Files: `FlattenEval`, `flatscan-analyze`, a script, `ci.yml`, `release_report.py`.
+- Files: `DrawnPagesTests.swift`, `tools/drawn_scores.py`, `ci.yml`, `release_report.py`, `testflight.yml`.
 - Works when: turning off the fold fit, the light step or the cut each fails it.
-- Time: about 3 minutes on Linux, none on a Mac. It guards the main path; it is no stand-in for real paper.
+- Built: the job `flattenkit-linux` draws, flattens and scores them after the kit tests, and puts the table in its
+  summary. The limits, with the measured values and the margins, are in `tools/drawn_scores.py`; how to run it is in
+  [EVAL_LOOP.md](EVAL_LOOP.md), "Drawn pages". Each of the three, turned off, failed it in CI (the pull request has
+  the figures). The scenes are drawn in the kit's tests, not its sources: a file there would change the kit's key, so the
+  record of real scans would no longer stand and a build would go out for nothing.
+- In the release's report: one line, from the figures CI left for the same kit. If there are none it says NOT RUN. It stops
+  nothing.
+- It guards the main path and no more. The pages have sharp print, simple light and a plain background; a page inside
+  the limits says nothing of how good real scans are. Faults it found: BACKLOG F33, F34.
+- Time: about 1 minute on Linux, none on a Mac.
 
 **11. The reader is run in CI.** *Well-specified building.*
 - Adds: the app's reader, which CI already builds, reads our printed test sheet B and a two-column page,
   drawn from the PDF, at all four turns. Limits on characters misread, order and the turn chosen.
-- Files: `ci.yml`, `tools/app_reader`, a script.
-- Works when: turning off the choice of turn fails it. First find out whether Vision runs on GitHub's Macs. If
-  not, it goes into the Mac record of step 3.
+- Files: `ci.yml`, `tools/reader_check.py` and its test.
+- Works when: turning off the choice of turn fails it.
+- Built: Vision does run on GitHub's Macs, so it is a step of `flattenkit-macos`, after the reader is built. Sheet B comes
+  from the PDF the app carries; the two-column page is drawn by the script, from words made up for it. All eight readings
+  had no character wrong, the order right and the turn right. With the choice of turn off, the six turned pages failed.
+  The limits are in `tools/reader_check.py`. The pages are clean print: this says the reader works, not how well it
+  reads real paper.
 - Time: 1 minute.
 
 **12. Press the buttons nothing presses.** *Well-specified building.*
@@ -459,14 +474,23 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
   and that Details stays under its header.
 - Files: `App/FlatScanCaptureUITests/`.
 - Works when: section 3 has no "never pressed" left.
-- Time: 5 minutes.
+- Built: 9 tests (`ButtonsUITests`), each checked by what the press brings about. Trials broke
+  a part behind each but `testShutterAndEndScan`; the tests failed (HISTORY).
+- Not pressed, as a simulator has none of it: the lamp, a printer, and what another program does with a file. The
+  app's side of the system's sheets is checked: which files it hands over, how many, and that none is empty.
+- The app's tests now run on two Macs side by side (`app-screens.yml`).
+- Time: a half takes about 30 to 40 minutes with its build, on Macs of uneven speed; the whole took 33 before.
 
 **13. A simulated book.** *Well-specified building.*
 - Adds: a script with an open book, scanned by itself, cut in two and saved; and UI runs of the two scripts
   that only the kit plays today (a hand over the page, the phone swung away).
 - Files: `SimCapture.swift`, `SimCapturePlayer.swift`, `SimCaptureUITests.swift`.
 - Works when: turning off the cut, or the wait for the spread, fails it.
-- Time: 5 minutes.
+- Built: the script `open-book` and 3 tests (`SimBookUITests`), with 3 kit tests of the script and of the cut. Both
+  trials failed it, as did a page re-armed too soon or never.
+- Found and mended: a page "worth a look" did not open when its row was pressed beside the words
+  (`testAMarkedPageOpensAllAlongItsRow`).
+- Time: 6 minutes.
 
 **14. Shorten the phone lists.** *Chore.*
 - Adds: `EVAL_TASKS.md` without what tests now cover. This page brought up to date.
@@ -474,7 +498,7 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
 - Works when: no line there repeats a test.
 - Time: none.
 
-After step 13 the app's tests take about 16 minutes more than now. Split them over two Macs by then.
+Since step 12 the app's tests run on two Macs. A new class goes to the second; move one if the halves drift apart.
 
 ## 8. What only the owner can do
 

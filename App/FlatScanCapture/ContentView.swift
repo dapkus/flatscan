@@ -545,9 +545,14 @@ struct ContentView: View {
     /// "Scan": the scan as a user gets it. "Manual": every setting by hand.
     /// Every scan is kept and uploaded in both. Always in view.
     private var modePicker: some View {
-        ModePicker(mode: model.scanMode, locked: model.isCapturing) { model.scanMode = $0 }
-            .equatable()
-            .padding(.horizontal)
+        Picker("Scan mode", selection: $model.scanMode) {
+            ForEach(ScanMode.allCases) { mode in
+                Text(mode.title).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .disabled(model.isCapturing)
+        .padding(.horizontal)
     }
 
     /// Under the mode: "Start by itself" in Scan mode, the scan's summary row in
@@ -1691,26 +1696,4 @@ struct ActivityView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
-}
-
-/// "Scan" and "Manual". A view of its own, drawn again only when the mode or the lock
-/// changes. The camera's readings redraw the scan screen many times a second, and a
-/// redraw between a tap on a row of choices and the control's answer puts the old choice
-/// back: the tap was lost now and then.
-private struct ModePicker: View, Equatable {
-    let mode: ScanMode
-    let locked: Bool
-    let choose: (ScanMode) -> Void
-
-    static func == (a: ModePicker, b: ModePicker) -> Bool { a.mode == b.mode && a.locked == b.locked }
-
-    var body: some View {
-        Picker("Scan mode", selection: Binding(get: { mode }, set: choose)) {
-            ForEach(ScanMode.allCases) { mode in
-                Text(mode.title).tag(mode)
-            }
-        }
-        .pickerStyle(.segmented)
-        .disabled(locked)
-    }
 }

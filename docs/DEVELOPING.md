@@ -67,7 +67,8 @@ A change to FlattenKit's public names can break the app build.
 
 The **App screens** workflow (`.github/workflows/app-screens.yml`) runs the
 app in an iPhone simulator. The release train calls it on the commit it is about
-to send. Pull requests do not run it, as it takes 25 to 40 minutes; CI only
+to send, on two Macs side by side, each with half of the tests; a last job puts their
+results together. Pull requests do not run it, as it takes 30 to 40 minutes; CI only
 checks that the tests compile. To run it on a branch, start it by hand (Actions,
 App screens, Run workflow, and pick the branch), as you should for a change that
 moves controls or touches scanning. A UI test
@@ -120,6 +121,14 @@ once the UI test asks, each swipe between the pages cuts it into its two pages o
 joins them again, 25 times, from 0 to 0.32 s after the finger starts
 (`testPagesSplitWhileSwiping`): a page may come or go while another slides.
 
+`ButtonsUITests` presses the buttons, and checks each by what it brings about. With
+`-uiScreensMore` as well there is a second document, and old scans for "Free up space".
+Its base class, `AppUITestCase`, has the waits: use `expect` and `tap`, which wait for a
+condition, and no sleeps. The save and share sheets are other programs, whose controls do not always
+show themselves to a test on CI. So the app says what it handed them
+(`files.save-4-jpg`: four JPEGs, none empty) and takes the sheet down when the test asks
+(`simFiles` in `SimCapturePlayer.swift`).
+
 ## Simulated captures
 
 In a Debug build in the simulator, the launch argument `-simCapture <script>`
@@ -140,6 +149,11 @@ Scripts (FlattenKit `SimCapture.swift`, `SimScript`):
   should start.
 - `swing-away`: page 1 scanned, the camera swung away for 2 s and back. The
   same page is scanned again.
+- `open-book`: the camera comes in over an open book under a cover, which slides off
+  so that the left page is in view alone for about a second, then both. No scan may start on the one page;
+  the whole book is scanned once and cut in two. Used by `SimBookUITests`, as are the two above.
+- `too-near`: held nearer to page 1 than a scan may be, so one never becomes good (in the app,
+  `SimCapturePlayer.swift`).
 
 To run one by hand: in Xcode, edit the FlatScanCapture scheme, add
 `-simCapture two-pages` under Run, Arguments, and run on an iPhone simulator.
@@ -196,7 +210,7 @@ documents and captures first, so the session starts from an empty library.
 
 What it cannot show. The depth is a clean plane with a millimetre of noise,
 far cleaner than LiDAR; the picture is drawn without blur, glare, shadow or
-lens; the page is flat; photos are 1920 × 1440, not 4032 × 3024; the
+lens; a sheet is flat, and the book bends only at its gutter; photos are 1920 × 1440, not 4032 × 3024; the
 simulator's Vision is not the phone's: there the page finder uses plain
 rectangles (its own fallback on a phone), as document segmentation in the
 simulator gave the same band down one side of the view whatever the picture
@@ -823,8 +837,11 @@ A newer commit on a branch cancels the run for the older one. Its jobs:
 
 - `tools-tests` runs the tests under `tools/`.
 
-- `flattenkit-linux` runs the tests in the `swift:6.0-noble` container.
-- `flattenkit-macos` runs them on macOS.
+- `flattenkit-linux` runs the tests in the `swift:6.0-noble` container. Then it flattens six
+  drawn pages as the app does and holds them to limits ([EVAL_LOOP.md](EVAL_LOOP.md),
+  "Drawn pages"); the table is in the run's summary.
+- `flattenkit-macos` runs them on macOS. Then it builds the app's reader and has it read two
+  printed pages at all four turns ([EVAL_LOOP.md](EVAL_LOOP.md), "The reader in CI").
 - Both use `swift test -c release -Xswiftc -enable-testing`: optimized, the
   suite takes two minutes; unoptimized, eighteen.
 - `capture-app` generates the project with XcodeGen and builds it for iOS

@@ -147,6 +147,28 @@ Known faults, seen and left.
   From: PLAN_DIARY.md "Open problems" 4.
 - **F16. Crumpled paper** (L). Depth cannot see fine wrinkles. From:
   PLAN_DIARY.md "Open problems" 2.
+- **F31. A curl taken for a fold** (M). 20261229-000011, a curled till receipt with nothing folded, is fitted as two
+  panels: a fold of 4.9°, from depth, 55 mm from the torn end, where the paper rolls up. 000052, the same receipt
+  curled less, is one panel. The print is not turned by it (that was the squaring, mended in 0.62), and the mark says
+  good. Depth does not tell the two apart at this size: the fit's score ties (curve 0.32 mm, panels 0.33), and a real
+  crease reads through LiDAR as a turn 20 to 40 mm wide, as this roll does. On the 109 creases of the flat-panel fits
+  of 63 dev scans, a turn rounded over 32 mm or more fits best on 63, among them 28 of the 50 steeper than 15°.
+  *Wanted:* a sign from the photo that tells a crease (the light steps within a millimetre or two) from a roll (it
+  changes over centimetres), weighed with the depth's turn. Same fault, from books: a curved page fitted as folds.
+  From: HISTORY.md 2026-12-29.
+- **F32. A side a few degrees off still squares the page** (S). A side that leans 3 to 5.5° from the others is still
+  taken for a side of the rectangle: 154432, 100824, 161909, 144909, 100957, 122121. So is any lean on a sheet the
+  size of a common paper (083800, a curled letter, 6.7°). On most the outline or the unrolling is at fault there.
+  Whether the print is turned by it was not looked at. From: STAGES.md "A torn end".
+- **F33. A page cut by the photo's border and marked good** (M). Seen on drawn pages
+  only. Where the border cuts a letter nearly parallel to its side, the outline's cut side can be
+  laid about 1 cm inside the photo: `pageOnPhotoBorderMM` is 0 and a page missing about 3 cm
+  is marked good. In `DrawnPagesTests`: `off-the-edge` with aside 480 and roll 3; aside 380
+  and roll 20 with seed 3. The scene CI draws loses a corner instead, and is marked rightly.
+- **F34. A book left whole for a second and third fold** (M). Seen on a drawn book only, with
+  the same shade on both sides of its gutter: with some noise the fit finds three folds, not
+  one, no gutter is found, and the uncut book is marked good. The scene CI draws is shaded on one
+  side, and was cut in each of twelve drawings.
 - **F17. Lens distortion is not corrected** (M). From: PLAN_DIARY.md.
 - **F18. Cast shadows stay** (L). Telling shadow from grey print needs colour,
   grain or depth. Glare brighter than the paper stays too (162312). From:
@@ -194,7 +216,7 @@ Known faults, seen and left.
 
 Built, and not shown to work where it matters.
 
-- **U1. Nothing from 0.36 to 0.56 checked on a phone** (M), beyond the owner's
+- **U1. Nothing from 0.36 to 0.62 checked on a phone** (M), beyond the owner's
   remarks: live outline, book pages, looks, landscape, Adjust edges, the new
   marks, the time to read two book pages. From: HISTORY.md "Not run" lines.
 - **U2. Older phone checks** (M). [EVAL_TASKS.md](EVAL_TASKS.md) was last
@@ -213,7 +235,8 @@ Built, and not shown to work where it matters.
   sitting. `page-beyond` rests on search candidates; no dev outline fires it.
   From: PLAN.md (a) before this file.
 - **U7. Gutter and outline changes rest on few scans** (S). The faint-line cut
-  wins on two; the step-up rule on two. From: HISTORY.md 0.49, 0.56.
+  wins on two; the step-up rule on two. The torn end (0.62) rests on two scans of one receipt, and its limit on
+  the gap between them and a book whose outline is off. From: HISTORY.md 0.49, 0.56, 0.62.
 - **U8. Measurements owed** (S). A ruler on the printed sheets, the notebook
   page and the letter; office paper beside coated; the Phase 1 test (ten pages
   to one PDF in a minute) never timed; the tri-fold straight-line check not
@@ -260,7 +283,7 @@ Recorded. Do not build until the owner says.
 ## Chores
 
 - **C1. The app has few tests** (L). Documents and pages have unit tests
-  (`App/FlatScanCaptureTests`), which cover issue 101, but for its buttons, and most of 99. Left:
+  (`App/FlatScanCaptureTests`), which cover issue 101, and most of 99; `ButtonsUITests` presses the buttons. Left:
   - issue 99 asks that a failed save names the change that was not saved; the
     app says only that the document could not be saved;
   - the test sheets' PDF, which no test opens;
@@ -276,10 +299,12 @@ Recorded. Do not build until the owner says.
   *Finish:* the Mac session runs the commands in EVAL_LOOP.md "Recording a run" for
   the kit on `main` and merges the file; then see that the workflow Late record wrote
   it into the release, which no real release has shown yet.
-- **C4. The tools' tests miss some yardsticks** (S). They run in CI since PR
-  195, but changing `RIGHT_OVERLAP` in `tools/outline_judge.py` from 0.95 to
-  0.50 left the three `test_*.py` files passing. Add a test that pins what
-  counts as a right outline. From: PR 195.
+- **C4. The tools' tests miss some yardsticks** (S). What counts as a right
+  outline (`RIGHT_OVERLAP`) and as a right gutter where the mark does not say
+  (`GUTTER_TOL_MM`) is now pinned in `test_page_scores.py`; what counts as shade
+  (`SHADE`) in `test_drawn_scores.py`. Nine rules were loosened in turn: one still
+  goes unseen, `PAPER_FLOOR` in `tools/shade_added.py`, which has no test file of its
+  own. *Finish:* a test of `shade_added.py`, and try the rules not tried. From: PR 195.
 - **C5. `tools/evenness.py` is not in the eval loop** (S). Run by hand.
 - **C6. Scorer does not read `any_turn`** (S). Round items still count. From:
   EVAL_LOOP.md "What is the page".
@@ -299,3 +324,16 @@ Recorded. Do not build until the owner says.
 - **C13. TODO comments in code** (S). Only in copied third-party files:
   `PortableMaths/__rem_pio2_large.c:414`, `StbJPEG/stb_image.h:1334`, `:1360`,
   `:1361` (and "for now" at `:4051`). Leave them.
+- **C14. An export stalled once in CI** (S). `ExportTests.testMarkdownKeepsTheShapeOfThePage` waited out its 60 s
+  on 2026-12-29 (job 162565125582), on a Mac that was not slow: the other 16 export tests took 38 s together. The commit
+  had the reader's choice of turn off, which an export does not use. Not looked into. If it comes again, find
+  what the export waits for; a longer limit would hide it. From: PR 213.
+- **C15. A press on "Scan" or "Manual" is lost now and then** (S). In the simulator, with the simulated
+  camera running: 6 of 80 presses, then 0 of 80 and 0 of 16. The guess was that the camera's
+  readings redraw the switch between the press and its answer, as with the page's row of choices (0.57). Drawn
+  again only when the mode changes, it still lost 2 of 240 and 1 of 240: fewer, but no proof, so the change and
+  its test were left out. Not known whether a phone does it. The button tests do not press the switch; the
+  tours do.
+  *Finish:* find where the press goes (a log of touches, as for 0.57), mend it, and test it.
+  From: `ButtonsUITests`, VERIFICATION step 12.
+
