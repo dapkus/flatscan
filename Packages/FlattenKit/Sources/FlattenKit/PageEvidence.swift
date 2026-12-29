@@ -28,6 +28,17 @@ public struct EdgePaintReport: Codable, Equatable {
     public var steps: Double?
 
     public init(share: Double, sides: [Double], steps: Double? = nil) { self.share = share; self.sides = sides; self.steps = steps }
+
+    /// The report with the paint beside some sides not counted in `share` (`sides` keeps it): a side that is not a
+    /// side of the page's rectangle (a torn end; `PageTrim.quadOfTheRectangle`) stops short of the picture's straight
+    /// side by what it is, and says nothing of a page cut short. `notCounted` is in the order of `sides`.
+    public func leavingOut(_ notCounted: [Bool]) -> EdgePaintReport {
+        guard notCounted.count == sides.count, notCounted.contains(true) else { return self }
+        var r = self
+        let kept = zip(sides, notCounted).reduce(0.0) { $0 + ($1.1 ? 0 : $1.0) }
+        r.share = (min(1, kept) * 10000).rounded() / 10000
+        return r
+    }
 }
 
 /// A step in the paint's depth up to this is no jump of the page's edge, mm.

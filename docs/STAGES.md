@@ -1871,6 +1871,25 @@ No weight and no limit was added. The spread of 191026 is then first by 0.25, an
 speaks for moving a side to where the photo does not show it. The first form had no such difference, and the net moved a side of 120328 59 mm out, to the photo's rim (overlap
 94.7 to 85.3 %). It also counted single pixels, and one of them tipped 162312 between two placings of its page 0.0004 apart (96.3 to 93.9 %).
 
+### A torn end is not a side of the rectangle (version 0.59)
+
+The trim lays a straight line along each of the page's four sides, and the squaring pulls the four corners where they meet to a true rectangle, in one
+map of the whole picture, when no corner is more than 10 degrees off. That takes every lean of a side for an error of the unrolling. A till receipt torn
+off at a slant is not a rectangle: three sides are, and the tear is 7 to 9 degrees off them. Squared by the tear, the print turns toward it, by more the nearer
+(20261229-000011: level at the head, about 5 degrees at the foot; the page "like an open book").
+
+What the unrolling can leave is small. `PageTrim.sideLeans` turns each side back by a quarter turn for every side before it and takes the middle one, by length, as the rectangle's
+own direction; a side's lean is its angle from that. On the 157 dev scans that are squared the worst side leans under 1 degree on 116 and under 3 on 148. The most on a sheet known
+to be a rectangle is 3.7 (144909, crumpled). The two torn ends lean 7.0 and 8.7. A side that leans more than `sideLeanTheUnrollingLeavesDeg` (5.5, half-way) is
+not a side of the rectangle. `quadOfTheRectangle` puts in its place a line square to the other sides, far enough out to hold all of that side's paper, and the page is
+squared by that. The straightening of sides leaves such a side as it is: a tear does not belong on the picture's straight side.
+
+Nothing is cut: the line stands at the furthest paper of the side, and what lies between the tear and the line is the fill the outside of a page always gets.
+Three dev scans change: the two receipts, and 083800 (a curled letter whose unrolling fails; one side leans 6.7).
+
+**What this is not.** The same scan has a fold that is not there: two panels, 4.9 degrees, from depth, where the paper rolls up. That is the fold fit's, and it stays
+(HISTORY, 2026-12-29). It does not turn the print: held to one panel, the picture slants the same before this change and is level after it.
+
 ### Steps 2 to 6
 
 Steps 2 and 3 are built (above), of step 5 the proposer for sheets with no four clean lines,
