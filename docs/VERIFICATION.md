@@ -191,6 +191,7 @@ quality.
 | The phone and the evaluation made different pictures | 0.23, 0.25 | `JPEGDecodeTests`, `MathsTests` |
 | Half a spread came out, marked good | 0.52 | `OutlineJudgeTests`, `PageEvidenceTests` |
 | A tap on Flattened, Text or Shape did nothing, now and then, with the camera running under the page | 0.57 | `checkEveryTapTakes`, in the two-page scan |
+| Print turned toward a torn end, the page "like an open book" (000011, seen at 0.56) | 0.62 | `TrimTests.testATornEndDoesNotTurnThePrint`; seen to fail without the fix |
 
 Looked into and not a fault: book shapes drawn inside out. The net agreed with the depth
 ([PLAN_DIARY.md](PLAN_DIARY.md)).

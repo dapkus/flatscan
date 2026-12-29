@@ -13,6 +13,8 @@ struct CleanPicture {
     var edgeStraighten: EdgeStraightenReport?
     /// What the light evening did; nil when it was not asked for.
     var tone: ToneReport?
+    /// The picture's sides (top, bottom, left, right) that are not sides of the page's rectangle; empty when none.
+    var sidesNotOfTheRectangle: [Bool] = []
 }
 
 /// Trims the unrolled picture to the page (with the light evened, the outside painted, the
@@ -32,6 +34,7 @@ func cleanPage(_ unrolled: FlatPicture, surface: SheetSurface, model: FoldModel,
     let plane = surface.plane
     let trimOptions = unrolled.trimOptions
     var scaledToPaper: [Double]?, squared: [Double]?
+    var sidesNotOfTheRectangle: [Bool] = []
     var linePolish: LinePolishReport?
     // The ink map of the picture as the polish left it; the wrinkle check reads the same
     // picture (nothing changes it in between) and need not find it again.
@@ -94,6 +97,13 @@ func cleanPage(_ unrolled: FlatPicture, surface: SheetSurface, model: FoldModel,
         if let q = done.squared {
             squared = [(q.angle * 100).rounded() / 100, (q.sides * 100).rounded() / 100]
             runLog.edgeLog.append(String(format: "page squared: its corners were up to %.1f° off, opposite sides up to %.1f%% apart", q.angle, q.sides))
+            if done.sideLeans.count == 4 {
+                sidesNotOfTheRectangle = done.pictureSidesNotOfTheRectangle
+                let laid = done.sidesNotOfTheRectangle.filter { $0 }.count
+                runLog.edgeLog.append(String(format: "page squared: its sides leaned %.1f°, %.1f°, %.1f°, %.1f° from the rectangle they name",
+                                             done.sideLeans[0], done.sideLeans[1], done.sideLeans[2], done.sideLeans[3])
+                                      + (laid > 0 ? "; \(laid) lean\(laid == 1 ? "s" : "") more than the unrolling leaves (a torn or cut end) and \(laid == 1 ? "is" : "are") not squared to" : ""))
+            }
         }
         // The net held the print's lines straight itself; the polish still looks, and
         // changes nothing unless the lines come out measurably straighter.
@@ -122,5 +132,5 @@ func cleanPage(_ unrolled: FlatPicture, surface: SheetSurface, model: FoldModel,
     var picture = unrolled
     picture.image = flattened; picture.layout = layout
     return CleanPicture(picture: picture, scaledToPaper: scaledToPaper, squared: squared, linePolish: linePolish,
-                        ink: polishInk, edgeStraighten: edgeStraighten, tone: tone)
+                        ink: polishInk, edgeStraighten: edgeStraighten, tone: tone, sidesNotOfTheRectangle: sidesNotOfTheRectangle)
 }

@@ -200,6 +200,93 @@ final class TrimTests: XCTestCase {
         XCTAssertGreaterThan(flatCorners, 0)
     }
 
+    /// A strip of paper (a till receipt) torn off at a slant: three sides are a rectangle's, the fourth is a ragged
+    /// tear `slant` across the strip's width. Rules are printed square across it. Returns the finished picture's
+    /// report, its layout, and how far each rule's two ends are apart along the strip, in pixels.
+    private func tornStrip(slant: Double, paper size: (short: Double, long: Double)? = nil) throws
+        -> (done: PageFinish, layout: FlattenLayout, image: RGB8Image, ruleLean: [Double]) {
+        let length = 0.170, wide = 0.080, margin = 0.020
+        let rules = [0.030, 0.090, 0.135, 0.150]
+        func end(_ t: Double) -> Double {
+            // The tear: a slant, with teeth of 0.8 mm every 6 mm.
+            let tooth = abs((t / 0.006).truncatingRemainder(dividingBy: 1) - 0.5) * 2
+            return length - slant + slant * t / wide + 0.0008 * (tooth - 0.5)
+        }
+        let q = [Vec2(0, 0), Vec2(length - slant, 0), Vec2(length, wide), Vec2(0, wide)]
+        let w = Int(((length + 2 * margin) * ppm).rounded()), h = Int(((wide + 2 * margin) * ppm).rounded())
+        var image = RGB8Image(width: w, height: h, fill: wood)
+        var layout = FlattenLayout(bounds: FlatBounds(sMin: -margin, sMax: length + margin, tMin: -margin, tMax: wide + margin),
+                                   pixelsPerMeter: ppm, sAlongX: true, sSign: 1, tSign: 1, width: w, height: h)
+        for y in 0..<h {
+            for x in 0..<w {
+                let f = layout.flat(x: Double(x), y: Double(y))
+                guard f.s >= 0, f.t >= 0, f.t <= wide, f.s <= end(f.t) else { continue }
+                let ruled = f.t > 0.008 && f.t < wide - 0.008 && rules.contains { abs(f.s - $0) < 0.0004 }
+                image.setPixel(x, y, ruled ? (20, 20, 20) : paper)
+            }
+        }
+        let done = finishPagePicture(&image, layout: &layout, corners: q, creaseS: [],
+                                     trimOptions: TrimOptions(), shading: nil, paper: size,
+                                     straighten: EdgeStraightenOptions())
+        // Each rule where it crosses the picture a little inside either long side.
+        var lean: [Double] = []
+        for s in rules {
+            var ends: [Double] = []
+            for t in [0.014, wide - 0.014] {
+                let at = layout.pixel(s: s, t: t)
+                let y = Int(at.y.rounded())
+                var sum = 0.0, n = 0.0
+                for x in max(0, Int(at.x) - 40)...min(image.width - 1, Int(at.x) + 40) where image.pixel(x, y).0 < 120 { sum += Double(x); n += 1 }
+                ends.append(try XCTUnwrap(n > 0 ? sum / n : nil, "the rule at \(s) is not in the picture"))
+            }
+            lean.append(ends[1] - ends[0])
+        }
+        return (done, layout, image, lean)
+    }
+
+    /// Scan 20261229-000011, a till receipt torn off at a slant: the tear was taken for the fourth side of a
+    /// rectangle, 8.7 degrees off, and squaring the page by it turned the print toward the tear, by more the nearer
+    /// (the page "like an open book"). A tear is not a side of the rectangle: the print must come out as square to
+    /// the strip as it was printed, and no paper may be cut.
+    func testATornEndDoesNotTurnThePrint() throws {
+        // 12 mm of slant across 80 mm is 8.5 degrees.
+        let r = try tornStrip(slant: 0.012)
+        XCTAssertNotNil(r.done.squared, "the strip was not squared at all")
+        XCTAssertEqual(r.done.sidesNotOfTheRectangle.filter { $0 }.count, 1)
+        // Half a millimetre over the 52 mm between the two places is half a degree.
+        for (k, lean) in r.ruleLean.enumerated() {
+            XCTAssertLessThan(abs(lean), 0.0005 * ppm, "rule \(k) leans \(lean / ppm * 1000) mm across the strip")
+        }
+        // The tip of the tear is in the picture.
+        let tip = r.layout.pixel(s: 0.1695, t: 0.079)
+        XCTAssertTrue(tip.x > 0 && tip.x < Double(r.image.width) - 1 && tip.y > 0 && tip.y < Double(r.image.height) - 1,
+                      "the tip of the tear was cut off: \(tip)")
+        // The blank beside the tear is the tear's, and is not counted as a page cut short.
+        // The strip runs along x, its torn end at the picture's right.
+        XCTAssertEqual(r.done.pictureSidesNotOfTheRectangle, [false, false, false, true])
+    }
+
+    /// A sheet the size of a common paper has all four of its sides: none was torn off, and a side that leans is the
+    /// unrolling's fault. It is squared by all four, as before.
+    func testASheetOfAPapersSizeKeepsItsFourSides() throws {
+        let r = try tornStrip(slant: 0.012, paper: (short: 0.080, long: 0.164))
+        let sq = try XCTUnwrap(r.done.squared)
+        XCTAssertEqual(sq.angle, 8.5, accuracy: 0.7)
+        XCTAssertFalse(r.done.sidesNotOfTheRectangle.contains(true))
+        XCTAssertFalse(r.done.pictureSidesNotOfTheRectangle.contains(true))
+    }
+
+    /// The other side of it: an end that is off by what the unrolling leaves (1.4 degrees here, 2 mm across the
+    /// strip) is still a side of the rectangle, and the page is squared by all four.
+    func testAnEndALittleOffSquareIsStillSquared() throws {
+        let r = try tornStrip(slant: 0.002)
+        let sq = try XCTUnwrap(r.done.squared)
+        XCTAssertEqual(sq.angle, 1.4, accuracy: 0.5)
+        XCTAssertFalse(r.done.sidesNotOfTheRectangle.contains(true))
+        // Squared by its end, the last rule turns with it a little: that is what squaring does.
+        XCTAssertLessThan(abs(r.ruleLean[0]), 0.0005 * ppm)
+    }
+
     /// A corner that curls up shows in the flattened picture as paper bowing out past the
     /// outline's straight side. It carries print, so it must stay in the picture.
     func testACurledCornerWithPrintIsKept() throws {

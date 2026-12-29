@@ -122,6 +122,25 @@ final class PageEvidenceTests: XCTestCase {
         XCTAssertEqual(s.evidence.map(\.name), ["no-page"])
     }
 
+    /// A strip torn off at a slant (scan 20261229-000011), the tear at the picture's right with teeth in it. Read as it
+    /// stands the tear is a page cut short. Told that the right side is not a side of the page's rectangle, nothing
+    /// is counted for it: not by that side, not by the two beside it across its strip, and not as steps.
+    func testTheBlankBesideATornEndIsNotAPageCutShort() throws {
+        // 200 by 150 mm. The tear runs from 60 px in at the top to 10 at the bottom, with teeth 6 px deep.
+        let torn = picture { x, y in x < 400 - 10 - (300 - y) / 6 - ((y / 12) % 2 == 0 ? 0 : 6) }
+        let asItStands = try XCTUnwrap(edgePaint(torn, mmPerPixel: 0.5))
+        XCTAssertGreaterThan(asItStands.share, EvidenceLimits.edgePaintShare)
+        XCTAssertGreaterThan(try XCTUnwrap(asItStands.steps), 0)
+        let known = try XCTUnwrap(edgePaint(torn, mmPerPixel: 0.5, notOfTheRectangle: [false, false, false, true]))
+        XCTAssertEqual(known.share, 0, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(known.steps), 0)
+        // The other sides are still read: a corner missing at the left is counted as before.
+        let both = picture { x, y in x < 400 - 10 - (300 - y) / 6 && !(x < 100 && y < 80) }
+        let seen = try XCTUnwrap(edgePaint(both, notOfTheRectangle: [false, false, false, true]))
+        XCTAssertEqual(seen.sides[3], 0)
+        XCTAssertGreaterThan(seen.share, EvidenceLimits.edgePaintShare)
+    }
+
     func testAnEdgeTornIntoSpikesIsSteppedAndASlantIsNot() throws {
         func steps(_ inside: (Int, Int) -> Bool) throws -> Double {
             try XCTUnwrap(try XCTUnwrap(edgePaint(picture(inside: inside), mmPerPixel: 0.5)).steps)
