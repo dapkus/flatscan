@@ -186,9 +186,6 @@ Known faults, seen and left.
   "App validation".
 - **F27. Scans are lost when the app is deleted** (M). Whether to keep them in
   iCloud is an open question. From: PRD D5 and section 10.
-- **F28. Resolution tag in exports** (S). Unconfirmed. The code writes and
-  keeps the tag; no record says what is wrong with it. From: `Flattener.swift`
-  and `DocumentExporter.swift`.
 - **F30. `exposureOffset` is -Infinity on a first still** (S). Seen on 0.52
   (222336) and 0.56 (211149, still 0). Cause unconfirmed. Find where it is
   written and whether anything reads it.
@@ -269,7 +266,8 @@ Recorded. Do not build until the owner says.
   - a line of their own for the unit tests in the release's report
     (`tools/release_report.py`): `app-screens` runs them with the UI tests, and
     counts them together;
-  - exports (VERIFICATION.md section 7, step 6), issue 102, uploads (step 8), and
+  - the zip of a capture and the test sheets' PDF, which no test opens;
+  - issue 102, uploads (step 8), and
     issue 100, recovery (step 9);
   - replaying a recorded `scan.trace` through the player.
 - **C3. No build waits for the scores, or shows them** (M). It waits for the kit's

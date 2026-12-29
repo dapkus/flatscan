@@ -4194,3 +4194,12 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Built.** `App/FlatScanCaptureTests`, 29 tests in the simulator on every pull request (job `app-unit-tests`), inside an empty app and on a library in a temporary folder. The app now asks one place, `AppFolders`, where its folders are.
 - **Seen to fail.** Four things were undone in the app in one trial commit, and five tests failed: the page screen's look keyed on each load again (PR 52; the page was seen 13 times in its Original picture), a document taken off the list without asking whether it went, a late reading of a replaced scan allowed to name the document, and pages inserted one after another landing in reverse.
 - **A fault found.** A document that could not be removed from disk left the list as if deleted, and was back at the next launch. It now stays in the list, and a message says so.
+
+## 2026-12-29: exported files are opened and checked
+
+- **Asked.** Proof on every change that what is saved or shared is right (VERIFICATION, step 6).
+- **Built.** `ExportTests`, 17 tests: each kind of file made from a made-up document and read back. For a PDF: pages, order, sizes, way up, look, and the unseen words, in reading order and in place. For JPEGs and PNGs: number, format, pixels, turn, grey channel, resolution. For text and Markdown: the whole content. Also a book's two pages, a turned page, Plain and Photo, names, and what is said of pages left out.
+- **Two faults found and mended.** *Sharing several documents* told only of those with nothing to share: a page missing from one of the others went unsaid. *A damaged page picture* was copied out as a JPEG that does not open, though the PDF and PNG named the page as missing. Now every kind names it.
+- **The resolution tag is right** (backlog F28, never confirmed as a fault; closed). A page made at 287 dots to the inch says 287 in the JPEG's JFIF header and in its Exif block, in the PNG, and by its size in the PDF. The flattener gives whole numbers only, so nothing is lost in the header, which holds whole numbers.
+- **Seen to fail.** One trial commit broke the exports in 15 places, the two mends and the fixes of 0.9 among them: 15 of the 17 tests failed.
+- **Not opened:** the zip of a capture, and the test sheets' PDF.

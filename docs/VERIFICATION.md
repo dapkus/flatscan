@@ -368,7 +368,9 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
 - Works when: undoing each fix of PR 108 fails a test.
 - Built: 17 tests (`ExportTests`). Each file is read back by other code than wrote it: PDFKit and the page's own
   drawing orders, and the headers of the pictures. Not opened: the zip of a capture, and the test sheets' PDF.
-- Time: TIME.
+- The resolution tag (BACKLOG F28) is right: JPEGs say it in both places readers look, PNGs in theirs, and a PDF's pages
+  have the paper's size. A look, a turn by hand and an older version's sideways page keep it.
+- Time: the tests take about 25 seconds, most of it making looks in an unoptimised build.
 
 **7. Export waits for pages still being made.** *Well-specified building.*
 - Adds: "Finishing N pages…", then the export, as the owner decided on 14 December. A page that fails

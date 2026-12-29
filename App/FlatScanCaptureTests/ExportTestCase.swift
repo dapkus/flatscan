@@ -141,6 +141,8 @@ class ExportTestCase: LibraryTestCase {
         var shown: UIImage
         /// The resolution in the file's own header, dots to the inch.
         var dpi: Double?
+        /// In how many places the header says it.
+        var places: Int
         /// How the file begins, for a test that finds no resolution.
         var start: String
     }
@@ -153,10 +155,11 @@ class ExportTestCase: LibraryTestCase {
         let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let loaded = try XCTUnwrap(UIImage(data: data), file: file, line: line)
         let shown = UIGraphicsImageRenderer(size: loaded.size, format: Self.format).image { _ in loaded.draw(at: .zero) }
+        let resolution = Self.jpegDPI(data) ?? Self.pngDPI(data)
         return Opened(type: CGImageSourceGetType(source) as String? ?? "", width: image.width, height: image.height,
                       orientation: (facts?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1,
                       isGrey: image.colorSpace?.model == .monochrome, shown: shown,
-                      dpi: Self.jpegDPI(data) ?? Self.pngDPI(data),
+                      dpi: resolution?.dpi, places: resolution?.places ?? 0,
                       start: data.prefix(200).map { String(format: "%02x", $0) }.joined())
     }
 
@@ -172,7 +175,7 @@ class ExportTestCase: LibraryTestCase {
 
     /// From either place a JPEG may say it: the JFIF header or the Exif block. Nil when
     /// neither does, when across and down differ, or when the two places disagree.
-    private static func jpegDPI(_ data: Data) -> Double? {
+    private static func jpegDPI(_ data: Data) -> (dpi: Double, places: Int)? {
         guard data.starts(with: [0xFF, 0xD8]) else { return nil }
         var found: [Double] = []
         var at = 2
@@ -181,18 +184,18 @@ class ExportTestCase: LibraryTestCase {
             let end = at + 2 + Int(number(data[at + 2..<at + 4]))
             guard end <= data.count else { return nil }
             let part = Data(data[at + 4..<end])
-            if part.starts(with: Data("JFIF\0".utf8)), part.count >= 12, part[7] != 0 {
+            if part.starts(with: [0x4A, 0x46, 0x49, 0x46, 0]), part.count >= 12, part[7] != 0 {
                 // Units (1: to the inch, 2: to the centimetre), across, down.
                 let across = number(part[8..<10]), down = number(part[10..<12])
                 guard across == down else { return nil }
                 found.append(part[7] == 1 ? across : across * 2.54)
-            } else if part.starts(with: Data("Exif\0\0".utf8)) {
+            } else if part.starts(with: [0x45, 0x78, 0x69, 0x66, 0, 0]) {
                 if let dpi = exifDPI(Data(part.dropFirst(6))) { found.append(dpi) }
             }
             at = end
         }
         guard let first = found.first, found.allSatisfy({ abs($0 - first) < 0.05 }) else { return nil }
-        return first
+        return (first, found.count)
     }
 
     /// The Exif block's first table: XResolution (282) and YResolution (283), each a
@@ -222,12 +225,21 @@ class ExportTestCase: LibraryTestCase {
     }
 
     /// From the pHYs chunk: dots to the metre, across and down, then the unit (1: metre).
-    private static func pngDPI(_ data: Data) -> Double? {
-        guard data.starts(with: [0x89, 0x50]), let mark = data.range(of: Data("pHYs".utf8)) else { return nil }
-        let at = mark.upperBound
-        let across = number(data[at..<at + 4]), down = number(data[at + 4..<at + 8])
-        guard across == down, data[at + 8] == 1 else { return nil }
-        return across * 0.0254
+    private static func pngDPI(_ data: Data) -> (dpi: Double, places: Int)? {
+        guard data.starts(with: [0x89, 0x50, 0x4E, 0x47]) else { return nil }
+        var at = 8
+        // The chunks: length, name, contents, checksum.
+        while at + 12 <= data.count {
+            let length = Int(number(data[at..<at + 4]))
+            guard at + 12 + length <= data.count else { return nil }
+            if Data(data[at + 4..<at + 8]).elementsEqual([0x70, 0x48, 0x59, 0x73]), length == 9 {
+                let part = Data(data[at + 8..<at + 17])
+                let across = number(part[0..<4]), down = number(part[4..<8])
+                return across == down && part[8] == 1 ? (across * 0.0254, 1) : nil
+            }
+            at += 12 + length
+        }
+        return nil
     }
 
     /// Red, green and blue at a place given in fractions from the top left.
@@ -329,6 +341,8 @@ final class WrittenText {
         var origin: CGPoint
         /// 3 is text that is not drawn.
         var mode: Int
+        /// How many bytes of character codes it has.
+        var codes: Int
     }
 
     private struct State {
@@ -372,12 +386,22 @@ final class WrittenText {
                 me.text = CGAffineTransform(translationX: by[0], y: by[1]).concatenating(me.text)
             }
         }
-        for show in ["Tj", "TJ", "'", "\""] {
-            CGPDFOperatorTableSetCallback(table, show) { _, info in
-                let me = WrittenText.from(info)
-                me.pieces.append(Piece(origin: CGPoint.zero.applying(me.text.concatenating(me.state.matrix)),
-                                       mode: me.state.mode))
+        CGPDFOperatorTableSetCallback(table, "Tj") { scanner, info in
+            var string: CGPDFStringRef?
+            CGPDFScannerPopString(scanner, &string)
+            WrittenText.from(info).add(codes: string.map { CGPDFStringGetLength($0) } ?? 0)
+        }
+        CGPDFOperatorTableSetCallback(table, "TJ") { scanner, info in
+            var array: CGPDFArrayRef?
+            var codes = 0
+            if CGPDFScannerPopArray(scanner, &array), let array {
+                for index in 0..<CGPDFArrayGetCount(array) {
+                    // Strings, with numbers between them that move the pen.
+                    var string: CGPDFStringRef?
+                    if CGPDFArrayGetString(array, index, &string), let string { codes += CGPDFStringGetLength(string) }
+                }
             }
+            WrittenText.from(info).add(codes: codes)
         }
         let stream = CGPDFContentStreamCreateWithPage(page)
         let scanner = CGPDFScannerCreate(stream, table, Unmanaged.passUnretained(found).toOpaque())
@@ -386,6 +410,10 @@ final class WrittenText {
         CGPDFContentStreamRelease(stream)
         CGPDFOperatorTableRelease(table)
         return done ? found : nil
+    }
+
+    private func add(codes: Int) {
+        pieces.append(Piece(origin: CGPoint.zero.applying(text.concatenating(state.matrix)), mode: state.mode, codes: codes))
     }
 
     private static func from(_ info: UnsafeMutableRawPointer?) -> WrittenText {

@@ -45,6 +45,11 @@ final class ExportTests: ExportTestCase {
         for word in ["first", "five", "office", "flower"] {
             XCTAssertEqual(pdf.findString(word, withOptions: .literal).map(\.string), [word], pdf.string ?? "no text")
         }
+        let page = try XCTUnwrap(pdf.page(at: 0))
+        // PDFKit takes a ligature apart; not every reader does. So each letter is written as itself.
+        let codes = try XCTUnwrap(WrittenText.read(page)).pieces.reduce(0) { $0 + $1.codes }
+        let letters = Self.notes.reduce(0) { $0 + $1.text.count }
+        XCTAssertTrue(codes == letters || codes == 2 * letters, "\(codes) bytes of codes for \(letters) letters")
     }
 
     /// The page screen's own "PDF": that page alone, in its look.
@@ -94,6 +99,8 @@ final class ExportTests: ExportTestCase {
                 for (one, page) in zip(found, wanted) {
                     XCTAssertEqual(try XCTUnwrap(one.dpi, "\(kind), \(look): no resolution in \(one.start)"), page.1,
                                    accuracy: 0.05, "\(kind), \(look)")
+                    // A JPEG says it twice, and programs differ in which they read.
+                    XCTAssertEqual(one.places, kind == .jpegs ? 2 : 1, one.start)
                 }
             }
             let pdf = try openPDF(onlyFile(export(.pdf, document), named: "Sizes.pdf"), pages: wanted.count)
