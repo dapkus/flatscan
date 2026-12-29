@@ -19,7 +19,9 @@ SHEET_B = 1                                 # its page in that file, from 0
 TARGET = os.path.join(REPO, "docs", "target", "v2")
 WAIT_S = 180                                # for one reading
 
-# The limits, for each page at each of the four turns. Whoever moves one says why in the pull request.
+# The limits, for each page at each of the four turns. On GitHub's Mac (2026-12-29) all eight readings came to 0 % on both, so
+# the limits are the margin: room for another version of Vision. The turn has none. Whoever moves one says why in the
+# pull request.
 MISREAD_MOST = 2.0                          # characters misread, %
 ORDER_MOST = 4.0                            # the same, over whole paragraphs and table rows: lines out of order cost here, %
 
