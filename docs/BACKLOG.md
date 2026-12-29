@@ -179,6 +179,9 @@ Known faults, seen and left.
 - **F28. Resolution tag in exports** (S). Unconfirmed. The code writes and
   keeps the tag; no record says what is wrong with it. From: `Flattener.swift`
   and `DocumentExporter.swift`.
+- **F29. A first photo's `exposureOffset` of -Infinity** (S). Cause unconfirmed.
+  A capture's first still can record it so (seen on a 0.52 book capture,
+  20261227-222336). Find where it is written and whether anything reads it.
 
 ## Unverified
 
@@ -248,9 +251,16 @@ Recorded. Do not build until the owner says.
 
 ## Chores
 
-- **C1. The app has few tests** (L). No unit tests; only UI tours. Issues 99
-  (save and reopen), 100 (recovery), 101 (rescan and insert), 102 (uploads).
-  Replaying a recorded `scan.trace` through the player is not done.
+- **C1. The app has few tests** (L). Documents and pages have unit tests
+  (`App/FlatScanCaptureTests`), which cover issue 101 and most of 99. Left:
+  - issue 99 asks that a failed save names the change that was not saved; the
+    app says only that the document could not be saved;
+  - a line of their own for the unit tests in the release's report
+    (`tools/release_report.py`): `app-screens` runs them with the UI tests, and
+    counts them together;
+  - exports (VERIFICATION.md section 7, step 6), issue 102, uploads (step 8), and
+    issue 100, recovery (step 9);
+  - replaying a recorded `scan.trace` through the player.
 - **C2. The App screens job cannot fail a run** (S). `continue-on-error`, and it
   runs only when `App/` changes, not the kit. From:
   `.github/workflows/app-screens.yml`.

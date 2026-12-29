@@ -4175,3 +4175,10 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **What it rests on.** Few books. The faint line wins on two scans, and the term for shaved print turns one. The nearest calls are 121952, 182010 and 162334.
 - **Checked.** After the full run (kit `ef284bc378d8`) one comment in the kit was put right, hence the other key; the pictures of five scans are the same bytes. 627 kit tests pass on Linux. Time, four scans, the two builds in turn, three rounds: 7.31 s and 7.44, less apart than the rounds are.
 - **Not run:** held-out, the Mac's reader, the phone.
+
+## 2026-12-29: the app's own code has unit tests
+
+- **Asked.** Proof on every change that documents and pages still work (VERIFICATION, step 5; issues 99 and 101).
+- **Built.** `App/FlatScanCaptureTests`, @@N@@ tests in the simulator on every pull request, inside an empty app and on a library in a temporary folder. The app now asks one place, `AppFolders`, where its folders are.
+- **Seen to fail.** @@F@@
+- **A fault found.** A document that could not be removed from disk left the list as if deleted, and was back at the next launch. It now stays in the list, and a message says so.

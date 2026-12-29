@@ -99,15 +99,6 @@ jobs:
       - name: Generate Xcode project
         working-directory: App
         run: xcodegen generate
-      # Started now, so that it is up by the time the tests are built.
-      - name: Boot an iPhone simulator
-        id: sim
-        run: |
-          # The last one listed: the newest iOS.
-          udid=$(xcrun simctl list devices available | grep -E '^ +iPhone' | tail -1 | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
-          xcrun simctl list devices | grep "$udid"
-          xcrun simctl boot "$udid"
       - name: Build (iOS, no signing)
         working-directory: App
         run: |
@@ -119,6 +110,16 @@ jobs:
             FORMATTER=cat
           fi
           xcodebuild -project FlatScanCapture.xcodeproj -scheme FlatScanCapture -destination 'generic/platform=iOS' -configuration Debug CODE_SIGNING_ALLOWED=NO build | "$FORMATTER"
+      # It starts up while the tests are built. Not sooner: it made the build above
+      # three times slower.
+      - name: Boot an iPhone simulator
+        id: sim
+        run: |
+          # The last one listed: the newest iOS.
+          udid=$(xcrun simctl list devices available | grep -E '^ +iPhone' | tail -1 | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices | grep "$udid"
+          xcrun simctl boot "$udid"
       - name: Build the app's tests (simulator)
         working-directory: App
         run: |

@@ -733,6 +733,20 @@ On Linux without Swift installed:
 docker run --rm -v "$PWD/Packages/FlattenKit":/pkg -w /pkg swift:6.0-noble swift test
 ```
 
+The app's own unit tests (`App/FlatScanCaptureTests`), on a Mac:
+
+```bash
+cd App
+xcodegen
+xcodebuild test -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
+  -only-testing:FlatScanCaptureTests -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+```
+
+They run inside an empty app (`UnitTestHost.swift`), not the real one, and each
+test keeps its library in a temporary folder (`AppFolders.testFolder`), so the
+simulator's own documents are never touched. Pages are drawn and words invented.
+`LibraryTestCase` has the helpers: start a new test class from it.
+
 ## Analyse a capture
 
 The analysis tool lives in the FlattenKit package. See
@@ -769,8 +783,10 @@ jobs:
 - `flattenkit-macos` runs them on macOS.
 - Both use `swift test -c release -Xswiftc -enable-testing`: optimized, the
   suite takes two minutes; unoptimized, eighteen.
-- `capture-app` generates the project with XcodeGen and builds it for iOS
-  without signing.
+- `capture-app` generates the project with XcodeGen, builds it for iOS without
+  signing, and runs the app's unit tests in the simulator. The count is in the
+  run's summary; the artifact `app-unit-tests` holds the results as
+  `xcresulttool get test-results tests` gives them.
 
 Fix a red build. Do not skip it.
 

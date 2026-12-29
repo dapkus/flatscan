@@ -20,7 +20,7 @@ and says why no test could do it.
 |---|---|---|---|
 | `flattenkit-linux`, `flattenkit-macos` | Each pull request, each push to main | 627 kit tests pass, on drawn pages and made-up depth. The Mac job also builds the evaluation's copy of the app's reader. | Anything in the app. Quality on real paper. |
 | `tools-tests` | The same | The tests under `tools/` pass on made-up pages: the yardsticks measure what they claim. | Any score on real scans. |
-| `capture-app` | The same | The app compiles for a phone. | That it runs. |
+| `capture-app` | The same | The app compiles for a phone. @@N@@ unit tests of documents and pages (`App/FlatScanCaptureTests`) pass in the simulator. | The screens, but for one test of the page screen's look. |
 | `app-screens` | Pull requests that touch `App/` | Seven UI tests in the simulator: five tours of the screens, two simulated scans. | It is not required. When it fails, the run still shows green (`continue-on-error`). It never runs on `main` as merged. |
 | TestFlight | Twice an hour, if `main` moved | Kit tests pass on `main`, then it uploads. | It does not wait for the app's UI tests or any score. It keeps no record beyond a tag and the log. |
 | `tools/eval_loop.py` | By hand | Outline, gutter, mark and reading on 156 real scans, against an earlier build. | CI cannot run it: the scans are private. |
@@ -42,7 +42,7 @@ Four weak points:
 
 ## 3. Coverage
 
-**Kit** is a unit test in FlattenKit. **Replay** is a kit test on the numbers logged by a
+**Kit** is a unit test in FlattenKit. **App** is a unit test of the app's own code. **Replay** is a kit test on the numbers logged by a
 real scan. **UI** is a simulator test. **Eval** is the dev set, run by hand. **Phone** is
 by hand. "Covered" means an automatic test would fail if it broke. Something only Eval or
 Phone checks is "partly" at best.
@@ -81,17 +81,18 @@ Phone checks is "partly" at best.
 | Function | Verified by | State |
 |---|---|---|
 | Documents lists them; a row opens | UI | Covered |
-| Keep documents across a relaunch | UI (one document) | Partly |
-| Open documents made by an older version | Kit (old captures) | Partly: old documents are not tested |
-| Add, insert, reorder, rescan a page | None | Not (issue 101) |
-| Delete a page | UI (a book's page) | Partly |
-| Rename; name from the first line; delete a document; select several | None | Not (issue 99) |
-| Rotate by hand | UI (the button is there) | Not: never pressed |
+| Keep documents across a relaunch | App, UI (one document) | Covered |
+| Open documents made by an older version | App (each shape a manifest has had), Kit (old captures) | Covered |
+| Add, insert, reorder, rescan a page | App | Partly: the document is tested, not the buttons |
+| Delete a page | App, UI (a book's page) | Covered |
+| Rename; name from the first line; delete a document | App | Partly: the document is tested, not the buttons |
+| Select several documents | None | Not |
+| Rotate by hand | App (picture, numbers, text, thumbnail), UI (the button is there) | Partly: the button is never pressed |
 | Process again | None | Not |
 | Adjust edges, and Reset | Kit, UI | Covered |
 | Flattened, Plain, Photo, Text, Shape | UI | Covered, but the Shape check is unsteady |
 | Join and Split a book's pages | UI | Covered |
-| Looks: Original, Clean, Greyscale, Black & white | Kit (pixels), UI (menu opens) | Partly: no look is chosen in a test |
+| Looks: Original, Clean, Greyscale, Black & white | App (kept, and stays on screen), Kit (pixels), UI (menu opens) | Partly: none is chosen from the menu |
 
 ### Reading and export
 
@@ -132,7 +133,7 @@ Phone checks is "partly" at best.
 | Photo and Shape gone from a book's pages | 0.44 | `checkWholeBookViews`, in the tour | UI |
 | Scans uploaded before their page was made, older ones passed over (0.26) | 0.27 | **Partly:** `UploadQueueTests` has the rule, nothing tests the app's use of it | Kit |
 | Scans stopped arriving because sharing was off, and nothing said so | 0.26 | **Partly:** `SharingNoteTests` has the words, not that they show | Kit |
-| A page in a look flashed back to Original | PR 52 | **None yet** (step 5) | |
+| A page in a look flashed back to Original | PR 52 | `PageLookScreenTests`; seen to fail without the fix | App |
 | The evaluation's reader did not build on a Mac | PR 48 | Built in `flattenkit-macos` | CI |
 | "Move closer" said falsely of a thick book (since 0.38) | 0.43, 0.46 | `LiveOutlineTrackerTests` | Kit |
 | Shade added beside a fold | 0.28 | `ShadingCheckTests` | Kit |
@@ -143,7 +144,7 @@ Phone checks is "partly" at best.
 | A book no longer cut in two (170924, at 0.51) | 0.53 | `SpreadTests` | Kit |
 | A cut moved off the gutter (171347, at 0.53) | 0.56 | `SpreadTests` | Kit |
 
-Seventeen: eleven covered, five partly, one not. The last six are what "quality felt
+Seventeen: twelve covered, five partly. The last six are what "quality felt
 regressed" was. Each was a gain on most pages and a loss on a few. A kit test guards the
 cause we found. Only the dev set can find the next one, so step 3 matters most for
 quality.
@@ -152,6 +153,7 @@ quality.
 
 | Fault | Fixed | Test now |
 |---|---|---|
+| A document that could not be deleted left the list, and was back at the next launch | PR 198 | `DocumentStorageTests`; seen to fail without the fix |
 | A photo with a bad number made the scan unreadable | 0.19, 0.54 | Partly: `CaptureTests`, `StillCameraTests`; the app's guard has none |
 | Exports dropped pages without a word, or saved empty text | 0.9 | **None yet** (step 6) |
 | Freeing space could have removed pages in use | 0.9 | **None yet** (step 8) |
@@ -301,7 +303,10 @@ start to upload, and the app's tests about 25 to 40.
 - Files: `project.yml`, new `App/FlatScanCaptureTests/`, `DocumentStore.swift`, `CaptureLibrary.swift`,
   `FlattenResultView.swift`, `app-screens.yml`.
 - Works when: undoing the fix of PR 52 fails a test, and the report counts the tests.
-- Time: 2 minutes; the build is shared with the UI tests.
+- Built: @@N@@ tests, in the job `capture-app` on every pull request; its summary has the count, and the artifact
+  `app-unit-tests` the results. They are in the app's scheme, so `app-screens` runs them too. Undoing the fix of
+  PR 52 fails one. Left (BACKLOG C1): a line of their own in the release's report.
+- Time: @@T@@
 
 **6. Exports are opened and checked.** *Well-specified building.*
 - Adds: tests that make each kind of file from made-up pages and read it back: number and order of
