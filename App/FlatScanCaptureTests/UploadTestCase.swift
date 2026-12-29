@@ -92,6 +92,9 @@ class UploadTestCase: LibraryTestCase {
     /// The captures the pretend flattener has been handed and not finished, oldest first.
     private(set) var beingMade: [(folder: URL, done: (Result<FlattenReport, Error>) -> Void)] = []
 
+    /// Every app launched in the test: none goes away before its work is done.
+    private var apps: [AppModel] = []
+
     /// What the app keeps in the simulator's own settings: put back as it was after each test.
     private static let settings = [TestSheets.Key.shareScans, "autoFreeUp", "deleteAfterUpload", "flattenAfterCapture",
                                    "copyDestinationBookmark", "currentDocument", "finePass", "scanMode", "autoStart"]
@@ -117,6 +120,7 @@ class UploadTestCase: LibraryTestCase {
         S3Settings.pretendKeys = S3Settings.PretendKeys()
         FlattenQueue.pretendFlattener = nil
         beingMade = []
+        apps = []
         for key in Self.settings {
             if let old = before[key] {
                 UserDefaults.standard.set(old, forKey: key)
@@ -136,6 +140,7 @@ class UploadTestCase: LibraryTestCase {
     /// The app as it starts: it goes on with unfinished pages, then sends what S3 lacks.
     func launched() -> AppModel {
         let model = AppModel()
+        apps.append(model)
         letRun(0.05)
         return model
     }
