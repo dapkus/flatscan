@@ -51,51 +51,29 @@ final class SimBookUITests: AppUITestCase {
         shot("pages")
     }
 
+    /// TRIAL: which press opens the page.
     private func openTry(_ number: Int, of count: Int) {
+        let opened = { self.app.staticTexts["Page \(number) of \(count)"].exists }
         tap(buttons(starting: "Page \(number),"), "Page \(number)")
-        expect("page \(number) opens") { app.staticTexts["Page \(number) of \(count)"].exists }
-    }
-
-    /// TRIAL: pages opened one after the other, and what becomes of each press.
-    private func trialRounds(_ count: Int, _ signals: SimSignals) {
-        var said: [String] = []
-        for round in 0..<16 {
-            let number = round % 2 + 1
-            let opened = { self.app.staticTexts["Page \(number) of \(count)"].exists }
-            let heard = { "heard \(signals.counts["page-pressed", default: 0]) closed \(signals.counts["page-closed", default: 0])" }
-            tap(buttons(starting: "Page \(number),"), "Page \(number)")
-            if !comes(within: 6, opened) {
-                said.append("round \(round) press 1 lost, \(heard())")
-                pressable(buttons(starting: "Page \(number),"))?.tap()
-                if !comes(within: 6, opened) {
-                    said.append("press 2 lost, \(heard())")
-                    let other = 3 - number
-                    pressable(buttons(starting: "Page \(other),"))?.tap()
-                    let otherOpens = comes(within: 6) { self.app.staticTexts["Page \(other) of \(count)"].exists }
-                    said.append("other page \(otherOpens ? "opens" : "lost"), \(heard())")
-                    if !otherOpens { break }
-                }
-            }
-            let done = app.buttons.matching(identifier: "resultDoneButton")
-            tap(done, "Done")
-            expect("closes") { !done.firstMatch.exists }
+        if comes(within: 8, opened) { return }
+        var said = "press 1 no"
+        if let row = pressable(buttons(starting: "Page \(number),")) { row.tap() }
+        said += comes(within: 8, opened) ? "; press 2 at the middle opens" : "; press 2 no"
+        if !opened() {
+            app.staticTexts["Page \(number)"].firstMatch.tap()
+            said += comes(within: 8, opened) ? "; press on the words opens" : "; press on the words no"
         }
-        XCTAssertEqual(said, [], "TRIAL")
+        XCTFail("TRIAL page \(number) of \(count): \(said)")
     }
 
     func testTrialSample() {
-        let signals = SimSignals(["page-pressed", "page-closed"])
+        continueAfterFailure = true
         launch(["-uiScreens", "YES"], shots: "trial")
         openDocument("Sample letter")
-        trialRounds(4, signals)
-    }
-
-    func testTrialBook() {
-        let signals = SimSignals(["page-pressed", "page-closed", "pages.2"])
-        launch(["-simCapture", "open-book"], shots: "trial")
-        expect("two pages", within: 300) { signals.heard("pages.2") }
-        tap(buttons("Done, 2 pages"), "Done")
-        trialRounds(2, signals)
+        for number in [1, 2, 3] {
+            openTry(number, of: 4)
+            closePage(under: "Document")
+        }
     }
 
     /// The page is half the book: about 128 × 190 mm, whichever way it lies.

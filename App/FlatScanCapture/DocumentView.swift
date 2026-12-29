@@ -100,9 +100,6 @@ struct DocumentView: View {
                 ForEach(Array(document.pages.enumerated()), id: \.element.id) { index, page in
                     Button {
                         openedPage = PageTarget(documentID: documentID, pageID: page.id)
-                        #if DEBUG && targetEnvironment(simulator)
-                        SimSignal.say("page-pressed")
-                        #endif
                     } label: {
                         HStack(spacing: 12) {
                             PageThumb(documentID: documentID, page: page, number: index + 1)
@@ -242,12 +239,7 @@ struct DocumentView: View {
             if !focused { documents.rename(documentID, to: name) }
         }
         .onDisappear { documents.rename(documentID, to: name) }
-        .fullScreenCover(item: $openedPage, onDismiss: {
-            #if DEBUG && targetEnvironment(simulator)
-            SimSignal.say("page-closed")
-            #endif
-            offerHeld()
-        }) { target in
+        .fullScreenCover(item: $openedPage, onDismiss: offerHeld) { target in
             PageSheet(target: target) {
                 // Rescan: once the page has closed, back to the camera.
                 exporting.cancel()
