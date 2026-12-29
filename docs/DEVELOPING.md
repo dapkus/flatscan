@@ -67,7 +67,8 @@ A change to FlattenKit's public names can break the app build.
 
 The **App screens** workflow (`.github/workflows/app-screens.yml`) runs the
 app in an iPhone simulator. The release train calls it on the commit it is about
-to send. Pull requests do not run it, as it takes 25 to 40 minutes; CI only
+to send, on two Macs side by side, each with half of the tests; a last job puts their
+results together. Pull requests do not run it, as it takes 30 to 40 minutes; CI only
 checks that the tests compile. To run it on a branch, start it by hand (Actions,
 App screens, Run workflow, and pick the branch), as you should for a change that
 moves controls or touches scanning. A UI test
@@ -120,6 +121,14 @@ once the UI test asks, each swipe between the pages cuts it into its two pages o
 joins them again, 25 times, from 0 to 0.32 s after the finger starts
 (`testPagesSplitWhileSwiping`): a page may come or go while another slides.
 
+`ButtonsUITests` presses the buttons, and checks each by what it brings about. With
+`-uiScreensMore` as well there is a second document, and old scans for "Free up space".
+Its base class, `AppUITestCase`, has the waits: use `expect` and `tap`, which wait for a
+condition, and no sleeps. The save and share sheets are other programs, whose controls do not always
+show themselves to a test on CI. So the app says what it handed them
+(`files.save-4-jpg`: four JPEGs, none empty) and takes the sheet down when the test asks
+(`simFiles` in `SimCapturePlayer.swift`).
+
 ## Simulated captures
 
 In a Debug build in the simulator, the launch argument `-simCapture <script>`
@@ -140,6 +149,9 @@ Scripts (FlattenKit `SimCapture.swift`, `SimScript`):
   should start.
 - `swing-away`: page 1 scanned, the camera swung away for 2 s and back. The
   same page is scanned again.
+
+- `too-near`: held nearer to page 1 than a scan may be, so one never becomes good (in the app,
+  `SimCapturePlayer.swift`).
 
 To run one by hand: in Xcode, edit the FlatScanCapture scheme, add
 `-simCapture two-pages` under Run, Arguments, and run on an iPhone simulator.

@@ -4271,3 +4271,13 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Tests.** `TrimTests.testATornEndDoesNotTurnThePrint`: a made-up strip torn at 8.5°, four rules printed square across. Without the change it fails (the rules lean 1.4 to 7.1 mm across the strip). `testAnEndALittleOffSquareIsStillSquared` and `testASheetOfAPapersSizeKeepsItsFourSides` hold the other side. `PageEvidenceTests.testTheBlankBesideATornEndIsNotAPageCutShort`. Kit tests: 631 pass.
 - **Left.** The false fold on 000011 (BACKLOG F31); the app still marks that scan good, as before. Sides that lean 3 to 5.5° (F32). The limit rests on two scans of one receipt (U7).
 - **Not run.** The Mac, the app's reader, a phone. Neither receipt has a reference text, so no reader scored them here.
+
+## 2026-12-29: the buttons are pressed
+
+- **Asked.** Press, in the simulator, the buttons no test pressed, each checked by what it brings about (VERIFICATION, step 12).
+- **Built.** `ButtonsUITests`, 9 tests: the shutter and End scan; Retake and Keep; the flashlight's button, Rescan and Add page; a Manual scan, Process again, its zip shared, and Details under their header; Rotate, a look for a page and for the document, Move down and each way to save or share; Rename and Add page after; Select, share and delete; Free up space; the Test sheets screen. No app code that a phone runs was changed.
+- **The system's save and share sheets** are other programs. In the simulator the app says which files it hands them, and the test asks for the sheet to be taken down.
+- **Two Macs.** The app's tests run in two halves side by side, put together at the end by `release_report.py app --merged`. What the train reads is as before.
+- **Seen to fail.** A trial broke nine buttons: 7 tests failed. The Details test did not: with the notes' clip taken out, today's disclosure group still cuts them off by itself. With the group replaced as well, it failed both tries. `testShutterAndEndScan` was not broken on purpose.
+- **First tries that failed** while the tests were made, all by the tests' own doing: a swipe that flew past its row, a scan that became good where none should, a drag begun off screen, and 15 s to press End scan, too little on a slow machine (now 30).
+- **Left (BACKLOG C15):** a press on Scan or Manual is lost now and then in the simulator.

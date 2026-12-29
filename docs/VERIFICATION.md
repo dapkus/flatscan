@@ -23,7 +23,7 @@ and says why no test could do it.
 | `tools-tests` | The same | The tests under `tools/` pass on made-up pages: the yardsticks measure what they claim, and the train's rules and report hold. | Any score on real scans. |
 | `capture-app` | The same | The app compiles for a phone. | That it runs. |
 | `app-unit-tests` | The same | 95 unit tests of documents, pages, exported files, the wait for unfinished pages, uploads, storage and recovery (`App/FlatScanCaptureTests`) pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
-| `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Ten UI tests in the simulator: five tours of the screens, saving with a page unfinished, four simulated scans. | Anything on a pull request, unless someone starts it there. The Release build itself. |
+| `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Nineteen UI tests in the simulator, on two Macs side by side: five tours of the screens, saving with a page unfinished, four simulated scans, and nine that press the buttons and check what each press does. | Anything on a pull request, unless someone starts it there. The Release build itself. |
 | TestFlight | Twice an hour, if the app or the kit changed on `main` | The kit tests and the app's unit and UI tests passed on the one commit that is sent. A report goes with each build. | It does not wait for any score. |
 | `tools/eval_loop.py` | By hand | Outline, gutter, mark and reading on 158 real scans, against an earlier build. The figures are kept in `tools/verified` and shown with each build of that kit. | CI cannot run it: the scans are private. |
 | `tools/same_bytes.py` | By hand | Which dev pictures a change moved. | Whether they moved for the better. |
@@ -76,11 +76,11 @@ Phone checks is "partly" at best.
 | Find the page live and follow its outline | Kit, Replay, UI with a drawn page | Partly: Apple's page finder on a phone is not tested |
 | Cues: move closer, hold still, too near | Kit, Replay, UI | Covered |
 | Start by itself, once a page | Kit, Replay, UI (two pages) | Covered for single sheets; no simulated book |
-| Tap the shutter; end a scan early; Retake or Keep after time runs out | None | Not |
+| Tap the shutter; end a scan early; Retake or Keep after time runs out | UI | Covered |
 | Take the sharpest photo; refuse or mend a bad one | Kit | Partly: the app's own part is not tested |
-| Flashlight and the offer to use it | Kit (when to offer), UI (the button is there) | Partly: never pressed |
+| Flashlight and the offer to use it | Kit (when to offer), UI (the button goes on and off) | Partly: a simulator has no lamp, so the light itself by hand |
 | Portrait and landscape | UI | Partly: on a phone ARKit turns the picture, in the simulator our code does |
-| Manual mode, its settings, the sweep | Kit (sweep), UI (screen opens) | Partly: no manual scan is made |
+| Manual mode, its settings, the sweep | Kit (sweep), UI (a Manual scan, in Captures with its depth and photos, flattened and shared) | Partly: with the settings as they come |
 | Say so when the phone is full | App (a full disk is known as such, and what was not written is counted) | Partly: the message is not tested |
 
 ### Flattening
@@ -106,16 +106,16 @@ Phone checks is "partly" at best.
 | Documents lists them; a row opens | UI | Covered |
 | Keep documents across a relaunch | App, UI (one document) | Covered |
 | Open documents made by an older version | App (each shape a manifest has had), Kit (old captures) | Covered |
-| Add, insert, reorder, rescan a page | App | Partly: the document is tested, not the buttons |
+| Add, insert, reorder, rescan a page | App, UI (Add page, Rescan, Move down; Add page after up to the camera screen) | Covered |
 | Delete a page | App, UI (a book's page) | Covered |
-| Rename; name from the first line; delete a document | App | Partly: the document is tested, not the buttons |
-| Select several documents | None | Not |
-| Rotate by hand | App (picture, numbers, text, thumbnail), UI (the button is there) | Partly: the button is never pressed |
-| Process again | None | Not |
+| Rename; name from the first line; delete a document | App, UI | Covered |
+| Select several documents | UI (select, share, delete) | Covered |
+| Rotate by hand | App (picture, numbers, text, thumbnail), UI | Covered |
+| Process again | UI (the page is made once more) | Covered |
 | Adjust edges, and Reset | Kit, UI | Covered |
 | Flattened, Plain, Photo, Text, Shape | UI | Covered |
 | Join and Split a book's pages | UI | Covered |
-| Looks: Original, Clean, Greyscale, Black & white | App (kept, and stays on screen), Kit (pixels), UI (menu opens) | Partly: none is chosen from the menu |
+| Looks: Original, Clean, Greyscale, Black & white | App (kept, and stays on screen), Kit (pixels), UI (one chosen for a page, one for the document) | Covered |
 
 ### Reading and export
 
@@ -124,7 +124,7 @@ Phone checks is "partly" at best.
 | Read the print (Apple Vision) | CI on a Mac (two clean pages), Eval on a Mac | Partly: real paper by Eval only |
 | Reading order, paragraphs, tables, Markdown | Kit | Covered, given the lines |
 | Save PDF | App (the file opened: pages, sizes, way up, look, searchable words in place), UI (the save sheet opens) | Covered |
-| Save JPEGs, PNGs, text, Markdown; Share PDF, of one page or of several documents | App (the files opened) | Partly: the files are tested, not the buttons |
+| Save JPEGs, PNGs, text, Markdown; Share PDF, of one page or of several documents | App (the files opened), UI (each button hands its files to the system's sheet) | Covered, up to the sheet |
 | Leave out what cannot be made, and say so | App | Covered |
 | Wait for pages still being made; Cancel | App, UI (the line, Cancel, and the save sheet held back by an open page) | Covered |
 | Save to Files, iCloud or Google Drive | Phone | By hand: another app's screen |
@@ -137,10 +137,10 @@ Phone checks is "partly" at best.
 | Sign, send, retry, show a failure | App (Amazon's published signatures; a pretend server) | Partly: a real upload is by hand ("Test upload") |
 | What the zip of a scan holds | App (the zip opened) | Covered |
 | Say that sharing is off | Kit (the words), App (the model says it) | Partly: not seen on the screen |
-| Free up space; never remove a page in use | App | Partly: the rules are tested, not the button |
+| Free up space; never remove a page in use | App, UI (asks, removes, then has nothing to remove) | Covered |
 | Settings and the version line | UI | Covered |
 | Large text | UI | Covered |
-| Test sheets: print, share, tick off | Kit (the app does not use them), UI (the row) | Partly: the screen is never opened |
+| Test sheets: print, share, tick off | Kit (the app does not use them), UI (the paper, the ruler, "Scan" and its note) | Partly: Print and Share are there and enabled, not pressed: a simulator has no printer, and no test opens the PDF |
 | Battery log | Kit, a test of the tool | Partly: the phone's readings by hand |
 | Install, launch, and update over the last version | Phone | By hand |
 
@@ -186,7 +186,7 @@ quality.
 | Freeing space could have removed pages in use | 0.9 | `StorageTests`; seen to fail without the fix |
 | An old scan made again lost its frames before it was sent again, and S3's whole copy was replaced by one without them | PR 206 | `StorageTests`; seen to fail without the fix |
 | A deleted scan held up the uploads behind it; "retry" was offered with sharing off; the count of a queue went wrong when a page was scanned meanwhile; "Delete after upload" could take the newest scan | PR 206 | `UploadTests`, `StorageTests`; seen to fail without the fixes |
-| Details drew over its own header | 0.15 | **None yet** (step 12) |
+| Details drew over its own header | 0.15 | `testManualScanProcessAgainAndDetails` (UI): the notes are scrolled and its strip must not change; seen to fail |
 | A scan too near the page ended "good" | 0.3 | `ScanDistanceTests` |
 | A curled book waited 24 s to start | 0.10 | `ScanReplayTests` |
 | The phone and the evaluation made different pictures | 0.23, 0.25 | `JPEGDecodeTests`, `MathsTests` |
@@ -474,7 +474,12 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
   and that Details stays under its header.
 - Files: `App/FlatScanCaptureUITests/`.
 - Works when: section 3 has no "never pressed" left.
-- Time: 5 minutes.
+- Built: 9 tests (`ButtonsUITests`), each checked by what the press brings about. Trials broke
+  a part behind each but `testShutterAndEndScan`; the tests failed (HISTORY).
+- Not pressed, as a simulator has none of it: the lamp, a printer, and what another program does with a file. The
+  app's side of the system's sheets is checked: which files it hands over, how many, and that none is empty.
+- The app's tests now run on two Macs side by side (`app-screens.yml`).
+- Time: a half takes about 30 to 40 minutes with its build, on Macs of uneven speed; the whole took 33 before.
 
 **13. A simulated book.** *Well-specified building.*
 - Adds: a script with an open book, scanned by itself, cut in two and saved; and UI runs of the two scripts
@@ -489,7 +494,7 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
 - Works when: no line there repeats a test.
 - Time: none.
 
-After step 13 the app's tests take about 16 minutes more than now. Split them over two Macs by then.
+Since step 12 the app's tests run on two Macs. A new class goes to the second; move one if the halves drift apart.
 
 ## 8. What only the owner can do
 
