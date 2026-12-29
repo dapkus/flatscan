@@ -9,6 +9,9 @@ name: App screens
 # train calls it on the commit it is about to send, and sends nothing if it
 # fails. No pull request waits for it. To try a branch: Actions, App screens,
 # Run workflow.
+# The tests are split over two Macs, side by side ("half"); the job "app-screens"
+# then puts the two halves' results together. A new test class goes to half 2 by
+# itself; to move one, name it in both lines of the matrix.
 on:
   workflow_call:
     inputs:
@@ -31,11 +34,19 @@ permissions:
   contents: read
 
 jobs:
-  app-screens:
+  half:
+    name: app-screens, half ${{ matrix.half }}
     runs-on: macos-26
     timeout-minutes: 75
-    outputs:
-      tests: ${{ steps.results.outcome == 'success' && steps.tests.outcome == 'success' && 'passed' || (steps.build.outcome == 'failure' || steps.tests.outcome == 'failure') && 'failed' || '' }}
+    strategy:
+      # Both halves always finish, so that the report has every test.
+      fail-fast: false
+      matrix:
+        include:
+          - half: 1
+            only: -only-testing:FlatScanCaptureUITests/ScreensUITests
+          - half: 2
+            only: -skip-testing:FlatScanCaptureUITests/ScreensUITests
     steps:
       - uses: actions/checkout@v4
         with:
@@ -121,6 +132,7 @@ jobs:
           # needed its second try is named, with what the first said, in this run's
           # summary and in the release's report.
           xcodebuild test-without-building \
+            ${{ matrix.only }} \
             -retry-tests-on-failure -test-iterations 2 \
             -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
@@ -130,18 +142,21 @@ jobs:
       - name: The results
         id: results
         if: always()
+        env:
+          # What the job app-screens makes the output `tests` of.
+          STATE: ${{ steps.tests.outcome == 'success' && 'passed' || (steps.build.outcome == 'failure' || steps.tests.outcome == 'failure') && 'failed' || 'unfinished' }}
         run: |
-          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/screens.xcresult" > "$RUNNER_TEMP/app-tests.json" || true
-          # Fails if a test in the sources left no result.
-          python3 -I tools/release_report.py app --app "$RUNNER_TEMP/app-tests.json" \
-            --sources App/FlatScanCaptureTests App/FlatScanCaptureUITests >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p "$RUNNER_TEMP/half"
+          echo "$STATE" > "$RUNNER_TEMP/half/state"
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/screens.xcresult" > "$RUNNER_TEMP/half/app-tests.json" || true
+          python3 -I tools/release_report.py app --app "$RUNNER_TEMP/half/app-tests.json"
       - name: Upload the results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: app-tests
-          path: ${{ runner.temp }}/app-tests.json
-          retention-days: 14
+          name: half-${{ matrix.half }}-tests
+          path: ${{ runner.temp }}/half
+          retention-days: 3
       - name: Export the screenshots
         if: always()
         run: |
@@ -193,7 +208,60 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: app-screens
+          name: half-${{ matrix.half }}-screens
           path: ${{ runner.temp }}/screens
+          retention-days: 3
+          if-no-files-found: warn
+
+  # Both halves as one: the results, whether every test in the sources has one, and
+  # the screenshots. testflight.yml reads the output and the two artifacts.
+  app-screens:
+    needs: half
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tests: ${{ steps.results.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Fetch the halves
+        uses: actions/download-artifact@v4
+        with:
+          pattern: half-*
+          path: halves
+      - name: The results
+        id: results
+        run: |
+          # Fails if a test in the sources left no result.
+          python3 -I tools/release_report.py app --app halves/half-1-tests/app-tests.json halves/half-2-tests/app-tests.json \
+            --merged app-tests.json --states halves/half-1-tests/state halves/half-2-tests/state \
+            --sources App/FlatScanCaptureTests App/FlatScanCaptureUITests > results.md || code=$?
+          cat results.md
+          sed '/^tests=/d' results.md >> "$GITHUB_STEP_SUMMARY"
+          grep '^tests=' results.md >> "$GITHUB_OUTPUT"
+          exit "${code:-0}"
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-tests
+          path: app-tests.json
+          retention-days: 14
+      - name: Put the screenshots together
+        if: always()
+        run: |
+          mkdir -p screens
+          for half in halves/half-*-screens; do
+            if [ -d "$half" ]; then cp -n "$half"/* screens/ || true; fi
+          done
+          ls screens | wc -l
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-screens
+          path: screens
           retention-days: 14
           if-no-files-found: warn

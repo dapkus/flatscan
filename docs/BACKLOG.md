@@ -283,7 +283,7 @@ Recorded. Do not build until the owner says.
 ## Chores
 
 - **C1. The app has few tests** (L). Documents and pages have unit tests
-  (`App/FlatScanCaptureTests`), which cover issue 101, but for its buttons, and most of 99. Left:
+  (`App/FlatScanCaptureTests`), which cover issue 101, and most of 99; `ButtonsUITests` presses the buttons. Left:
   - issue 99 asks that a failed save names the change that was not saved; the
     app says only that the document could not be saved;
   - the test sheets' PDF, which no test opens;
@@ -328,3 +328,12 @@ Recorded. Do not build until the owner says.
   on 2026-12-29 (job 162565125582), on a Mac that was not slow: the other 16 export tests took 38 s together. The commit
   had the reader's choice of turn off, which an export does not use. Not looked into. If it comes again, find
   what the export waits for; a longer limit would hide it. From: PR 213.
+- **C15. A press on "Scan" or "Manual" is lost now and then** (S). In the simulator, with the simulated
+  camera running: 6 of 80 presses, then 0 of 80 and 0 of 16. The guess was that the camera's
+  readings redraw the switch between the press and its answer, as with the page's row of choices (0.57). Drawn
+  again only when the mode changes, it still lost 2 of 240 and 1 of 240: fewer, but no proof, so the change and
+  its test were left out. Not known whether a phone does it. The button tests do not press the switch; the
+  tours do.
+  *Finish:* find where the press goes (a log of touches, as for 0.57), mend it, and test it.
+  From: `ButtonsUITests`, VERIFICATION step 12.
+

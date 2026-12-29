@@ -233,6 +233,42 @@ class Report(unittest.TestCase):
         self.assertIn("left no result:** testB", one.stdout)
         self.assertEqual(run(os.path.join(self.at, "none"), ui).returncode, 1)
 
+    def parts(self, *states, first=None, second=None):
+        """The two halves of a run put together, as app-screens.yml does: (exit code, tests=, the merged file)."""
+        os.makedirs(os.path.join(self.at, "UITests"), exist_ok=True)
+        self.put("UITests/A.swift", "    func testA() {\n    func testB() {\n")
+        files = [self.put(f"{n}.json", what) if what else os.path.join(self.at, "none")
+                 for n, what in (("one", first), ("two", second))]
+        out = os.path.join(self.at, "merged.json")
+        got = subprocess.run([sys.executable, os.path.join(HERE, "release_report.py"), "app", "--app", *files, "--merged", out,
+                              "--states", *[self.put(f"state{i}", s + "\n") if s else os.path.join(self.at, "none")
+                                            for i, s in enumerate(states)],
+                              "--sources", os.path.join(self.at, "UITests")], capture_output=True, text=True)
+        said = [line for line in got.stdout.splitlines() if line.startswith("tests=")]
+        self.assertEqual(len(said), 1, got.stderr)
+        return got.returncode, said[0].removeprefix("tests="), out
+
+    def test_two_halves_are_reported_as_one_run(self):
+        a, b = results(case("testA", None), unit=[case("testU", None)]), results(case("testB", "Slow", None))
+        code, tests, merged = self.parts("passed", "passed", first=a, second=b)
+        self.assertEqual((code, tests), (0, "passed"))
+        with open(merged) as f:
+            text = self.report("sent", app=json.load(f))
+        self.assertIn("| App unit tests | 1 passed, 0 failed |\n| App UI tests, simulator | 2 passed, 0 failed; 1 only on the second try: testB |", text)
+
+    def test_a_half_that_failed_fails_the_run(self):
+        a, b = results(case("testA", None)), results(case("testB", "No"))
+        self.assertEqual(self.parts("passed", "failed", first=a, second=b)[:2], (0, "failed"))
+        # A test that failed counts as such though the other half never finished.
+        self.assertEqual(self.parts("failed", "", first=results(case("testA", "No")))[:2], (1, "failed"))
+
+    def test_a_half_that_never_finished_is_no_pass(self):
+        a = results(case("testA", None))
+        self.assertEqual(self.parts("passed", "", first=a)[:2], (1, ""))
+        self.assertEqual(self.parts("passed", "unfinished", first=a, second=a)[:2], (1, ""))
+        # Both say passed, but a test is in neither.
+        self.assertEqual(self.parts("passed", "passed", first=a, second=a)[:2], (1, ""))
+
 
 class RealScans(unittest.TestCase):
     def test_beside_the_last_build(self):

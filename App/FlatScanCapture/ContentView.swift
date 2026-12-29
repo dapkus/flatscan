@@ -1635,6 +1635,7 @@ struct CapturesView: View {
             .onAppear { model.refreshCaptures() }
             .sheet(item: $sharedZip) { zip in
                 ActivityView(items: [zip.url])
+                    .simFiles([zip.url], "share")
             }
             .fullScreenCover(item: $openedFlatten) { target in
                 FlattenResultView(captureFolder: target.folder)

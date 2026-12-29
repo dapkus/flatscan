@@ -133,6 +133,7 @@ struct LibraryView: View {
             }
             .sheet(item: $toShare) { files in
                 ActivityView(items: files.urls)
+                    .simFiles(files.urls, "share")
             }
             .confirmationDialog(selection.count == 1 ? "Delete 1 document?" : "Delete \(selection.count) documents?",
                                 isPresented: $confirmingDeleteSelected, titleVisibility: .visible) {
