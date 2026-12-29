@@ -74,7 +74,7 @@ enum UIScreensSample {
         }, finishAsk as CFString, nil, .deliverImmediately)
     }
 
-    /// With -uiScreensMore as well: a second document, of one page, and six old scans
+    /// With -uiScreensMore as well: a second document, of one page "worth a look", and six old scans
     /// that are no page of any, each with 2 MB of depth. The newest six scans are
     /// always kept whole, and the documents' four are newer, so "Free up space" has
     /// four of the old ones to trim.
@@ -85,7 +85,7 @@ enum UIScreensSample {
         let fm = FileManager.default
         let capture = "ui-screens-sample-second"
         try? fm.copyItem(at: DocumentStore.captureFolder(captures[0]), to: DocumentStore.captureFolder(capture))
-        let page = DocumentPage(id: "second-page-1", capture: capture, state: .done, verdict: "good", mark: "fine")
+        let page = DocumentPage(id: "second-page-1", capture: capture, state: .done, verdict: "good", mark: "look")
         DocumentStore.save(ScanDocument(id: "ui-screens-second", name: moreName, nameIsDefault: false,
                                         created: Date().addingTimeInterval(-3600), pages: [page]))
         for number in 1...6 {

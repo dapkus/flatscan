@@ -23,7 +23,7 @@ and says why no test could do it.
 | `tools-tests` | The same | The tests under `tools/` pass on made-up pages: the yardsticks measure what they claim, and the train's rules and report hold. | Any score on real scans. |
 | `capture-app` | The same | The app compiles for a phone. | That it runs. |
 | `app-unit-tests` | The same | 95 unit tests of documents, pages, exported files, the wait for unfinished pages, uploads, storage and recovery (`App/FlatScanCaptureTests`) pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
-| `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Nineteen UI tests in the simulator, on two Macs side by side: five tours of the screens, saving with a page unfinished, four simulated scans, and nine that press the buttons and check what each press does. | Anything on a pull request, unless someone starts it there. The Release build itself. |
+| `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Twenty-three UI tests in the simulator, on two Macs side by side: five tours of the screens, saving with a page unfinished, seven simulated scans (one of an open book), and ten that press the buttons and check what each press does. | Anything on a pull request, unless someone starts it there. The Release build itself. |
 | TestFlight | Twice an hour, if the app or the kit changed on `main` | The kit tests and the app's unit and UI tests passed on the one commit that is sent. A report goes with each build. | It does not wait for any score. |
 | `tools/eval_loop.py` | By hand | Outline, gutter, mark and reading on 158 real scans, against an earlier build. The figures are kept in `tools/verified` and shown with each build of that kit. | CI cannot run it: the scans are private. |
 | `tools/same_bytes.py` | By hand | Which dev pictures a change moved. | Whether they moved for the better. |
@@ -75,7 +75,7 @@ Phone checks is "partly" at best.
 |---|---|---|
 | Find the page live and follow its outline | Kit, Replay, UI with a drawn page | Partly: Apple's page finder on a phone is not tested |
 | Cues: move closer, hold still, too near | Kit, Replay, UI | Covered |
-| Start by itself, once a page | Kit, Replay, UI (two pages) | Covered for single sheets; no simulated book |
+| Start by itself, once a page | Kit, Replay, UI (two pages; an open book; a hand over the page; the phone swung away) | Covered |
 | Tap the shutter; end a scan early; Retake or Keep after time runs out | UI | Covered |
 | Take the sharpest photo; refuse or mend a bad one | Kit | Partly: the app's own part is not tested |
 | Flashlight and the offer to use it | Kit (when to offer), UI (the button goes on and off) | Partly: a simulator has no lamp, so the light itself by hand |
@@ -91,7 +91,7 @@ Phone checks is "partly" at best.
 | Folds, curves, crumples | Kit, Drawn (no crumple), Eval | Partly: the same |
 | Trim to the paper's edge; bring to paper size | Kit, Drawn (the size), Eval | Partly: the same |
 | Even the light | Kit, Drawn, Eval | Partly: the same |
-| Cut a book at its gutter; each page to its own edge | Kit, Drawn (the cut), Eval, UI (a made-up spread) | Partly: the app never cuts a scanned book in a test |
+| Cut a book at its gutter; each page to its own edge | Kit, Drawn (the cut), Eval, UI (a made-up spread; a simulated book scanned, cut and saved) | Covered for a clean drawn book |
 | Straighten the photo when no page is found | Kit | Covered |
 | Turn the page upright by its print | Kit (the turning), CI on a Mac (the way up, of two clean pages) | Covered for clean print |
 | Good, check or retake, and why | Kit, Drawn (five good, one retake), Eval | Partly: whether the mark is true, by Eval only |
@@ -486,7 +486,11 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
   that only the kit plays today (a hand over the page, the phone swung away).
 - Files: `SimCapture.swift`, `SimCapturePlayer.swift`, `SimCaptureUITests.swift`.
 - Works when: turning off the cut, or the wait for the spread, fails it.
-- Time: 5 minutes.
+- Built: the script `open-book` and 3 tests (`SimBookUITests`), with 3 kit tests of the script and of the cut. Both
+  trials failed it, as did a page re-armed too soon or never.
+- Found and mended: a page "worth a look" did not open when its row was pressed beside the words
+  (`testAMarkedPageOpensAllAlongItsRow`).
+- Time: 6 minutes.
 
 **14. Shorten the phone lists.** *Chore.*
 - Adds: `EVAL_TASKS.md` without what tests now cover. This page brought up to date.

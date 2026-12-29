@@ -113,7 +113,10 @@ struct DocumentView: View {
                                         .foregroundStyle(.secondary)
                                 }
                             }
+                            Spacer(minLength: 0)
                         }
+                        // The whole row: beside the words of a marked page, a press did nothing.
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Page \(index + 1), \(page.stateWords)")
@@ -158,7 +161,9 @@ struct DocumentView: View {
                             .overlay { Image(systemName: "plus") }
                             .accessibilityHidden(true)
                         Text("Add page")
+                        Spacer(minLength: 0)
                     }
+                    .contentShape(Rectangle())
                     .foregroundStyle(Color.accentColor)
                 }
                 .buttonStyle(.plain)

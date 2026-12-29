@@ -149,7 +149,9 @@ Scripts (FlattenKit `SimCapture.swift`, `SimScript`):
   should start.
 - `swing-away`: page 1 scanned, the camera swung away for 2 s and back. The
   same page is scanned again.
-
+- `open-book`: the camera comes in over an open book, which is then covered for half a
+  second; its left page is in view alone for about a second, then both. No scan may start on the one page;
+  the whole book is scanned once and cut in two. Used by `SimBookUITests`, as are the two above.
 - `too-near`: held nearer to page 1 than a scan may be, so one never becomes good (in the app,
   `SimCapturePlayer.swift`).
 
@@ -208,7 +210,7 @@ documents and captures first, so the session starts from an empty library.
 
 What it cannot show. The depth is a clean plane with a millimetre of noise,
 far cleaner than LiDAR; the picture is drawn without blur, glare, shadow or
-lens; the page is flat; photos are 1920 × 1440, not 4032 × 3024; the
+lens; a sheet is flat, and the book bends only at its gutter; photos are 1920 × 1440, not 4032 × 3024; the
 simulator's Vision is not the phone's: there the page finder uses plain
 rectangles (its own fallback on a phone), as document segmentation in the
 simulator gave the same band down one side of the view whatever the picture

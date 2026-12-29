@@ -129,6 +129,9 @@ final class PageFinder {
 
         let depth = depthMap.flatMap { PixelBufferTools.copyDepthFloat32($0) }
         let confidence = confidenceMap.flatMap { PixelBufferTools.copyUInt8($0) }
+        #if DEBUG && targetEnvironment(simulator)
+        SimCaptureFeed.finderBegan(at: timestamp)
+        #endif
         work.async {
             let cpuBefore = CPUClock.thread()
             let began = ProcessInfo.processInfo.systemUptime

@@ -4281,3 +4281,12 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Seen to fail.** A trial broke nine buttons: 7 tests failed. The Details test did not: with the notes' clip taken out, today's disclosure group still cuts them off by itself. With the group replaced as well, it failed both tries. `testShutterAndEndScan` was not broken on purpose.
 - **First tries that failed** while the tests were made, all by the tests' own doing: a swipe that flew past its row, a scan that became good where none should, a drag begun off screen, and 15 s to press End scan, too little on a slow machine (now 30).
 - **Left (BACKLOG C15):** a press on Scan or Manual is lost now and then in the simulator.
+
+## 2026-12-29: a simulated book, and a marked page opens when pressed (0.63)
+
+- **Asked.** An open book, scanned by itself in the simulator, cut in two pages and saved; and the two scripts only the kit played (VERIFICATION, step 13).
+- **Built.** The script `open-book`: a drawn book with a dip and a shadow at its gutter. Before the scan, one page is in view alone for about a second. The app must wait, scan the whole once, cut it, and hand over two pictures, each page about 130 x 190 mm; both pages are there after a new launch. A hand over a scanned page starts no scan; the phone swung away and back does. The player's clock waits for the page finder, so that a slow machine sees each moment.
+- **A fault found and mended.** In a document, a page "worth a look" did not open when its row was pressed in the middle: only its picture and words took the press. Good pages opened. The whole row takes it now, and "Add page" too.
+- **Seen to fail.** With the cut off: one page, not two. With the wait for the spread off: the scan started on the one page. With the watch for a new page always or never firing: the hand and the swing. With the row's mend out: the marked page did not open. Each failed both tries.
+- **Not covered.** The drawn book is clean: no curl of the paper, no print through the gutter. Real books are the dev set's.
+- The kit's sources changed only in `SimCapture.swift`; no picture changes. The kit's key is new all the same, so real scans read NOT RUN until they are scored again.

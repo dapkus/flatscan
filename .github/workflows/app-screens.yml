@@ -44,9 +44,9 @@ jobs:
       matrix:
         include:
           - half: 1
-            only: -only-testing:FlatScanCaptureUITests/ScreensUITests
+            only: -only-testing:FlatScanCaptureUITests/ScreensUITests -only-testing:FlatScanCaptureUITests/SimBookUITests
           - half: 2
-            only: -skip-testing:FlatScanCaptureUITests/ScreensUITests
+            only: -skip-testing:FlatScanCaptureUITests/ScreensUITests -skip-testing:FlatScanCaptureUITests/SimBookUITests
     steps:
       - uses: actions/checkout@v4
         with:
