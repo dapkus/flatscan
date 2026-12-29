@@ -90,7 +90,7 @@ final class PretendServer {
 class UploadTestCase: LibraryTestCase {
     private(set) var server: PretendServer!
     /// The captures the pretend flattener has been handed and not finished, oldest first.
-    private(set) var beingMade: [(folder: URL, done: (Result<FlattenReport, Error>) -> Void)] = []
+    var beingMade: [(folder: URL, done: (Result<FlattenReport, Error>) -> Void)] = []
 
     /// What the app keeps in the simulator's own settings: put back as it was after each test.
     private static let settings = [TestSheets.Key.shareScans, "autoFreeUp", "deleteAfterUpload", "flattenAfterCapture",

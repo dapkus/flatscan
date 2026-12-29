@@ -75,6 +75,9 @@ final class SimCapturePlayer: StillSource {
     /// Frames a second at the most: 30, or fewer with `-simFrameRate`, to stand
     /// for a slow machine in a test.
     private let frameRate: Double
+    /// With `-simBadPhotos YES` every photo comes with a focal length that is not a
+    /// number, as ARKit has given.
+    private let badPhotos = UserDefaults.standard.bool(forKey: "simBadPhotos")
     private var inFlight = false
     private var deliver: ((SourceFrame, @escaping () -> Void) -> Void)?
     private var thread: Thread?
@@ -233,6 +236,7 @@ final class SimCapturePlayer: StillSource {
         lock.unlock()
         let pose = moment.view.pose * SimCapture.tremor(at: now)
         let scene = self.scene
+        let badPhotos = self.badPhotos
         stills.async {
             let buffer = Self.makeYCbCr(width: SimCapture.stillWidth, height: SimCapture.stillHeight) { luma, lumaStride, chroma, chromaStride in
                 scene.renderYCbCr(moment, pose: pose, intrinsics: SimCapture.stillIntrinsics,
@@ -244,9 +248,11 @@ final class SimCapturePlayer: StillSource {
                                         userInfo: [NSLocalizedDescriptionKey: "the simulated photo could not be made"]))
                 return
             }
+            var intrinsics = Self.matrix(SimCapture.stillIntrinsics)
+            if badPhotos { intrinsics.columns.0.x = .nan }
             completion(SourceStill(pixelBuffer: buffer,
                                    timestamp: now,
-                                   intrinsics: Self.matrix(SimCapture.stillIntrinsics),
+                                   intrinsics: intrinsics,
                                    imageResolution: CGSize(width: SimCapture.stillWidth, height: SimCapture.stillHeight),
                                    transform: Self.matrix(SimCapture.arkitTransform(pose)),
                                    trackingState: "normal",

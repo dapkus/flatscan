@@ -489,9 +489,9 @@ final class DocumentSession: ObservableObject {
 
     // MARK: After a launch
 
-    /// Pages left unfinished when the app last closed. Those whose flattened
-    /// picture is already on disk are marked done; those whose capture is
-    /// gone are marked failed. Returns the capture folders still to flatten.
+    /// Pages left unfinished when the app last closed. Those whose page is whole
+    /// on disk are marked done; those whose capture is gone are marked failed.
+    /// Returns the capture folders still to flatten, each once.
     func resume() -> [URL] {
         var todo: [URL] = []
         for var document in documents {
@@ -507,9 +507,22 @@ final class DocumentSession: ObservableObject {
                     changed = true
                 }
             }
+            // A page being made again when the app was stopped: part old, part new, or
+            // half a book's two pages. It is made once more.
+            for at in document.pages.indices where document.pages[at].state == .done
+                && Flattener.isUnfinished(DocumentStore.captureFolder(document.pages[at].capture)) {
+                document.pages[at].state = .waiting
+                document.pages[at].verdict = nil
+                document.pages[at].mark = nil
+                document.pages[at].markReason = nil
+                changed = true
+            }
             for at in document.pages.indices where document.pages[at].state == .waiting {
                 let folder = DocumentStore.captureFolder(document.pages[at].capture)
-                if Flattener.hasResult(in: folder) {
+                let captured = FileManager.default.fileExists(atPath: folder.appendingPathComponent("capture.json").path)
+                // What cannot be made again is kept as it is, if a picture of it opens.
+                let keptAsItIs = (!captured || Storage.isTrimmed(folder)) && Flattener.hasPicture(in: folder)
+                if Flattener.hasWholeResult(in: folder) || keptAsItIs {
                     document.pages[at].state = .done
                     document.pages[at].verdict = Flattener.savedVerdict(in: folder)
                     if let saved = Flattener.savedMark(in: folder) {
@@ -518,7 +531,10 @@ final class DocumentSession: ObservableObject {
                     }
                     changed = true
                     arrangeLater.append(document.pages[at].capture)
-                } else if FileManager.default.fileExists(atPath: folder.appendingPathComponent("capture.json").path) {
+                } else if todo.contains(folder) {
+                    // The other page of the same book.
+                    continue
+                } else if captured, !Storage.isTrimmed(folder) {
                     todo.append(folder)
                 } else {
                     document.pages[at].state = .failed
