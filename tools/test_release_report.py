@@ -3,10 +3,12 @@
 
   python3 tools/test_release_report.py
 """
-import json, os, subprocess, sys, tempfile, unittest
+import copy, json, os, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import eval_loop  # noqa: E402
+import record_eval  # noqa: E402
 import release_report as rr  # noqa: E402
 
 KIT_MAC = """Test Suite 'All tests' started at 2026-12-28 23:18:13.000.
@@ -31,10 +33,34 @@ def case(name, *tries):
     return {**node, "result": runs[-1]["result"], "children": runs}
 
 
-def results(*cases):
+def bundle(name, kind, cases):
+    return {"name": name, "nodeType": kind, "children": [{"name": "S", "nodeType": "Test Suite", "children": list(cases)}]}
+
+
+def results(*cases, unit=()):
+    """The UI tests' cases, and the unit tests' where that target is there."""
+    bundles = [bundle("FlatScanCaptureTests", "Unit test bundle", unit)] if unit else []
     return {"testNodes": [{"name": "FlatScanCapture", "nodeType": "Test Plan", "result": "Passed", "children": [
-        {"name": "FlatScanCaptureUITests", "nodeType": "UI test bundle", "children": [
-            {"name": "S", "nodeType": "Test Suite", "children": list(cases)}]}]}]}
+        *bundles, bundle("FlatScanCaptureUITests", "UI test bundle", cases)]}]}
+
+
+OLD, NEW = "aaaaaaaaaaaa", "bbbbbbbbbbbb"
+
+
+def record(kit, platform="linux", **other):
+    mac = platform == "mac"
+    r = {"kit": kit, "version": "0.56", "date": "2026-12-28", "platform": platform, "app_reader": "cccccccccccc" if mac else "none",
+         "set": "dev", "scans": 10, "outline_marked": 8, "outline_right": 7, "outline_wrong": ["101010"],
+         "gutter_marked": 4, "gutter_right": 3, "gutter_wrong": ["111111"], "gutter_worst_mm": 3.1,
+         "verdict_caught": 3, "verdict_missed": 1, "verdict_false": 2, "verdict_quiet": 4,
+         "app_reader_misread_pct": 2.5 if mac else None, "app_reader_pages": 6 if mac else 0,
+         "rules_pages": 8, "rules_found": 5, "rules_median_mm": 0.5, "rules_over_1mm": 1, "rules_worst_mm": 2.25,
+         "failed": [], "against": None, "pictures_changed": None, "worse": None}
+    return record_eval.check({**r, **other})
+
+
+def records(*made):
+    return {(r["kit"], r["platform"]): r for r in made}
 
 
 PLAN = {"sha": "abc1234567", "version": "0.57", "last": "testflight/690", "batch": [
@@ -55,13 +81,17 @@ class Report(unittest.TestCase):
             f.write(what if isinstance(what, str) else json.dumps(what))
         return path
 
-    def report(self, outcome, kit=KIT_MAC, app=results(case("testA", None), case("testB", None)), plan=PLAN):
+    def report(self, outcome, kit=KIT_MAC, app=results(case("testA", None), case("testB", None)), plan=PLAN, scored=()):
         out = os.path.join(self.at, "report.md")
+        os.makedirs(os.path.join(self.at, "records"), exist_ok=True)
+        for r in scored:
+            self.put(os.path.join("records", record_eval.file_name(r)), r)
         subprocess.run([sys.executable, os.path.join(HERE, "release_report.py"), "release",
                         "--plan", self.put("plan.json", plan),
                         "--kit", self.put("kit.log", kit) if kit else os.path.join(self.at, "none"),
                         "--app", self.put("app.json", app) if app else os.path.join(self.at, "none"),
-                        "--outcome", outcome, "--build", "701", "--run-url", "https://example.com/run", "--out", out],
+                        "--outcome", outcome, "--build", "701", "--run-url", "https://example.com/run", "--out", out,
+                        "--records", os.path.join(self.at, "records")],
                        check=True)
         with open(out) as f:
             return f.read()
@@ -72,7 +102,7 @@ class Report(unittest.TestCase):
         self.assertIn("Automatic checks: **passed**", text)
         self.assertIn("| Kit tests, macOS | 622 passed, 0 failed, 1 skipped |", text)
         self.assertIn("| App UI tests, simulator | 2 passed, 0 failed |", text)
-        self.assertIn("| Real scans, on the Mac | NOT RUN |", text)
+        self.assertIn("**On the Mac, with the app's reader: NOT RUN** for this kit", text)
         self.assertIn("## Changes since build 690", text)
         self.assertIn("#200 Better trim (2222222): kit", text)
         self.assertNotIn("Tests that failed", text)
@@ -81,6 +111,26 @@ class Report(unittest.TestCase):
         for outcome in rr.HEADLINES:
             for kit, app in ((KIT_MAC, results(case("testA", None))), (None, None)):
                 self.assertIn("## Not checked in this build\n- Real scans", self.report(outcome, kit, app))
+
+    def test_the_record_of_the_kit_in_the_checkout_is_shown(self):
+        text = self.report("sent", scored=[record(eval_loop.kit_hash(rr.REPO), "mac")])
+        self.assertIn("| Characters the app's reader misread | 2.5 %, 6 pages |", text)
+        self.assertIn("**On Linux, without the app's reader: NOT RUN**", text)
+
+    def test_a_bad_record_file_does_not_stop_the_report(self):
+        os.makedirs(os.path.join(self.at, "records"))
+        self.put("records/x.json", "not json")
+        self.assertIn("NOT RUN", self.report("sent"))
+
+    def test_unit_tests_have_a_line_of_their_own(self):
+        text = self.report("sent", app=results(case("testA", None), unit=[case("testU", None), case("testV", None), case("testW", None)]))
+        self.assertIn("| App unit tests | 3 passed, 0 failed |\n| App UI tests, simulator | 1 passed, 0 failed |", text)
+        text = self.report("tests-failed", app=results(case("testA", None), unit=[case("testU", "Not kept")]))
+        self.assertIn("| App unit tests | 0 passed, 1 failed |\n| App UI tests, simulator | 1 passed, 0 failed |", text)
+        self.assertIn("- `testU` failed:\n  - Not kept", text)
+
+    def test_without_unit_tests_none_are_claimed(self):
+        self.assertIn("| App unit tests | NONE RAN |\n| App UI tests, simulator | 2 passed, 0 failed |", self.report("sent"))
 
     def test_a_second_try_is_named_with_what_the_first_said(self):
         text = self.report("sent", app=results(case("testA", None), case("testSideways", "Page 1 did not scan", None)))
@@ -103,7 +153,7 @@ class Report(unittest.TestCase):
 
     def test_missing_results_are_no_pass(self):
         text = self.report("tests-failed", kit=None, app=None)
-        self.assertEqual(text.count("NO RESULT"), 2)
+        self.assertEqual(text.count("NO RESULT"), 3)      # the kit, the unit tests, the UI tests
         self.assertNotIn("**passed**", text)
         # A log that stops half way has totals of some suites, and is no result.
         self.assertIsNone(rr.read_kit(self.put("half.log", "\n".join(KIT_MAC.splitlines()[:3]))))
@@ -143,19 +193,96 @@ class Report(unittest.TestCase):
         self.assertEqual(len(rr.clean("x" * 5000)), rr.LONGEST)
 
     def test_a_test_that_never_ran_fails_the_app_job(self):
-        os.mkdir(os.path.join(self.at, "src"))
-        self.put("src/A.swift", "    func testA() {\n    func testB() {\n    func tested() -> Int\n")
+        ui, unit = os.path.join(self.at, "UITests"), os.path.join(self.at, "Tests")
+        os.mkdir(ui), os.mkdir(unit)
+        self.put("UITests/A.swift", "    func testA() {\n    func testB() {\n    func tested() -> Int\n")
+        self.put("Tests/A.swift", "    func testB() async throws {\n")
 
-        def run(app):
+        def run(app, *sources):
             return subprocess.run([sys.executable, os.path.join(HERE, "release_report.py"), "app", "--app", app,
-                                   "--sources", os.path.join(self.at, "src")], capture_output=True, text=True)
-        both = run(self.put("app.json", results(case("testA", None), case("testB", "x", None))))
-        self.assertEqual(both.returncode, 0, both.stdout)
-        self.assertIn("::warning::testB passed only on try 2", both.stderr)
-        one = run(self.put("app.json", results(case("testA", None))))
+                                   "--sources", *sources], capture_output=True, text=True)
+        both = self.put("app.json", results(case("testA", None), case("testB", "x", None)))
+        self.assertEqual(run(both, ui).returncode, 0)
+        self.assertIn("::warning::testB passed only on try 2", run(both, ui).stderr)
+        # A folder that is not there yet holds no tests; one that is must have run, whatever the other bundle's are called.
+        self.assertEqual(run(both, ui, os.path.join(self.at, "none")).returncode, 0)
+        self.assertIn("left no result:** testB", run(both, ui, unit).stdout)
+        one = run(self.put("app.json", results(case("testA", None))), ui)
         self.assertEqual(one.returncode, 1)
         self.assertIn("left no result:** testB", one.stdout)
-        self.assertEqual(run(os.path.join(self.at, "none")).returncode, 1)
+        self.assertEqual(run(os.path.join(self.at, "none"), ui).returncode, 1)
+
+
+class RealScans(unittest.TestCase):
+    def test_beside_the_last_build(self):
+        now = record(NEW, outline_right=6, outline_wrong=["101010", "121212"], against=OLD, pictures_changed=3, worse=["121212"])
+        text = rr.real_scans(records(record(OLD), now), NEW, ("690", OLD))
+        self.assertIn("| | This build | Build 690 |", text)
+        self.assertIn("| Outline right | 6 of 8 | 7 of 8 |", text)
+        self.assertIn("- Wrong now, and not in build 690: outline 121212; gutter none.\n", text)
+        self.assertIn("pictures changed: 3; scans worse in any measure: 121212.", text)
+        self.assertNotIn("app's reader misread", text)      # Linux has none
+
+    def test_not_run_names_the_last_record_of_that_platform(self):
+        text = rr.real_scans(records(record(OLD, "mac"), record(OLD, date="2026-12-29")), NEW, ("690", OLD))
+        self.assertIn(f"reader: NOT RUN** for this kit (`{NEW}`). Last record: 0.56, 2026-12-28, 10 scans.", text)
+        self.assertEqual(text.count("NOT RUN"), 2)
+        self.assertIn("There is no record yet.", rr.real_scans({}, NEW))
+
+    def test_an_app_only_build_keeps_the_kits_record(self):
+        text = rr.real_scans(records(record(NEW)), NEW, ("690", NEW))
+        self.assertIn("The kit is the one in build 690, so its record stands.", text)
+        self.assertIn("| Outline right | 7 of 8 |\n", text)
+
+    def test_the_last_build_without_a_record(self):
+        self.assertIn("There is no record for build 690", rr.real_scans(records(record(NEW)), NEW, ("690", OLD)))
+
+    def test_a_crash_is_named(self):
+        self.assertIn("- Crashed or gave no picture: 131313.", rr.real_scans(records(record(NEW, failed=["131313"])), NEW))
+
+    def test_the_key_of_a_commit_is_that_of_its_checkout(self):
+        clean = not subprocess.run(["git", "-C", rr.REPO, "status", "--porcelain", "Packages/FlattenKit"],
+                                   capture_output=True, text=True).stdout
+        if clean:
+            self.assertEqual(rr.kit_at("HEAD"), eval_loop.kit_hash(rr.REPO))
+        self.assertIsNone(rr.kit_at("no-such-tag"))
+
+
+class Late(unittest.TestCase):
+    KITS = {"testflight/9": OLD, "testflight/10": NEW}
+
+    def release(self, tag="testflight/10", known=None):
+        body = f"# Top\n\n{rr.real_scans(known or {}, self.KITS[tag], ('9', OLD))}\n\n## Changes\n- One.\n"
+        return {"tag_name": tag, "body": body, "created_at": "2026-12-28T10:00:00Z"}
+
+    def updates(self, release, known):
+        return rr.late_updates([copy.deepcopy(release)], {9, 10}, self.KITS.get, known)
+
+    def test_a_late_record_changes_its_own_block_only(self):
+        known = records(record(NEW, "mac"), record(OLD, "mac"))
+        [(tag, body)] = self.updates(self.release(), known)
+        self.assertEqual(tag, "testflight/10")
+        self.assertTrue(body.startswith("# Top\n\n<!-- real scans -->\n"))
+        self.assertTrue(body.endswith("<!-- end of real scans -->\n\n## Changes\n- One.\n"))
+        self.assertIn("| | This build | Build 9 |", body)
+        # Once written it is not written again, also as GitHub may give it back.
+        again = {**self.release(), "body": body.replace("\n", "\r\n")}
+        self.assertEqual(self.updates(again, known), [])
+
+    def test_a_record_of_another_kit_changes_nothing(self):
+        self.assertEqual(self.updates(self.release(), records(record("dddddddddddd", "mac"))), [])
+
+    def test_a_release_without_the_block_or_the_tag_is_left(self):
+        known = records(record(NEW))
+        self.assertEqual(self.updates({**self.release(), "body": "By hand"}, known), [])
+        self.assertEqual(self.updates({**self.release(), "body": None}, known), [])
+        self.assertEqual(self.updates({**self.release(), "tag_name": "v1"}, known), [])
+        self.assertEqual(self.updates({**self.release(), "tag_name": "testflight/11"}, known), [])
+
+    def test_a_later_kits_record_is_not_named_as_the_last(self):
+        known = records(record(NEW), record("dddddddddddd", "mac", date="2027-01-05"))
+        [(_, body)] = self.updates(self.release(), known)
+        self.assertIn("There is no record yet.", body)
 
 
 if __name__ == "__main__":
