@@ -1,7 +1,7 @@
 # FlatScan: Plan
 
-What is true now, and what comes next. [SPEC.md](SPEC.md) says what the product
-should be. [HISTORY.md](HISTORY.md) has what was tried, with numbers.
+What is true now. [BACKLOG.md](BACKLOG.md) lists what is left. [SPEC.md](SPEC.md)
+says what the product should be. [HISTORY.md](HISTORY.md) has what was tried, with numbers.
 [PLAN_DIARY.md](PLAN_DIARY.md) keeps the old plan's running notes.
 
 ## What "good" means (set 2026-12-14)
@@ -153,9 +153,6 @@ creases", CLI `--parallax`), `--mesh-opt` settings. "Start by itself" is off unl
 switched on. The guided sweep records photos that flattening does not use by
 default.
 
-**Not built:** pages split from a spread; HEIC and TIFF; direct Google Drive
-sign-in; choosing a page size on export; a quick pass before the fine one.
-
 **Testing.** FlattenKit has unit tests on Linux and macOS (508 passed on Linux
 at 0.29). CI builds the app and tours its screens in the simulator, with a
 simulated scan. The [evaluation loop](EVAL_LOOP.md) has 156 dev and 112
@@ -166,214 +163,25 @@ records no held-out or phone run for the latest changes (0.23 to 0.29).
 branch is still a session branch, "Allow auto-merge" is off and `main` is not
 protected, so the Auto-merge workflow does nothing. Merge by hand.
 
-## Open problems
+## Backlog
 
-1. **The outline.** Round things, paper on a 3D object, tented notes, deep
-   gutters and curled letters still fail.
-2. **The mark is not proven.** At 0.16 a thin outline margin flagged 5 of 25
-   wrong outlines. The verdict's other limits are guesses.
-3. **Paper is lost at creases** (1.2 to 3.2 mm a crease). Depth rounds off the
-   fold.
-4. **Crumpled paper** is not flattened well; depth cannot see fine wrinkles.
-5. **Page size** is not yet good to the spec's 2%: depth scale, lost folds and
-   lifted ends.
-6. **Reading** fails on tiny print, blur, handwriting and lines Vision drops.
-7. **Light:** cast shadows stay, most of all in open books.
-8. **Battery.** The owner finds the app heavy on it, and nothing had been measured. Since 0.54 each capture says what
-   it cost (`power`, CAPTURE_FORMAT.md). Next: a few sessions of ten minutes or more off the charger, read with
-   `tools/power_report.py`, before anything is changed.
-9. **A photo whose lens numbers are not numbers** (HISTORY, 2026-12-28). Since 0.54 it takes the video frame's;
-   one whose pose is bad is still dropped and asked for again. Not seen on a phone yet: look for `stillFaults` and `cameraFrom` in new captures, and compare such a
-   page with one from a sound photo. Whether a video frame's pose would also do is not measured: `stillFaults` keeps what it
-   would have been, and every sound photo's pose can be set beside the depth frames nearest in time.
+All open, deferred and half-done work is in [BACKLOG.md](BACKLOG.md). Keep it
+there, not here.
 
-## Next, in order
+The order set for the larger work: make the good / check / retake mark true;
+repair the test set and the scores; one paper mask, and the outline by one
+score; books as pages and more real resolution; a clean default look.
 
-**(a) Make the good / check / retake mark true.** Begun in 0.31: the mark is
-made from evidence terms, not from any warning ([STAGES.md](STAGES.md), "The
-mark from evidence"). On the 126 dev scans marked by eye, false alarms fell
-from 41 to 13 and misses stayed at 15. On the 142 now marked, at 0.38: 27 false
-alarms, 16 misses; at 0.39 25 and 16, since "outside the photo" asks whether the
-page is seen on the photo's border. With six pages marked again on upright
-pictures, 0.39 has 27 and 14 and 0.40 has 19 and 14: `outline-close` counts only where
-the judge chose the outline (STAGES.md section 7). Two marks that were out of date (152701,
-162257: "sideways", upright since 0.39) were made again and are good. At 0.45 the 142 had 80 good marked
-good, 19 false alarms, 31 caught and 12 missed. **Now, at 0.45 on 149** (seven open books added): of 104
-pages good by eye 83 are marked good and 21 are false alarms (the new two: 212942, 213029); of 45 the eye
-doubts 33 are caught and 12 missed. The 12: cast shadow on an open book (4), a fault at the edge (4: 143058,
-083143, 170948, 171421), smeared print on a crumpled sheet (2), a soft part (1), and 143837
-(1: upside down, wavy squares).
+Decided, and not to be tried again without new evidence (HISTORY.md, 2026-12-24
+and 2026-12-25):
 
-Weighed and not built:
-
-- *Which way up the print is.* It would catch one miss and newly mark two pages the eye calls
-  good, so a half turn is not a fault to mark; if it matters, turn the page by the reader instead.
-- *What lies along the picture's border* (HISTORY, 2026-12-25, "no better edge term"). No
-  measure of ragged paint, table or dark specks parts the four edge misses from good pages:
-  pages the eye calls good have the same scraps. Before another try, mark by eye again, side by
-  side, the pages with scraps at the edge, and say how much is a fault. Since 0.45 most of the
-  scraps are taken out of the picture (`EdgeScraps.swift`; STAGES.md, "The last of the table at the
-  edge"): much less is left on 143058 and 171421, little changes on 170948, and 083143 is another fault
-  (the paint cuts into the foot). The marks by eye are of the older pictures; make these four
-  again. Left: glare brighter than the paper (162312), and grey strips in shade, which stay on
-  purpose, since blank paper there looks the same.
-
-- *Dropping `few-readings`, or stacking more readings* (HISTORY, 2026-12-25, "what few readings is
-  worth"). Alone it makes 9 of the 21 false alarms, 212942 and 213029 among them, and holds 5 of the 33
-  catches, by way of other faults: shadow 2, ragged edge 2, not-paper-kept 1. No form tried kept all 33.
-  It can become told-only once terms exist for raggedness under the paint limit and extra material kept.
-  Shadow has one since 0.47; with it, told-only gives 12 false alarms for 21 but 31 caught for 36.
-
-Follow-ups from that trial, not done:
-
-- *Wording.* "The phone or the page moved, so one depth reading was used" and "the page may not be quite
-  flat" say more than the evidence carries. The check sees that readings disagree, not that something
-  moved (on 160524 the phone stayed within 1 mm), and pages made from one reading did not measure clearly
-  less flat (test sheets and line bend; not tested on pages that really moved).
-- *Open question: the window's check.* `checkPageMotion` needs 8 readings. A window of 4 to 7 round the photo is
-  taken unchecked; one of 8 or more is checked, and a near miss drops the page to one reading (windows of 9 to
-  14 on 212942, 213029, 155315, 114521). Taking those windows lost catches, so this is not a fix.
-
-**Three more terms since 0.50** (`dark-sides`, `uneven-tone`, `stepped-edge`; STAGES section 7): 85 good marked good, 20 false alarms, 31 caught, 13
-missed. That is four caught fewer than at 0.49, whose ragged edges raised warnings of their own. Open: a strip of jacket or of other paper kept along one side
-(171328, 123938) and a smear (233545), which no measure tried tells from good pages.
-
-At 0.51: 85, 20, 30, 14. The one no longer caught is 154432: its light is now evened, so `uneven-tone` has nothing to say, and its smear and kept cover have no measure.
-
-At 0.52 the same on the 149. On 155: 86, 23, 32, 14. `page-beyond` marks an outline that leaves more paper beyond a side (STAGES section 7); no dev outline asks for it now. At 0.53 the same.
-
-**Left open at 0.53** (HISTORY, 2026-12-27 and 2026-12-28):
-
-- *083143 and 144909 are still not brought to Letter.* Only three of their sides are seen, and the outline lies 8 to 10 mm out on one. The outline is to be put right, not the paper's limit.
-- *084054's cured row stands on a narrow footing.* With its creases a millimetre from where they now are, the row can come out tall again.
-- *The gutter where a page curls over it:* mended at 0.56 (HISTORY, 2026-12-29, "where the gutter is"). Two marked gutters still count as wrong, *170948* (2.95 mm) and *170924* (3.1; tolerance 2.4). On both the cut follows the page's edge, and the mark,
-  converted from an old percent, does not: its top lies in the shade and its bottom inside the right page. They want marking again on the photo.
-- *130903*: a page's outer edge is taken 15 mm in, inside the page block, and the true one is about 40 mm in. It scores enough to be cut at (4.71) but is 0.11 short of being as good as the best, for it pays more for lying far in.
-  Taking that price out of the comparison mends it and cuts into a printed photo on 114521. Wanted: a sign that tells the leaves of a block from a page's own surface.
-- *190800*: the left page's top outer corner is about 110 px low. The search's outline is about 60 px low there, and the net tilts the top side by the rest.
-- *The scorer does not read `"any_turn"`* on the mark of a round item yet.
-
-**Left open at 0.55** (HISTORY, 2026-12-28, "the ends of a line of print are kept"): print still bends by more than 1 mm by the spine on some pages, for no print guide reaches there (160458 page 1, 131326 page 2, 182443 page 2).
-A model of what depth reads in a valley is the way in. And the evening of the light still has yes-or-no steps in it (is a panel white paper, is a jump of 3 % there), which turn on a millimetre of a crease on some pages.
-
-**A cast shadow has a term since 0.47** (`cast-shadow`; HISTORY, 2026-12-25, "a shadow lying across an open book"): on
-the 149, 83 good marked good, 21 false alarms, 36 caught, 9 missed. The three it adds (171935, 172105, 172214) are one book in one
-sitting, so scan other books under other light, with and without a hand's shadow, and mark them by eye. It reads only spreads cut at their
-gutter (182010 is not), and the gutter's own shade (114405) still has no measure. Then check on held-out, once it has marks by eye.
-
-**(b) Repair the test set and what the evaluation scores.** Weigh results by
-the two uses above. Books are 77 of the 156 dev cases. Report by group and by
-document, so that no one kind or document carries the mean. Refresh the Mac
-baselines. Score what the person gets: the app's own reader, the pictures by
-eye, the outline against its marks.
-The gutter marks were a percent of an earlier build's picture width, so the score was biased against any change of
-page width. Built (HISTORY, 2026-12-25, "the gutter score belongs to the scan"): a mark is two places on the crease in
-the untouched photo, the analyser says where its cut falls there, and the miss is in millimetres on the page
-([EVAL_LOOP.md](EVAL_LOOP.md), "The gutter"). The 62 dev marks are converted, looked at on the photo by the Mac session, and filed
-(captures 9e8533d); eleven were made again by eye. Where the left page overhangs, the crease is at that page's visible
-edge. Main 52eefc7 had 45 of 62. **Since 0.48: 56 of 62** (55 with each document left out). Left: 170948 (14.2 mm), 171822 (5.9), 172012 (5.2), 170924 (4.1), 121952 (4.0),
-and 182010, not cut. Nine outline marks named the wrong photo and had loose corners; made again by eye (captures 3bd11d4), outline
-right on 110 of 149 (111 by the loose marks).
-Outline marks are places in the photo already; the raggedness numbers have no marks.
-Nine outline marks name another photo of the burst than the one flattened, and the tool does not check it: to be looked at.
-
-**(c) One paper mask, and finish the outline by one score.** Replace the many
-readings of "is this paper" with one. Then let the judge choose for more
-classes, switching each old rule off as it does ([STAGES.md](STAGES.md)
-sections 4 and 6). Blockers: the surface fit does worse with a better outline
-on two curled letters; no second try after a wrong first pick.
-Done at 0.33: the judge weighs everything the search formed where the rules are
-not sure. Done at 0.34: a side the fine net would move is held where the judge's
-side terms say plainly less for it (93 of 126 right; 92 with the lead chosen
-with documents left out). Left: the judge everywhere costs four right outlines
-that the rules hold; so does the judge where the rules' sides bow (six), and
-placing sides among the pool's twins (eight); the straight-edge proposer
-doubles the page search's time (its own forming and weighing of outlines, not
-the reading of the edges, which is now made once). Done at 0.49: a side does not move over a step up. Done at 0.50: the paper's
-edge is read from the photo itself (it lay about 2 mm out on the table), and what stands out past the edge is asked by one score whether it is the sheet (117 right). Next, by
-the count of causes (HISTORY, 2026-12-26): a dust jacket's flap taken for the page (six,
-the right outline is in the pool and loses narrowly) and the head of a raised page block (seven).
-
-**(d) Books as pages, and more real resolution.** Built at 0.35: an open book
-is cut at its gutter into two pages (`Stages/SplitSpread.swift`; STAGES.md,
-"Books as pages"). Since 0.48 the cut follows the line that runs from head to tail:
-of 62 marked dev spreads 61 are cut, 56 at the marked gutter (60 and 55 with each document left out), and none of 76 other pages. Each
-page is a page of the document with its own text, verdict and looks; "Join
-pages" shows the spread whole again. The picture's details now say what the
-photo gave (books about 225 DPI, drawn at 240; sheets about 260, drawn at
-294). The app's reader (Vision, Mac) reads the 18 cut books better as pages:
-misread 2.6 % to 0.9, out of order 7.0 to 2.4. Tesseract does not (8.5 %
-whole, 10.5 as pages: one page read alone loses its print to that reader's
-single threshold; see HISTORY.md). Since 0.42 a
-page also ends at its own outer edge, not at the page block or the cover beyond
-it (STAGES.md, "The outer edge of a page"); the outline and the whole picture
-still take in the whole book. Left: where a page curls over the gutter, the far side of the
-shade it throws is a stronger line than its own edge, and the cut goes there (four dev scans); a cut that
-bends with the crease; the page's shape at the gutter is
-still the depth's, not the print lines'; the two pages keep the gutter's
-shadow; more photo pixels on each page.
-
-**(e) A clean default look.** Not reached: the default is Original. Tried
-twice, in 0.32 and after 0.40 (HISTORY, "a new curve for Clean colour, not
-shipped"). By Tesseract, Clean read the test sheets worse because its tone
-curve is steeper than the photo just under paper white and deepens the paper's
-grain. A curve without that fault read better than Original by Tesseract on
-every kind, but the app's own reader (Vision, on the Mac) read numbers worse
-with it on sheets and mail, so it was withdrawn. The rule learnt: a look is
-judged by the app's reader on the Mac before it ships; Tesseract alone does not
-decide. Open, in order:
-
-1. Clean, old curve and new, whitens pale parts of photographs and pale tints
-   (with the old curve 41.9, 12.7 and 22.4 % of Original's ink on three dev
-   pages). This is content lost, so it is the first thing to fix. Shipped in
-   0.41 (HISTORY) after the Mac's check: with the new estimate 29.5, 4.8 and
-   16.7 %; no text lost by eye; Vision level on books and sheets. Mail by
-   Vision: numbers read 93.4 to 91.7 % by document, all from one page (094807)
-   that is unstable from run to run (spread 16) on a picture that looks the
-   same; order 2.2 to 2.4 % from one page (201103). Left: a pale hatched disc
-   (094301) and part of a lilac panel (100333) are still too faint; a light
-   cream veil is new at the top edge and gutter of 114130; 094807's unstable
-   numbers.
-2. Why Vision reads numbers worse as the paper gets whiter and the ink darker.
-3. A yellow cast in gutter shadow, and hard shadows that are not lifted.
-
-**Later:**
-
-- **Layout stage** between flattening and reading: regions with a kind and an
-  order; one block when unsure. PR 86 (Apple's reader beside ours) feeds it.
-- **Book mode on a stand:** phone still, page turns seen, hands ignored.
-- **Two-lens parallax** on a stand, for gutter and fold lengths.
-- **Markdown export from the layout stage.** Today's Markdown comes from a
-  geometry-only reader that is not tuned.
-- **Motion polish.**
-- **The live outline, next.** 0.36 follows one outline over time; 0.38 makes
-  the spread of two pages Vision gave apart (HISTORY). Left: one corner of a
-  page wanders; the drawing of a thick book that is followed often cuts a
-  corner off it (since 0.43 "Move closer" no longer depends on that, but what
-  is shown does; since 0.46 a new outline keeps the drawings of it already seen,
-  and one page of a spread has the spread's span); "Move closer" is still said
-  falsely, by the marks, on 185528 (0.7 s), 121334 (0.9), 160637 (0.8), 121134
-  (0.4) and 160221 (0.1): on the first three the drawings are mostly up to 0.05
-  of the view narrower than the mark; follow
-  the outline in the room (the log keeps the pose and world corners from
-  0.36); replay which shapes pass (needs depth in the log).
-- **Real cast shadows:** tell a shadow from grey print by colour, grain or
-  depth.
-- **Small or non-paper objects** (the owner; say a round coaster, dev case
-  100957): box the object and correct perspective when depth shows the camera
-  tilted, never at the cost of rectangular documents. Manual capture is
-  acceptable. Not a core use.
-- **Inbox for agents** (the owner's idea, 2026-12-22; recorded, not to be acted
-  on yet). An option to sync final scans to a place agents can read, to route
-  them to an archive, extract context and act on them. Leaning: a Google Drive
-  folder. Two files a document, one name: a searchable PDF (the archive) and a
-  Markdown file (text in reading order under a short header: scan time, page
-  count, PDF name, pages marked "check", pages saved as Plain or Photo without
-  text, app version). The inbox is append-only and agents keep their own
-  ledger, since a Drive connector may refuse to move or rename files it did not
-  create. Open: the Files picker or the Drive API with sign-in (access only to
-  files the app creates); fallback, iCloud by way of the Mac. Needs Markdown
-  export first.
+- Which way up the print is stays out of the mark: it would catch one miss and
+  mark two good pages. Turn the page by the reader instead.
+- No measure of the picture's border parts the four edge misses from good
+  pages. Mark such pages again by eye before another try.
+- `few-readings` stays, and readings are not stacked further.
+- A look is judged by the app's reader on the Mac before it ships. Tesseract
+  alone does not decide.
 
 ## Stop doing
 

@@ -198,6 +198,7 @@ App usage is in [App/README.md](App/README.md).
 ## Read more
 
 - [docs/SPEC.md](docs/SPEC.md): what the product is meant to be.
+- [docs/BACKLOG.md](docs/BACKLOG.md): what is left to do.
 - [docs/PLAN.md](docs/PLAN.md): what is built, what is on and off, and what is
   open.
 - [docs/HISTORY.md](docs/HISTORY.md): what was tried and dropped, with the
