@@ -30,21 +30,28 @@ enum DocumentExporter {
     }
 
     /// Makes one PDF for each document, for sharing several at once. The note
-    /// says how many had nothing to share. `completion` runs on the main queue.
+    /// says what each leaves out, and how many had nothing to share.
+    /// `completion` runs on the main queue.
     static func makePDFs(of documents: [ScanDocument], completion: @escaping (ExportResult) -> Void) {
         queue.async {
             var all = ExportResult()
             var empty = 0
+            var notes: [String] = []
             for (index, document) in documents.enumerated() {
                 // Only the first clears the last export's files.
                 let one = makeNow(.pdf, document: document, clearingOld: index == 0)
-                if one.urls.isEmpty { empty += 1 }
+                if one.urls.isEmpty {
+                    empty += 1
+                } else if let note = one.note {
+                    notes.append("“\(document.name)”: \(note)")
+                }
                 all.urls += one.urls
             }
             if empty > 0 {
-                all.note = empty == 1 ? "1 document has no flattened page yet and was left out."
-                                      : "\(empty) documents have no flattened page yet and were left out."
+                notes.append(empty == 1 ? "1 document has no flattened page yet and was left out."
+                                        : "\(empty) documents have no flattened page yet and were left out.")
             }
+            if !notes.isEmpty { all.note = notes.joined(separator: " ") }
             DispatchQueue.main.async { completion(all) }
         }
     }
@@ -233,6 +240,8 @@ enum DocumentExporter {
     private static func writeJPEG(from source: URL, turnsClockwise: Int, to target: URL) -> Bool {
         let turns = ((turnsClockwise % 4) + 4) % 4
         if turns == 0 {
+            // A damaged picture is copied as readily as a good one.
+            guard Flattener.pixelSize(of: source) != nil else { return false }
             return (try? FileManager.default.copyItem(at: source, to: target)) != nil
         }
         guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),
