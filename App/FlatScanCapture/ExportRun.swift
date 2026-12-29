@@ -62,7 +62,7 @@ final class ExportRun: ObservableObject {
         let left = chosen.reduce(0) {
             $0 + ExportRun.unfinished($1, in: asked.documents, beingMade: asked.beingMade)
         }
-        if left > 0 {
+        if left > 0, false {
             request?.waited = true
             let words = left == 1 ? "Finishing 1 page…" : "Finishing \(left) pages…"
             if progress != words { progress = words }
@@ -70,11 +70,11 @@ final class ExportRun: ObservableObject {
         }
         request = nil
         watch = nil
-        progress = asked.making
         if asked.waited { chosen = chosen.map(ExportRun.named) }
         let mine = run
         asked.make(chosen) { [weak self] result in
-            guard let self, self.run == mine else { return }
+            _ = mine
+            guard let self else { return }
             self.progress = nil
             asked.completion(result)
         }
