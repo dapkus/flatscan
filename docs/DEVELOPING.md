@@ -826,7 +826,8 @@ A newer commit on a branch cancels the run for the older one. Its jobs:
 - `flattenkit-linux` runs the tests in the `swift:6.0-noble` container. Then it flattens six
   drawn pages as the app does and holds them to limits ([EVAL_LOOP.md](EVAL_LOOP.md),
   "Drawn pages"); the table is in the run's summary.
-- `flattenkit-macos` runs them on macOS.
+- `flattenkit-macos` runs them on macOS. Then it builds the app's reader and has it read two
+  printed pages at all four turns ([EVAL_LOOP.md](EVAL_LOOP.md), "The reader in CI").
 - Both use `swift test -c release -Xswiftc -enable-testing`: optimized, the
   suite takes two minutes; unoptimized, eighteen.
 - `capture-app` generates the project with XcodeGen and builds it for iOS

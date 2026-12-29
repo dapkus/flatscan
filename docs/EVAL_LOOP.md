@@ -375,6 +375,14 @@ a figure can get worse and still pass: look at the table too.
 
 This guards the main path. It is no stand-in for real paper: only the dev set says whether a change is good.
 
+## The reader in CI
+
+`tools/reader_check.py READER` has the app's own reader read test sheet B and a made-up page of two columns, each lying all four
+ways, and fails if more than 2 % of the characters are misread, if the order is more than 4 % off, or if the turn is wrong. CI
+runs it in `flattenkit-macos`, with the table in the summary. On a Mac, READER is the `app_reader-*` that an eval run leaves in
+`bin/` under `--out`; it needs `pip install pypdfium2==5.16.1` beside the usual packages. Clean print only: how well real pages read is `vcer`
+of the dev set.
+
 ## Recording a run
 
 A run of the whole dev set, as the app flattens, can be kept as numbers in `tools/verified`. Each build's report

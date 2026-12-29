@@ -108,10 +108,20 @@ jobs:
       # build_app_reader, from APP_READER_SOURCES). Build it the same way here, so a
       # change that names an app-only type in those files fails CI, not the eval.
       - name: Build the eval's app reader
+        id: reader
         run: |
-          python3 -I -c "import sys; sys.path.insert(0, 'tools'); import eval_loop, tempfile, os; \
-          out = tempfile.mkdtemp(); os.makedirs(os.path.join(out, 'bin')); \
-          print(eval_loop.build_app_reader(os.getcwd(), out))"
+          mkdir -p "$RUNNER_TEMP/reader/bin"
+          python3 -I -c "import os, sys; sys.path.insert(0, 'tools'); import eval_loop; \
+          print('path=' + eval_loop.build_app_reader(os.getcwd(), os.environ['RUNNER_TEMP'] + '/reader')[0])" >> "$GITHUB_OUTPUT"
+      # Two printed pages, each lying all four ways, held to limits (docs/EVAL_LOOP.md, "The reader in CI").
+      - name: Read two pages with it
+        env:
+          READER: ${{ steps.reader.outputs.path }}
+        run: |
+          set -o pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q numpy==2.5.3 pillow==13.0.0 pypdfium2==5.16.1
+          "$RUNNER_TEMP/venv/bin/python" tools/reader_check.py "$READER" | tee -a "$GITHUB_STEP_SUMMARY"
 
   capture-app:
     runs-on: macos-26

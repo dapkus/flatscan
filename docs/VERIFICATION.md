@@ -18,7 +18,7 @@ and says why no test could do it.
 
 | Check | When | What it proves | What it does not |
 |---|---|---|---|
-| `flattenkit-linux`, `flattenkit-macos` | Each pull request, each push to main | The kit tests (some 630) pass, on drawn pages and made-up depth. The Mac job also builds the evaluation's copy of the app's reader. | Anything in the app. Quality on real paper. |
+| `flattenkit-linux`, `flattenkit-macos` | Each pull request, each push to main | The kit tests (some 630) pass, on drawn pages and made-up depth. The Mac job also builds the evaluation's copy of the app's reader, and reads two printed pages with it, each lying all four ways. | Anything in the app. Quality on real paper. |
 | Drawn pages, in `flattenkit-linux` | The same | Six drawn pages, flattened with the app's preset, come out within limits: outline, size, straight print, even light, the cut, the mark. | Quality on real paper: they are far cleaner than any scan. |
 | `tools-tests` | The same | The tests under `tools/` pass on made-up pages: the yardsticks measure what they claim, and the train's rules and report hold. | Any score on real scans. |
 | `capture-app` | The same | The app compiles for a phone. | That it runs. |
@@ -93,7 +93,7 @@ Phone checks is "partly" at best.
 | Even the light | Kit, Drawn, Eval | Partly: the same |
 | Cut a book at its gutter; each page to its own edge | Kit, Drawn (the cut), Eval, UI (a made-up spread) | Partly: the app never cuts a scanned book in a test |
 | Straighten the photo when no page is found | Kit | Covered |
-| Turn the page upright by its print | Kit (the turning), Phone | Partly: finding the way up is not tested |
+| Turn the page upright by its print | Kit (the turning), CI on a Mac (the way up, of two clean pages) | Covered for clean print |
 | Good, check or retake, and why | Kit, Drawn (five good, one retake), Eval | Partly: whether the mark is true, by Eval only |
 | Flatten in the background, one at a time, within 60 s | UI (two pages) | Partly: with a lighter preset and a longer limit |
 | Carry on after the app was closed mid-page | App (the folder a stopped run leaves, and a new launch) | Covered, for pages of a document |
@@ -121,7 +121,7 @@ Phone checks is "partly" at best.
 
 | Function | Verified by | State |
 |---|---|---|
-| Read the print (Apple Vision) | Eval on a Mac | Partly: CI only builds it |
+| Read the print (Apple Vision) | CI on a Mac (two clean pages), Eval on a Mac | Partly: real paper by Eval only |
 | Reading order, paragraphs, tables, Markdown | Kit | Covered, given the lines |
 | Save PDF | App (the file opened: pages, sizes, way up, look, searchable words in place), UI (the save sheet opens) | Covered |
 | Save JPEGs, PNGs, text, Markdown; Share PDF, of one page or of several documents | App (the files opened) | Partly: the files are tested, not the buttons |
@@ -459,9 +459,13 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
 **11. The reader is run in CI.** *Well-specified building.*
 - Adds: the app's reader, which CI already builds, reads our printed test sheet B and a two-column page,
   drawn from the PDF, at all four turns. Limits on characters misread, order and the turn chosen.
-- Files: `ci.yml`, `tools/app_reader`, a script.
-- Works when: turning off the choice of turn fails it. First find out whether Vision runs on GitHub's Macs. If
-  not, it goes into the Mac record of step 3.
+- Files: `ci.yml`, `tools/reader_check.py` and its test.
+- Works when: turning off the choice of turn fails it.
+- Built: Vision does run on GitHub's Macs, so it is a step of `flattenkit-macos`, after the reader is built. Sheet B comes
+  from the PDF the app carries; the two-column page is drawn by the script, from words made up for it. All eight readings
+  had no character wrong, the order right and the turn right. With the choice of turn off, the six turned pages failed.
+  The limits are in `tools/reader_check.py`. The pages are clean print: this says the reader works, not how well it
+  reads real paper.
 - Time: 1 minute.
 
 **12. Press the buttons nothing presses.** *Well-specified building.*
