@@ -28,7 +28,7 @@ final class SimCapturePlayer: StillSource {
     static func fromLaunchArguments() -> SimCapturePlayer? {
         let arguments = ProcessInfo.processInfo.arguments
         guard let at = arguments.firstIndex(of: argument), at + 1 < arguments.count else { return nil }
-        let scripts = SimScript.all + [emptyTable]
+        let scripts = SimScript.all + [tooNear]
         guard let script = scripts.first(where: { $0.name == arguments[at + 1] }) else {
             NSLog("SimCapture: no script named %@; known: %@", arguments[at + 1],
                   scripts.map(\.name).joined(separator: ", "))
@@ -37,10 +37,10 @@ final class SimCapturePlayer: StillSource {
         return SimCapturePlayer(script: script)
     }
 
-    /// The camera held over a table with no page on it: a scan started here never
+    /// The camera held nearer to a page than a scan may be: one started here never
     /// becomes good, so it can be ended by hand, or runs out of time.
-    private static let emptyTable = SimScript(name: "empty-table", segments: [
-        SimSegment("no page", duration: .infinity, from: .over(x: 0.55, y: 0, height: 0.30), page: nil),
+    private static let tooNear = SimScript(name: "too-near", segments: [
+        SimSegment("too near", duration: .infinity, from: .over(x: 0, y: 0, height: 0.17), page: 0),
     ])
 
     /// Before the model reads its settings: Scan mode with "Start by itself"
