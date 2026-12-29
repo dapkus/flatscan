@@ -1,6 +1,19 @@
 import SwiftUI
 
 @main
+enum FlatScanMain {
+    @MainActor
+    static func main() {
+        #if DEBUG && targetEnvironment(simulator)
+        if UnitTestHost.isAsked {
+            UnitTestHost.main()
+            return
+        }
+        #endif
+        FlatScanCaptureApp.main()
+    }
+}
+
 struct FlatScanCaptureApp: App {
     @StateObject private var model = AppModel()
     /// The launch picture is still up.

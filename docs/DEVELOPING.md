@@ -210,7 +210,7 @@ phone, and TestFlight, have no way to fake a scan.
 Work lands on `main` by pull request and goes out by itself:
 
 1. Open a pull request against `main`. The Auto-merge workflow asks GitHub to
-   squash it in once the three CI jobs pass. They take under 10 minutes, and are
+   squash it in once the CI jobs pass. They take under 10 minutes, and are
    all a merge waits for. Label it `hold` to keep it out.
 2. Twice an hour the TestFlight workflow looks at `main`. If the app or the kit
    has changed since the last build sent, it takes the newest commit, with every
@@ -246,7 +246,7 @@ by itself. Settings shows both, version and build, at its foot.
 
 One-time settings on GitHub: Settings, General, "Allow auto-merge" is on; a
 rule on `main` requires a pull request and the checks `flattenkit-linux`,
-`flattenkit-macos` and `capture-app`. As of 2026-12-22 neither is set, and the
+`flattenkit-macos`, `capture-app` and `app-unit-tests`. As of 2026-12-22 neither is set, and the
 default branch is still a session branch, so the Auto-merge workflow does
 nothing (it checks first); merge by hand. The train itself runs: a scheduled
 run checks out `main` whatever the default branch is.
@@ -768,6 +768,20 @@ On Linux without Swift installed:
 docker run --rm -v "$PWD/Packages/FlattenKit":/pkg -w /pkg swift:6.0-noble swift test
 ```
 
+The app's own unit tests (`App/FlatScanCaptureTests`), on a Mac:
+
+```bash
+cd App
+xcodegen
+xcodebuild test -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
+  -only-testing:FlatScanCaptureTests -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+```
+
+They run inside an empty app (`UnitTestHost.swift`), not the real one, and each
+test keeps its library in a temporary folder (`AppFolders.testFolder`), so the
+simulator's own documents are never touched. Pages are drawn and words invented.
+`LibraryTestCase` has the helpers: start a new test class from it.
+
 ## Analyse a capture
 
 The analysis tool lives in the FlattenKit package. See
@@ -797,8 +811,9 @@ For scoring many captures at once use the evaluation loop,
 ## CI
 
 `.github/workflows/ci.yml` runs on every pull request and on each push to main.
-A newer commit on a branch cancels the run for the older one. It has three
-jobs:
+A newer commit on a branch cancels the run for the older one. Its jobs:
+
+- `tools-tests` runs the tests under `tools/`.
 
 - `flattenkit-linux` runs the tests in the `swift:6.0-noble` container.
 - `flattenkit-macos` runs them on macOS.
@@ -806,6 +821,9 @@ jobs:
   suite takes two minutes; unoptimized, eighteen.
 - `capture-app` generates the project with XcodeGen and builds it for iOS
   without signing.
+- `app-unit-tests` runs the app's unit tests in the simulator. The count is in
+  the run's summary; the artifact `app-unit-tests` holds the results as
+  `xcresulttool get test-results tests` gives them.
 
 Fix a red build. Do not skip it.
 

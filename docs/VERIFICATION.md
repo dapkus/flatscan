@@ -20,9 +20,10 @@ and says why no test could do it.
 |---|---|---|---|
 | `flattenkit-linux`, `flattenkit-macos` | Each pull request, each push to main | 627 kit tests pass, on drawn pages and made-up depth. The Mac job also builds the evaluation's copy of the app's reader. | Anything in the app. Quality on real paper. |
 | `tools-tests` | The same | The tests under `tools/` pass on made-up pages: the yardsticks measure what they claim, and the train's rules and report hold. | Any score on real scans. |
-| `capture-app` | The same | The app compiles for a phone, and its UI tests for the simulator. | That it runs. |
+| `capture-app` | The same | The app compiles for a phone. | That it runs. |
+| `app-unit-tests` | The same | 29 unit tests of documents and pages (`App/FlatScanCaptureTests`) pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
 | `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Eight UI tests in the simulator: five tours of the screens, three simulated scans. | Anything on a pull request, unless someone starts it there. The Release build itself. |
-| TestFlight | Twice an hour, if the app or the kit changed on `main` | The kit tests and the app's UI tests passed on the one commit that is sent. A report goes with each build. | It does not wait for any score. |
+| TestFlight | Twice an hour, if the app or the kit changed on `main` | The kit tests and the app's unit and UI tests passed on the one commit that is sent. A report goes with each build. | It does not wait for any score. |
 | `tools/eval_loop.py` | By hand | Outline, gutter, mark and reading on 158 real scans, against an earlier build. The figures are kept in `tools/verified` and shown with each build of that kit. | CI cannot run it: the scans are private. |
 | `tools/same_bytes.py` | By hand | Which dev pictures a change moved. | Whether they moved for the better. |
 | The phone | When the owner scans | Everything real. | There is no fixed list, and no record. |
@@ -42,7 +43,7 @@ a pull request.
 
 | | Runs on | Checks | Time |
 |---|---|---|---|
-| **Fast** | Every pull request. The only thing a merge waits for. | Kit tests on Linux and macOS; the app and its UI tests compile; the tools' tests. | Under 10 minutes |
+| **Fast** | Every pull request. The only thing a merge waits for. | Kit tests on Linux and macOS; the app and its UI tests compile; the app's unit tests; the tools' tests. | Under 10 minutes |
 | **Slow** | The commit the train is about to send, with every merge since the last build in it. | The kit tests again, and the UI tests in the simulator. | About 35 minutes, side by side |
 
 - To run the UI tests on a branch before merging, start them by hand: Actions, App screens,
@@ -62,9 +63,9 @@ fault is then one of several merges, not one. A build is never sent from a red c
 
 ## 3. Coverage
 
-**Kit** is a unit test in FlattenKit. **Replay** is a kit test on the numbers logged by a
-real scan. **UI** is a simulator test. **Eval** is the dev set, run by hand. **Phone** is
-by hand. "Covered" means an automatic test would fail if it broke. Something only Eval or
+**Kit** is a unit test in FlattenKit. **App** is a unit test of the app's own code.
+**Replay** is a kit test on the numbers logged by a real scan. **UI** is a simulator test.
+**Eval** is the dev set, run by hand. **Phone** is by hand. "Covered" means an automatic test would fail if it broke. Something only Eval or
 Phone checks is "partly" at best.
 
 ### Capture
@@ -101,17 +102,18 @@ Phone checks is "partly" at best.
 | Function | Verified by | State |
 |---|---|---|
 | Documents lists them; a row opens | UI | Covered |
-| Keep documents across a relaunch | UI (one document) | Partly |
-| Open documents made by an older version | Kit (old captures) | Partly: old documents are not tested |
-| Add, insert, reorder, rescan a page | None | Not (issue 101) |
-| Delete a page | UI (a book's page) | Partly |
-| Rename; name from the first line; delete a document; select several | None | Not (issue 99) |
-| Rotate by hand | UI (the button is there) | Not: never pressed |
+| Keep documents across a relaunch | App, UI (one document) | Covered |
+| Open documents made by an older version | App (each shape a manifest has had), Kit (old captures) | Covered |
+| Add, insert, reorder, rescan a page | App | Partly: the document is tested, not the buttons |
+| Delete a page | App, UI (a book's page) | Covered |
+| Rename; name from the first line; delete a document | App | Partly: the document is tested, not the buttons |
+| Select several documents | None | Not |
+| Rotate by hand | App (picture, numbers, text, thumbnail), UI (the button is there) | Partly: the button is never pressed |
 | Process again | None | Not |
 | Adjust edges, and Reset | Kit, UI | Covered |
 | Flattened, Plain, Photo, Text, Shape | UI | Covered |
 | Join and Split a book's pages | UI | Covered |
-| Looks: Original, Clean, Greyscale, Black & white | Kit (pixels), UI (menu opens) | Partly: no look is chosen in a test |
+| Looks: Original, Clean, Greyscale, Black & white | App (kept, and stays on screen), Kit (pixels), UI (menu opens) | Partly: none is chosen from the menu |
 
 ### Reading and export
 
@@ -152,7 +154,7 @@ Phone checks is "partly" at best.
 | Photo and Shape gone from a book's pages | 0.44 | `checkWholeBookViews`, in the tour | UI |
 | Scans uploaded before their page was made, older ones passed over (0.26) | 0.27 | **Partly:** `UploadQueueTests` has the rule, nothing tests the app's use of it | Kit |
 | Scans stopped arriving because sharing was off, and nothing said so | 0.26 | **Partly:** `SharingNoteTests` has the words, not that they show | Kit |
-| A page in a look flashed back to Original | PR 52 | **None yet** (step 5) | |
+| A page in a look flashed back to Original | PR 52 | `PageLookScreenTests`; seen to fail without the fix | App |
 | The evaluation's reader did not build on a Mac | PR 48 | Built in `flattenkit-macos` | CI |
 | "Move closer" said falsely of a thick book (since 0.38) | 0.43, 0.46 | `LiveOutlineTrackerTests` | Kit |
 | Shade added beside a fold | 0.28 | `ShadingCheckTests` | Kit |
@@ -163,7 +165,7 @@ Phone checks is "partly" at best.
 | A book no longer cut in two (170924, at 0.51) | 0.53 | `SpreadTests` | Kit |
 | A cut moved off the gutter (171347, at 0.53) | 0.56 | `SpreadTests` | Kit |
 
-Seventeen: eleven covered, five partly, one not. The last six are what "quality felt
+Seventeen: twelve covered, five partly. The last six are what "quality felt
 regressed" was. Each was a gain on most pages and a loss on a few. A kit test guards the
 cause we found. Only the dev set can find the next one, so step 3 matters most for
 quality.
@@ -172,6 +174,7 @@ quality.
 
 | Fault | Fixed | Test now |
 |---|---|---|
+| A document that could not be deleted left the list, and was back at the next launch | PR 198 | `DocumentStorageTests`; seen to fail without the fix |
 | A photo with a bad number made the scan unreadable | 0.19, 0.54 | Partly: `CaptureTests`, `StillCameraTests`; the app's guard has none |
 | Exports dropped pages without a word, or saved empty text | 0.9 | **None yet** (step 6) |
 | Freeing space could have removed pages in use | 0.9 | **None yet** (step 8) |
@@ -358,7 +361,7 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
 - Files: those, `release_report.py`, a small workflow, EVAL_LOOP.
 - Works when: a build shows real figures; a changed kit shows NOT RUN; a test proves that a field not
   on the list is refused.
-- Built, with a record from Linux for the kit of 0.56 and 0.57. Left (BACKLOG C3): the Mac's record, and seeing a
+- Built, with a record from Linux for the kit of 0.56 to 0.58. Left (BACKLOG C3): the Mac's record, and seeing a
   real release updated.
 - Time: none on CI's Macs. Needs the Mac session.
 
@@ -378,7 +381,11 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
 - Files: `project.yml`, new `App/FlatScanCaptureTests/`, `DocumentStore.swift`, `CaptureLibrary.swift`,
   `FlattenResultView.swift`, `app-screens.yml`.
 - Works when: undoing the fix of PR 52 fails a test, and the report counts the tests.
-- Time: 2 minutes; the build is shared with the UI tests.
+- Built: 29 tests, in the job `app-unit-tests` on every pull request; its summary has the count, and the artifact
+  `app-unit-tests` the results. They are in the app's scheme, so `app-screens` runs them too. Undoing the fix of
+  PR 52 fails one. The release's report counts them on a line of their own.
+- Time: the tests take 5 seconds. Building and starting the simulator make the job about 8 minutes, as long as
+  `flattenkit-macos` beside it, so a pull request waits no longer if a Mac is free.
 
 **6. Exports are opened and checked.** *Well-specified building.*
 - Adds: tests that make each kind of file from made-up pages and read it back: number and order of
@@ -454,6 +461,6 @@ After step 13 the app's tests take about 16 minutes more than now. Split them ov
 - **Make `main` the default branch.** GitHub runs scheduled workflows from the default branch, which is still
   a session branch. Today it stands at the same commit as `main`. If it falls behind, the train runs the
   old rules, without the gate.
-- **Protect `main`,** requiring the four CI jobs, so red work cannot be merged. The app's tests can be added after
+- **Protect `main`,** requiring the five CI jobs, so red work cannot be merged. The app's tests can be added after
   step 2, once they also run on pull requests that do not touch `App/`.
 - **Run the phone checklist** on the builds that matter.

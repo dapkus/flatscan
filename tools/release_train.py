@@ -21,7 +21,7 @@ UPLOAD_TRIES = 2
 def part(path):
     """What a changed file belongs to: "app", "kit", "train", "tests" or "other"."""
     if path.startswith("App/"):
-        if path.startswith("App/FlatScanCaptureUITests/"):
+        if path.startswith(("App/FlatScanCaptureUITests/", "App/FlatScanCaptureTests/")):
             return "tests"
         return "other" if path.endswith(".md") else "app"
     if path.startswith("Packages/FlattenKit/"):

@@ -26,8 +26,7 @@ enum DocumentStore {
 
     /// `Application Support/Documents/`. Not shown in the Files app.
     static var root: URL {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appendingPathComponent("Documents", isDirectory: true)
+        AppFolders.support.appendingPathComponent("Documents", isDirectory: true)
     }
 
     static func folder(for id: String) -> URL {
@@ -102,8 +101,13 @@ enum DocumentStore {
     }
 
     /// Removes the document's manifest and thumbnails. Its captures are left.
-    static func delete(_ id: String) {
-        try? FileManager.default.removeItem(at: folder(for: id))
+    /// Returns false if the manifest is still there: the document would be
+    /// back at the next launch.
+    @discardableResult
+    static func delete(_ id: String) -> Bool {
+        let fm = FileManager.default
+        try? fm.removeItem(at: folder(for: id))
+        return !fm.fileExists(atPath: folder(for: id).appendingPathComponent(manifestName).path)
     }
 
     /// The captures that are pages of saved documents now. Read from disk,

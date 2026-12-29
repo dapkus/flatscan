@@ -190,7 +190,8 @@ Known faults, seen and left.
   keeps the tag; no record says what is wrong with it. From: `Flattener.swift`
   and `DocumentExporter.swift`.
 - **F30. `exposureOffset` is -Infinity on a first still** (S). Seen on 0.52
-  (222336) and 0.56 (211149, still 0). Cause unconfirmed.
+  (222336) and 0.56 (211149, still 0). Cause unconfirmed. Find where it is
+  written and whether anything reads it.
 
 ## Unverified
 
@@ -261,9 +262,13 @@ Recorded. Do not build until the owner says.
 
 ## Chores
 
-- **C1. The app has few tests** (L). No unit tests; only UI tours. Issues 99
-  (save and reopen), 100 (recovery), 101 (rescan and insert), 102 (uploads).
-  Replaying a recorded `scan.trace` through the player is not done.
+- **C1. The app has few tests** (L). Documents and pages have unit tests
+  (`App/FlatScanCaptureTests`), which cover issue 101, but for its buttons, and most of 99. Left:
+  - issue 99 asks that a failed save names the change that was not saved; the
+    app says only that the document could not be saved;
+  - exports (VERIFICATION.md section 7, step 6), issue 102, uploads (step 8), and
+    issue 100, recovery (step 9);
+  - replaying a recorded `scan.trace` through the player.
 - **C3. The Mac's first record of real scans** (S). Each build's report shows the
   scores kept in `tools/verified`; only Linux has left one, without the app's reader.
   *Finish:* the Mac session runs the commands in EVAL_LOOP.md "Recording a run" for
