@@ -51,10 +51,34 @@ final class SimBookUITests: AppUITestCase {
         shot("pages")
     }
 
+    /// TRIAL: which press opens the page.
+    private func openTry(_ number: Int, of count: Int) {
+        let opened = { self.app.staticTexts["Page \(number) of \(count)"].exists }
+        tap(buttons(starting: "Page \(number),"), "Page \(number)")
+        if comes(within: 8, opened) { return }
+        var said = "press 1 no"
+        if let row = pressable(buttons(starting: "Page \(number),")) { row.tap() }
+        said += comes(within: 8, opened) ? "; press 2 at the middle opens" : "; press 2 no"
+        if !opened() {
+            app.staticTexts["Page \(number)"].firstMatch.tap()
+            said += comes(within: 8, opened) ? "; press on the words opens" : "; press on the words no"
+        }
+        XCTFail("TRIAL page \(number) of \(count): \(said)")
+    }
+
+    func testTrialSample() {
+        continueAfterFailure = true
+        launch(["-uiScreens", "YES"], shots: "trial")
+        openDocument("Sample letter")
+        for number in [1, 2, 3] {
+            openTry(number, of: 4)
+            closePage(under: "Document")
+        }
+    }
+
     /// The page is half the book: about 128 × 190 mm, whichever way it lies.
     private func checkBookPage(_ number: Int) {
-        tap(buttons(starting: "Page \(number),"), "Page \(number)")
-        expect("page \(number) opens") { app.staticTexts["Page \(number) of 2"].exists }
+        openTry(number, of: 2)
         let details = words(starting: "Picture: ")
         if !comes(within: 2, { details.exists }) { tap(buttons("Details"), "Details") }
         expect("Details give the picture's size") { details.exists }
