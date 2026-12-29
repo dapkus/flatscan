@@ -241,8 +241,10 @@ enum DocumentExporter {
         let turns = ((turnsClockwise % 4) + 4) % 4
         if turns == 0 {
             // A damaged picture is copied as readily as a good one.
-            guard Flattener.pixelSize(of: source) != nil else { return false }
-            return (try? FileManager.default.copyItem(at: source, to: target)) != nil
+            guard Flattener.pixelSize(of: source) != nil,
+                  (try? FileManager.default.copyItem(at: source, to: target)) != nil else { return false }
+            nameResolutionUnit(in: target)
+            return true
         }
         guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),
               let destination = CGImageDestinationCreateWithURL(target as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
@@ -253,7 +255,26 @@ enum DocumentExporter {
             kCGImageDestinationLossyCompressionQuality: 0.92,
         ]
         CGImageDestinationAddImageFromSource(destination, imageSource, 0, properties as CFDictionary)
-        return CGImageDestinationFinalize(destination)
+        guard CGImageDestinationFinalize(destination) else { return false }
+        nameResolutionUnit(in: target)
+        return true
+    }
+
+    /// A JPEG says its resolution in two places, and programs differ in which they
+    /// read. ImageIO writes both, but in the first (the JFIF header) leaves out that
+    /// the number is to the inch, so that it counts as none. That one byte is set
+    /// here, where the number is the one the second place (Exif) gives.
+    private static func nameResolutionUnit(in file: URL) {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let dpi = (properties[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue,
+              var data = try? Data(contentsOf: file), data.count > 18,
+              data.starts(with: [0xFF, 0xD8, 0xFF, 0xE0]), data[6..<11].elementsEqual([0x4A, 0x46, 0x49, 0x46, 0]),
+              data[13] == 0 else { return }
+        let across = Int(data[14]) << 8 | Int(data[15]), down = Int(data[16]) << 8 | Int(data[17])
+        guard across == down, abs(Double(across) - dpi) < 0.5 else { return }
+        data[13] = 1
+        try? data.write(to: file, options: .atomic)
     }
 
     /// The page's picture as a PNG, lossless, standing the way its text read

@@ -177,6 +177,7 @@ quality.
 | A document that could not be deleted left the list, and was back at the next launch | PR 198 | `DocumentStorageTests`; seen to fail without the fix |
 | A photo with a bad number made the scan unreadable | 0.19, 0.54 | Partly: `CaptureTests`, `StillCameraTests`; the app's guard has none |
 | Exports dropped pages without a word, or saved empty text | 0.9 | `ExportTests`; seen to fail without the fixes |
+| A JPEG's JFIF header gave its resolution without the unit (F28) | PR 202 | `ExportTests`; seen to fail without the fix |
 | Sharing several documents said nothing of a page left out of one; a damaged page was saved as a JPEG that does not open | PR 202 | `ExportTests`; seen to fail without the fixes |
 | Freeing space could have removed pages in use | 0.9 | **None yet** (step 8) |
 | Details drew over its own header | 0.15 | **None yet** (step 12) |
@@ -368,8 +369,8 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
 - Works when: undoing each fix of PR 108 fails a test.
 - Built: 17 tests (`ExportTests`). Each file is read back by other code than wrote it: PDFKit and the page's own
   drawing orders, and the headers of the pictures. Not opened: the zip of a capture, and the test sheets' PDF.
-- The resolution tag (BACKLOG F28) is right: JPEGs say it in both places readers look, PNGs in theirs, and a PDF's pages
-  have the paper's size. A look, a turn by hand and an older version's sideways page keep it.
+- The resolution tag (BACKLOG F28) had one fault, mended: a JPEG's JFIF header gave the number without its unit. PNGs and
+  the page sizes of a PDF were right. A look, a turn by hand and an older version's sideways page keep it.
 - Time: the tests take about 25 seconds, most of it making looks in an unoptimised build.
 
 **7. Export waits for pages still being made.** *Well-specified building.*
