@@ -324,3 +324,7 @@ Recorded. Do not build until the owner says.
 - **C13. TODO comments in code** (S). Only in copied third-party files:
   `PortableMaths/__rem_pio2_large.c:414`, `StbJPEG/stb_image.h:1334`, `:1360`,
   `:1361` (and "for now" at `:4051`). Leave them.
+- **C14. An export stalled once in CI** (S). `ExportTests.testMarkdownKeepsTheShapeOfThePage` waited out its 60 s
+  on 2026-12-29 (job 162565125582), on a Mac that was not slow: the other 16 export tests took 38 s together. The commit
+  had the reader's choice of turn off, which an export does not use. Not looked into. If it comes again, find
+  what the export waits for; a longer limit would hide it. From: PR 213.
