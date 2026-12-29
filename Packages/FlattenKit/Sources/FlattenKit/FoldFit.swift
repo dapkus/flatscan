@@ -34,10 +34,10 @@ public struct FoldFitOptions {
     /// paper beside a crease), and use it when it fits clearly better than flat
     /// panels for the freedom it takes. See SmoothProfile.swift. Not tried when the
     /// panel count or the creases are given.
-    public var smoothProfile = true
+    public var smoothProfile = false
     // MARK: Weights: limits and terms of a score or an energy (3)
     /// Most panels considered (1…4 for letter folds).
-    public var maxPanels = 4
+    public var maxPanels = 1
     /// Multiplier on the BIC penalty. Above 1 is conservative (fewer creases).
     public var penalty = 2.0
     /// The curve is used when it scores better than the panels (fit error weighed
