@@ -29,15 +29,16 @@ func splitSpread(_ cleaned: CleanPicture, unrolled: FlatPicture, surface: SheetS
     }
     let photo = unrolled.image, photoLayout = unrolled.layout
     /// The photo's light at a place of the finished picture: the same place of the sheet in the picture as it was unrolled.
-    func photoLight(_ x: Double, _ y: Double, over n: Int) -> Double {
+    func photoLight(_ x: Double, _ y: Double, over n: Int) -> (Double, Double, Double) {
         let f = layout.flat(x: x, y: y), p = photoLayout.pixel(s: f.s, t: f.t)
         let x0 = Int((p.x - Double(n - 1) / 2).rounded()), y0 = Int((p.y - Double(n - 1) / 2).rounded())
-        var sum = 0.0
+        var sum = (0.0, 0.0, 0.0)
         for v in y0..<(y0 + n) { for u in x0..<(x0 + n) {
             let i = (max(0, min(photo.height - 1, v)) * photo.width + max(0, min(photo.width - 1, u))) * 3
-            sum += luma(Double(photo.pixels[i]), Double(photo.pixels[i + 1]), Double(photo.pixels[i + 2]))
+            sum.0 += Double(photo.pixels[i]); sum.1 += Double(photo.pixels[i + 1]); sum.2 += Double(photo.pixels[i + 2])
         } }
-        return sum / Double(n * n)
+        let count = Double(n * n)
+        return (sum.0 / count, sum.1 / count, sum.2 / count)
     }
     guard var report = findSpread(picture, mmPerPixel: mmPerPixel, heights: grid, photoLight: photoLight) else { return nil }
     runLog.edgeLog.append(String(format: "spread: %@ (%.2f s)", report.why, RunLog.now() - t0))

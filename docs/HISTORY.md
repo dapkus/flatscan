@@ -4146,3 +4146,32 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Pictures.** 291 of 302 files differ, most by a fraction of a millimetre. The light's panels or creases differ on 55 scans, all looked at. New list: `tools/baselines/dev-kit-9e8dde77d96f.sha1`.
 - **Checked.** 623 kit tests pass on Linux. Time, five scans, the two builds in turn, three rounds: 8.12 s and 8.07.
 - **Not run:** held-out, the Mac's reader, the phone.
+
+## 2026-12-29: where the gutter is, when a page curls over it (0.56)
+
+- **Asked.** Five of the 67 marked gutters were wrong at 0.55. Find why each is, and mend what can be mended on evidence.
+- **Causes.** Where a page curls over the gutter there are two lines: its edge, narrow and often faint, and the end of the shade it throws, wide and strong.
+  - *171347 (2.65 mm; tolerance 2.4) and 170948 (12.85).* The page's edge was among the lines, and the wrong one was taken. `lineSharp`, which was to tell them apart, was read in pixels, which are 0.12 to 0.25 mm from scan to scan, and was full at a step so soft that nearly every line had it.
+  - *182010 (9.05) and 171822 (15.45).* The page's edge was never proposed. It is a step of 5 to 9 levels, lighter than what lies beyond on one stretch and darker on another. 171822 was cut along the printed rule of a box.
+    On 182010 no letters were clipped, as had been thought: the last letters of the lines are narrowed by the curl. What was wrong is that a blank strip of the right page went with the left.
+  - *170924 (3.1).* The cut follows the page's edge from head to tail. It is the mark that does not: converted from an old percent, its top lies in the shade and its bottom inside the right page. 170948's mark is of the same kind. Neither was moved.
+- **Changed** (STAGES, "Where the gutter is"). Whether there is a gutter is decided as before. Where it is, is weighed by three terms that count alike: the step is as narrow as an edge of paper (in mm), the shade is beside it, and no print is sliced or shaved.
+  And from each line that says there is a gutter, one more is looked for on the far side of its shade, by its colour, on bare paper. `lineSharp` and its weight are gone.
+- **Dev, 156**, kit `db36d0ad4607` against `9e8dde77d96f`:
+
+  | | 0.55 | 0.56 |
+  |---|---|---|
+  | marked gutters in tolerance, of 67 | 62 | 65 (171347, 171822, 182010 gained, none lost) |
+  | the worst of them, mm off | 15.45 | 3.1 |
+  | outline right | 123 | 123 (the same) |
+  | verdict: caught, false alarms | 33, 22 | 33, 22 (the same) |
+  | printed rules over 1 mm | 10 | 10 (the same) |
+
+  mm off: 171822 15.45 > 0.5, 170948 12.85 > 2.95 (still counted wrong), 182010 9.05 > 1.65, 171347 2.65 > 0.3, 171328 2.25 > 0.75, 122100 3.05 > 1.7. Worse, within tolerance: 160645 0.45 > 2.1.
+- **A cut the score did not see.** The first full run also had 65 of 67. But on 131326, which has no mark, the cut had gone 13 mm over, to the first letters of the right page's lines, and shaved them: no line of print ran far past it on both sides, so nothing counted as sliced.
+  Hence `printCut` counts a page's lines that end right at a cut too, three of them or more, for on 161909 one stray mark lies by the true edge. 131326 is cut where it was at 0.55.
+- **Pictures.** No whole picture changed. The two pages of 20 spreads did; on 8 the cut moved by more than 1 mm, all looked at: 122100, 130810, 160645, 170948, 171328, 171347, 171822, 182010. New list: `tools/baselines/dev-kit-db36d0ad4607.sha1`.
+- **Reader (Tesseract).** No page with a reference is worse by over 0.4 points. The words read on the pages of those 8 are as many as before.
+- **What it rests on.** Few books. The faint line wins on two scans, and the term for shaved print turns one. The nearest calls are 121952, 182010 and 162334.
+- **Checked.** After the full run (kit `ef284bc378d8`) one comment in the kit was put right, hence the other key; the pictures of five scans are the same bytes. 627 kit tests pass on Linux. Time, four scans, the two builds in turn, three rounds: 7.31 s and 7.44, less apart than the rounds are.
+- **Not run:** held-out, the Mac's reader, the phone.

@@ -114,7 +114,7 @@ The owner agreed these at the pause of 15 December:
 ## Where it stands (2026-12-22)
 
 The version is `MARKETING_VERSION` in [`App/project.yml`](../App/project.yml):
-0.55 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
+0.56 at this writing. **Phase 0 is complete: go** (owner, 2026-12-15). Much of
 Phases 1 and 2 is built. Folded mail is close; crumpled paper is hard. Finding
 the page's edge is still the top quality problem.
 
@@ -246,8 +246,8 @@ At 0.52 the same on the 149. On 155: 86, 23, 32, 14. `page-beyond` marks an outl
 
 - *083143 and 144909 are still not brought to Letter.* Only three of their sides are seen, and the outline lies 8 to 10 mm out on one. The outline is to be put right, not the paper's limit.
 - *084054's cured row stands on a narrow footing.* With its creases a millimetre from where they now are, the row can come out tall again.
-- *170948*'s cut is 14.4 mm off, at the far side of the gutter's shade (tolerance 2.4), and *171822*'s 15.8, at another line. *170924* is cut again, 4.2 mm off, and *182010* for the first time, 7.8 off; no print is lost on either.
-  Where a page curls over the gutter its edge is only a little sharper than the end of its shade. Since 0.55 the cut follows a bent crease, but on both it is at the wrong line.
+- *The gutter where a page curls over it:* mended at 0.56 (HISTORY, 2026-12-29, "where the gutter is"). Two marked gutters still count as wrong, *170948* (2.95 mm) and *170924* (3.1; tolerance 2.4). On both the cut follows the page's edge, and the mark,
+  converted from an old percent, does not: its top lies in the shade and its bottom inside the right page. They want marking again on the photo.
 - *130903*: a page's outer edge is taken 15 mm in, inside the page block, and the true one is about 40 mm in. It scores enough to be cut at (4.71) but is 0.11 short of being as good as the best, for it pays more for lying far in.
   Taking that price out of the comparison mends it and cuts into a printed photo on 114521. Wanted: a sign that tells the leaves of a block from a page's own surface.
 - *190800*: the left page's top outer corner is about 110 px low. The search's outline is about 60 px low there, and the net tilts the top side by the rest.
