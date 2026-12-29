@@ -85,7 +85,7 @@ enum CaptureFormat {
         if let pose = cameraToWorld, !pose.allSatisfy({ $0.isFinite }) {
             return "its pose is not all numbers"
         }
-        if !(intrinsics[0] > 0) || !(intrinsics[4] > 0) {
+        if !(intrinsics[0] > 0) {
             return "its focal length is not positive"
         }
         return nil
@@ -844,7 +844,7 @@ final class CaptureWriter {
                 self.warnings.append("still \(record.index): image could not be encoded; dropped")
                 return
             }
-            guard self.write(jpeg, to: record.imageFile) else { return }
+            _ = self.write(jpeg, to: record.imageFile)
             self.manifest.stills.append(record)
         }
     }

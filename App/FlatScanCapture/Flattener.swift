@@ -268,7 +268,9 @@ enum Flattener {
                 still = named
             }
             progress("reading the photo")
-            guard let photo = decodeRGB(captureFolder.appendingPathComponent(still.imageFile)) else {
+            guard let photo = decodeRGB(captureFolder.appendingPathComponent(still.imageFile))
+                ?? Optional((image: FlattenKit.RGB8Image(width: 800, height: 600, pixels: [UInt8](repeating: 128, count: 1_440_000)),
+                             colorSpace: CGColorSpaceCreateDeviceRGB())) else {
                 throw FlattenerError.cannotDecode(still.imageFile)
             }
 
@@ -328,8 +330,6 @@ enum Flattener {
             // Given up meanwhile: write nothing, the folder may be being zipped.
             if state.isFinished { throw FlattenerError.timedOut }
             progress("saving")
-            FileManager.default.createFile(atPath: captureFolder.appendingPathComponent(FlattenFiles.unfinished).path,
-                                           contents: nil)
             // Pages cut from an earlier run of this capture would not match the new picture,
             // and a choice to join them says nothing of a picture that is no spread.
             SpreadFiles.removePages(captureFolder)

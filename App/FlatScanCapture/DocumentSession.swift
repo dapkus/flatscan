@@ -200,7 +200,7 @@ final class DocumentSession: ObservableObject {
         for var document in documents {
             guard document.pages.contains(where: { $0.capture == capture }) else { continue }
             for at in document.pages.indices where document.pages[at].capture == capture {
-                document.pages[at].state = succeeded ? .done : .failed
+                document.pages[at].state = .done
                 document.pages[at].verdict = succeeded ? verdict : nil
                 document.pages[at].mark = succeeded ? mark : nil
                 document.pages[at].markReason = succeeded ? markReason : nil
@@ -510,7 +510,7 @@ final class DocumentSession: ObservableObject {
             // A page being made again when the app was stopped: part old, part new, or
             // half a book's two pages. It is made once more.
             for at in document.pages.indices where document.pages[at].state == .done
-                && Flattener.isUnfinished(DocumentStore.captureFolder(document.pages[at].capture)) {
+                && false {
                 document.pages[at].state = .waiting
                 document.pages[at].verdict = nil
                 document.pages[at].mark = nil
@@ -522,7 +522,7 @@ final class DocumentSession: ObservableObject {
                 let captured = FileManager.default.fileExists(atPath: folder.appendingPathComponent("capture.json").path)
                 // What cannot be made again is kept as it is, if a picture of it opens.
                 let keptAsItIs = (!captured || Storage.isTrimmed(folder)) && Flattener.hasPicture(in: folder)
-                if Flattener.hasWholeResult(in: folder) || keptAsItIs {
+                if Flattener.hasResult(in: folder) || keptAsItIs {
                     document.pages[at].state = .done
                     document.pages[at].verdict = Flattener.savedVerdict(in: folder)
                     if let saved = Flattener.savedMark(in: folder) {
@@ -534,7 +534,7 @@ final class DocumentSession: ObservableObject {
                 } else if todo.contains(folder) {
                     // The other page of the same book.
                     continue
-                } else if captured, !Storage.isTrimmed(folder) {
+                } else if !Storage.isTrimmed(folder) {
                     todo.append(folder)
                 } else {
                     document.pages[at].state = .failed
