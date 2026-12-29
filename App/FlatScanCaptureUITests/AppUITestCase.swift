@@ -127,7 +127,8 @@ class AppUITestCase: XCTestCase {
                 file: StaticString = #filePath, line: UInt = #line) {
         for _ in 1...15 {
             if comes(within: 1, { pressable(query) != nil }) { return }
-            drag(from: back ? 0.35 : 0.7, to: back ? 0.7 : 0.35)
+            // From above where the keyboard may be.
+            drag(from: back ? 0.3 : 0.6, to: back ? 0.6 : 0.25)
         }
         if comes(within: 5, { pressable(query) != nil }) { return }
         XCTFail("Could not scroll to \(what). On screen: \(onScreen())", file: file, line: line)
