@@ -176,6 +176,25 @@ final class SimCaptureUITests: XCTestCase {
         finish()
     }
 
+    /// A machine that draws only 6 frames a second still scans the page: the
+    /// scan's limits run on the camera's clock, which waits for the frames.
+    /// By the machine's own clock 30 frames of depth take 5 s, the scan stops
+    /// at 4 ("I could not measure the page"), and the page never lands. That
+    /// is what failed testOnePageScansSideways now and then on CI.
+    func testPageScansOnASlowMachine() {
+        app = XCUIApplication()
+        app.launchArguments = ["-simCapture", "two-pages", "-simFrameRate", "6"]
+        let signals = SimSignals(["cue.hold-still-to-scan", "pages.1"])
+        app.launch()
+        started = Date()
+        signals.wait(for: "pages.1", until: Date().addingTimeInterval(120))
+        note(String(format: "%6.1f s  heard %@", seconds(), signals.names.joined(separator: ", ")))
+        shot("slow-machine")
+        XCTAssertTrue(signals.heard("cue.hold-still-to-scan"), "\"Hold still to scan\" was never said")
+        XCTAssertTrue(signals.heard("pages.1"), "Page 1 did not scan by itself at 6 frames a second")
+        finish()
+    }
+
     /// Whether the outline as drawn ("landscapeRight x,y x,y x,y x,y", the
     /// view's 0…1) is the finder's corners ("rectangles x,y …", the sensor's
     /// picture 0…1) turned as named: each corner within 0.06 of one of the

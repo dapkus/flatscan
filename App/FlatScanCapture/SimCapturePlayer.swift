@@ -63,6 +63,18 @@ final class SimCapturePlayer: StillSource {
     private var scansEnded = 0
     private var running = false
     private var lastTick: TimeInterval?
+    /// The camera's own clock, which every frame and photo is stamped with. It
+    /// starts at the phone's (seconds since it was started) and goes on with the
+    /// frames, by no more than `longestStep` for each. A phone's camera gives 30
+    /// frames a second whatever else runs; this one, on CI's busy Macs, at
+    /// times gave under 8, and a scan needs 30 with depth inside its 4 s: it ran
+    /// out of time with nothing wrong in the app. On this clock a slow machine plays
+    /// the same session slowly.
+    private var clock = ProcessInfo.processInfo.systemUptime
+    private static let longestStep: TimeInterval = 1.0 / 15
+    /// Frames a second at the most: 30, or fewer with `-simFrameRate`, to stand
+    /// for a slow machine in a test.
+    private let frameRate: Double
     private var inFlight = false
     private var deliver: ((SourceFrame, @escaping () -> Void) -> Void)?
     private var thread: Thread?
@@ -79,6 +91,8 @@ final class SimCapturePlayer: StillSource {
 
     init(script: SimScript) {
         timeline = SimTimeline(script)
+        let asked = UserDefaults.standard.double(forKey: "simFrameRate")
+        frameRate = asked > 0 ? min(30, asked) : 30
     }
 
     /// Starts or resumes the session. `deliver` is called on the player's
@@ -126,7 +140,7 @@ final class SimCapturePlayer: StillSource {
         while true {
             let started = ProcessInfo.processInfo.systemUptime
             tick(now: started)
-            let wait = 1.0 / 30 - (ProcessInfo.processInfo.systemUptime - started)
+            let wait = 1 / frameRate - (ProcessInfo.processInfo.systemUptime - started)
             Thread.sleep(forTimeInterval: max(0.005, wait))
         }
     }
@@ -137,13 +151,16 @@ final class SimCapturePlayer: StillSource {
             lock.unlock()
             return
         }
-        let seconds = lastTick.map { now - $0 } ?? 0
+        let seconds = lastTick.map { min(now - $0, Self.longestStep) } ?? 1.0 / 30
         lastTick = now
+        clock += seconds
+        let time = clock
         let before = timeline.moment.name
         timeline.advance(by: seconds, scansEnded: scansEnded)
         let moment = timeline.moment
         inFlight = true
         lock.unlock()
+        SimCaptureFeed.cameraTime = time
         if moment.name != before {
             NSLog("SimCapture: %@", moment.name)
             SimSignal.post(.moment, moment.name)
@@ -154,8 +171,8 @@ final class SimCapturePlayer: StillSource {
             finishedFrame()
             return
         }
-        let pose = moment.view.pose * SimCapture.tremor(at: now)
-        let frame = SourceFrame(timestamp: now,
+        let pose = moment.view.pose * SimCapture.tremor(at: time)
+        let frame = SourceFrame(timestamp: time,
                                 capturedImage: image,
                                 depthMap: depth,
                                 confidenceMap: confidence,
@@ -210,8 +227,8 @@ final class SimCapturePlayer: StillSource {
     // MARK: Photos
 
     func captureStill(_ completion: @escaping (SourceStill?, Error?) -> Void) {
-        let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
+        let now = clock
         let moment = timeline.moment
         lock.unlock()
         let pose = moment.view.pose * SimCapture.tremor(at: now)
@@ -376,6 +393,23 @@ final class SimCaptureFeed: ObservableObject {
     private static var outlineLines: [String] = []
     private static var lastOutlineNote: TimeInterval = 0
     private static var lastFinderNote: TimeInterval = 0
+    private static let clockLock = NSLock()
+    private static var clock = ProcessInfo.processInfo.systemUptime
+
+    /// The camera's clock (SimCapturePlayer.clock), which the record is timed
+    /// by: the app's own limits run on it too. Any thread.
+    static var cameraTime: TimeInterval {
+        get {
+            clockLock.lock()
+            defer { clockLock.unlock() }
+            return clock
+        }
+        set {
+            clockLock.lock()
+            clock = newValue
+            clockLock.unlock()
+        }
+    }
 
     /// The screen's own record of the session: a line each time the moment,
     /// the instruction, the pages in the strip, whether a scan is running or
@@ -394,7 +428,7 @@ final class SimCaptureFeed: ObservableObject {
         fields[field] = value
         // The moment is told by the player itself, as it changes.
         if field == .cue || field == .pages { SimSignal.post(field, value) }
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = cameraTime
         let start = recordStart ?? now
         recordStart = start
         let line = String(format: "%.2f", now - start) + "\t" + SimField.allCases.map { fields[$0, default: ""] }.joined(separator: "\t")
@@ -408,6 +442,15 @@ final class SimCaptureFeed: ObservableObject {
     static func noteOutline(_ text: String) {
         guard lastOutline != text else { return }
         lastOutline = text
+        keepOutline()
+    }
+
+    /// Called when the outline changes and at each answer of the finder. With
+    /// the first alone, an outline that then stood still, as it should over a
+    /// page held still, was kept once or not at all: none sideways, in one run
+    /// on CI of 35, and the test said it never matched.
+    private static func keepOutline() {
+        let text = lastOutline
         let now = ProcessInfo.processInfo.systemUptime
         guard !text.isEmpty, shared.moment == "page 1", now - lastOutlineNote >= 0.5 else { return }
         lastOutlineNote = now
@@ -424,6 +467,7 @@ final class SimCaptureFeed: ObservableObject {
             guard now - lastFinderNote >= 0.5 else { return }
             lastFinderNote = now
             shared.finder = (rectangles ? "rectangles " : "document ") + found
+            keepOutline()
         }
     }
 
