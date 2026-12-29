@@ -123,6 +123,26 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install -q numpy==2.5.3 pillow==13.0.0 pypdfium2==5.16.1
           "$RUNNER_TEMP/venv/bin/python" tools/reader_check.py "$READER" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: TEMPORARY the drawn pages on a Mac
+        if: always()
+        run: |
+          (cd Packages/FlattenKit && FLATSCAN_DRAWN=/tmp/drawn swift test --skip-build -c release -Xswiftc -enable-testing --filter DrawnPagesTests > /tmp/d.log 2>&1) || tail -20 /tmp/d.log
+          "$RUNNER_TEMP/venv/bin/pip" install -q opencv-python-headless==5.1.0.95
+          "$RUNNER_TEMP/venv/bin/python" tools/drawn_scores.py /tmp/drawn
+
+  temporary-download:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -I tools/release_report.py drawn --github "$GITHUB_REPOSITORY" --sha 582ff11b008ed8b1b6f6a55dd7bd20572f870806 --out drawn.json
+          cat drawn.json
+
   capture-app:
     runs-on: macos-26
     timeout-minutes: 20
