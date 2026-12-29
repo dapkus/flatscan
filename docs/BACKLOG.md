@@ -256,8 +256,10 @@ Recorded. Do not build until the owner says.
   `.github/workflows/app-screens.yml`.
 - **C3. TestFlight is gated only on FlattenKit tests** (M). Not on the app
   tours or the scores. From: `testflight.yml`; PRD section 9.
-- **C4. Tool tests are not in CI** (S). `tools/test_*.py` and
-  `tools/judge/selftest.py`. From: EVAL_LOOP.md.
+- **C4. The tools' tests miss some yardsticks** (S). They run in CI since PR
+  195, but changing `RIGHT_OVERLAP` in `tools/outline_judge.py` from 0.95 to
+  0.50 left the three `test_*.py` files passing. Add a test that pins what
+  counts as a right outline. From: PR 195.
 - **C5. `tools/evenness.py` is not in the eval loop** (S). Run by hand.
 - **C6. Scorer does not read `any_turn`** (S). Round items still count. From:
   EVAL_LOOP.md "What is the page".
