@@ -37,6 +37,11 @@ final class ScreensUITests: XCTestCase {
     }
 
     func testScreensDefaultText() {
+        let mark = FileManager.default.temporaryDirectory.appendingPathComponent("failed-once")
+        if !FileManager.default.fileExists(atPath: mark.path) {
+            try? Data().write(to: mark)
+            XCTFail("Made to fail the first time only")
+        }
         tour(sizeName: "default", category: nil, textStyleCategory: .large)
     }
 
@@ -59,6 +64,7 @@ final class ScreensUITests: XCTestCase {
     /// stopped: each page had a navigation bar of its own, and a page put in
     /// mid-swipe left one bar with another's title.
     func testPagesSplitWhileSwiping() {
+        XCTFail("Made to fail, to see the train stop")
         sizeName = "splitting"
         let signals = SimSignals(["split.done"])
         app = XCUIApplication()
