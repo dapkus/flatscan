@@ -5,6 +5,10 @@
       --app app-tests.json --outcome sent --build 701 --run-url URL --out report.md
   python3 tools/release_report.py app --app app-tests.json --sources App/FlatScanCaptureUITests
 
+  python3 tools/release_report.py outcome --kit success/passed --app failure/failed \
+      --upload skipped --send true
+
+`outcome` prints how the run ended, from each job's result and what its tests came to.
 `release` writes the report of one run of the train, sent or not. A result that is
 missing is said to be missing, never passed over. `app` prints a few lines on the
 app's tests alone, and fails if a test in the sources left no result: a run
@@ -150,25 +154,44 @@ def passed(kit, app):
 HEADLINES = {
     "sent": "sent to TestFlight",
     "tests-failed": "NOT SENT: a check failed",
+    "broke-off": "NOT SENT: a job broke off, though no test failed. It is tried once more",
     "upload-failed": "NOT SENT: the checks passed, but the build could not be made or sent",
     "dry-run": "a trial run: nothing was to be sent",
     "cancelled": "NOT SENT: the run was stopped",
 }
 
 
+def outcome(kit, app, upload, send, stopped=False):
+    """One of HEADLINES. `kit` and `app` are "result/tests": the job's result, and
+    "passed", "failed" or nothing for its tests alone. A job can fail with its tests
+    passed (GitHub would not take the log, say): nothing is sent, but the commit is
+    not to blame, so it is not marked as one whose tests failed."""
+    if stopped:
+        return "cancelled"
+    jobs = [j.partition("/")[::2] for j in (kit, app)]
+    if any(tests == "failed" for _, tests in jobs):
+        return "tests-failed"
+    if any(result != "success" for result, _ in jobs):
+        return "broke-off"
+    if not send:
+        return "dry-run"
+    return "sent" if upload == "success" else "upload-failed"
+
+
 def report(plan, kit, app, outcome, build, run_url):
-    ok = passed(kit, app) and outcome != "tests-failed"
+    checks = ("NOT FINISHED" if outcome in ("broke-off", "cancelled")
+              else "passed" if passed(kit, app) and outcome != "tests-failed" else "FAILED")
     last = plan["last"]
     out = [f"# FlatScan {plan['version']} (build {build}), commit {plan['sha'][:7]}", "",
            f"**{HEADLINES[outcome][0].upper() + HEADLINES[outcome][1:]}.** Automatic checks: "
-           f"**{'passed' if ok else 'FAILED'}**. Real scans on the Mac: NOT RUN. Phone: not reported.", "",
+           f"**{checks}**. Real scans on the Mac: NOT RUN. Phone: not reported.", "",
            "| Check | Result |", "|---|---|",
            f"| Kit tests, macOS | {kit_line(kit)} |",
            f"| App UI tests, simulator | {app_line(app)} |",
            "| Real scans, on the Mac | NOT RUN |", ""]
     failed = [f"- `{name}` (kit) failed" for name in (kit or {}).get("failures", [])][:20] + app_details(app)
     if outcome == "tests-failed" and passed(kit, app):
-        failed.append("- No test is named: a job stopped before or after its tests. See the run.")
+        failed.append("- No test is named: the build or the test run itself failed. See the run.")
     if failed:
         out += ["## Tests that failed, on any try", *failed, ""]
     batch = plan["batch"]
@@ -214,10 +237,19 @@ def main():
     r.add_argument("--build", required=True)
     r.add_argument("--run-url", required=True)
     r.add_argument("--out", required=True)
+    o = sub.add_parser("outcome")
+    o.add_argument("--kit", required=True)
+    o.add_argument("--app", required=True)
+    o.add_argument("--upload", required=True)
+    o.add_argument("--send", required=True, choices=["true", "false"])
+    o.add_argument("--stopped", action="store_true")
     s = sub.add_parser("app")
     s.add_argument("--app", required=True)
     s.add_argument("--sources", required=True)
     a = ap.parse_args()
+    if a.what == "outcome":
+        print(outcome(a.kit, a.app, a.upload, a.send == "true", a.stopped))
+        return 0
     app = read_app(a.app)
     if a.what == "release":
         with open(a.plan) as f:

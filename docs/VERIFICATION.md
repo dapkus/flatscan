@@ -180,6 +180,7 @@ quality.
 | A curled book waited 24 s to start | 0.10 | `ScanReplayTests` |
 | The phone and the evaluation made different pictures | 0.23, 0.25 | `JPEGDecodeTests`, `MathsTests` |
 | Half a spread came out, marked good | 0.52 | `OutlineJudgeTests`, `PageEvidenceTests` |
+| A tap on Flattened, Text or Shape did nothing, now and then, with the camera running under the page | 0.56, build after 719 | `checkEveryTapTakes`, in the two-page scan |
 
 Looked into and not a fault: book shapes drawn inside out. The net agreed with the depth
 ([PLAN_DIARY.md](PLAN_DIARY.md)).
@@ -204,8 +205,9 @@ The upload waits for the kit tests, the app's tests and, once built, the drawn-p
 If one fails, nothing is sent. The commit is marked as failed (the commit status
 `release-train/tests`), so the train does not try it again every half hour; a hand-started run
 does try again. Nor does the train try a later commit until something in `App/`, the kit or the
-two workflows has changed since the red one. If the checks pass but the upload fails, the train
-tries that commit once more, then waits in the same way (`release-train/upload`).
+two workflows has changed since the red one. If the checks pass but the upload fails, or a
+job breaks off with no test failed (GitHub loses the machine, say), the train tries that commit
+once more, then waits for a newer one or a hand-started run (`release-train/upload`).
 
 The train builds only when the app would differ from the last build: a change in `App/`, in the
 kit's sources or `Package.swift`, or in `testflight.yml`. Docs, tools and tests alone wait for the

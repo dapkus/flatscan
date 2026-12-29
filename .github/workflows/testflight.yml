@@ -91,6 +91,8 @@ jobs:
     if: needs.check.outputs.build == 'true'
     runs-on: macos-26
     timeout-minutes: 45
+    outputs:
+      tests: ${{ steps.tests.outcome == 'success' && 'passed' || steps.tests.outcome == 'failure' && 'failed' || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -101,6 +103,7 @@ jobs:
           sudo xcode-select -s "$newest"
           xcodebuild -version
       - name: swift test
+        id: tests
         working-directory: Packages/FlattenKit
         run: |
           set -o pipefail
@@ -259,18 +262,15 @@ jobs:
         id: report
         if: always()
         env:
-          KIT: ${{ needs.kit-tests.result }}
-          APP: ${{ needs.app-tests.result }}
+          KIT: ${{ needs.kit-tests.result }}/${{ needs.kit-tests.outputs.tests }}
+          APP: ${{ needs.app-tests.result }}/${{ needs.app-tests.outputs.tests }}
           UPLOAD: ${{ needs.upload.result }}
           SEND: ${{ needs.check.outputs.send }}
           STOPPED: ${{ steps.stopped.outputs.yes }}
         run: |
           echo "Kit tests: $KIT. App tests: $APP. Upload: $UPLOAD."
-          if [ "$STOPPED" = "true" ]; then outcome=cancelled
-          elif [ "$KIT" != "success" ] || [ "$APP" != "success" ]; then outcome=tests-failed
-          elif [ "$SEND" != "true" ]; then outcome=dry-run
-          elif [ "$UPLOAD" = "success" ]; then outcome=sent
-          else outcome=upload-failed; fi
+          outcome=$(python3 -I tools/release_report.py outcome --kit "$KIT" --app "$APP" \
+            --upload "$UPLOAD" --send "$SEND" ${STOPPED:+--stopped})
           echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
           python3 -I tools/release_report.py release --plan results/plan/plan.json \
             --kit results/kit-tests/kit.log --app results/app-tests/app-tests.json \
@@ -288,6 +288,7 @@ jobs:
           }
           case "$OUTCOME" in
             tests-failed)  mark release-train/tests failure "A check failed: nothing was sent" ;;
+            broke-off)     mark release-train/upload failure "A job broke off, though no test failed" ;;
             upload-failed) mark release-train/tests success "The checks passed"
                            mark release-train/upload failure "The build could not be made or sent" ;;
             sent)          mark release-train/tests success "The checks passed"

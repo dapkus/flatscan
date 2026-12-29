@@ -11,8 +11,8 @@ the last build with what each one touched. Changes nothing.
 import argparse, json, re, subprocess, sys
 
 # The marks. "failure" on TESTS: the tests failed on this commit, so nothing was
-# sent. "failure" on UPLOAD: the tests passed but the build could not be made or
-# sent; tried again at the next look, UPLOAD_TRIES times in all.
+# sent. "failure" on UPLOAD: no test failed, but a job broke off or the build could
+# not be made or sent; tried again at the next look, UPLOAD_TRIES times in all.
 TESTS = "release-train/tests"
 UPLOAD = "release-train/upload"
 UPLOAD_TRIES = 2

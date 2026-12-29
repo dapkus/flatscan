@@ -113,6 +113,27 @@ class Report(unittest.TestCase):
         self.assertIn("Automatic checks: **FAILED**", text)
         self.assertIn("No test is named", text)
 
+    def test_how_a_run_ended(self):
+        good = "success/passed"
+        for kit, app, upload, send, want in (
+                (good, good, "success", True, "sent"),
+                (good, good, "failure", True, "upload-failed"),
+                (good, good, "skipped", False, "dry-run"),
+                (good, "failure/failed", "skipped", True, "tests-failed"),
+                ("failure/failed", "failure/", "skipped", True, "tests-failed"),
+                # The tests passed and GitHub would not take the log (run 721).
+                ("failure/passed", good, "skipped", True, "broke-off"),
+                # The machine was lost: nothing is known of the tests.
+                (good, "cancelled/", "skipped", True, "broke-off"),
+                ("/", good, "skipped", True, "broke-off")):
+            self.assertEqual(rr.outcome(kit, app, upload, send), want, (kit, app))
+        self.assertEqual(rr.outcome(good, "cancelled/", "skipped", True, stopped=True), "cancelled")
+
+    def test_a_job_that_broke_off_is_no_pass_and_no_failure(self):
+        text = self.report("broke-off", kit=None)
+        self.assertIn("NOT SENT: a job broke off", text)
+        self.assertIn("Automatic checks: **NOT FINISHED**", text)
+
     def test_titles_are_made_safe(self):
         text = self.report("sent")
         self.assertNotIn("@someone", text)

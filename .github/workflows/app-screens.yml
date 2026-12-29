@@ -16,6 +16,10 @@ on:
         description: The commit to test
         type: string
         required: true
+    outputs:
+      tests:
+        description: passed, failed, or nothing if they were never run
+        value: ${{ jobs.app-screens.outputs.tests }}
   workflow_dispatch:
 
 # A newer run by hand on a branch cancels the older; the train's own never.
@@ -30,6 +34,8 @@ jobs:
   app-screens:
     runs-on: macos-26
     timeout-minutes: 75
+    outputs:
+      tests: ${{ steps.results.outcome == 'success' && steps.tests.outcome == 'success' && 'passed' || (steps.build.outcome == 'failure' || steps.tests.outcome == 'failure') && 'failed' || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,6 +83,7 @@ jobs:
       - name: Boot the simulator
         run: xcrun simctl boot "${{ steps.sim.outputs.udid }}" || true
       - name: Build the app and its tests
+        id: build
         working-directory: App
         run: |
           set -o pipefail
@@ -103,6 +110,7 @@ jobs:
         timeout-minutes: 10
         run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
       - name: Run the screen tour
+        id: tests
         working-directory: App
         run: |
           set -o pipefail
@@ -120,6 +128,7 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/screens.xcresult" \
             | "$FORMATTER"
       - name: The results
+        id: results
         if: always()
         run: |
           xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/screens.xcresult" > "$RUNNER_TEMP/app-tests.json" || true
