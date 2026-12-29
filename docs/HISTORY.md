@@ -4179,6 +4179,6 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 ## 2026-12-29: the app's own code has unit tests
 
 - **Asked.** Proof on every change that documents and pages still work (VERIFICATION, step 5; issues 99 and 101).
-- **Built.** `App/FlatScanCaptureTests`, @@N@@ tests in the simulator on every pull request, inside an empty app and on a library in a temporary folder. The app now asks one place, `AppFolders`, where its folders are.
-- **Seen to fail.** @@F@@
+- **Built.** `App/FlatScanCaptureTests`, 29 tests in the simulator on every pull request, inside an empty app and on a library in a temporary folder. The app now asks one place, `AppFolders`, where its folders are.
+- **Seen to fail.** Four things were undone in the app in one trial commit, and five tests failed: the page screen's look keyed on each load again (PR 52; the page was seen 13 times in its Original picture), a document taken off the list without asking whether it went, a late reading of a replaced scan allowed to name the document, and pages inserted one after another landing in reverse.
 - **A fault found.** A document that could not be removed from disk left the list as if deleted, and was back at the next launch. It now stays in the list, and a message says so.
