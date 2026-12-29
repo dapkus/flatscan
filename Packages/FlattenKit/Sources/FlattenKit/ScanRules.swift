@@ -756,7 +756,7 @@ public struct ScanIdle {
         // The outline is part of a larger shape seen a moment ago (one page of a spread): the
         // hold starts over when it has settled. The patient clock runs on, so a page that
         // stays so is still scanned after `autoStartFallbackSeconds`.
-        if settling, !UserDefaults.standard.bool(forKey: "trialNoWait") { idleSteadySince = nil }
+        if settling { idleSteadySince = nil }
         // The patient clock: the phone still and the page outlined.
         if steady && pageSeen {
             if patientSince == nil { patientSince = time }

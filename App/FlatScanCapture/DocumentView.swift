@@ -115,6 +115,8 @@ struct DocumentView: View {
                             }
                             Spacer(minLength: 0)
                         }
+                        // The whole row: beside the words of a marked page, a press did nothing.
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Page \(index + 1), \(page.stateWords)")
