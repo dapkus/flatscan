@@ -67,7 +67,7 @@ enum SpreadFiles {
     static func canSplit(_ captureFolder: URL) -> Bool {
         guard let data = try? Data(contentsOf: captureFolder.appendingPathComponent(FlattenFiles.summary)),
               let summary = try? JSONDecoder().decode(FlattenKit.FlattenSummary.self, from: data) else { return false }
-        return summary.spread?.split == true
+        return summary.spread?.split == true && !UserDefaults.standard.bool(forKey: "trialNoCut")
     }
 
     /// Both pages are saved.
@@ -108,7 +108,7 @@ enum SpreadPages {
         // The numbers as saved: they are those of the saved picture, however it was turned.
         guard let data = try? Data(contentsOf: captureFolder.appendingPathComponent(FlattenFiles.summary)),
               let summary = try? JSONDecoder().decode(FlattenKit.FlattenSummary.self, from: data),
-              summary.spread?.split == true else { return false }
+              summary.spread?.split == true && !UserDefaults.standard.bool(forKey: "trialNoCut") else { return false }
         var picture = whole
         var space = colorSpace
         if picture == nil, let decoded = Flattener.decodeRGB(captureFolder.appendingPathComponent(FlattenFiles.flattened)) {

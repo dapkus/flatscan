@@ -9,10 +9,13 @@ import XCTest
 final class SimBookUITests: AppUITestCase {
     /// An open book scans itself, whole, and is saved as its two pages. As the camera
     /// arrives, the left page is seen alone for a second: no scan may start on it.
-    func testAnOpenBookScansItselfAsTwoPages() throws {
+    func testAnOpenBookScansItselfAsTwoPages() throws { try book([]) }
+    func testTrialNoCut() throws { try book(["-trialNoCut", "YES"]) }
+    func testTrialNoWait() throws { try book(["-trialNoWait", "YES"]) }
+    private func book(_ trial: [String]) throws {
         let signals = SimSignals(["moment.one-page-covered", "moment.open-book", "scanning.yes", "pages.1", "pages.2", "pages.3",
                                   "flattened", "files.save-2-jpg", "files.closed"])
-        launch(["-simCapture", "open-book"], shots: "book")
+        launch(["-simCapture", "open-book"] + trial, shots: "book")
         expect("the book is over half covered", within: 90) { signals.heard("moment.one-page-covered") }
         shot("one-page")
         expect("a scan starts by itself", within: 90) { signals.heard("scanning.yes") }
@@ -74,7 +77,7 @@ final class SimBookUITests: AppUITestCase {
     /// scanned again.
     func testAHandOverTheScannedPageStartsNoScan() {
         let signals = SimSignals(["moment.hand-over-the-page", "moment.page-1-again", "scanning.yes", "pages.1", "pages.2"])
-        launch(["-simCapture", "hand-over"], shots: "hand")
+        launch(["-simCapture", "hand-over", "-trialAlwaysAgain", "YES"], shots: "hand")
         expect("the page is scanned by itself", within: 120) { signals.heard("pages.1") }
         expect("a hand passes over the page") { signals.heard("moment.hand-over-the-page") }
         expect("the hand is gone") { signals.heard("moment.page-1-again") }
@@ -92,7 +95,7 @@ final class SimBookUITests: AppUITestCase {
     /// page again, and it is scanned a second time.
     func testSwingingThePhoneAwayAndBackScansAgain() {
         let signals = SimSignals(["moment.away", "moment.page-1-again", "scanning.yes", "pages.1", "pages.2", "pages.3"])
-        launch(["-simCapture", "swing-away"], shots: "swing")
+        launch(["-simCapture", "swing-away", "-trialNeverAgain", "YES"], shots: "swing")
         expect("the page is scanned by itself", within: 120) { signals.heard("pages.1") }
         expect("the phone is swung away") { signals.heard("moment.away") }
         XCTAssertFalse(signals.heard("pages.2"), "The page was scanned again before the phone moved")

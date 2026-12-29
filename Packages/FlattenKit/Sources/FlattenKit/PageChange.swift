@@ -112,6 +112,8 @@ public struct PageChangeWatch {
     /// "moved"), or nil.
     public mutating func update(time: TimeInterval, pageSeen: Bool, outline: OutlineReading?,
                                 steady: Bool) -> String? {
+        if UserDefaults.standard.bool(forKey: "trialNeverAgain") { return nil }
+        if UserDefaults.standard.bool(forKey: "trialAlwaysAgain"), !pageSeen { return "gone" }
         if lastTime.map({ time < $0 }) == true { unsteadySince = nil }
         lastTime = time
         if steady {
