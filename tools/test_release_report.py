@@ -115,7 +115,7 @@ class Report(unittest.TestCase):
     def test_the_record_of_the_kit_in_the_checkout_is_shown(self):
         text = self.report("sent", scored=[record(eval_loop.kit_hash(rr.REPO), "mac")])
         self.assertIn("| Characters the app's reader misread | 2.5 %, 6 pages |", text)
-        self.assertIn("**On Linux, without the app's reader: NOT RUN**", text)
+        self.assertNotIn("NOT RUN**", text)         # Linux's is not missed where the Mac's is there
 
     def test_a_bad_record_file_does_not_stop_the_report(self):
         os.makedirs(os.path.join(self.at, "records"))

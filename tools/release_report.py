@@ -267,6 +267,8 @@ def real_scans(records, kit, before=None, until="9999"):
         out += [f"The kit is the one in build {build}, so its record stands.", ""]
     for platform, title in PLATFORMS:
         r = records.get((kit, platform))
+        if not r and (kit, "mac") in records:
+            continue             # the Mac's says all that Linux's would
         if not r:
             earlier = [e for (_, p), e in records.items() if p == platform and e["date"] <= until]
             last = max(earlier, key=lambda e: (e["date"], [int(n) for n in e["version"].split(".")]), default=None)
