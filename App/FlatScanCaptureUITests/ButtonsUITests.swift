@@ -126,7 +126,7 @@ final class ButtonsUITests: AppUITestCase {
 
         checkDetailsStayUnderTheirHeader()
 
-        tap(app.buttons.matching(identifier: "resultDoneButton"), "the page's Done")
+        closePage(under: "Captures")
         tap(buttons("Share"), "Share, on the scan's row")
         expect("the share sheet has the scan's zip") { signals.heard("files.share-1-zip") }
         shot("share-zip")
@@ -161,16 +161,6 @@ final class ButtonsUITests: AppUITestCase {
         XCTAssertEqual(before.count, after.count)
         let changed = zip(before, after).filter { abs(Int($0) - Int($1)) > 40 }.count
         XCTAssertLessThanOrEqual(changed, before.count / 500, "The notes are drawn over the header of Details")
-    }
-
-    /// Until it stands still.
-    private func settle(_ element: XCUIElement) {
-        var last = element.frame
-        comes(within: 10) {
-            pause(0.3)
-            defer { last = element.frame }
-            return element.frame == last
-        }
     }
 
     /// The screen's brightness in a part of it, a byte a pixel.
@@ -215,7 +205,7 @@ final class ButtonsUITests: AppUITestCase {
         expect("the page's look is Black & white") { pressable(buttons("Look of this page: Black & white")) != nil }
         expect("the page is shown in it") { words(starting: "Flattened, in the Black & white look.").exists }
         shot("page-look")
-        tap(app.buttons.matching(identifier: "resultDoneButton"), "the page's Done")
+        closePage(under: "Document")
 
         // The sample's page 4 has a look of its own already.
         scroll(to: buttons("Greyscale"), "the document's looks")
@@ -382,6 +372,24 @@ final class ButtonsUITests: AppUITestCase {
         for _ in 1...12 where !note.exists { drag(from: 0.4, to: 0.8) }
         expect("the next scan's note says which sheet it is", within: 10) { note.exists }
         shot("note")
+    }
+
+    /// "Scan" and "Manual" take at every tap while the camera reads. The readings redrew
+    /// the switch many times a second, and a redraw at the wrong moment put the old choice
+    /// back. Sixteen taps, so that such a fault cannot pass by luck.
+    func testScanAndManualTakeEveryTap() {
+        launch(["-simCapture", "two-pages", "-autoStart", "NO"], shots: "mode")
+        waitForCamera()
+        // Each mode has its own button for what was scanned.
+        let manual = buttons("Captures (0)").firstMatch
+        var lost = 0
+        for _ in 1...8 {
+            for (mode, isManual) in [("Manual", true), ("Scan", false)] {
+                tap(buttons(mode), mode)
+                if !comes(within: 6, { manual.exists == isManual }) { lost += 1 }
+            }
+        }
+        XCTAssertEqual(lost, 0, "Taps on Scan and Manual were lost (of 16)")
     }
 
     // MARK: Pieces

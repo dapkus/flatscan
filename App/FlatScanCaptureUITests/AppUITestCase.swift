@@ -90,6 +90,16 @@ class AppUITestCase: XCTestCase {
         XCTFail("Not so: \(what). On screen: \(onScreen())", file: file, line: line)
     }
 
+    /// Until it stands still.
+    func settle(_ element: XCUIElement) {
+        var last = element.frame
+        comes(within: 10) {
+            pause(0.3)
+            defer { last = element.frame }
+            return element.frame == last
+        }
+    }
+
     func tap(_ query: XCUIElementQuery, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         var found: XCUIElement?
         comes(within: patience) {
@@ -141,6 +151,14 @@ class AppUITestCase: XCTestCase {
             if let again = pressable(buttons(starting: "Documents (")) { again.tap() }
         }
         expect("Documents opens") { library.exists }
+    }
+
+    /// Done, on a page's own screen, and the page is gone: a tap while it still slides away is lost.
+    func closePage(under bar: String) {
+        let done = app.buttons.matching(identifier: "resultDoneButton")
+        tap(done, "the page's Done")
+        expect("the page closes") { !done.firstMatch.exists && app.navigationBars[bar].exists }
+        settle(app.navigationBars[bar])
     }
 
     /// Asks the app to take down the system sheet that is up (SimFiles in SimCapturePlayer.swift).
