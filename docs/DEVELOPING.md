@@ -226,7 +226,10 @@ Work lands on `main` by pull request and goes out by itself:
 5. A change merged while a build is under way goes out with the next one.
 
 Merges that change only docs, tools or tests make no build. Build numbers skip:
-every look counts, built or not. The rules are in `tools/release_train.py`;
+every look counts, built or not. The report also shows the scores on real scans,
+if they were recorded for that kit ([EVAL_LOOP.md](EVAL_LOOP.md), "Recording a
+run"); a record that comes later is written into the release's text by the
+workflow Late record. No build waits for one. The rules are in `tools/release_train.py`;
 what this trades, and what the report holds, in
 [VERIFICATION.md](VERIFICATION.md).
 
@@ -451,6 +454,10 @@ before: one capture, its result sheet, and it joins no document.
   where pages are going ("Adding after page 2") and each scan follows the
   last, so a run of scans stays in order. The order shown is the order
   saved and exported.
+  Saving or sharing while pages are still being made says "Finishing 2 pages…"
+  and goes on by itself when they are done, with Cancel beside it. A page that
+  cannot be made does not hold it up: it is left out, and a line says which.
+  Leaving the screen ends the wait.
 - **Documents** (left of the shutter) lists past documents.
 - **Looks.** The document screen has a Look picker: Original (the default),
   Clean (paper to white, ink and colour kept), Grey, B&W (for text). It sets
@@ -492,6 +499,7 @@ How it is built:
 | `DocumentSession.swift` | What the screens observe; every change is saved at once |
 | `FlattenQueue.swift` | One flattening at a time |
 | `DocumentExporter.swift` | PDF, JPEGs, PNGs, text and Markdown into the temporary folder |
+| `ExportRun.swift` | One saving or sharing: waits for pages still being made, then has the files made |
 | `PageLooks.swift` | Looks: names, the cached picture of a page in a look, thumbnails in a look |
 | `PageStripView.swift`, `DocumentView.swift`, `LibraryView.swift` | The screens |
 

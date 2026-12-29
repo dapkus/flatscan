@@ -3,7 +3,8 @@
 
   python3 tools/release_report.py release --plan plan.json --kit kit.log \\
       --app app-tests.json --outcome sent --build 701 --run-url URL --out report.md
-  python3 tools/release_report.py app --app app-tests.json --sources App/FlatScanCaptureUITests
+  python3 tools/release_report.py app --app app-tests.json --sources App/FlatScanCaptureTests App/FlatScanCaptureUITests
+  python3 tools/release_report.py late --github dapkus/flatscan [--dry-run]
 
   python3 tools/release_report.py outcome --kit success/passed --app failure/failed \
       --upload skipped --send true
@@ -12,13 +13,21 @@
 `release` writes the report of one run of the train, sent or not. A result that is
 missing is said to be missing, never passed over. `app` prints a few lines on the
 app's tests alone, and fails if a test in the sources left no result: a run
-of no tests must not look like a pass.
+of no tests must not look like a pass. `late` puts real scans' figures that came after a
+build was sent into the text of its release, and touches nothing else.
 
 --kit is what `swift test` printed. --app is `xcrun xcresulttool get test-results tests`.
+The figures of real scans are the records in tools/verified (record_eval.py), found by the
+key of the kit in the checkout.
 The report is public. It holds test names, their failure messages (the tests run
 on made-up pages), and the titles of merged pull requests.
 """
-import argparse, json, os, re, sys
+import argparse, io, json, os, re, subprocess, sys, tarfile, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+sys.path.insert(0, HERE)         # `python3 -I` leaves it out
+import eval_loop, record_eval  # noqa: E402
 
 LONGEST = 300
 
@@ -67,26 +76,36 @@ def read_app(path):
         return None
     tests = []
 
+    def target_of(node, target):
+        """Which tests a node holds: the app's unit tests or its UI tests. What is neither counts as the UI's."""
+        if not node.get("nodeType", "").lower().endswith("test bundle"):
+            return target
+        return "unit" if node["nodeType"].lower().startswith("unit") else "ui"
+
     def messages(node):
         found = [node["name"]] if node.get("nodeType") == "Failure Message" else []
         for child in node.get("children", []):
             found += messages(child)
         return found
 
-    def walk(node):
+    def walk(node, target="ui"):
         if node.get("nodeType") != "Test Case":
             for child in node.get("children", []):
-                walk(child)
+                walk(child, target_of(node, target))
             return
         tries = [c for c in node.get("children", []) if c.get("nodeType") == "Repetition"]
         last = (tries[-1] if tries else node).get("result", "")
         result = {"Passed": "passed", "Expected Failure": "passed", "Skipped": "skipped"}.get(last, "failed")
-        tests.append({"name": node["name"].removesuffix("()"), "result": result, "tries": max(1, len(tries)),
+        tests.append({"name": node["name"].removesuffix("()"), "result": result, "tries": max(1, len(tries)), "target": target,
                       "messages": messages(node)})
 
     for node in nodes:
         walk(node)
     return tests or None
+
+
+def target_named(folder):
+    return "ui" if os.path.basename(os.path.normpath(folder)).endswith("UITests") else "unit"
 
 
 def tests_in(folder):
@@ -100,6 +119,17 @@ def tests_in(folder):
     return names
 
 
+def kit_at(ref):
+    """The key of the kit at a commit or tag, or None."""
+    got = subprocess.run(["git", "-C", REPO, "archive", ref, "Packages/FlattenKit"], capture_output=True)
+    if got.returncode:
+        return None
+    with tempfile.TemporaryDirectory() as folder:
+        with tarfile.open(fileobj=io.BytesIO(got.stdout)) as tar:
+            tar.extractall(folder, filter="data")
+        return eval_loop.kit_hash(folder)
+
+
 # MARK: Writing
 
 def kit_line(kit):
@@ -108,9 +138,12 @@ def kit_line(kit):
     return f"{kit['run'] - kit['failed'] - kit['skipped']} passed, {kit['failed']} failed, {kit['skipped']} skipped"
 
 
-def app_line(app):
+def app_line(app, target):
     if app is None:
         return "NO RESULT: they did not finish"
+    app = [t for t in app if t["target"] == target]
+    if not app:
+        return "NONE RAN"
     n = {r: sum(t["result"] == r for t in app) for r in ("passed", "failed", "skipped")}
     line = f"{n['passed']} passed, {n['failed']} failed"
     if n["skipped"]:
@@ -178,17 +211,136 @@ def outcome(kit, app, upload, send, stopped=False):
     return "sent" if upload == "success" else "upload-failed"
 
 
-def report(plan, kit, app, outcome, build, run_url):
+# MARK: Real scans
+
+# Between these the release's text is written again when a record comes late.
+BEGIN, END = "<!-- real scans -->", "<!-- end of real scans -->"
+PLATFORMS = (("mac", "On the Mac, with the app's reader"), ("linux", "On Linux, without the app's reader"))
+
+
+def named(r):
+    return f"{r['version']}, {r['date']}, {r['scans']} scans"
+
+
+def figures(r):
+    """A record as (what, figure) lines."""
+    def mm(v):
+        return "none" if v is None else f"{v:g} mm"
+    out = [("Scored", named(r)),
+           ("Outline right", f"{r['outline_right']} of {r['outline_marked']}"),
+           ("Gutter within tolerance", f"{r['gutter_right']} of {r['gutter_marked']}, worst {mm(r['gutter_worst_mm'])}"),
+           ("Doubtful pages the app marked", f"{r['verdict_caught']} of {r['verdict_caught'] + r['verdict_missed']}"),
+           ("Good pages it marked too", f"{r['verdict_false']} of {r['verdict_false'] + r['verdict_quiet']}")]
+    if r["app_reader"] != "none":
+        misread = r["app_reader_misread_pct"]
+        out.append(("Characters the app's reader misread", "none read" if misread is None
+                    else f"{misread:g} %, {r['app_reader_pages']} pages"))
+    out += [("Bend of printed rules", f"median {mm(r['rules_median_mm'])}, worst {mm(r['rules_worst_mm'])}, "
+             f"over 1 mm on {r['rules_over_1mm']} of {r['rules_found']} pages"),
+            ("Crashed or gave no picture", str(len(r["failed"])))]
+    return out
+
+
+def losses(r, was, build):
+    """Sentences on what got worse, with the case numbers."""
+    def listed(cases):
+        return ", ".join(cases) if cases else "none"
+    out = []
+    if was and was["kit"] != r["kit"]:
+        lost = [f"{what} {listed(sorted(set(r[f'{what}_wrong']) - set(was[f'{what}_wrong'])))}" for what in ("outline", "gutter")]
+        out.append(f"- Wrong now, and not in build {build}: {'; '.join(lost)}."
+                   + (" A scan new to the set counts too." if r["scans"] != was["scans"] else ""))
+    if r["against"]:
+        moved = "not counted" if r["pictures_changed"] is None else str(r["pictures_changed"])
+        out.append(f"- Against kit {r['against']}: pictures changed: {moved}; scans worse in any measure: {listed(r['worse'])}.")
+    if r["failed"]:
+        out.append(f"- Crashed or gave no picture: {listed(r['failed'])}.")
+    return out
+
+
+def real_scans(records, kit, before=None, until="9999"):
+    """The report's block on real scans. `records` as record_eval.load gives them; `kit` the key of the kit in the
+    build; `before` the last build as (number, key of its kit); `until`: no later record is named as the last."""
+    out = [BEGIN, "## Real scans", ""]
+    build, old = before or (None, None)
+    if old and old == kit:
+        stands = any(k == kit for k, _ in records)
+        out += [f"The kit is the one in build {build}" + (", so its record stands." if stands else "."), ""]
+    for platform, title in PLATFORMS:
+        r = records.get((kit, platform))
+        if not r and (kit, "mac") in records:
+            continue             # the Mac's says all that Linux's would
+        if not r:
+            earlier = [e for (_, p), e in records.items() if p == platform and e["date"] <= until]
+            last = max(earlier, key=lambda e: (e["date"], [int(n) for n in e["version"].split(".")]), default=None)
+            out += [f"**{title}: NOT RUN** for this kit (`{kit}`). "
+                    + (f"Last record: {named(last)}." if last else "There is no record yet."), ""]
+            continue
+        was = records.get((old, platform)) if old != kit else None
+        out += [f"**{title}**, kit `{kit}`:", ""]
+        if was:
+            out += [f"| | This build | Build {build} |", "|---|---|---|"]
+            out += [f"| {what} | {now} | {then} |" for (what, now), (_, then) in zip(figures(r), figures(was))]
+        else:
+            out += ["| | This build |", "|---|---|"] + [f"| {what} | {now} |" for what, now in figures(r)]
+            if old and old != kit:
+                out += ["", f"There is no record for build {build} to set it beside."]
+        said = losses(r, was, build)
+        out += ["", *said, ""] if said else [""]
+    return "\n".join(out + [END])
+
+
+def late_updates(releases, builds, kit_of, records):
+    """[(tag, new text)] for the releases whose kit now has a record that their text does not show. `builds`: the
+    numbers of all builds tagged; `kit_of`: a tag's kit."""
+    out = []
+    for release in releases:
+        tag, body = release["tag_name"], (release["body"] or "").replace("\r\n", "\n")
+        number = re.fullmatch(r"testflight/(\d+)", tag)
+        if not number or int(number[1]) not in builds or body.count(BEGIN) != 1 or body.count(END) != 1:
+            continue
+        kit = kit_of(tag)
+        if not any(k == kit for k, _ in records):
+            continue
+        earlier = max((b for b in builds if b < int(number[1])), default=None)
+        before = (str(earlier), kit_of(f"testflight/{earlier}")) if earlier else None
+        head, rest = body.split(BEGIN)
+        new = head + real_scans(records, kit, before, release["published_at"][:10]) + rest.split(END)[1]
+        if new != body:
+            out.append((tag, new))
+    return out
+
+
+def late(repository, records, dry_run):
+    def said(*command):
+        return subprocess.run(command, check=True, capture_output=True, text=True, cwd=REPO).stdout
+    releases = json.loads(said("gh", "api", f"repos/{repository}/releases?per_page=20"))
+    builds = {int(t.split("/")[1]) for t in said("git", "tag", "--list", "testflight/*").split() if re.fullmatch(r"testflight/\d+", t)}
+    updates = late_updates(releases, builds, kit_at, records)
+    for tag, body in updates:
+        print(f"{'Would write' if dry_run else 'Writing'} real scans' figures into the release {tag}")
+        if dry_run:
+            continue
+        with tempfile.NamedTemporaryFile("w", suffix=".md", encoding="utf-8") as f:
+            f.write(body)
+            f.flush()
+            # Changes the text of a release that is there. --verify-tag: never makes a tag.
+            said("gh", "release", "edit", tag, "--repo", repository, "--verify-tag", "--notes-file", f.name)
+    if not updates:
+        print("No release needs a change")
+
+
+def report(plan, kit, app, outcome, build, run_url, scans):
     checks = ("NOT FINISHED" if outcome in ("broke-off", "cancelled")
               else "passed" if passed(kit, app) and outcome != "tests-failed" else "FAILED")
     last = plan["last"]
     out = [f"# FlatScan {plan['version']} (build {build}), commit {plan['sha'][:7]}", "",
            f"**{HEADLINES[outcome][0].upper() + HEADLINES[outcome][1:]}.** Automatic checks: "
-           f"**{checks}**. Real scans on the Mac: NOT RUN. Phone: not reported.", "",
+           f"**{checks}**. Phone: not reported.", "",
            "| Check | Result |", "|---|---|",
            f"| Kit tests, macOS | {kit_line(kit)} |",
-           f"| App UI tests, simulator | {app_line(app)} |",
-           "| Real scans, on the Mac | NOT RUN |", ""]
+           f"| App unit tests | {app_line(app, 'unit')} |",
+           f"| App UI tests, simulator | {app_line(app, 'ui')} |", "", scans, ""]
     failed = [f"- `{name}` (kit) failed" for name in (kit or {}).get("failures", [])][:20] + app_details(app)
     if outcome == "tests-failed" and passed(kit, app):
         failed.append("- No test is named: the build or the test run itself failed. See the run.")
@@ -206,7 +358,7 @@ def report(plan, kit, app, outcome, build, run_url):
             out.append(f"- and {rest} that changed only docs, tools or how it is built")
         out.append("")
     out += ["## Not checked in this build",
-            "- Real scans: there is no record for this kit. Records are not kept yet (docs/VERIFICATION.md, step 3).",
+            "- Real scans: what says NOT RUN above. The figures are of the kit, scored apart from this build.",
             "- Camera, depth sensor, real upload, install: phone only.",
             "- The app's tests run a Debug build in the simulator, not the build that "
             + ("was sent." if outcome == "sent" else "would be sent."),
@@ -237,6 +389,7 @@ def main():
     r.add_argument("--build", required=True)
     r.add_argument("--run-url", required=True)
     r.add_argument("--out", required=True)
+    r.add_argument("--records", default=record_eval.RECORDS)
     o = sub.add_parser("outcome")
     o.add_argument("--kit", required=True)
     o.add_argument("--app", required=True)
@@ -245,23 +398,35 @@ def main():
     o.add_argument("--stopped", action="store_true")
     s = sub.add_parser("app")
     s.add_argument("--app", required=True)
-    s.add_argument("--sources", required=True)
+    s.add_argument("--sources", required=True, nargs="+")
+    n = sub.add_parser("late")
+    n.add_argument("--github", required=True, help="owner/name")
+    n.add_argument("--records", default=record_eval.RECORDS)
+    n.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     if a.what == "outcome":
         print(outcome(a.kit, a.app, a.upload, a.send == "true", a.stopped))
+        return 0
+    if a.what == "late":
+        late(a.github, record_eval.load(a.records), a.dry_run)
         return 0
     app = read_app(a.app)
     if a.what == "release":
         with open(a.plan) as f:
             plan = json.load(f)
+        last = plan["last"]
+        scans = real_scans(record_eval.load(a.records), eval_loop.kit_hash(REPO),
+                           (last.split("/")[1], kit_at(last)) if last else None)
         with open(a.out, "w") as f:
-            f.write(report(plan, read_kit(a.kit), app, a.outcome, a.build, a.run_url))
+            f.write(report(plan, read_kit(a.kit), app, a.outcome, a.build, a.run_url, scans))
         return 0
-    print("\n".join(["## App UI tests, simulator", "", app_line(app) + ".", "", *app_details(app)]))
+    print("\n".join(["## App tests, simulator", "", f"- Unit tests: {app_line(app, 'unit')}",
+                     f"- UI tests: {app_line(app, 'ui')}", "", *app_details(app)]))
     for t in app or []:
         if t["result"] == "passed" and t["tries"] > 1:
             print(f"::warning::{t['name']} passed only on try {t['tries']}", file=sys.stderr)
-    silent = sorted(tests_in(a.sources) - {t["name"] for t in app or []})
+    written = {(target_named(folder), name) for folder in a.sources for name in tests_in(folder)}
+    silent = sorted(name for _, name in written - {(t["target"], t["name"]) for t in app or []})
     if silent:
         print(f"\n**These tests left no result:** {', '.join(silent)}")
     return 1 if silent or app is None else 0

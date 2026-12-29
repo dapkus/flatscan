@@ -21,10 +21,10 @@ and says why no test could do it.
 | `flattenkit-linux`, `flattenkit-macos` | Each pull request, each push to main | 627 kit tests pass, on drawn pages and made-up depth. The Mac job also builds the evaluation's copy of the app's reader. | Anything in the app. Quality on real paper. |
 | `tools-tests` | The same | The tests under `tools/` pass on made-up pages: the yardsticks measure what they claim, and the train's rules and report hold. | Any score on real scans. |
 | `capture-app` | The same | The app compiles for a phone. | That it runs. |
-| `app-unit-tests` | The same | 29 unit tests of documents and pages (`App/FlatScanCaptureTests`) pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
+| `app-unit-tests` | The same | 55 unit tests of documents, pages, exported files and the wait for unfinished pages (`App/FlatScanCaptureTests`) pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
 | `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Eight UI tests in the simulator: five tours of the screens, three simulated scans. | Anything on a pull request, unless someone starts it there. The Release build itself. |
-| TestFlight | Twice an hour, if the app or the kit changed on `main` | The kit tests and the app's UI tests passed on the one commit that is sent. A report goes with each build. | It does not wait for any score. |
-| `tools/eval_loop.py` | By hand | Outline, gutter, mark and reading on 156 real scans, against an earlier build. | CI cannot run it: the scans are private. |
+| TestFlight | Twice an hour, if the app or the kit changed on `main` | The kit tests and the app's unit and UI tests passed on the one commit that is sent. A report goes with each build. | It does not wait for any score. |
+| `tools/eval_loop.py` | By hand | Outline, gutter, mark and reading on 158 real scans, against an earlier build. The figures are kept in `tools/verified` and shown with each build of that kit. | CI cannot run it: the scans are private. |
 | `tools/same_bytes.py` | By hand | Which dev pictures a change moved. | Whether they moved for the better. |
 | The phone | When the owner scans | Everything real. | There is no fixed list, and no record. |
 
@@ -121,10 +121,10 @@ Phone checks is "partly" at best.
 |---|---|---|
 | Read the print (Apple Vision) | Eval on a Mac | Partly: CI only builds it |
 | Reading order, paragraphs, tables, Markdown | Kit | Covered, given the lines |
-| Save PDF | UI (the save sheet opens) | Partly: the file is never looked at |
-| Save JPEGs, PNGs, text, Markdown; Share PDF | None | Not |
-| Leave out what cannot be made, and say so | None | Not |
-| Wait for pages still being made | None | **Not built**, though the PRD says Done: they are left out, and a line says so |
+| Save PDF | App (the file opened: pages, sizes, way up, look, searchable words in place), UI (the save sheet opens) | Covered |
+| Save JPEGs, PNGs, text, Markdown; Share PDF, of one page or of several documents | App (the files opened) | Partly: the files are tested, not the buttons |
+| Leave out what cannot be made, and say so | App | Covered |
+| Wait for pages still being made; Cancel | App | Partly: the wait is tested, not the buttons |
 | Save to Files, iCloud or Google Drive | Phone | By hand: another app's screen |
 
 ### Storage, upload and the rest
@@ -177,7 +177,9 @@ quality.
 |---|---|---|
 | A document that could not be deleted left the list, and was back at the next launch | PR 198 | `DocumentStorageTests`; seen to fail without the fix |
 | A photo with a bad number made the scan unreadable | 0.19, 0.54 | Partly: `CaptureTests`, `StillCameraTests`; the app's guard has none |
-| Exports dropped pages without a word, or saved empty text | 0.9 | **None yet** (step 6) |
+| Exports dropped pages without a word, or saved empty text | 0.9 | `ExportTests`; seen to fail without the fixes |
+| A JPEG's JFIF header gave its resolution without the unit (F28) | PR 202 | `ExportTests`; seen to fail without the fix |
+| Sharing several documents said nothing of a page left out of one; a damaged page was saved as a JPEG that does not open | PR 202 | `ExportTests`; seen to fail without the fixes |
 | Freeing space could have removed pages in use | 0.9 | **None yet** (step 8) |
 | Details drew over its own header | 0.15 | **None yet** (step 12) |
 | A scan too near the page ended "good" | 0.3 | `ScanDistanceTests` |
@@ -193,7 +195,7 @@ Looked into and not a fault: book shapes drawn inside out. The net agreed with t
 
 ### Where it is
 
-*Built, except the parts that steps 3 to 10 add.* `tools/release_report.py` writes the report,
+*Built, except the drawn-page scores (step 10).* `tools/release_report.py` writes the report,
 and `tools/release_train.py` decides what is built.
 
 Each build sent makes a **GitHub Release** on its tag, `testflight/N`. The report is the
@@ -228,7 +230,7 @@ The figures below are made up.
 ```markdown
 # FlatScan 0.57 (build 701), commit abc1234
 
-**Automatic checks: passed.** Mac evaluation: NOT RUN for this kit. Phone: not reported.
+**Sent to TestFlight.** Automatic checks: **passed**. Phone: not reported.
 
 | Check | Result |
 |---|---|
@@ -236,10 +238,23 @@ The figures below are made up.
 | App unit tests | 48 passed, 0 failed |
 | App UI tests, simulator | 9 passed, 0 failed; 1 only on the second try: testOnePageScansSideways |
 | Drawn pages, against 0.56 | 6 of 6 within limits |
-| Real scans, on the Mac | NOT RUN. Last record: 0.55, 156 scans |
+
+## Real scans
+
+**On the Mac, with the app's reader: NOT RUN** for this kit (`db36d0ad4607`). Last record: 0.55, 2026-12-20, 156 scans.
+
+**On Linux, without the app's reader**, kit `db36d0ad4607`:
+
+| | This build | Build 690 |
+|---|---|---|
+| Scored | 0.56, 2026-12-29, 158 scans | 0.55, 2026-12-20, 156 scans |
+| Outline right | 120 of 157 | 121 of 155 |
+| ... | | |
+
+- Wrong now, and not in build 690: outline 101010; gutter none. A scan new to the set counts too.
 
 ## Not checked in this build
-- Real scans: no record for kit db36d0ad4607.
+- Real scans: what says NOT RUN above. The figures are of the kit, scored apart from this build.
 - Camera, depth sensor, real upload, install: phone only.
 - The app's tests run a Debug build in the simulator, not the build that was sent.
 
@@ -251,23 +266,36 @@ The figures below are made up.
 
 ### The part only the Mac can run
 
-The dev set shows private mail, so CI in this repository must not read it or print
-anything from it. The Mac session runs it, and records numbers only.
+*Built.* The dev set shows private mail, so CI in this repository must not read it or print
+anything from it. The Mac session runs it, and records numbers only. Linux can score all but
+the app's own reader, so it may leave a record too; the report keeps the two apart, and says
+NOT RUN for the one that is missing. The commands are in [EVAL_LOOP.md](EVAL_LOOP.md),
+"Recording a run".
 
 - **When:** on the pull request, before merging any change to `Packages/FlattenKit/Sources`
   or to the reader.
-- **Recorded in** `tools/verified/<kit key>.json`, committed with the pull request. The key
+- **Recorded in** `tools/verified/<kit key>-mac.json` or `-linux.json`, committed with the pull
+  request. Two files, because two sessions make them on different days and neither may write over
+  the other's. The key
   is the one `eval_loop.py` already makes from the kit's sources, so it names the code that
   was scored and does not change on merging, unless another change to the kit went in
   between.
-- **Holds:** version, date, reader key, number of scans; outlines right; gutters in
-  tolerance; pages marked rightly and wrongly; share misread by the app's reader; crashes;
-  number of pictures changed; the case numbers that got worse. The tool writes from a fixed
-  list of number fields, so page text, file paths and pictures cannot get in.
+- **Holds:** version, date, platform, reader key, number of scans; outlines right; gutters in
+  tolerance, and the worst; pages marked rightly and wrongly; share misread by the app's reader;
+  how far printed rules bend; and the case numbers with a wrong outline, a wrong gutter or a crash.
+  Where the run was set against an earlier kit, also the number of pictures changed and the case
+  numbers that got worse. `tools/record_eval.py` writes from a fixed list of such fields and
+  refuses any other, so page text, file paths and pictures cannot get in. CI's `tools-tests`
+  holds every file in the folder to the same list.
 - **In a release:** the workflow works out the key of the commit it builds. If there is a
   record, the report shows its figures beside those of the last release. If not, it says NOT
   RUN and names the last record. A build that changed only the app keeps the kit's record.
-- **Late:** a record that comes after the build updates that release's text.
+- **Late:** when a record reaches `main`, the workflow `late-record.yml` writes its figures into the
+  text of the releases with that kit, among the newest 20. It rewrites the block "Real scans" and
+  nothing else, and never makes or moves a tag. The `report.md` attached to a release stays as it was
+  sent. It is a workflow of its own, not a step of the train: it runs at once, only when there is a
+  record, and touches nothing that sends. If a record lands in the minute in which a release is being
+  made, start it by hand on `main`.
 
 A missing record does not stop a build, since the Mac is not always on. A record with a
 crash, or with a lost outline or gutter that the pull request does not explain, stops the merge.
@@ -336,6 +364,8 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
 - Files: those, `release_report.py`, a small workflow, EVAL_LOOP.
 - Works when: a build shows real figures; a changed kit shows NOT RUN; a test proves that a field not
   on the list is refused.
+- Built, with a record from Linux for the kit of 0.56 to 0.58. Left (BACKLOG C3): the Mac's record, and seeing a
+  real release updated.
 - Time: none on CI's Macs. Needs the Mac session.
 
 **4. CI runs the tools' own tests.** *Chore.*
@@ -356,7 +386,7 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
 - Works when: undoing the fix of PR 52 fails a test, and the report counts the tests.
 - Built: 29 tests, in the job `app-unit-tests` on every pull request; its summary has the count, and the artifact
   `app-unit-tests` the results. They are in the app's scheme, so `app-screens` runs them too. Undoing the fix of
-  PR 52 fails one. Left (BACKLOG C1): a line of their own in the release's report.
+  PR 52 fails one. The release's report counts them on a line of their own.
 - Time: the tests take 5 seconds. Building and starting the simulator make the job about 8 minutes, as long as
   `flattenkit-macos` beside it, so a pull request waits no longer if a Mac is free.
 
@@ -366,14 +396,20 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
   no text at all is a failure, not an empty file.
 - Files: `App/FlatScanCaptureTests/`.
 - Works when: undoing each fix of PR 108 fails a test.
-- Time: 1 minute.
+- Built: 17 tests (`ExportTests`). Each file is read back by other code than wrote it: PDFKit and the page's own
+  drawing orders, and the headers of the pictures. Not opened: the zip of a capture, and the test sheets' PDF.
+- The resolution tag (BACKLOG F28) had one fault, mended: a JPEG's JFIF header gave the number without its unit. PNGs and
+  the page sizes of a PDF were right. A look, a turn by hand and an older version's sideways page keep it.
+- Time: the tests take about 25 seconds, most of it making looks in an unoptimised build.
 
 **7. Export waits for pages still being made.** *Well-specified building.*
 - Adds: "Finishing N pages…", then the export, as the owner decided on 14 December. A page that fails
   does not hold it up. A version bump, since the person sees it.
 - Files: `DocumentView.swift`, `LibraryView.swift`, `DocumentExporter.swift`, tests, PRD.
 - Works when: a test exports with one page unfinished and gets every page.
-- Time: under a minute.
+- Built: `ExportRun.swift`, and 9 tests (`ExportRunTests`). Several documents shared at once wait too, and so does a
+  page being made again. Cancel stands beside the line.
+- Time: a few seconds.
 
 **8. Uploads and storage.** *Well-specified building.* Issue 102.
 - Adds: tests with a pretend server: signing against Amazon's published example, retries, a failure

@@ -52,10 +52,14 @@ struct DocumentView: View {
     @State private var name = ""
     @FocusState private var nameFocused: Bool
     @State private var openedPage: PageTarget?
-    @State private var working: String?
+    /// The saving or sharing under way: it waits for pages still being made.
+    @StateObject private var exporting = ExportRun()
     @State private var note: String?
     @State private var toSave: ExportFiles?
     @State private var toShare: ExportFiles?
+    /// Files that were ready while something was open over this screen, and whether
+    /// they are to be shared: offered once it has closed.
+    @State private var held: (files: ExportFiles, share: Bool)?
     @State private var confirmingDelete = false
 
     static func pageCount(_ count: Int) -> String {
@@ -79,7 +83,7 @@ struct DocumentView: View {
     }
 
     private func list(_ document: ScanDocument) -> some View {
-        let waiting = document.pages.filter { $0.state == .waiting }.count
+        let waiting = ExportRun.unfinished(document, in: documents, beingMade: model.isBeingMade)
         return List {
             Section {
                 TextField("Name", text: $name)
@@ -187,21 +191,20 @@ struct DocumentView: View {
             }
 
             Section("Save") {
-                Button("Save PDF…") { export(.pdf, share: false) }
-                Button("Save JPEGs…") { export(.jpegs, share: false) }
-                Button("Save PNGs…") { export(.pngs, share: false) }
-                Button("Save text…") { export(.text, share: false) }
-                Button("Save text as Markdown…") { export(.markdown, share: false) }
-                Button("Share PDF…") { export(.pdf, share: true) }
-                if let working {
-                    HStack {
-                        ProgressView()
-                        Text(working)
-                    }
-                    .font(.footnote)
+                Group {
+                    Button("Save PDF…") { export(.pdf, share: false) }
+                    Button("Save JPEGs…") { export(.jpegs, share: false) }
+                    Button("Save PNGs…") { export(.pngs, share: false) }
+                    Button("Save text…") { export(.text, share: false) }
+                    Button("Save text as Markdown…") { export(.markdown, share: false) }
+                    Button("Share PDF…") { export(.pdf, share: true) }
+                }
+                .disabled(exporting.progress != nil || document.pages.isEmpty)
+                if let progress = exporting.progress {
+                    ExportProgress(words: progress) { exporting.cancel() }
                 } else if waiting > 0 {
-                    Text(waiting == 1 ? "1 page is still being made. It is left out until it is ready."
-                                      : "\(waiting) pages are still being made. They are left out until they are ready.")
+                    Text(waiting == 1 ? "1 page is still being made. Saving or sharing waits for it."
+                                      : "\(waiting) pages are still being made. Saving or sharing waits for them.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -211,7 +214,6 @@ struct DocumentView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .disabled(working != nil || document.pages.isEmpty)
 
             Section {
                 Button("Delete document", role: .destructive) { confirmingDelete = true }
@@ -237,9 +239,11 @@ struct DocumentView: View {
             if !focused { documents.rename(documentID, to: name) }
         }
         .onDisappear { documents.rename(documentID, to: name) }
-        .fullScreenCover(item: $openedPage) { target in
+        .fullScreenCover(item: $openedPage, onDismiss: offerHeld) { target in
             PageSheet(target: target) {
                 // Rescan: once the page has closed, back to the camera.
+                exporting.cancel()
+                held = nil
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { backToCamera() }
             }
             .environmentObject(model)
@@ -257,9 +261,14 @@ struct DocumentView: View {
         }
         .confirmationDialog("Delete this document?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete document", role: .destructive) {
+                exporting.cancel()
+                held = nil
                 documents.deleteDocument(documentID)
                 dismiss()
             }
+        }
+        .onChange(of: confirmingDelete) { _, asking in
+            if !asking { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { offerHeld() } }
         }
     }
 
@@ -363,20 +372,45 @@ struct DocumentView: View {
         documents.rename(documentID, to: name)
         guard let document = documents.document(documentID) else { return }
         note = nil
+        held = nil
+        let making: String
         switch kind {
-        case .pdf: working = "Making the PDF…"
-        case .jpegs, .pngs: working = "Making the pictures…"
-        case .text, .markdown: working = "Gathering the text…"
+        case .pdf: making = "Making the PDF…"
+        case .jpegs, .pngs: making = "Making the pictures…"
+        case .text, .markdown: making = "Gathering the text…"
         }
-        DocumentExporter.make(kind, document: document) { result in
-            working = nil
+        exporting.start([document.id], in: documents, beingMade: model.isBeingMade, making: making,
+                        make: { DocumentExporter.make(kind, document: $0[0], completion: $1) }) { result in
             note = result.note
             guard !result.urls.isEmpty else { return }
-            if share {
-                toShare = ExportFiles(urls: result.urls)
-            } else {
-                toSave = ExportFiles(urls: result.urls)
-            }
+            held = (ExportFiles(urls: result.urls), share)
+            // Nothing can open over an open page or question: the files wait for it to close.
+            if openedPage == nil, !confirmingDelete { offerHeld() }
         }
+    }
+
+    private func offerHeld() {
+        guard let ready = held else { return }
+        held = nil
+        if ready.share { toShare = ready.files } else { toSave = ready.files }
+    }
+}
+
+/// What a saving or sharing is doing, with a way out.
+struct ExportProgress: View {
+    let words: String
+    let cancel: () -> Void
+
+    var body: some View {
+        HStack {
+            ProgressView()
+            Text(words)
+            Spacer()
+            Button("Cancel", action: cancel)
+                .buttonStyle(.borderless)
+                // Not "Cancel" alone, which is also the system's save picker's.
+                .accessibilityLabel("Cancel export")
+        }
+        .font(.footnote)
     }
 }

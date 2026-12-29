@@ -4194,3 +4194,30 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Built.** `App/FlatScanCaptureTests`, 29 tests in the simulator on every pull request (job `app-unit-tests`), inside an empty app and on a library in a temporary folder. The app now asks one place, `AppFolders`, where its folders are.
 - **Seen to fail.** Four things were undone in the app in one trial commit, and five tests failed: the page screen's look keyed on each load again (PR 52; the page was seen 13 times in its Original picture), a document taken off the list without asking whether it went, a late reading of a replaced scan allowed to name the document, and pages inserted one after another landing in reverse.
 - **A fault found.** A document that could not be removed from disk left the list as if deleted, and was back at the next launch. It now stays in the list, and a message says so.
+
+## 2026-12-29: exported files are opened and checked
+
+- **Asked.** Proof on every change that what is saved or shared is right (VERIFICATION, step 6).
+- **Built.** `ExportTests`, 17 tests: each kind of file made from a made-up document and read back. For a PDF: pages, order, sizes, way up, look, and the unseen words, in reading order and in place. For JPEGs and PNGs: number, format, pixels, turn, grey channel, resolution. For text and Markdown: the whole content. Also a book's two pages, a turned page, Plain and Photo, names, and what is said of pages left out.
+- **Three faults found and mended.** *Sharing several documents* told only of those with nothing to share: a page missing from one of the others went unsaid. *A damaged page picture* was copied out as a JPEG that does not open, though the PDF and PNG named the page as missing. Now every kind names it. *The resolution tag of a JPEG* is the next line.
+- **The resolution tag (backlog F28, closed).** A JPEG says it in two places. ImageIO wrote it rightly in the Exif block, but in the JFIF header left out the unit, so a program that reads only that header saw no resolution. The exported copy now says "to the inch" there too; the stored scan is as it was. PNGs, and the page sizes of a PDF, were right.
+- **Seen to fail.** Two trial commits broke the exports in 17 places, the first two mends and the fixes of 0.9 among them, and each of the 17 tests failed in one or the other. The JPEG test failed before its mend.
+- **Not opened:** the zip of a capture, and the test sheets' PDF.
+
+## 2026-12-29: scores on real scans go with each build
+
+- **Asked.** Proof with each release on real scans too, with nothing private in the public repository (VERIFICATION, step 3).
+- **Built.** `tools/record_eval.py` keeps a dev run as counts, measures and case numbers in `tools/verified`, and refuses anything else. The release's report shows the record of its kit beside the last build's, or NOT RUN. A record that comes after the build is written into its release by the workflow Late record. The app's unit tests and UI tests have a line each.
+- **First record.** Linux, kit `db36d0ad4607` (0.56 to 0.58), 158 dev scans: outline right on 123; gutter within tolerance on 67 of 69, worst 3.2 mm; the app marked 33 of the 49 pages the eye doubts and 22 of the 109 it calls good; printed rules on 118 of 150 pages, median bend 0.39 mm, over 1 mm on 11, worst 2.88; no crash.
+- **Tried on CI.** A trial run of the train from the branch (sends nothing) passed; its report counted 29 unit tests and 8 UI tests apart.
+- **Not seen yet:** a real release with a record, one updated late, and a record from the Mac.
+
+## 2026-12-29: saving and sharing wait for unfinished pages (0.59)
+
+- **Asked.** The owner decided on 14 December that an export can wait. The PRD said Done, but pages still being made were left out, with a line saying so.
+- **Built.** Saving or sharing with pages unfinished says "Finishing 2 pages…", with Cancel beside it, and goes on by itself when they are done (`ExportRun.swift`). It is the same for several documents shared at once. What is saved is the document as it stands then: its order, its pages, and the name its first page gives it.
+- **A page that cannot be made** does not hold up the rest. It is left out, and the line says which.
+- **A page being made again** (Adjust edges, Process again) is waited for too; before, its old picture was saved. On the page's own screen, PDF is off meanwhile.
+- **Files ready while a page is open** over the document are offered when it closes. Leaving the document ends the wait.
+- **Seen to fail.** A trial commit took the wait out and let a cancelled export go on: all 9 new tests (`ExportRunTests`) failed.
+- **Not seen yet:** the line and its Cancel button on a phone. The tests cover the wait, not the screens.
