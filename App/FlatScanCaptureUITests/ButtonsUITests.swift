@@ -390,13 +390,13 @@ final class ButtonsUITests: AppUITestCase {
         // Each mode has its own button for what was scanned.
         let manual = buttons("Captures (0)").firstMatch
         var lost = 0
-        for _ in 1...8 {
+        for _ in 1...40 {
             for (mode, isManual) in [("Manual", true), ("Scan", false)] {
                 tap(buttons(mode), mode)
                 if !comes(within: 6, { manual.exists == isManual }) { lost += 1 }
             }
         }
-        XCTAssertEqual(lost, 0, "Taps on Scan and Manual were lost (of 16)")
+        XCTAssertEqual(lost, 0, "Taps on Scan and Manual were lost (of 80)")
     }
 
     // MARK: Pieces
