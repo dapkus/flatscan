@@ -4221,3 +4221,17 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Files ready while a page is open** over the document are offered when it closes. Leaving the document ends the wait.
 - **Seen to fail.** A trial commit took the wait out and let a cancelled export go on: all 9 new tests (`ExportRunTests`) failed.
 - **Not seen yet:** the line and its Cancel button on a phone. The tests cover the wait, not the screens.
+
+## 2026-12-29: uploads and storage are tested, with a pretend server; five upload and storage faults mended (0.60)
+
+- **Asked.** Proof on every change that a scan is sent once, kept until it has arrived, and said to have failed when it has (VERIFICATION, step 8; issue 102).
+- **Built.** `UploadTests` and `StorageTests`, 28 tests. A pretend server takes the uploads and answers as told: yes, a refusal, a dropped line, or nothing yet. Signatures are held against Amazon's published examples. The zip is opened and compared with the scan's files, and holds no key and no bucket name. The tests can reach neither the network nor a real key.
+- **Five faults found and mended.** All restore what was meant, so the version stays.
+  - *An old scan made again could lose its frames on S3 too.* With two of them waiting, the first one's arrival freed the frames of the second, which was then sent without them over the whole copy S3 had. Raw data now stays until S3 has the scan as it is.
+  - *A deleted scan was still waited for:* its zip failed, and the uploads behind it stopped.
+  - *"Retry" was offered with sharing switched off,* when nothing would be tried.
+  - *"Sharing 2 of 2" went wrong* when a page was scanned while a queue was sent: that page was counted in.
+  - *"Delete after upload" kept the scan just sent,* not the newest, as it says.
+- **"Finishing 1 page…" seen on the screen (0.59).** A UI test saves a document whose last page is unfinished: the line, its Cancel, and the save sheet, which waits until an open page is closed.
+- **Seen to fail.** Two trial commits broke uploads, storage and the held-back save sheet in fourteen places, the app's part of 0.27 and the five mends among them: 21 of the 28 tests failed, and the UI test. The other seven, the zip's among them, were not touched by what was broken.
+- **Not tried:** a real bucket, and iOS itself pausing the app during a send.

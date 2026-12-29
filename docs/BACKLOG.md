@@ -263,9 +263,10 @@ Recorded. Do not build until the owner says.
   (`App/FlatScanCaptureTests`), which cover issue 101, but for its buttons, and most of 99. Left:
   - issue 99 asks that a failed save names the change that was not saved; the
     app says only that the document could not be saved;
-  - the zip of a capture and the test sheets' PDF, which no test opens;
-  - issue 102, uploads (step 8), and
-    issue 100, recovery (step 9);
+  - the test sheets' PDF, which no test opens;
+  - of issue 102 (uploads, `UploadTests`): iOS itself pausing the app in the middle of a send,
+    which the tests imitate; and a real bucket, which only "Test upload" on a phone tries;
+  - issue 100, recovery (step 9);
   - replaying a recorded `scan.trace` through the player.
 - **C3. The Mac's first record of real scans** (S). Each build's report shows the
   scores kept in `tools/verified`; only Linux has left one, without the app's reader.

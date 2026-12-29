@@ -785,7 +785,10 @@ xcodebuild test -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
 They run inside an empty app (`UnitTestHost.swift`), not the real one, and each
 test keeps its library in a temporary folder (`AppFolders.testFolder`), so the
 simulator's own documents are never touched. Pages are drawn and words invented.
-`LibraryTestCase` has the helpers: start a new test class from it.
+`LibraryTestCase` has the helpers: start a new test class from it. Uploads go to a
+pretend server and every key is invented (`UploadTestCase`, `S3Uploader.pretendServer`,
+`S3Settings.pretendKeys`); without one the host refuses every send, so no test reaches
+the network or the Keychain.
 
 ## Analyse a capture
 
