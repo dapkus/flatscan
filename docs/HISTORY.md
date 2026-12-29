@@ -4235,3 +4235,12 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **"Finishing 1 page…" seen on the screen (0.59).** A UI test saves a document whose last page is unfinished: the line, its Cancel, and the save sheet, which waits until an open page is closed.
 - **Seen to fail.** Two trial commits broke uploads, storage and the held-back save sheet in fourteen places, the app's part of 0.27 and the five mends among them: 21 of the 28 tests failed, and the UI test. The other seven, the zip's among them, were not touched by what was broken.
 - **Not tried:** a real bucket, and iOS itself pausing the app during a send.
+
+## 2026-12-29: a page whose making was cut short is made again (0.61)
+
+- **Asked.** Proof that the app, stopped at any point, loses no page, doubles none and shows none as done that is not (VERIFICATION, step 9; issue 100).
+- **A fault found and mended.** The page's picture is written first, its numbers, text and a book's two pages after it. Stopped in between, the page was taken for done at the next launch: with no text or turn, or, when a book was made again, with its two pages gone. The scan's folder now holds a mark (`.being-made`) from the first file written to the last. At launch such a page is made once more; so is one whose picture does not open or whose numbers are missing. Freeing space leaves its frames alone.
+- **Built.** `RecoveryTests`, 12 tests: stopped after the scan, while writing, and before the document knew; a book made again; a scan that is gone; a failed page processed or scanned again; 14 kinds of missing or damaged files, each a said failure and no page; a scan that cannot be written. One UI test: every photo comes with a focal length that is no number, and the page is kept.
+- **Nothing found:** a photo cut short is refused by the kit's decoder, never shown half grey.
+- **Seen to fail.** A trial broke recovery in ten places: 10 of the 12 tests failed. With the lens no longer taken from the video, the UI test failed too: the page was not kept.
+- **Left (BACKLOG C1):** a scan stopped before it joined its document, and work asked for but not begun.

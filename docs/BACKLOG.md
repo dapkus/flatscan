@@ -266,7 +266,10 @@ Recorded. Do not build until the owner says.
   - the test sheets' PDF, which no test opens;
   - of issue 102 (uploads, `UploadTests`): iOS itself pausing the app in the middle of a send,
     which the tests imitate; and a real bucket, which only "Test upload" on a phone tries;
-  - issue 100, recovery (step 9);
+  - of issue 100 (recovery, `RecoveryTests`): a scan stopped before it joined its document,
+    or while Retake or Keep was asked, is kept in Captures but is no page; "Process again" or
+    Adjust edges stopped before it began to write is not taken up again, and the old page
+    stays; a Manual scan is not taken up again by itself;
   - replaying a recorded `scan.trace` through the player.
 - **C3. The Mac's first record of real scans** (S). Each build's report shows the
   scores kept in `tools/verified`; only Linux has left one, without the app's reader.
