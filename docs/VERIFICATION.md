@@ -166,7 +166,6 @@ Phone checks is "partly" at best.
 | Pages that needed a look lost their mark (0.50) | 0.50, in part | **Partly:** `PageEvidenceTests`, `PaperToneTests`; not all came back | Kit, Eval |
 | A book no longer cut in two (170924, at 0.51) | 0.53 | `SpreadTests` | Kit |
 | A cut moved off the gutter (171347, at 0.53) | 0.56 | `SpreadTests` | Kit |
-| Print turned toward a torn end, the page "like an open book" (000011, seen at 0.56) | 0.62 | `TrimTests.testATornEndDoesNotTurnThePrint`; seen to fail without the fix | Kit |
 
 Seventeen: thirteen covered, four partly. The last six are what "quality felt
 regressed" was. Each was a gain on most pages and a loss on a few. A kit test guards the
@@ -192,6 +191,7 @@ quality.
 | The phone and the evaluation made different pictures | 0.23, 0.25 | `JPEGDecodeTests`, `MathsTests` |
 | Half a spread came out, marked good | 0.52 | `OutlineJudgeTests`, `PageEvidenceTests` |
 | A tap on Flattened, Text or Shape did nothing, now and then, with the camera running under the page | 0.57 | `checkEveryTapTakes`, in the two-page scan |
+| Print turned toward a torn end, the page "like an open book" (000011, seen at 0.56) | 0.62 | `TrimTests.testATornEndDoesNotTurnThePrint`; seen to fail without the fix |
 
 Looked into and not a fault: book shapes drawn inside out. The net agreed with the depth
 ([PLAN_DIARY.md](PLAN_DIARY.md)).
