@@ -250,6 +250,12 @@ jobs:
         if: always()
         with:
           ref: ${{ needs.check.outputs.sha }}
+          fetch-depth: 0   # the last build's tag: its kit's record goes beside this one's
+      # A record merged while the build was made belongs in its report too.
+      - name: Take the newest records of real scans
+        if: always() && needs.check.outputs.send == 'true'
+        run: git checkout origin/main -- tools/verified
+        continue-on-error: true
       - uses: actions/download-artifact@v4
         if: always()
         with:
