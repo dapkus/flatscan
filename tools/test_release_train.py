@@ -12,6 +12,7 @@ import release_train as rt  # noqa: E402
 LAST = ("testflight/9", "aaaa")
 APP, KIT = "App/FlatScanCapture/AppModel.swift", "Packages/FlattenKit/Sources/FlattenKit/Trim.swift"
 UI_TEST, KIT_TEST = "App/FlatScanCaptureUITests/Waits.swift", "Packages/FlattenKit/Tests/FlattenKitTests/TrimTests.swift"
+UNIT_TEST = "App/FlatScanCaptureTests/RescanTests.swift"
 RED = [(rt.TESTS, "failure")]
 
 
@@ -27,7 +28,7 @@ class Decide(unittest.TestCase):
 
     def test_docs_tools_and_tests_alone_do_not(self):
         for path in ("docs/PRD.md", "README.md", "App/README.md", "Packages/FlattenKit/README.md", "tools/eval_loop.py",
-                     UI_TEST, KIT_TEST, ".github/workflows/ci.yml"):
+                     UI_TEST, UNIT_TEST, KIT_TEST, ".github/workflows/ci.yml"):
             self.assertFalse(self.builds([path]), path)
 
     def test_nothing_new(self):
@@ -54,7 +55,7 @@ class Decide(unittest.TestCase):
 
     def test_after_a_red_commit_only_what_could_mend_it_is_tried(self):
         self.assertFalse(self.builds([APP], since_red=("cccc", ["docs/PRD.md", "tools/eval_loop.py"])))
-        for path in (APP, KIT, UI_TEST, KIT_TEST, ".github/workflows/app-screens.yml"):
+        for path in (APP, KIT, UI_TEST, UNIT_TEST, KIT_TEST, ".github/workflows/app-screens.yml"):
             self.assertTrue(self.builds([APP], since_red=("cccc", [path])), path)
 
 

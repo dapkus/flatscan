@@ -198,7 +198,7 @@ enum UIScreensSample {
     }
 
     /// The whole spread's numbers, with where it is cut (FlattenKit's `SpreadReport`).
-    private static let spreadSummaryJSON = summaryJSON
+    static let spreadSummaryJSON = summaryJSON
         .replacingOccurrences(of: "\"widthPixels\": 1275", with: "\"widthPixels\": 2550")
         .replacingOccurrences(of: "\"widthMM\": 215.9", with: "\"widthMM\": 431.8")
         .replacingOccurrences(of: "\"pageFound\": true,", with: """
@@ -237,7 +237,7 @@ enum UIScreensSample {
     }
 
     /// The fields `flatten.json` must have, for a flat page that came out well.
-    private static let summaryJSON = """
+    static let summaryJSON = """
     {
       "version": 1,
       "quarterTurnsClockwise": 0,
