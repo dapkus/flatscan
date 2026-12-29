@@ -111,8 +111,19 @@ final class AppModel: ObservableObject {
     /// Scans started in Scan mode, for the first-run hint.
     @Published private(set) var scansStarted = UserDefaults.standard.integer(forKey: "scansStarted")
     var showFirstRunHint: Bool { scansStarted < 3 }
-    /// A sheet covers the camera: no scan starts by itself. Set by the view.
-    var sheetShowing = false
+    /// A sheet covers the camera: no scan starts by itself, and the camera's
+    /// readings are held until it closes. Set by the view.
+    var sheetShowing = false {
+        didSet { if !holdsReadings { showHeldReadings() } }
+    }
+    /// The camera runs on under a sheet and reads many times a second. Each
+    /// reading shown redraws every screen that watches the model, the open
+    /// page too, and a redraw between a tap on a row of choices and the
+    /// control's answer puts the old choice back: the tap is lost.
+    private var holdsReadings: Bool { sheetShowing && !isCapturing }
+    /// The newest readings not shown, for when the sheet closes.
+    private var heldStatus: LiveStatus?
+    private var heldScan: ScanSnapshot?
     /// Lets the model freeze the camera view at the end of a scan.
     let previewHolder = PreviewHolder()
     /// Manual mode: end the scan when it is good (as auto does) rather than
@@ -1255,7 +1266,17 @@ final class AppModel: ObservableObject {
     // MARK: Recorder callbacks (main thread)
 
     private func receive(_ newStatus: LiveStatus) {
+        if holdsReadings {
+            heldStatus = newStatus
+            return
+        }
+        heldStatus = nil
         status = newStatus
+    }
+
+    private func showHeldReadings() {
+        if let heldStatus { receive(heldStatus) }
+        if let heldScan { receiveScan(heldScan) }
     }
 
     private func receiveProgress(_ count: Int) {
@@ -1264,6 +1285,11 @@ final class AppModel: ObservableObject {
     }
 
     private func receiveScan(_ snapshot: ScanSnapshot) {
+        if holdsReadings {
+            heldScan = snapshot
+            return
+        }
+        heldScan = nil
         // The sweep begins: a tap in the hand, as the arrow comes up.
         if snapshot.sweep != nil, scan.sweep == nil {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()

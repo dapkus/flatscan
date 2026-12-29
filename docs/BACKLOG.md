@@ -62,6 +62,9 @@ Started and not finished. Each says what finishes it.
   From: PLAN.md (b) before this file.
 - **H8. Release train** (S). The Auto-merge workflow does nothing: the default
   branch is a session branch, auto-merge is off and `main` is unprotected.
+  GitHub also runs the scheduled train from the default branch's copy of the
+  workflows, so until the default branch is `main`, or is brought up to it, the
+  train runs by the old rules and does not wait for the app's tests.
   *Finish:* change the three settings (the owner's), or delete `automerge.yml`
   and merge by hand.
   From: `.github/workflows/automerge.yml`; DEVELOPING.md "The release train".
@@ -98,6 +101,11 @@ Known faults, seen and left.
   PLAN.md "Left open at 0.53".
 - **F5. 190800 left page's top corner** (S). About 110 px low. From: PLAN.md
   "Left open at 0.53".
+- **F29. Outline takes in the fanned block beside the top sheet** (M). 211149 and
+  211207: overlap 90.9% and 86.4%, left corners 150 to 280 px outside the top
+  sheet's edge. On 211207 the top left corner also sits low and clips a blank
+  wedge (1.7% content cut). The page rule leaves the block out. From:
+  EVAL_LOOP.md "What is the page".
 - **F6. Traced edge lies on the table** (M). About 2 mm out on loose sides was
   mended at 0.50; 121134 and curled or raised sides still need the paper-kept
   stage to hold a tighter outline (unconfirmed how much is left). Curled ends
@@ -156,8 +164,10 @@ Known faults, seen and left.
 - **F21. Verdict misses** (M). 171328 and 123938 (a strip of jacket or paper
   kept), 233545 and 154432 (a smear), 100304 (ragged edge); cast shadow and the
   gutter's own shade (114405); edge faults on 143058, 083143, 170948, 171421,
-  whose marks by eye are of older pictures. From: STAGES.md section 7; PLAN.md
-  (a) before this file.
+  whose marks by eye are of older pictures. 211149 and 211207 say "good": by
+  eye, 211149's right page is soft and doubled over its outer half, and 211207
+  keeps curl by the spine. From: STAGES.md section 7; PLAN.md (a) before this
+  file.
 - **F22. Verdict false alarms** (M). 22 good pages marked on the 156 dev cases. `few-readings`
   makes many; it can become told-only once terms exist for raggedness and extra
   material. `checkPageMotion` leaves windows of 4 to 7 readings unchecked. The
@@ -179,9 +189,9 @@ Known faults, seen and left.
 - **F28. Resolution tag in exports** (S). Unconfirmed. The code writes and
   keeps the tag; no record says what is wrong with it. From: `Flattener.swift`
   and `DocumentExporter.swift`.
-- **F29. A first photo's `exposureOffset` of -Infinity** (S). Cause unconfirmed.
-  A capture's first still can record it so (seen on a 0.52 book capture,
-  20261227-222336). Find where it is written and whether anything reads it.
+- **F30. `exposureOffset` is -Infinity on a first still** (S). Seen on 0.52
+  (222336) and 0.56 (211149, still 0). Cause unconfirmed. Find where it is
+  written and whether anything reads it.
 
 ## Unverified
 
@@ -196,8 +206,9 @@ Built, and not shown to work where it matters.
   `stillFaults` and `cameraFrom` in new captures. Whether a video frame's pose
   would serve for a bad one is not measured. From: HISTORY.md 0.54.
 - **U4. Battery use not measured** (S). A few sessions of ten minutes or more
-  off the charger, read with `tools/power_report.py`, before any change. From:
-  PRD P2.
+  off the charger, read with `tools/power_report.py`, before any change. The only
+  power session so far is 0.6 minutes (0.56, 3 scans, CPU 1.83 s/s, 217
+  searches, no charge drop, heat fair). From: PRD P2.
 - **U5. The held-out set has not been run on recent versions** (M). It has no
   marks by eye. 28 book spreads filed after 15 December may still lack
   transcripts (unconfirmed). From: PRD section 7; PLAN_DIARY.md.
@@ -252,7 +263,7 @@ Recorded. Do not build until the owner says.
 ## Chores
 
 - **C1. The app has few tests** (L). Documents and pages have unit tests
-  (`App/FlatScanCaptureTests`), which cover issue 101 and most of 99. Left:
+  (`App/FlatScanCaptureTests`), which cover issue 101, but for its buttons, and most of 99. Left:
   - issue 99 asks that a failed save names the change that was not saved; the
     app says only that the document could not be saved;
   - a line of their own for the unit tests in the release's report
@@ -261,11 +272,9 @@ Recorded. Do not build until the owner says.
   - exports (VERIFICATION.md section 7, step 6), issue 102, uploads (step 8), and
     issue 100, recovery (step 9);
   - replaying a recorded `scan.trace` through the player.
-- **C2. The App screens job cannot fail a run** (S). `continue-on-error`, and it
-  runs only when `App/` changes, not the kit. From:
-  `.github/workflows/app-screens.yml`.
-- **C3. TestFlight is gated only on FlattenKit tests** (M). Not on the app
-  tours or the scores. From: `testflight.yml`; PRD section 9.
+- **C3. No build waits for the scores, or shows them** (M). It waits for the kit's
+  tests and the app's UI tests; the report's line on real scans reads NOT RUN.
+  *Finish:* VERIFICATION.md section 7, step 3. From: `testflight.yml`; PRD section 9.
 - **C4. The tools' tests miss some yardsticks** (S). They run in CI since PR
   195, but changing `RIGHT_OVERLAP` in `tools/outline_judge.py` from 0.95 to
   0.50 left the three `test_*.py` files passing. Add a test that pins what

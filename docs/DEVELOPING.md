@@ -65,9 +65,12 @@ A change to FlattenKit's public names can break the app build.
 
 ## Screens in the simulator
 
-CI's **App screens** workflow (`.github/workflows/app-screens.yml`) runs the
-app in an iPhone simulator on every pull request that touches `App/`, and on
-demand (Actions, App screens, Run workflow). A UI test
+The **App screens** workflow (`.github/workflows/app-screens.yml`) runs the
+app in an iPhone simulator. The release train calls it on the commit it is about
+to send. Pull requests do not run it, as it takes 25 to 40 minutes; CI only
+checks that the tests compile. To run it on a branch, start it by hand (Actions,
+App screens, Run workflow, and pick the branch), as you should for a change that
+moves controls or touches scanning. A UI test
 (`App/FlatScanCaptureUITests`) tours the screens at the default text size and
 at Accessibility XL, and takes a screenshot of each: the scan screen in Scan
 and Manual modes, Settings, Documents, a document, a page, its look menu, its
@@ -92,13 +95,15 @@ that does not fit): Documents, Captures and Done beside the shutter become
 symbols with the words as their spoken labels, and Settings opens full
 height. Keep that in mind when adding a control to a row.
 
-To see the screenshots: open the pull request's Checks tab (or the run under
-Actions), choose the App screens run, and download the `app-screens` artifact
-at the foot of its summary page. It is a zip of PNGs named
+To see the screenshots: open the run under Actions (App screens, or TestFlight
+for the train's own) and download the `app-screens` artifact at the foot of its
+summary page. A build that was sent has them attached to its GitHub Release. It is a zip of PNGs named
 `default-01-scan.png`, `axl-01-scan.png` and so on, kept 14 days.
 
-The job is not required for merging (`continue-on-error`), so a flaky
-simulator cannot hold up the train; a red mark there still means look.
+A failed test stops the build. Each test may be run a second time, because the
+hosted machine is sometimes starved; one that needed it is named in the run's
+summary and in the release's report, with what the first try said. The run also
+fails if a test in the sources left no result.
 
 The tour's waits end as soon as the screen or control is there, and give up
 after 30 s: they are patience, not checks of speed. The limit that checks the
@@ -147,6 +152,13 @@ itself and the second only after the page is turned, that both pages are
 flattened, and that the document opens from Documents and Save PDF… opens
 the picker. Its screenshots are named `sim-NN-…`; what the screen said,
 moment by moment, is printed in the job's log (`sim-log`).
+
+The session runs on the camera's own clock, which moves with the frames, by a
+fifteenth of a second at the most for each. A phone gives 30 frames a second; a
+busy CI machine at times drew under 8, and a scan, which needs 30 with depth
+inside 4 s, ran out of time. Now a slow machine plays the session slowly. The
+times in the record are by that clock. `-simFrameRate 6` holds the player to 6
+frames a second, to stand for such a machine (`testPageScansOnASlowMachine`).
 
 A second session, `testOnePageScansSideways`, starts with the simulator
 turned sideways: the camera view must be 4:3 wide, the outline as drawn must
@@ -198,13 +210,29 @@ phone, and TestFlight, have no way to fake a scan.
 Work lands on `main` by pull request and goes out by itself:
 
 1. Open a pull request against `main`. The Auto-merge workflow asks GitHub to
-   squash it in once the CI jobs pass. Label it `hold` to keep it out.
-2. Twice an hour the TestFlight workflow looks at `main`. If it has moved since
-   the last build sent, it runs the tests on `main` as merged, sends a build
-   and tags that commit `testflight/N`, N being the build number.
-3. A change merged while a build is under way goes out with the next one.
+   squash it in once the CI jobs pass. They take under 10 minutes, and are
+   all a merge waits for. Label it `hold` to keep it out.
+2. Twice an hour the TestFlight workflow looks at `main`. If the app or the kit
+   has changed since the last build sent, it takes the newest commit, with every
+   merge since then, and runs the slow checks on it: the kit's tests and the
+   app's UI tests.
+3. If all pass, it sends a build, tags the commit `testflight/N`, N being the
+   build number, and publishes the report as a GitHub Release on that tag.
+4. If one fails, it sends nothing and marks the commit, so the next look leaves
+   it alone. The report in the run's summary names the tests that failed and
+   the merges in the batch. **A red train is mended or taken back before other
+   work merges.** After a mend is merged the train goes on by itself. If the
+   machine was at fault, start the workflow by hand on `main`.
+5. A change merged while a build is under way goes out with the next one.
 
-Build numbers skip: every look counts, built or not.
+Merges that change only docs, tools or tests make no build. Build numbers skip:
+every look counts, built or not. The rules are in `tools/release_train.py`;
+what this trades, and what the report holds, in
+[VERIFICATION.md](VERIFICATION.md).
+
+GitHub takes scheduled workflows from the default branch, not from `main`. While
+they differ, a change to `testflight.yml` or `app-screens.yml` counts only once
+it is on the default branch too.
 
 The version (`MARKETING_VERSION` in `App/project.yml`) is set by hand. Bump
 the second number in any pull request that changes what the person sees or
@@ -215,7 +243,7 @@ by itself. Settings shows both, version and build, at its foot.
 
 One-time settings on GitHub: Settings, General, "Allow auto-merge" is on; a
 rule on `main` requires a pull request and the checks `flattenkit-linux`,
-`flattenkit-macos` and `capture-app`. As of 2026-12-22 neither is set, and the
+`flattenkit-macos`, `capture-app` and `app-unit-tests`. As of 2026-12-22 neither is set, and the
 default branch is still a session branch, so the Auto-merge workflow does
 nothing (it checks first); merge by hand. The train itself runs: a scheduled
 run checks out `main` whatever the default branch is.
@@ -223,7 +251,11 @@ run checks out `main` whatever the default branch is.
 ## Send a build to TestFlight
 
 For installing without a cable. On GitHub, open Actions, choose TestFlight,
-and press Run workflow. The build appears in the TestFlight app once Apple has
+and press Run workflow. Pick `main`: on any other branch the run is a trial,
+which makes the checks and the report and sends nothing. "force" builds even if
+the app has not changed. A run started while another is under way waits, but the
+next half-hourly look takes its place in the queue; if it was cancelled, start
+it again. The build appears in the TestFlight app once Apple has
 processed it.
 
 The workflow needs three repository secrets: `ASC_KEY_ID`, `ASC_ISSUER_ID`
