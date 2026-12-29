@@ -226,7 +226,10 @@ Work lands on `main` by pull request and goes out by itself:
 5. A change merged while a build is under way goes out with the next one.
 
 Merges that change only docs, tools or tests make no build. Build numbers skip:
-every look counts, built or not. The rules are in `tools/release_train.py`;
+every look counts, built or not. The report also shows the scores on real scans,
+if they were recorded for that kit ([EVAL_LOOP.md](EVAL_LOOP.md), "Recording a
+run"); a record that comes later is written into the release's text by the
+workflow Late record. No build waits for one. The rules are in `tools/release_train.py`;
 what this trades, and what the report holds, in
 [VERIFICATION.md](VERIFICATION.md).
 

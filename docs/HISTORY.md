@@ -4203,3 +4203,10 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **The resolution tag (backlog F28, closed).** A JPEG says it in two places. ImageIO wrote it rightly in the Exif block, but in the JFIF header left out the unit, so a program that reads only that header saw no resolution. The exported copy now says "to the inch" there too; the stored scan is as it was. PNGs, and the page sizes of a PDF, were right.
 - **Seen to fail.** Two trial commits broke the exports in 17 places, the first two mends and the fixes of 0.9 among them, and each of the 17 tests failed in one or the other. The JPEG test failed before its mend.
 - **Not opened:** the zip of a capture, and the test sheets' PDF.
+## 2026-12-29: scores on real scans go with each build
+
+- **Asked.** Proof with each release on real scans too, with nothing private in the public repository (VERIFICATION, step 3).
+- **Built.** `tools/record_eval.py` keeps a dev run as counts, measures and case numbers in `tools/verified`, and refuses anything else. The release's report shows the record of its kit beside the last build's, or NOT RUN. A record that comes after the build is written into its release by the workflow Late record. The app's unit tests and UI tests have a line each.
+- **First record.** Linux, kit `db36d0ad4607` (0.56 to 0.58), 158 dev scans: outline right on 123; gutter within tolerance on 67 of 69, worst 3.2 mm; the app marked 33 of the 49 pages the eye doubts and 22 of the 109 it calls good; printed rules on 118 of 150 pages, median bend 0.39 mm, over 1 mm on 11, worst 2.88; no crash.
+- **Tried on CI.** A trial run of the train from the branch (sends nothing) passed; its report counted 29 unit tests and 8 UI tests apart.
+- **Not seen yet:** a real release with a record, one updated late, and a record from the Mac.

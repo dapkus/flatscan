@@ -1,0 +1,38 @@
+name: Late record
+
+# The scores on real scans are made by hand, often after the build is sent. When
+# their record (tools/verified) reaches main, this writes its figures into the
+# text of the releases whose kit it is about. It changes only the part on real
+# scans, of releases that are there: it makes, moves and sends nothing.
+# It looks at the newest 20 releases, so a run that was missed is made good by
+# the next, or by hand: Actions, Late record, Run workflow, on main.
+# docs/VERIFICATION.md, section 5; `late` in tools/release_report.py.
+on:
+  push:
+    branches: [main]
+    paths: ["tools/verified/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: late-record
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  late-record:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write   # to edit a release's text
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # every build's tag, to find its kit
+      - name: Write late figures into their releases
+        shell: bash      # so a failure before the pipe fails the step
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tools/release_report.py late --github "$GITHUB_REPOSITORY" | tee -a "$GITHUB_STEP_SUMMARY"

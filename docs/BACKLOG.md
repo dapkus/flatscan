@@ -263,16 +263,15 @@ Recorded. Do not build until the owner says.
   (`App/FlatScanCaptureTests`), which cover issue 101, but for its buttons, and most of 99. Left:
   - issue 99 asks that a failed save names the change that was not saved; the
     app says only that the document could not be saved;
-  - a line of their own for the unit tests in the release's report
-    (`tools/release_report.py`): `app-screens` runs them with the UI tests, and
-    counts them together;
   - the zip of a capture and the test sheets' PDF, which no test opens;
   - issue 102, uploads (step 8), and
     issue 100, recovery (step 9);
   - replaying a recorded `scan.trace` through the player.
-- **C3. No build waits for the scores, or shows them** (M). It waits for the kit's
-  tests and the app's UI tests; the report's line on real scans reads NOT RUN.
-  *Finish:* VERIFICATION.md section 7, step 3. From: `testflight.yml`; PRD section 9.
+- **C3. The Mac's first record of real scans** (S). Each build's report shows the
+  scores kept in `tools/verified`; only Linux has left one, without the app's reader.
+  *Finish:* the Mac session runs the commands in EVAL_LOOP.md "Recording a run" for
+  the kit on `main` and merges the file; then see that the workflow Late record wrote
+  it into the release, which no real release has shown yet.
 - **C4. The tools' tests miss some yardsticks** (S). They run in CI since PR
   195, but changing `RIGHT_OVERLAP` in `tools/outline_judge.py` from 0.95 to
   0.50 left the three `test_*.py` files passing. Add a test that pins what
