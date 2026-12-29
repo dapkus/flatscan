@@ -99,7 +99,7 @@ struct PageStripView: View {
                     Text(words + ".")
                         .font(.footnote)
                     Spacer()
-                    Button("Add at end") { documents.addAtEnd() }
+                    Button("Add at end") { }
                         .font(.footnote)
                 }
             }
@@ -327,7 +327,6 @@ struct PageSheet: View {
     /// The next scan replaces this page: close, and back to the camera.
     private func rescan(_ shown: PageTarget) {
         documents.open(target.documentID)
-        documents.rescanTarget = shown
         dismiss()
         onRescan()
     }

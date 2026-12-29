@@ -138,7 +138,6 @@ struct LibraryView: View {
             .confirmationDialog(selection.count == 1 ? "Delete 1 document?" : "Delete \(selection.count) documents?",
                                 isPresented: $confirmingDeleteSelected, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
-                    selection.forEach { documents.deleteDocument($0) }
                     selection = []
                     withAnimation { editMode = .inactive }
                 }
