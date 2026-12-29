@@ -147,7 +147,9 @@ final class ButtonsUITests: AppUITestCase {
         let first = words(starting: "Flattened: the photo")
         expect("Details open") { first.exists }
         // The word itself: the button of that name takes in the notes too, once open.
-        guard let header = pressable(app.staticTexts.matching(NSPredicate(format: "label == 'Details'"))) else {
+        let named = NSPredicate(format: "label == 'Details'")
+        let found = [pressable(app.staticTexts.matching(named)), pressable(app.buttons.matching(named))].compactMap { $0 }
+        guard let header = found.min(by: { $0.frame.height < $1.frame.height }) else {
             XCTFail("Details lost its header. On screen: \(onScreen())")
             return
         }
@@ -390,13 +392,13 @@ final class ButtonsUITests: AppUITestCase {
         // Each mode has its own button for what was scanned.
         let manual = buttons("Captures (0)").firstMatch
         var lost = 0
-        for _ in 1...40 {
+        for _ in 1...120 {
             for (mode, isManual) in [("Manual", true), ("Scan", false)] {
                 tap(buttons(mode), mode)
                 if !comes(within: 6, { manual.exists == isManual }) { lost += 1 }
             }
         }
-        XCTAssertEqual(lost, 0, "Taps on Scan and Manual were lost (of 80)")
+        XCTAssertEqual(lost, 0, "Taps on Scan and Manual were lost (of 240)")
     }
 
     // MARK: Pieces
