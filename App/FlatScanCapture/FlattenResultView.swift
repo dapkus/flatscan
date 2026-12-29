@@ -875,7 +875,7 @@ struct FlattenResultView: View {
     }
 
     /// Which look of which loaded picture is wanted.
-    private var lookKey: String { "\(look.rawValue) \(lookFile) \(flattenedStamp)" }
+    private var lookKey: String { "\(look.rawValue) \(lookFile) \(loadCount)" }
 
     /// The picture a look is made of: the plain one while it is shown.
     private var lookFile: String { picture == .plain ? FlattenFiles.plain : FlattenFiles.flattened }

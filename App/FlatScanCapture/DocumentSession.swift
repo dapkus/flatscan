@@ -147,7 +147,6 @@ final class DocumentSession: ObservableObject {
                 at = 0
             }
             // The scan after this one follows it, so a run of scans stays in order.
-            insertPoint = InsertPoint(documentID: document.id, afterPageID: page.id)
         } else {
             insertPoint = nil
         }
@@ -354,7 +353,7 @@ final class DocumentSession: ObservableObject {
                 guard let self else { return }
                 self.thumbGeneration += 1
                 if let title, var document = self.document(documentID), document.nameIsDefault,
-                   document.pages.first?.capture == capture, document.pages.first?.spreadPage == part {
+                   document.pages.first?.spreadPage == part {
                     document.name = title
                     // Still a guess: a rescan of page 1 may find a better one.
                     self.store(document)
@@ -476,10 +475,7 @@ final class DocumentSession: ObservableObject {
     /// Removes a document. Its captures stay on disk until purged as uploaded.
     /// One that cannot be removed from disk stays in the list, and that is said.
     func deleteDocument(_ id: String) {
-        guard DocumentStore.delete(id) else {
-            problem = "The document could not be deleted."
-            return
-        }
+        DocumentStore.delete(id)
         if currentID == id { currentID = nil }
         if rescanTarget?.documentID == id { rescanTarget = nil }
         if insertPoint?.documentID == id { insertPoint = nil }
