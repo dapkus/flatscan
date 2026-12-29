@@ -21,8 +21,8 @@ and says why no test could do it.
 | `flattenkit-linux`, `flattenkit-macos` | Each pull request, each push to main | 627 kit tests pass, on drawn pages and made-up depth. The Mac job also builds the evaluation's copy of the app's reader. | Anything in the app. Quality on real paper. |
 | `tools-tests` | The same | The tests under `tools/` pass on made-up pages: the yardsticks measure what they claim, and the train's rules and report hold. | Any score on real scans. |
 | `capture-app` | The same | The app compiles for a phone. | That it runs. |
-| `app-unit-tests` | The same | 83 unit tests of documents, pages, exported files, the wait for unfinished pages, uploads and storage (`App/FlatScanCaptureTests`) pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
-| `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Nine UI tests in the simulator: five tours of the screens, saving with a page unfinished, three simulated scans. | Anything on a pull request, unless someone starts it there. The Release build itself. |
+| `app-unit-tests` | The same | 95 unit tests of documents, pages, exported files, the wait for unfinished pages, uploads, storage and recovery (`App/FlatScanCaptureTests`) pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
+| `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Ten UI tests in the simulator: five tours of the screens, saving with a page unfinished, four simulated scans. | Anything on a pull request, unless someone starts it there. The Release build itself. |
 | TestFlight | Twice an hour, if the app or the kit changed on `main` | The kit tests and the app's unit and UI tests passed on the one commit that is sent. A report goes with each build. | It does not wait for any score. |
 | `tools/eval_loop.py` | By hand | Outline, gutter, mark and reading on 158 real scans, against an earlier build. The figures are kept in `tools/verified` and shown with each build of that kit. | CI cannot run it: the scans are private. |
 | `tools/same_bytes.py` | By hand | Which dev pictures a change moved. | Whether they moved for the better. |
@@ -80,7 +80,7 @@ Phone checks is "partly" at best.
 | Flashlight and the offer to use it | Kit (when to offer), UI (the button is there) | Partly: never pressed |
 | Portrait and landscape | UI | Partly: on a phone ARKit turns the picture, in the simulator our code does |
 | Manual mode, its settings, the sweep | Kit (sweep), UI (screen opens) | Partly: no manual scan is made |
-| Say so when the phone is full | None | Not |
+| Say so when the phone is full | App (a full disk is known as such, and what was not written is counted) | Partly: the message is not tested |
 
 ### Flattening
 
@@ -95,7 +95,8 @@ Phone checks is "partly" at best.
 | Turn the page upright by its print | Kit (the turning), Phone | Partly: finding the way up is not tested |
 | Good, check or retake, and why | Kit, Eval | Partly: whether the mark is true, by Eval only |
 | Flatten in the background, one at a time, within 60 s | UI (two pages) | Partly: with a lighter preset and a longer limit |
-| Carry on after the app was closed mid-page | None | Not (issue 100) |
+| Carry on after the app was closed mid-page | App (the folder a stopped run leaves, and a new launch) | Covered, for pages of a document |
+| Refuse a scan with missing or damaged files, and say why | App (14 kinds, through the flattener) | Covered |
 
 ### Documents and pages
 
@@ -176,7 +177,8 @@ quality.
 | Fault | Fixed | Test now |
 |---|---|---|
 | A document that could not be deleted left the list, and was back at the next launch | PR 198 | `DocumentStorageTests`; seen to fail without the fix |
-| A photo with a bad number made the scan unreadable | 0.19, 0.54 | Partly: `CaptureTests`, `StillCameraTests`; the app's guard has none |
+| A photo with a bad number made the scan unreadable | 0.19, 0.54 | `CaptureTests`, `StillCameraTests`; the app's guard: `RecoveryTests`, `testAPhotoWithBadNumbersIsKept` (UI) |
+| A page whose making was cut short was shown as done at the next launch: no numbers or text, or a book's two pages gone | PR 207 | `RecoveryTests`; seen to fail without the fix |
 | Exports dropped pages without a word, or saved empty text | 0.9 | `ExportTests`; seen to fail without the fixes |
 | A JPEG's JFIF header gave its resolution without the unit (F28) | PR 202 | `ExportTests`; seen to fail without the fix |
 | Sharing several documents said nothing of a page left out of one; a damaged page was saved as a JPEG that does not open | PR 202 | `ExportTests`; seen to fail without the fixes |
@@ -430,7 +432,10 @@ start to upload, and the app's tests about 25 to 40 (before step 1).
   app's session again; and a simulated photo with bad numbers.
 - Files: `DocumentSession.swift`, `Flattener.swift`, `SimCapturePlayer.swift`, tests.
 - Works when: no page is lost, doubled or shown as done when it is not.
-- Time: 2 minutes.
+- Built: 12 tests (`RecoveryTests`). The flattener really runs on a small drawn photo; the folder is copied while it
+  writes, which is what a stopped app leaves, and a new launch makes that page again. A fault found and mended (section 4).
+  And a UI test, a simulated scan whose photos all come with bad numbers. Left: BACKLOG C1.
+- Time: the 12 tests take about 20 seconds, 17 of them the real run; the UI test under 1 minute on the train.
 
 **10. Scores on drawn pages, in public CI.** *Hard design.*
 - Adds: six scenes from the kit's own generator (flat, folded in three, curled, open book, uneven light,

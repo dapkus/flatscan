@@ -90,7 +90,7 @@ final class PretendServer {
 class UploadTestCase: LibraryTestCase {
     private(set) var server: PretendServer!
     /// The captures the pretend flattener has been handed and not finished, oldest first.
-    private(set) var beingMade: [(folder: URL, done: (Result<FlattenReport, Error>) -> Void)] = []
+    var beingMade: [(folder: URL, done: (Result<FlattenReport, Error>) -> Void)] = []
 
     /// Every app launched in the test: none goes away before its work is done.
     private var apps: [AppModel] = []
