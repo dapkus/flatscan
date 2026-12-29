@@ -1714,11 +1714,17 @@ Since 0.51 `evenShading` takes that step away, because a gutter is a fold the mo
   now read over the paper only. Where the paper itself has the paint's colour (a tenth of the picture's middle), nothing is taken for paint.
 - **The cut follows the crease (0.55).** `gutter` is still a straight line, but the line is read band by band, and in the picture a book's crease may come out bent. `gutterBend` takes the bands' places off the straight line, the middle
   of five, smoothed; and of the bend the share that is not wander: half at 1 mm (`wanderSigmaMM`), nearly all at 3. `SpreadReport.gutter(at:)` is what cuts, turns, and reads the shade by the gutter.
-- **Which of two lines.** Where a page curls over the gutter two lines reach `splitScore`: the page's edge and the end of the shade it throws. Both say there is a gutter.
-  `lineSharp` says which one it is: the share of the step that lies within a quarter of a millimetre, full at 0.3 (`sharpShare`). It is no part of the score, so it never decides whether a picture is cut.
+- **Where the gutter is (0.56).** Where a page curls over the gutter two lines reach `splitScore`: the page's edge and the end of the shade it throws. Both say there is a gutter.
+  Which one it lies at is weighed apart (`GutterPlace`), and never decides whether a picture is cut. Three terms, each 0 to 1, count alike: `narrow + shade - slices`.
+  - `narrow`: the step in the light is as narrow as an edge of paper: 0.3 mm (`paperEdgeMM`) over its width, which is the whole step over its steepest slope. The end of a shade is mostly 0.7 to 2 mm wide.
+    Up to 0.55 `lineSharp` said this in pixels, which are 0.12 to 0.25 mm from scan to scan, and was full for nearly every line.
+  - `shade`: how dark the paper is beside the line, on its darker side, against the darkest beside any of the lines. The crease is where the shade is.
+  - `slices`: lines of print that a cut there would slice, or shave: three lines of one page that end within 2 mm of the cut (`printCut`). A page has an inner margin.
+- **The far side of the shade (0.56).** The page's edge can be too faint to be among the four strongest lines, and lighter than what lies beyond on one stretch and darker on another. So from each line that reaches `splitScore` one more is
+  looked for on its dark side, up to 20 mm away: the strongest way in the *colour* of bare paper, 1.5 mm clear of all print. It takes the score of the line it was found from, for it is one gutter, and has to win the place by the same three terms.
 
-The weight of `lineSharp` (15 since 0.55, 10 before) keeps the dev cuts from 11 to 25 on the nets of 0.54 and of 0.55. It rests on few books: it moves 171155 into its tolerance and brings 170924 from 11.8 to 4.2 mm off; with each
-scan left out in turn 60 of 66 are right, no more than without it.
+Nothing here is fitted: the terms count alike, and the lengths hold over a range on the dev spreads (0.3 mm from 0.2 to 0.35 and 1.5 mm from 1.25 to 2, tried in a copy of the model outside the kit; 2 mm from 1.5 to 3).
+The faint line rests on two scans (171822, 182010); on no other does it win the place. The nearest calls, by 0.12 to 0.17, are 121952, 182010 and 162334.
 
 **Each page's numbers** (`FlattenSummary.pageOfSpread`): its own size, `spreadPage` 1 or 2,
 and `edgePaint` read on the page's straight strip before the gutter's wedge is painted, so

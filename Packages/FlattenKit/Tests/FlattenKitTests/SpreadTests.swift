@@ -93,15 +93,17 @@ final class SpreadTests: XCTestCase {
         XCTAssertEqual(r.gutter[0] * mmPerPixel, 168, accuracy: 1.0)
     }
 
-    /// How bright `image` is at a place, over a square of `n` pixels: the photo's light, given to the model.
-    private func light(of image: RGB8Image) -> (Double, Double, Int) -> Double {
+    /// The colour of `image` at a place, over a square of `n` pixels: the photo's light, given to the model.
+    private func light(of image: RGB8Image) -> (Double, Double, Int) -> (Double, Double, Double) {
         { x, y, n in
-            var sum = 0.0
+            var sum = (0.0, 0.0, 0.0)
             let x0 = Int((x - Double(n - 1) / 2).rounded()), y0 = Int((y - Double(n - 1) / 2).rounded())
             for v in y0..<(y0 + n) { for u in x0..<(x0 + n) {
-                sum += Double(image.pixel(max(0, min(image.width - 1, u)), max(0, min(image.height - 1, v))).0)
+                let p = image.pixel(max(0, min(image.width - 1, u)), max(0, min(image.height - 1, v)))
+                sum = (sum.0 + Double(p.0), sum.1 + Double(p.1), sum.2 + Double(p.2))
             } }
-            return sum / Double(n * n)
+            let count = Double(n * n)
+            return (sum.0 / count, sum.1 / count, sum.2 / count)
         }
     }
 
@@ -154,7 +156,80 @@ final class SpreadTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(at.count, 2, "both lines say that a gutter is there")
         XCTAssertTrue(r.split)
         XCTAssertEqual(r.gutter[0] * mmPerPixel, 166, accuracy: 1.0)
-        XCTAssertGreaterThan(r.evidence.lineSharp, 0.9)
+        // An edge of paper is narrow, the end of a shade is not.
+        let shadeEnd = try XCTUnwrap(at.first { abs($0.start * mmPerPixel - 175) < 1.5 }?.place), edge = try XCTUnwrap(at.first?.place)
+        XCTAssertGreaterThan(edge.narrow, 1.5 * shadeEnd.narrow)
+    }
+
+    /// A book whose left page curls over the gutter and ends at `edge` mm (it bends a little from head to foot); the shade it casts on the
+    /// right page ends 9 mm further on, over 1.5 mm. The page is no lighter than the shade: a little darker at the head and a little
+    /// lighter at the foot. `photo`: a picture is printed on it to 3 mm from its edge, on the upper half.
+    private func curledBook(edge: Double, photo: Bool) -> RGB8Image {
+        var image = picture(print: .none, line: nil)
+        for y in 0..<image.height { for x in 0..<image.width {
+            let xm = (Double(x) + 0.5) * mmPerPixel, ym = (Double(y) + 0.5) * mmPerPixel, down = ym / heightMM
+            let ends = edge + 0.8 * sin(3 * down)
+            var c = (238.0, 236.0, 232.0)
+            if xm < ends {
+                // The page turns from the light towards its edge.
+                let v = 226 - 70 * max(0, 1 - (ends - xm) / 45)
+                c = (v, v, v - 4)
+                if photo, xm > 60, xm < ends - 3, ym > 30, ym < heightMM / 2 { c = (60, 58, 55) }
+            } else if xm < ends + 10.5 {
+                let v = 168 - 24 * down, out = max(0, (xm - ends - 9) / 1.5)
+                c = (v + (238 - v) * out, v + (236 - v) * out, v + 6 + (232 - v - 6) * out)
+            }
+            let row = ym > 20 && ym < heightMM - 20 && ym.truncatingRemainder(dividingBy: 6) < 2 && xm.truncatingRemainder(dividingBy: 10) < 8
+            if row, (xm > 15 && xm < edge - 6) || (xm > edge + 24 && xm < widthMM - 15) { c = (35, 35, 35) }
+            image.setPixel(x, y, (UInt8(c.0.rounded()), UInt8(c.1.rounded()), UInt8(c.2.rounded())))
+        } }
+        return image
+    }
+
+    func testAPagesFaintEdgeIsFoundOnTheFarSideOfItsShade() throws {
+        for photo in [false, true] { for edge in [160.0, 168, 173] {
+            let image = curledBook(edge: edge, photo: photo)
+            for turned in [false, true] {
+                let r = try XCTUnwrap(findSpread(turned ? image.rotatedClockwise() : image, mmPerPixel: mmPerPixel, heights: nil))
+                XCTAssertTrue(r.split, r.why)
+                for share in [0.1, 0.5, 0.9] {
+                    XCTAssertEqual(r.gutter(at: share) * mmPerPixel, edge + 0.8 * sin(3 * share), accuracy: 1.2,
+                                   "edge \(edge), photo \(photo), turned \(turned), at \(share): \(r.source)")
+                }
+            }
+        } }
+    }
+
+    func testTheFarSideOfAShadeIsNoGutterOfItsOwn() throws {
+        // A sheet with the same faint step on it and no line that says there is a gutter is left whole, and nothing is looked for beside it.
+        var image = picture(print: .none, line: nil)
+        for y in 0..<image.height { for x in 0..<image.width where (Double(x) + 0.5) * mmPerPixel < 166 { image.setPixel(x, y, (230, 230, 228)) } }
+        let r = findSpread(image, mmPerPixel: mmPerPixel, heights: nil)
+        XCTAssertFalse(r?.split ?? false)
+        XCTAssertTrue(r?.candidates?.allSatisfy { $0.source == "line" && $0.place == nil } ?? true)
+    }
+
+    func testACutHarmsThePrintItSlicesOrShaves() {
+        // Eight lines of the left page that end at 150 mm, eight of the right that start at 172.
+        let spans = (0..<8).flatMap { i -> [(x0: Double, x1: Double, y: Double)] in
+            let y = 40 + 8 * Double(i)
+            return [(x0: 20, x1: 150, y: y), (x0: 172, x1: 300, y: y)]
+        }
+        XCTAssertEqual(printCut(spans) { _ in 160 }, 0, "a margin on both sides")
+        XCTAssertEqual(printCut(spans) { _ in 200 }, 8, "through the right page's lines")
+        XCTAssertEqual(printCut(spans) { _ in 172.6 }, 8, "along the right page's first letters: nothing runs far past it, and it shaves them all")
+        XCTAssertEqual(printCut(spans) { _ in 149.5 }, 8, "along the left page's last letters")
+        // One stray mark at the page's edge is no line of its print.
+        XCTAssertEqual(printCut(spans + [(x0: 157, x1: 159.5, y: 70)]) { _ in 160 }, 0)
+        // The cut is asked for at each line's own height.
+        XCTAssertEqual(printCut(spans) { y in y < 60 ? 172.5 : 160 }, 3)
+    }
+
+    func testACutThroughPrintCountsAgainstALine() {
+        var clear = GutterPlace(), through = GutterPlace()
+        clear.narrow = 0.4; clear.shade = 0.8
+        through.narrow = 0.9; through.shade = 0.9; through.slices = 1
+        XCTAssertGreaterThan(clear.score, through.score)
     }
 
     func testATallPictureIsCutAcross() throws {
