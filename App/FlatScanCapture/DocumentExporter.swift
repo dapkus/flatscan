@@ -183,7 +183,7 @@ enum DocumentExporter {
                     parts.append(text)
                 }
             }
-            let whole = parts.reversed().joined(separator: "\n\n") + "\n"
+            let whole = parts.joined(separator: "\n\n") + "\n"
             if noText.count == ready.count {
                 result.note = "No text was read from these pages."
                 return result
