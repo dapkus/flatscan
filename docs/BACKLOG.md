@@ -295,12 +295,10 @@ Recorded. Do not build until the owner says.
     Adjust edges stopped before it began to write is not taken up again, and the old page
     stays; a Manual scan is not taken up again by itself;
   - replaying a recorded `scan.trace` through the player.
-- **C3. A record of real scans for the kit of 0.63, and a late one seen** (S). The Mac and Linux
-  have left records for the kits up to 0.62, and releases show them. The kit on `main` has none
-  (its key changed with the simulated book, no picture did), so the next build says NOT RUN.
-  *Finish:* run the commands in EVAL_LOOP.md "Recording a run" for the kit on `main` and
-  merge the file; then see that the workflow Late record wrote it into the release. It has not had
-  to do so on a real release yet.
+- **C3. A late record of real scans seen in a release** (S). The Mac has left records for the kits
+  up to 0.63, and releases show those that came before the build. No record has yet come after its
+  build, so the workflow Late record has not had to change a real release.
+  *Finish:* when one does, see that its figures were written into the release.
 - **C4. The tools' tests miss some yardsticks** (S). What counts as a right
   outline (`RIGHT_OVERLAP`) and as a right gutter where the mark does not say
   (`GUTTER_TOL_MM`) is now pinned in `test_page_scores.py`; what counts as shade
@@ -320,8 +318,8 @@ Recorded. Do not build until the owner says.
 - **C10. Stale words** (S). README.md and SPEC.md say a spread is not split;
   PLAN.md "Testing" counts are old; SPEC.md is "as of 2026-12-22";
   `SheetMesh.swift:3` calls the net off by default.
-- **C11. Delete `claude/swipe-crash-before`** (S). A one-commit trial, marked not
-  to be merged.
+- **C11. Delete `claude/swipe-crash-before` and `claude/verify-step14-trial`** (S). Trials, marked
+  not to be merged. A cloud session may not delete branches.
 - **C12. Prune branches** (S). About 175 remain, many merged; check each before deleting.
 - **C13. TODO comments in code** (S). Only in copied third-party files:
   `PortableMaths/__rem_pio2_large.c:414`, `StbJPEG/stb_image.h:1334`, `:1360`,

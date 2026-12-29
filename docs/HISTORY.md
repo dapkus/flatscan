@@ -4296,6 +4296,6 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Asked.** The last step of VERIFICATION (14), and a way to tell which merge of a batch broke the train's tests.
 - **Built.** The workflow Bisect and `tools/bisect_train.py`: by halves through the merges since the last build, with only the tests that failed. The train starts it when its tests fail. It only reports.
 - **A merge is named only on two runs made there:** the check failed on it, and passed on the candidate before it. So a failure that comes and goes, or a new Xcode that breaks every commit, blames nobody.
-- **Tried on CI,** from a trial branch, since removed: four commits, one with a fault put in a kit test and one with faults in a UI test and a unit test of the app. Each search named the right one in two runs. A run took 9 and 14 minutes for the app; the app's build took 4 and 8 of them.
+- **Tried on CI,** from the trial branch `claude/verify-step14-trial`: four commits, one with a fault put in a kit test and one with faults in a UI test and a unit test of the app. Each search named the right one in two runs. A run took 9 and 14 minutes for the app; the app's build took 4 and 8 of them.
 - **The phone lists** lost what a test covers; the pull request names the test for each line.
 - **Not seen yet (BACKLOG C16):** the train starting it, and a start by hand.
