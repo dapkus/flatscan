@@ -406,6 +406,12 @@ FlattenKit and the app know nothing of rules, and must not: this is a yardstick.
 `test_*.py` and `selftest.py` under `tools/`, in the job `tools-tests`, on each pull request and each push to main.
 A new one is found by its name; it must run as `python3 <file>`, need no private captures, and fail with a non-zero exit.
 
+To run them as CI does, use a venv with CI's versions (CI's `tools-tests` job pins them):
+`python3 -m venv .venv && .venv/bin/pip install numpy==2.5.3 opencv-python-headless==5.1.0.95 pillow==13.0.0`,
+then `.venv/bin/python tools/test_straight_rule.py` and so on. The made-up pages are set in the first font that
+exists of `$FLATSCAN_FONT`, Liberation Sans, DejaVu Sans and the Mac's Arial (`tools/fonts.py`); CI has
+Liberation, so its pages are as before, and on a Mac without it Arial is used. The tests pass with either.
+
 ## Rules
 
 - The tool knows the test sheets. The app and FlattenKit must not: nothing here is linked into

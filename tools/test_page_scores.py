@@ -18,8 +18,9 @@ class EvennessOfPrint(unittest.TestCase):
     def test_a_tall_row_and_a_hanging_column_are_seen(self):
         import cv2
         import evenness as ev
+        import fonts
         from PIL import Image, ImageDraw, ImageFont
-        mm, font = 25.4 / 300, ImageFont.truetype(ev.FONT, 40)
+        mm, font = 25.4 / 300, ImageFont.truetype(fonts.sans(), 40)
 
         def page(stretch, drop):
             """Ten rows of words, the fifth `stretch` times as tall, and three rules that fall `drop` mm to the right."""

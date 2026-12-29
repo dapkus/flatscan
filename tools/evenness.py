@@ -24,7 +24,8 @@ import numpy as np
 from PIL import Image, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FONT = "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"
+sys.path.insert(0, HERE)
+import fonts  # noqa: E402
 LEAST_SURE = 60          # Tesseract's confidence, percent: a misread word has no known shape
 ROW_LETTERS = 14         # letters in a row that counts
 LEAST_ROWS = 6           # rows on a page that has a middle row
@@ -76,7 +77,7 @@ def on_line(text):
 
 def row_heights(lines, mm):
     """(log of height over width against the plain font, place down the page in mm) of each row."""
-    font, rows = ImageFont.truetype(FONT, 200), []
+    font, rows = ImageFont.truetype(fonts.sans(), 200), []
     for ws in lines.values():
         feet = [(x + w / 2, y + h) for x, y, w, h, t in ws if on_line(t)]
         slants = [abs((b[1] - a[1]) / (b[0] - a[0])) for a in feet for b in feet if b[0] - a[0] > 12 / mm]
