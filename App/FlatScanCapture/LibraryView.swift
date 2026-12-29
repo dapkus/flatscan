@@ -15,7 +15,8 @@ struct LibraryView: View {
     /// The documents ticked while selecting.
     @State private var selection = Set<String>()
     @State private var confirmingDeleteSelected = false
-    @State private var working = false
+    /// The sharing under way: it waits for pages still being made.
+    @StateObject private var exporting = ExportRun()
     @State private var note: String?
     @State private var toShare: ExportFiles?
     /// Document folders that cannot be read, shown greyed and never deleted here.
@@ -115,6 +116,7 @@ struct LibraryView: View {
                             withAnimation { editMode = selecting ? .inactive : .active }
                             selection = []
                             note = nil
+                            exporting.cancel()
                         }
                     }
                 }
@@ -157,12 +159,8 @@ struct LibraryView: View {
     /// What can be done to the ticked documents.
     private var selectionBar: some View {
         VStack(spacing: 6) {
-            if working {
-                HStack {
-                    ProgressView()
-                    Text("Making the PDFs…")
-                }
-                .font(.footnote)
+            if let progress = exporting.progress {
+                ExportProgress(words: progress) { exporting.cancel() }
             } else if let note {
                 Text(note)
                     .font(.footnote)
@@ -193,7 +191,7 @@ struct LibraryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.bordered)
-            .disabled(selection.isEmpty || working)
+            .disabled(selection.isEmpty || exporting.progress != nil)
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
@@ -204,11 +202,10 @@ struct LibraryView: View {
     private func shareSelected() {
         let chosen = documents.documents.filter { selection.contains($0.id) }
         guard !chosen.isEmpty else { return }
-        working = true
         note = nil
-        DocumentExporter.makePDFs(of: chosen) { result in
-            working = false
-            note = result.urls.isEmpty ? "None of these has a flattened page yet, so there is nothing to share."
+        exporting.start(chosen.map(\.id), in: documents, beingMade: model.isBeingMade, making: "Making the PDFs…",
+                        make: DocumentExporter.makePDFs) { result in
+            note = result.urls.isEmpty ? "None of these has a flattened page, so there is nothing to share."
                                        : result.note
             if !result.urls.isEmpty { toShare = ExportFiles(urls: result.urls) }
         }

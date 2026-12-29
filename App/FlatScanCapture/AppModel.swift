@@ -802,6 +802,9 @@ final class AppModel: ObservableObject {
 
     // MARK: Flatten
 
+    /// The flattener has this capture in hand, or in its queue.
+    func isBeingMade(_ capture: String) -> Bool { flattenNames.contains(capture) }
+
     var isFlattening: Bool { flatteningName != nil }
 
     /// Flattens a capture in the background and saves the results into its

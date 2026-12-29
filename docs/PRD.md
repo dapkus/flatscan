@@ -131,7 +131,7 @@ out with sharp, skewed corners.
 | E1 | Export PDF with a text layer, and images. | Done |
 | E2 | Save to local files, iCloud Drive and Google Drive, through the system Files picker. | Done |
 | E3 | Share by the system share sheet. | Done |
-| E4 | Export waits for processing to finish rather than sending a half-done page. | Done |
+| E4 | Export waits for processing to finish rather than sending a half-done page. It says how many pages are left and can be cancelled; a page that cannot be made is left out and named. | Done |
 | E5 | Text in reading order with structure: columns, paragraphs, tables, lists. | Partly |
 | E6 | Markdown view and export of a scan's text. | Held |
 | E7 | An "inbox" folder in Drive where scans land as PDF and Markdown for an agent to pick up. | Held |

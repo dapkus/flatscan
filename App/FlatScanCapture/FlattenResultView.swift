@@ -663,7 +663,8 @@ struct FlattenResultView: View {
             } label: {
                 Label(makingPDF ? "Making…" : "PDF", systemImage: "doc.richtext")
             }
-            .disabled(makingPDF)
+            // Not the old picture, while the page is being made again.
+            .disabled(makingPDF || model.isBeingMade(name))
             Spacer()
         }
     }
