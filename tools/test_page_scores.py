@@ -9,6 +9,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import outline_judge  # noqa: E402
 import page_scores as ps  # noqa: E402
 
 PAGE = {"kind": "sheet", "width": 400, "height": 300, "corners": [[100, 50], [300, 50], [300, 250], [100, 250]]}
@@ -89,6 +90,17 @@ class Outline(unittest.TestCase):
     def test_outline_elsewhere(self):
         o = ps.outline_scores([[0, 0], [50, 0], [50, 40], [0, 40]], (400, 300), PAGE)
         self.assertEqual((o["overlap"], o["bg"], o["cut"]), (0, 100, 100))
+
+    def test_what_counts_as_right(self):
+        """An outline that takes in 4 % too much is right, one that takes in 6 % too much is not, wherever it is asked."""
+        import record_eval
+        for part, right in ((0.96, True), (0.94, False)):
+            wide = 100 + 200 / part
+            o = ps.outline_scores([[100, 50], [wide, 50], [wide, 250], [100, 250]], (400, 300), PAGE)
+            self.assertAlmostEqual(o["overlap"], 100 * part, delta=0.1)
+            self.assertEqual(record_eval.outline_right({"ovl": o["overlap"]}), right)
+            self.assertEqual(outline_judge.is_right({"overlap": o["overlap"] / 100}), right)
+        self.assertFalse(record_eval.outline_right({"ovl": None}))
 
     def test_nothing_to_compare(self):
         self.assertIsNone(ps.outline_scores(None, (400, 300), PAGE))
