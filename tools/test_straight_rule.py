@@ -11,10 +11,10 @@ from PIL import Image, ImageDraw, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import straight_rule as sr  # noqa: E402
+import fonts  # noqa: E402
 
 MM = 25.4 / 240                                     # the pixel a book's page is drawn at
 W, H = 170, 235                                     # the page, mm
-FONT = "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"
 WORDS = "the paper lies in the gutter where two leaves meet and the light is thin so that a line of print is lost there".split()
 
 
@@ -22,7 +22,7 @@ def page(rules=(), text=True, noise=2.0, shade=False):
     """A page seen a little soft, with grain. `rules`: (from mm, to mm, its height in mm at x, how black, how thick, mm)."""
     k = 2                                           # drawn at twice the size
     im = Image.new("L", (int(W / MM) * k, int(H / MM) * k), 235)
-    d, font = ImageDraw.Draw(im), ImageFont.truetype(FONT, int(3.4 / MM * k))
+    d, font = ImageDraw.Draw(im), ImageFont.truetype(fonts.sans(), int(3.4 / MM * k))
     if text:
         for i in range(34):
             row = " ".join(WORDS[(i * 5 + j) % len(WORDS)] for j in range(14 if i % 6 else 5))
