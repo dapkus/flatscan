@@ -4188,7 +4188,7 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Pull requests no longer run the UI tests**; CI checks that they compile.
 - **Not seen yet:** a real build sent by the new rules, its Release, and the marks on a commit.
 
-## 2026-12-29: the app's own code has unit tests
+## 2026-12-29: the app's own code has unit tests; a failed delete is said (0.58)
 
 - **Asked.** Proof on every change that documents and pages still work (VERIFICATION, step 5; issues 99 and 101).
 - **Built.** `App/FlatScanCaptureTests`, 29 tests in the simulator on every pull request (job `app-unit-tests`), inside an empty app and on a library in a temporary folder. The app now asks one place, `AppFolders`, where its folders are.
