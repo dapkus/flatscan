@@ -219,8 +219,9 @@ Built, and not shown to work where it matters.
 - **U1. Nothing from 0.36 to 0.62 checked on a phone** (M), beyond the owner's
   remarks: live outline, book pages, looks, landscape, Adjust edges, the new
   marks, the time to read two book pages. From: HISTORY.md "Not run" lines.
-- **U2. Older phone checks** (M). [EVAL_TASKS.md](EVAL_TASKS.md) was last
-  updated at 0.5. Prune it to what still applies, then run it.
+- **U2. Older phone checks** (M). [EVAL_TASKS.md](EVAL_TASKS.md) lost on 2026-12-29 the
+  lines that tests now cover. The rest was written up to 0.10 and not compared with today's
+  screens. Do that, then run it.
 - **U3. Power log and photo repair never run on a phone** (S). Look for `power`,
   `stillFaults` and `cameraFrom` in new captures. Whether a video frame's pose
   would serve for a bad one is not measured. From: HISTORY.md 0.54.
@@ -294,11 +295,12 @@ Recorded. Do not build until the owner says.
     Adjust edges stopped before it began to write is not taken up again, and the old page
     stays; a Manual scan is not taken up again by itself;
   - replaying a recorded `scan.trace` through the player.
-- **C3. The Mac's first record of real scans** (S). Each build's report shows the
-  scores kept in `tools/verified`; only Linux has left one, without the app's reader.
-  *Finish:* the Mac session runs the commands in EVAL_LOOP.md "Recording a run" for
-  the kit on `main` and merges the file; then see that the workflow Late record wrote
-  it into the release, which no real release has shown yet.
+- **C3. A record of real scans for the kit of 0.63, and a late one seen** (S). The Mac and Linux
+  have left records for the kits up to 0.62, and releases show them. The kit on `main` has none
+  (its key changed with the simulated book, no picture did), so the next build says NOT RUN.
+  *Finish:* run the commands in EVAL_LOOP.md "Recording a run" for the kit on `main` and
+  merge the file; then see that the workflow Late record wrote it into the release. It has not had
+  to do so on a real release yet.
 - **C4. The tools' tests miss some yardsticks** (S). What counts as a right
   outline (`RIGHT_OVERLAP`) and as a right gutter where the mark does not say
   (`GUTTER_TOL_MM`) is now pinned in `test_page_scores.py`; what counts as shade
@@ -336,4 +338,10 @@ Recorded. Do not build until the owner says.
   tours do.
   *Finish:* find where the press goes (a log of touches, as for 0.57), mend it, and test it.
   From: `ButtonsUITests`, VERIFICATION step 12.
-
+- **C16. Bisect started by a red train** (S). The search was run on CI from a trial branch with faults put
+  in on purpose. Not seen yet: the train starting it, and a start by hand, which GitHub allows only once
+  `bisect.yml` is on the default branch.
+  *Finish:* at the first red train, see that the run Bisect started and that it named the right merge.
+  From: VERIFICATION step 14.
+- **C17. Build the app once for both halves** (S). Each half of `app-screens` builds the app for itself, 11 to 18
+  minutes. Building once and sharing the build might bring each half under 25 minutes. Untried.

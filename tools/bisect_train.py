@@ -252,7 +252,8 @@ class Runs:
 def report(check, names, good, line, how, last, first, results):
     """`line`: the good commit as (its name, its sha), then the candidates."""
     def said(i):
-        return f"{good[0]} ({good[1][:7]}), held to be good" if i == 0 else release_report.merge_line(line[i - 1])[2:]
+        name = good[1][:7] if good[1].startswith(good[0]) else f"{good[0]} ({good[1][:7]})"
+        return f"{name}, held to be good" if i == 0 else release_report.merge_line(line[i - 1])[2:]
     heads = {
         "found": f"**The first bad merge: {said(first)}.** The check failed on it, and passed on the candidate before it.",
         "bad-passes": "**No merge is to blame that this could find.** The check passed on the bad commit too, when run again: "

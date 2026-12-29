@@ -1,8 +1,8 @@
 # Verification
 
-How we show, for each release, that the whole app still works. Written
-2026-12-29, at version 0.56. Sections 1 to 4 say what is true now; 5 to 8 say
-what is to be built.
+How we show, for each release, that the whole app still works. True as of
+2026-12-29, at version 0.63. The plan it began as is carried out (section 7);
+what is left is in [BACKLOG.md](BACKLOG.md).
 
 ## 1. The rule
 
@@ -14,53 +14,83 @@ Where no automatic test is possible (the camera, the depth sensor, ARKit, a real
 upload, the install), it adds a line to the phone checklist in section 6 instead,
 and says why no test could do it.
 
-## 2. What is checked today
+## 2. What is checked, and when
 
-| Check | When | What it proves | What it does not |
-|---|---|---|---|
-| `flattenkit-linux`, `flattenkit-macos` | Each pull request, each push to main | The kit tests (some 630) pass, on drawn pages and made-up depth. The Mac job also builds the evaluation's copy of the app's reader, and reads two printed pages with it, each lying all four ways. | Anything in the app. Quality on real paper. |
-| Drawn pages, in `flattenkit-linux` | The same | Six drawn pages, flattened with the app's preset, come out within limits: outline, size, straight print, even light, the cut, the mark. | Quality on real paper: they are far cleaner than any scan. |
-| `tools-tests` | The same | The tests under `tools/` pass on made-up pages: the yardsticks measure what they claim, and the train's rules and report hold. | Any score on real scans. |
-| `capture-app` | The same | The app compiles for a phone. | That it runs. |
-| `app-unit-tests` | The same | 95 unit tests of documents, pages, exported files, the wait for unfinished pages, uploads, storage and recovery (`App/FlatScanCaptureTests`) pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
-| `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Twenty-three UI tests in the simulator, on two Macs side by side: five tours of the screens, saving with a page unfinished, seven simulated scans (one of an open book), and ten that press the buttons and check what each press does. | Anything on a pull request, unless someone starts it there. The Release build itself. |
-| TestFlight | Twice an hour, if the app or the kit changed on `main` | The kit tests and the app's unit and UI tests passed on the one commit that is sent. A report goes with each build. | It does not wait for any score. |
-| `tools/eval_loop.py` | By hand | Outline, gutter, mark and reading on 158 real scans, against an earlier build. The figures are kept in `tools/verified` and shown with each build of that kit. | CI cannot run it: the scans are private. |
-| `tools/same_bytes.py` | By hand | Which dev pictures a change moved. | Whether they moved for the better. |
-| The phone | When the owner scans | Everything real. | There is no fixed list, and no record. |
+The checks stand on two tiers. The fast ones run on every pull request and are all a merge
+waits for. The slow ones run once a release, on the commit about to be sent.
 
-Three weak points:
+### By itself, on every pull request and each push to `main` (about 10 minutes)
 
-1. **Quality is checked only when someone remembers.** The last changes were scored on
-   Linux. HISTORY records no recent run of the held-out set, the app's own reader on
-   the Mac, or the phone.
-2. **`main` is not protected.** A pull request can be merged while its checks are red.
-3. **`main` can be red for a while.** See "Fast loop, slow proof" below.
+| Job | What it proves | What it does not |
+|---|---|---|
+| `flattenkit-linux`, `flattenkit-macos` | The kit's 635 tests pass, on drawn pages and made-up depth. | Anything in the app. Quality on real paper. |
+| Drawn pages, in `flattenkit-linux` | Six drawn pages, flattened with the app's preset, come out within limits: outline, size, straight print, even light, the cut, the mark. | Quality on real paper: they are far cleaner than any scan. |
+| The reader, in `flattenkit-macos` | The app's reader reads two printed pages, each lying all four ways. | How well it reads real paper. |
+| `capture-app` | The app compiles for a phone. | That it runs. |
+| `app-unit-tests` | 95 tests of documents, pages, exported files, the wait for unfinished pages, uploads, storage and recovery pass in the simulator, and the UI tests compile. | The screens, but for one test of the page screen's look. |
+| `tools-tests` | The yardsticks measure what they claim; the rules of the train, its report and the bisect hold. | Any score on real scans. |
+
+### By itself, on the release train (about 40 minutes)
+
+Twice an hour the train looks at `main`. If the app or the kit changed, it takes the newest
+commit, with every merge since the last build, and runs:
+
+- the kit's tests again;
+- the app's unit tests again, and its 23 UI tests in the simulator, in two halves on two Macs
+  side by side (`app-screens.yml`). Half 1 is the tours of the screens and the simulated book
+  (`ScreensUITests`, `SimBookUITests`); half 2 is all the rest: the simulated scans
+  (`SimCaptureUITests`), the buttons (`ButtonsUITests`) and the unit tests. A new class
+  goes to half 2; move one if the halves drift apart.
+
+If all pass, a build is sent, with a report. If one fails, nothing is sent. The simulator runs a
+Debug build with a made-up camera, not the build that is sent.
 
 ### Fast loop, slow proof
 
-The working loop is kept fast, and the slow checks are paid for once a release, not once
-a pull request.
+No pull request waits for the UI tests. Start them by hand on a branch (Actions, App screens, Run
+workflow) for a change that moves controls or touches scanning. A failed UI test is run once
+more, since the machine is sometimes starved, and the report names it.
 
-| | Runs on | Checks | Time |
-|---|---|---|---|
-| **Fast** | Every pull request. The only thing a merge waits for. | Kit tests on Linux and macOS; the app and its UI tests compile; the app's unit tests; the tools' tests. | Under 10 minutes |
-| **Slow** | The commit the train is about to send, with every merge since the last build in it. | The kit tests again, and the UI tests in the simulator. | About 35 minutes, side by side |
+What this trades: a fault that only the slow checks see gets onto `main`, and is found up to a
+little over an hour later, as one of several merges. **A red train is mended or taken back before
+other work merges.**
 
-- To run the UI tests on a branch before merging, start them by hand: Actions, App screens,
-  Run workflow, and pick the branch. Do so for a change that moves controls or touches
-  scanning. Nothing waits for it.
-- When the slow checks run, red is red. A failed UI test is run once more, since the machine
-  is sometimes starved, and a test that needed that is named in the report.
-- When they fail, nothing is sent and the commit is marked. The report names the tests that
-  failed and lists the merges in the batch, and says which touched the app, the kit or the
-  tests. The culprit is in that short list: run App screens by hand on the merge in the
-  middle, and halve again.
-- **A red train is mended or taken back before other work merges.**
+### Which merge broke it
 
-What this trades: a fault that only the slow checks see gets onto `main`, and `main` can stay
-red until the next train has found it, up to one look and one run, a little over an hour. The
-fault is then one of several merges, not one. A build is never sent from a red commit.
+When the train's tests fail on `main` and two merges or more could be to blame, it starts the workflow
+**Bisect** (`bisect.yml`; the rules are in `tools/bisect_train.py`). That goes through the merges since
+the last build by halves, runs only the tests that failed, and names the first bad merge in its summary.
+Merges of docs and tools alone are passed over. A merge is named only if the check failed on it there
+and passed on the candidate before it; if the failure does not come back, or the good commit fails
+too, it says so and blames nobody. It only reports: mending or taking back is for a person. Of eight
+merges it tries at most four: about an hour and a half for a few of the app's tests. To start it by hand:
+Actions, Bisect, Run workflow.
+
+### By hand, on real scans
+
+`tools/eval_loop.py` scores outline, gutter, mark and reading on 160 real scans, against an earlier
+build; `tools/same_bytes.py` says which pictures a change moved. CI cannot run them, for the scans are
+private. The figures are kept in `tools/verified`, and each build's report shows those of its kit, or NOT RUN.
+
+### Only by hand, on a phone
+
+No simulator has these:
+
+- the real camera, depth sensor and ARKit; Apple's page finder on what they see;
+- the flashlight's lamp, a printer, the battery;
+- what other programs do with a file: the share sheet, Files, iCloud, Google Drive;
+- a real upload;
+- installing, and updating over the last version;
+- real books and mail, and whether the pages look right.
+
+The list to go through is in section 6.
+
+### Weak points
+
+1. **Quality on real scans is checked only when someone runs it.** The held-out set has not been run
+   lately (BACKLOG U5).
+2. **`main` is not protected.** A pull request can be merged while its checks are red (section 8).
+3. **`main` can be red for a while,** as above.
 
 ## 3. Coverage
 
@@ -170,8 +200,8 @@ Phone checks is "partly" at best.
 
 Seventeen: thirteen covered, four partly. The last six are what "quality felt
 regressed" was. Each was a gain on most pages and a loss on a few. A kit test guards the
-cause we found. Only the dev set can find the next one, so step 3 matters most for
-quality.
+cause we found. Only the dev set can find the next one, so its record (section 5)
+matters most for quality.
 
 ### Faults that reached a build, not known to have worked before
 
@@ -201,8 +231,7 @@ Looked into and not a fault: book shapes drawn inside out. The net agreed with t
 
 ### Where it is
 
-*Built.* `tools/release_report.py` writes the report,
-and `tools/release_train.py` decides what is built.
+`tools/release_report.py` writes the report, and `tools/release_train.py` decides what is built.
 
 Each build sent makes a **GitHub Release** on its tag, `testflight/N`. The report is the
 release's text, so it opens on a phone. Attached are the same report as a file and the
@@ -214,7 +243,7 @@ The repository is public, and so is the report. It holds only what is safe to pu
 ### What must pass first
 
 The upload waits for the kit tests and the app's tests. It does not wait for the drawn pages: each
-pull request is held to those, and the report only shows them (step 10). If one fails, nothing is sent. The commit is marked as failed (the commit status
+pull request is held to those, and the report only shows them. If one of the tests fails, nothing is sent. The commit is marked as failed (the commit status
 `release-train/tests`), so the train does not try it again every half hour; a hand-started run
 does try again. Nor does the train try a later commit until something in `App/`, the kit or the
 two workflows has changed since the red one. If the checks pass but the upload fails, or a
@@ -272,7 +301,7 @@ The figures below are made up.
 
 ### The part only the Mac can run
 
-*Built.* The dev set shows private mail, so CI in this repository must not read it or print
+The dev set shows private mail, so CI in this repository must not read it or print
 anything from it. The Mac session runs it, and records numbers only. Linux can score all but
 the app's own reader, so it may leave a record too; the report keeps the two apart, and says
 NOT RUN for the one that is missing. The commands are in [EVAL_LOOP.md](EVAL_LOOP.md),
@@ -308,203 +337,50 @@ crash, or with a lost outline or gutter that the pull request does not explain, 
 
 ## 6. Phone checklist
 
-Done by hand, by the owner, in about ten minutes. Nothing else can check these. Reply with the
+Done by hand, by the owner, in under ten minutes. Nothing else can check these. Reply with the
 build number and any line that failed; the session writes the answer into the release.
 
-1. Update from TestFlight over the last build. It opens, and old documents are there.
-2. Settings shows the version and build you expect.
-3. Scan a folded letter with "Start by itself". The outline sits on the page.
-4. Turn the phone sideways and scan another. The outline still sits on the page.
-5. Scan an open book. It comes out as two pages.
-6. In a dim room, turn the flashlight on and off.
-7. Scan with the shutter button.
-8. Open each page. It is upright and flat, and nothing is cut off.
-9. Save a PDF to Files. Open it and search for a word on the page.
-10. Close the app while a page is being made. Open it again: the page finishes.
-11. The cloud under Documents gets its tick. The Mac session confirms the scans arrived.
+1. Update from TestFlight over the last build. It opens, Settings names the new build, and old
+   documents are there.
+2. Scan a folded letter with "Start by itself". The outline sits on the page.
+3. Turn the phone sideways and scan another. The outline still sits on the page.
+4. Scan an open book. It comes out as two pages.
+5. In a dim room, turn the flashlight on and off. The lamp follows.
+6. Open each page. It is upright and flat, and nothing is cut off.
+7. Save a PDF to Files, and open it there.
+8. The cloud under Documents gets its tick. The Mac session confirms the scans arrived.
 
 [EVAL_TASKS.md](EVAL_TASKS.md) is a different list: things to try once, for a new feature
 or a measurement.
 
-## 7. Building it
+## 7. How it was built
 
-Each step is one pull request, complete when merged. The most useful come first.
-Times added are estimates. They cost waiting, not money: GitHub's standard runners
-are free for public repositories, five Macs at a time. Today a build takes about 14 minutes from
-start to upload, and the app's tests about 25 to 40 (before step 1).
+Fourteen steps, each a pull request, all done by 2026-12-29. [HISTORY.md](HISTORY.md) has the stories, the
+faults found and what was broken on purpose to see each test fail.
 
-**1. The train waits for the app's tests, and each build has a report.** *Hard design.*
-- Adds: the gate and report of section 5. `app-screens.yml` becomes callable, and loses
-  `continue-on-error`. Every job builds the one commit the first job chose. A failed commit is
-  marked and not retried by the schedule. The train skips merges that change nothing in the
-  app: 8 of the last 39 builds were such.
-- Files: `testflight.yml`, `app-screens.yml`, new `tools/release_report.py` and its test, DEVELOPING.
-- Works when: a branch with a UI test made to fail sends nothing and says why; a good build has a
-  release with its report.
-- Built: `tools/release_train.py` decides, and lists the merges; `tools/release_report.py` writes the
-  report. The scheduled train follows these rules only once the default branch holds them (BACKLOG H8).
-- Time: a build goes from about 14 to about 40 minutes: 33 for the app's tests in the trial run, and 7 to
-  make and send it. Splitting
-  the UI tests over two Macs would make that about 30.
+| Step | What it gave | Where |
+|---|---|---|
+| 1 | The train waits for the app's tests; a report with each build | `release_train.py`, `release_report.py` |
+| 2 | Why two UI tests failed on the first try: taps lost under the running camera (the app's fault), and the pretend camera's clock | `SimCaptureUITests` |
+| 3 | Scores on real scans, recorded and shown | `record_eval.py`, `tools/verified`, `late-record.yml` |
+| 4 | The tools' own tests in CI. Each `tools/**/test_*.py` is found by itself | `tools-tests` |
+| 5 | Documents and pages (29 tests) | `DocumentEditingTests`, `DocumentStorageTests`, `RescanTests`, `PageLookScreenTests` |
+| 6 | Exported files, opened and read back by other code than wrote them (17) | `ExportTests` |
+| 7 | Export waits for unfinished pages (9) | `ExportRunTests` |
+| 8 | Uploads and storage, with a pretend server (28) | `UploadTests`, `StorageTests` |
+| 9 | Interrupted work and bad photos (12) | `RecoveryTests` |
+| 10 | Six drawn pages, scored. Turning off the fold fit, the light step or the cut each failed it | `DrawnPagesTests`, `drawn_scores.py` |
+| 11 | The app's reader on two printed pages. With the choice of turn off, the six turned pages failed | `reader_check.py` |
+| 12 | The buttons pressed, each checked by what it brings about; the app's tests on two Macs | `ButtonsUITests` |
+| 13 | A simulated open book, a hand over the page, the phone swung away | `SimBookUITests` |
+| 14 | This page and the phone lists brought up to date; the search for the merge that broke the train | `bisect_train.py`, `bisect.yml` |
 
-**2. Find why two UI tests fail on the first try.** *Hard design (diagnosis).*
-- Adds: the cause of "The Shape tab shows no shape" and of the sideways scan's misses, and the
-  mend, in the app or in the test.
-- Files: `SimCaptureUITests.swift`; perhaps `ShapeView.swift`, `FlattenResultView.swift`.
-- Works when: each passes 20 times running on CI with no second try. Seen on 2026-12-29: the Shape part of
-  the two-page scan, and the sideways scan, 20 of 20 each.
-- Found, in about 45 old runs and some 130 repeats:
-  - *Shape: a fault in the app.* The camera runs on under an open page, and each of its readings, about 15 a
-    second, redrew the page. A redraw between a tap and the control's answer put the old choice back. The
-    readings are now held while a sheet covers the camera. With the mend undone 3 of 8 taps were lost, three
-    runs of three.
-  - *Sideways: the pretend camera.* It timed scans by the wall clock, and a starved Mac gave under 30 frames in
-    the 4 s a scan may last. It now has its own clock (`testPageScansOnASlowMachine`; fails without it, three of
-    three). Twice rarer: the outline log dropped an outline that stood still, and the test asked for a turn
-    before the last was done.
-- Time: none.
-
-**3. The Mac's scores are recorded and shown.** *Hard design.*
-- Adds: `tools/record_eval.py`, `tools/verified/`, the lines in the report, the update of a release
-  when a record comes late, and the first record, for the kit then on `main`, with the app's reader.
-- Files: those, `release_report.py`, a small workflow, EVAL_LOOP.
-- Works when: a build shows real figures; a changed kit shows NOT RUN; a test proves that a field not
-  on the list is refused.
-- Built, with a record from Linux for the kit of 0.56 to 0.58. Left (BACKLOG C3): the Mac's record, and seeing a
-  real release updated.
-- Time: none on CI's Macs. Needs the Mac session.
-
-**4. CI runs the tools' own tests.** *Chore.*
-- Adds: a Linux job for `test_page_scores`, `test_straight_rule`, `test_power_report`,
-  `judge/selftest` and step 1's and 3's tests.
-- Files: `ci.yml`, EVAL_LOOP.
-- Built: the job `tools-tests` finds every `tools/**/test_*.py` and `selftest.py`, so later tests need no edit.
-- Works when: a yardstick broken on purpose turns the pull request red.
-- Time: about 2 minutes on Linux; the four take 22 seconds here.
-
-**5. App unit tests, and documents first.** *Well-specified building.* Issues 99, 101.
-- Adds: a unit-test target, and a storage folder the tests can choose. Tests to add, insert, reorder,
-  rescan, rename, rotate, set a look, delete, and open again from disk; a late result for a replaced
-  page; a manifest that cannot be written; documents saved by older versions; and a look that stays
-  put when another page finishes (PR 52).
-- Files: `project.yml`, new `App/FlatScanCaptureTests/`, `DocumentStore.swift`, `CaptureLibrary.swift`,
-  `FlattenResultView.swift`, `app-screens.yml`.
-- Works when: undoing the fix of PR 52 fails a test, and the report counts the tests.
-- Built: 29 tests, in the job `app-unit-tests` on every pull request; its summary has the count, and the artifact
-  `app-unit-tests` the results. They are in the app's scheme, so `app-screens` runs them too. Undoing the fix of
-  PR 52 fails one. The release's report counts them on a line of their own.
-- Time: the tests take 5 seconds. Building and starting the simulator make the job about 8 minutes, as long as
-  `flattenkit-macos` beside it, so a pull request waits no longer if a Mac is free.
-
-**6. Exports are opened and checked.** *Well-specified building.*
-- Adds: tests that make each kind of file from made-up pages and read it back: number and order of
-  pages, size, turn, look, a book's two pages, searchable text, "fi" and "fl"; pages left out are named;
-  no text at all is a failure, not an empty file.
-- Files: `App/FlatScanCaptureTests/`.
-- Works when: undoing each fix of PR 108 fails a test.
-- Built: 17 tests (`ExportTests`). Each file is read back by other code than wrote it: PDFKit and the page's own
-  drawing orders, and the headers of the pictures. Not opened: the test sheets' PDF.
-- The resolution tag (BACKLOG F28) had one fault, mended: a JPEG's JFIF header gave the number without its unit. PNGs and
-  the page sizes of a PDF were right. A look, a turn by hand and an older version's sideways page keep it.
-- Time: the tests take about 25 seconds, most of it making looks in an unoptimised build.
-
-**7. Export waits for pages still being made.** *Well-specified building.*
-- Adds: "Finishing N pages…", then the export, as the owner decided on 14 December. A page that fails
-  does not hold it up. A version bump, since the person sees it.
-- Files: `DocumentView.swift`, `LibraryView.swift`, `DocumentExporter.swift`, tests, PRD.
-- Works when: a test exports with one page unfinished and gets every page.
-- Built: `ExportRun.swift`, and 9 tests (`ExportRunTests`). Several documents shared at once wait too, and so does a
-  page being made again. Cancel stands beside the line.
-- Time: a few seconds.
-
-**8. Uploads and storage.** *Well-specified building.* Issue 102.
-- Adds: tests with a pretend server: signing against Amazon's published example, retries, a failure
-  shown and retried, a scan marked sent only once it was, the page made first, the "sharing is off"
-  line. Freeing space spares pages in use, and spares all when documents cannot be read.
-- Files: `S3Uploader.swift` (a session the tests can replace), `AppModel.swift`, `Storage.swift`, tests.
-- Works when: undoing the app's part of 0.27 fails a test. No test uses the network.
-- Built: 28 tests (`UploadTests`, `StorageTests`). A pretend server stands in the network's place and invented keys in
-  the Keychain's, from the moment the tests' empty app starts. The zip that is sent is opened by the tests' own reader.
-  Five faults found and mended (section 4). Left (BACKLOG C1): iOS pausing the app is imitated, not made to happen.
-- Also: a UI test of step 7's line, its Cancel, and the save sheet that waits for an open page.
-- Time: the 28 tests take about 11 seconds, the UI test 1 minute on the train.
-
-**9. Interrupted work and bad photos.** *Well-specified building.* Issue 100.
-- Adds: tests that stop after capture, while writing, and before the document is updated, then open the
-  app's session again; and a simulated photo with bad numbers.
-- Files: `DocumentSession.swift`, `Flattener.swift`, `SimCapturePlayer.swift`, tests.
-- Works when: no page is lost, doubled or shown as done when it is not.
-- Built: 12 tests (`RecoveryTests`). The flattener really runs on a small drawn photo; the folder is copied while it
-  writes, which is what a stopped app leaves, and a new launch makes that page again. A fault found and mended (section 4).
-  And a UI test, a simulated scan whose photos all come with bad numbers. Left: BACKLOG C1.
-- Time: the 12 tests take about 20 seconds, 17 of them the real run; the UI test under 1 minute on the train.
-
-**10. Scores on drawn pages, in public CI.** *Hard design.*
-- Adds: six scenes from the kit's own generator (flat, folded in three, curled, open book, uneven light,
-  a page off the photo's edge), each flattened with the app's preset and scored: outline, size, straightness
-  of print, evenness, gutter, mark. Limits are in the repository. A change that must move one says why.
-- Files: `DrawnPagesTests.swift`, `tools/drawn_scores.py`, `ci.yml`, `release_report.py`, `testflight.yml`.
-- Works when: turning off the fold fit, the light step or the cut each fails it.
-- Built: the job `flattenkit-linux` draws, flattens and scores them after the kit tests, and puts the table in its
-  summary. The limits, with the measured values and the margins, are in `tools/drawn_scores.py`; how to run it is in
-  [EVAL_LOOP.md](EVAL_LOOP.md), "Drawn pages". Each of the three, turned off, failed it in CI (the pull request has
-  the figures). The scenes are drawn in the kit's tests, not its sources: a file there would change the kit's key, so the
-  record of real scans would no longer stand and a build would go out for nothing.
-- In the release's report: one line, from the figures CI left for the same kit. If there are none it says NOT RUN. It stops
-  nothing.
-- It guards the main path and no more. The pages have sharp print, simple light and a plain background; a page inside
-  the limits says nothing of how good real scans are. Faults it found: BACKLOG F33, F34.
-- Time: about 1 minute on Linux, none on a Mac.
-
-**11. The reader is run in CI.** *Well-specified building.*
-- Adds: the app's reader, which CI already builds, reads our printed test sheet B and a two-column page,
-  drawn from the PDF, at all four turns. Limits on characters misread, order and the turn chosen.
-- Files: `ci.yml`, `tools/reader_check.py` and its test.
-- Works when: turning off the choice of turn fails it.
-- Built: Vision does run on GitHub's Macs, so it is a step of `flattenkit-macos`, after the reader is built. Sheet B comes
-  from the PDF the app carries; the two-column page is drawn by the script, from words made up for it. All eight readings
-  had no character wrong, the order right and the turn right. With the choice of turn off, the six turned pages failed.
-  The limits are in `tools/reader_check.py`. The pages are clean print: this says the reader works, not how well it
-  reads real paper.
-- Time: 1 minute.
-
-**12. Press the buttons nothing presses.** *Well-specified building.*
-- Adds, in the simulator: shutter, End scan, Retake and Keep, Flashlight, Rotate, Rescan, Process again, a
-  look, Add page, the other Save choices, Share, Select, Free up space, the Test sheets screen, a manual scan;
-  and that Details stays under its header.
-- Files: `App/FlatScanCaptureUITests/`.
-- Works when: section 3 has no "never pressed" left.
-- Built: 9 tests (`ButtonsUITests`), each checked by what the press brings about. Trials broke
-  a part behind each but `testShutterAndEndScan`; the tests failed (HISTORY).
-- Not pressed, as a simulator has none of it: the lamp, a printer, and what another program does with a file. The
-  app's side of the system's sheets is checked: which files it hands over, how many, and that none is empty.
-- The app's tests now run on two Macs side by side (`app-screens.yml`).
-- Time: a half takes about 30 to 40 minutes with its build, on Macs of uneven speed; the whole took 33 before.
-
-**13. A simulated book.** *Well-specified building.*
-- Adds: a script with an open book, scanned by itself, cut in two and saved; and UI runs of the two scripts
-  that only the kit plays today (a hand over the page, the phone swung away).
-- Files: `SimCapture.swift`, `SimCapturePlayer.swift`, `SimCaptureUITests.swift`.
-- Works when: turning off the cut, or the wait for the spread, fails it.
-- Built: the script `open-book` and 3 tests (`SimBookUITests`), with 3 kit tests of the script and of the cut. Both
-  trials failed it, as did a page re-armed too soon or never.
-- Found and mended: a page "worth a look" did not open when its row was pressed beside the words
-  (`testAMarkedPageOpensAllAlongItsRow`).
-- Time: 6 minutes.
-
-**14. Shorten the phone lists.** *Chore.*
-- Adds: `EVAL_TASKS.md` without what tests now cover. This page brought up to date.
-- Files: docs.
-- Works when: no line there repeats a test.
-- Time: none.
-
-Since step 12 the app's tests run on two Macs. A new class goes to the second; move one if the halves drift apart.
+What the steps left undone: BACKLOG C1, C3, C4, C14, C15 and C16.
 
 ## 8. What only the owner can do
 
 - **Make `main` the default branch.** GitHub runs scheduled workflows from the default branch, which is still
-  a session branch. Today it stands at the same commit as `main`. If it falls behind, the train runs the
-  old rules, without the gate.
-- **Protect `main`,** requiring the five CI jobs, so red work cannot be merged. The app's tests can be added after
-  step 2, once they also run on pull requests that do not touch `App/`.
+  a session branch. Today it stands at the same commit as `main`. If it falls behind, the train runs by
+  its older copy of the rules, and Bisect cannot be started until it is there.
+- **Protect `main`,** requiring the five CI jobs, so red work cannot be merged.
 - **Run the phone checklist** on the builds that matter.

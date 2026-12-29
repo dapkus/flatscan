@@ -17,7 +17,7 @@ lands and short; finished stories go in HISTORY.md.
 | `docs/` | Spec, plan, history, and the [capture format](CAPTURE_FORMAT.md). |
 | `infra/` | CloudFormation template for the bucket that test captures are uploaded to. |
 | `tools/` | The evaluation loop, scorers and judge (see [EVAL_LOOP.md](EVAL_LOOP.md)). Evaluation only. |
-| `.github/` | CI, App screens, TestFlight and Auto-merge workflows. |
+| `.github/` | The workflows: CI, App screens, TestFlight, Bisect, Late record and Auto-merge. |
 
 ## What you need
 
@@ -235,7 +235,8 @@ Work lands on `main` by pull request and goes out by itself:
 4. If one fails, it sends nothing and marks the commit, so the next look leaves
    it alone. The report in the run's summary names the tests that failed and
    the merges in the batch. **A red train is mended or taken back before other
-   work merges.** After a mend is merged the train goes on by itself. If the
+   work merges.** If two merges or more could be to blame, the workflow Bisect starts
+   and names the first bad one (below). After a mend is merged the train goes on by itself. If the
    machine was at fault, start the workflow by hand on `main`.
 5. A change merged while a build is under way goes out with the next one.
 
@@ -246,6 +247,17 @@ run"); a record that comes later is written into the release's text by the
 workflow Late record. No build waits for one. The rules are in `tools/release_train.py`;
 what this trades, and what the report holds, in
 [VERIFICATION.md](VERIFICATION.md).
+
+**Bisect** goes through the merges between a good commit and a bad one by halves and
+runs the failing tests on each it stops at. The answer is in its run's summary; it changes
+nothing. By hand: Actions, Bisect, Run workflow, on `main`. Choose `kit` or `app`, and
+name the tests that fail, or it runs all of them on each commit: for the app near an hour, not
+twenty to thirty minutes. Left empty, "good" is the last build sent and "bad" the newest commit. To
+see only which merges it would look through:
+
+```bash
+python3 tools/bisect_train.py run --check app --list
+```
 
 GitHub takes scheduled workflows from the default branch, not from `main`. While
 they differ, a change to `testflight.yml` or `app-screens.yml` counts only once

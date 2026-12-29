@@ -574,7 +574,7 @@ beyond that only the owner's phone checks it. The plan:
   the millimeter, 80 % of the view), and each reading that cleared it
   started its patience over. Its patience now runs from its first saying
   for the page (2.5 s), depth is logged on its own, and the trace keeps the
-  whole wait. Check with a curled paperback (EVAL_TASKS 22) and read
+  whole wait. Check with a curled paperback (EVAL_TASKS, "A curled book") and read
   `scan.wait.pageUnmetSeconds`.
 
 ## Open problems
