@@ -553,9 +553,8 @@ struct FlattenResultView: View {
     }
 
     private var detailsGroup: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button("Details") { showingDetails.toggle() }
-            if showingDetails { detailsBody }
+        DisclosureGroup("Details", isExpanded: $showingDetails) {
+            detailsBody
         }
         .padding(.horizontal)
         .padding(.bottom, 4)
@@ -577,7 +576,7 @@ struct FlattenResultView: View {
                 .frame(maxHeight: typeSize.isAccessibilitySize ? 100 : 220)
                 // Scrolled lines stop at the top of the notes: unclipped,
                 // they were drawn half under the "Details" line.
-                .scrollClipDisabled()
+                .clipped()
         }
     }
 

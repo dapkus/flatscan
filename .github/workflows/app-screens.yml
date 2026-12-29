@@ -44,9 +44,9 @@ jobs:
       matrix:
         include:
           - half: 1
-            only: -only-testing:FlatScanCaptureUITests/ButtonsUITests/testScanAndManualTakeEveryTap
+            only: -only-testing:FlatScanCaptureUITests/ScreensUITests
           - half: 2
-            only: -only-testing:FlatScanCaptureUITests/ButtonsUITests/testManualScanProcessAgainAndDetails -only-testing:FlatScanCaptureUITests/ButtonsUITests/testShutterAndEndScan -only-testing:FlatScanCaptureUITests/ButtonsUITests/testRetakeAndKeep -only-testing:FlatScanCaptureUITests/ButtonsUITests/testFlashlightRescanAndAddPage
+            only: -skip-testing:FlatScanCaptureUITests/ScreensUITests
     steps:
       - uses: actions/checkout@v4
         with:
