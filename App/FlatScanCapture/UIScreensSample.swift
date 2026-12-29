@@ -36,7 +36,7 @@ enum UIScreensSample {
     /// and while the page slides on after it.
     private static let splitDelays: [TimeInterval] = [0, 0.08, 0.16, 0.24, 0.32]
     private static var splitRound = 0
-    private static weak var splittingModel: AppModel?
+    private static weak var model: AppModel?
     private static let swipeWatch = SwipeWatch()
 
     private final class SwipeWatch: NSObject {
@@ -48,10 +48,30 @@ enum UIScreensSample {
     /// Waits for the test's asking. Main thread; does nothing without the argument.
     static func listenForSplitting(_ model: AppModel) {
         guard isAsked, isSplitting else { return }
-        splittingModel = model
+        Self.model = model
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
             DispatchQueue.main.async { UIScreensSample.watchPager() }
         }, splitAsk as CFString, nil, .deliverImmediately)
+    }
+
+    /// With -uiScreensUnfinished as well, the document gets a last page that is still being
+    /// made, until the UI test asks (`finishAsk`) for it to be done.
+    static let unfinishedArgument = "-uiScreensUnfinished"
+    private static let unfinishedCapture = "ui-screens-sample-unfinished"
+    private static let finishAsk = "com.dapkus.flatscan.sim.ask.finish"
+
+    /// Main thread, once the model has looked for unfinished pages; does nothing without the argument.
+    static func listenForFinishing(_ model: AppModel) {
+        guard isAsked, ProcessInfo.processInfo.arguments.contains(unfinishedArgument) else { return }
+        Self.model = model
+        // Its files are there already: only the document does not know.
+        let folder = DocumentStore.captureFolder(unfinishedCapture)
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.copyItem(at: DocumentStore.captureFolder(captures[0]), to: folder)
+        _ = model.documents.addPage(capture: unfinishedCapture, timeLimit: false)
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            DispatchQueue.main.async { UIScreensSample.model?.simPageMade(capture: UIScreensSample.unfinishedCapture) }
+        }, finishAsk as CFString, nil, .deliverImmediately)
     }
 
     /// Hears the swipes of the page screen on top: SwiftUI's pager is a
@@ -79,7 +99,7 @@ enum UIScreensSample {
         splitRound += 1
         DispatchQueue.main.asyncAfter(deadline: .now() + splitDelays[round % splitDelays.count]) {
             SpreadFiles.setJoined(round % 2 == 1, in: DocumentStore.captureFolder(spreadCapture))
-            splittingModel?.simPageMade(capture: spreadCapture)
+            model?.simPageMade(capture: spreadCapture)
             guard round == splitRounds - 1 else { return }
             CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
                                                  CFNotificationName(splitDone as CFString), nil, nil, true)

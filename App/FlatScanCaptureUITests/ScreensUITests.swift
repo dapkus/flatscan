@@ -123,6 +123,102 @@ final class ScreensUITests: XCTestCase {
         app.terminate()
     }
 
+    /// Saving a document with a page still being made says so and waits. Cancel ends the
+    /// wait. Files that are ready while a page is open are offered once it has closed.
+    /// The sample's last page is finished when the test asks (UIScreensSample.swift).
+    func testSavingWaitsForAnUnfinishedPage() {
+        sizeName = "waiting"
+        shotNumber = 0
+        app = XCUIApplication()
+        app.launchArguments = ["-uiScreens", "YES", "-uiScreensUnfinished", "YES"]
+        app.launch()
+        defer { app.terminate() }
+        let documentsButton = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Documents'")).firstMatch
+        waitUntilHittable(documentsButton, timeout: patience)
+        pause(1)
+        documentsButton.tap()
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Sample letter'")).firstMatch
+        if !row.waitForExistence(timeout: 10), documentsButton.isHittable { documentsButton.tap() }
+        guard row.waitForExistence(timeout: patience) else {
+            XCTFail("The sample document is not in the library. On screen: \(onScreen())")
+            return
+        }
+        row.tap()
+        let documentBar = app.navigationBars["Document"]
+        guard documentBar.waitForExistence(timeout: patience) else {
+            XCTFail("The document did not open. On screen: \(onScreen())")
+            return
+        }
+
+        // To the end of the screen, where all of Save stands.
+        let savePDF = app.buttons["Save PDF…"].firstMatch
+        let last = app.buttons["Delete document"].firstMatch
+        for _ in 1...8 {
+            if last.exists, last.isHittable { break }
+            app.swipeUp()
+            pause(1)
+        }
+        XCTAssertTrue(app.staticTexts["1 page is still being made. Saving or sharing waits for it."].exists,
+                      "Nothing says that a page is unfinished. On screen: \(onScreen())")
+
+        let finishing = app.staticTexts["Finishing 1 page…"]
+        let cancel = app.buttons["Cancel export"].firstMatch
+        waitUntilHittable(savePDF, timeout: patience)
+        savePDF.tap()
+        XCTAssertTrue(finishing.waitForExistence(timeout: patience), "\"Finishing 1 page…\" never showed. On screen: \(onScreen())")
+        shot("finishing")
+        XCTAssertFalse(savePDF.isEnabled, "Save PDF can be pressed again during the wait")
+        assertOnScreen(finishing, "Finishing 1 page…")
+        guard cancel.exists, cancel.isHittable else {
+            XCTFail("No Cancel beside \"Finishing 1 page…\". On screen: \(onScreen())")
+            return
+        }
+        assertApart(finishing, cancel, "Finishing 1 page…", "Cancel")
+        cancel.tap()
+        waitUntil(patience) { !finishing.exists && savePDF.isEnabled }
+        XCTAssertFalse(finishing.exists, "Cancel did not end the wait")
+        XCTAssertTrue(savePDF.isEnabled, "Save PDF stays off after Cancel")
+        shot("cancelled")
+
+        // Again, and a page is opened during the wait.
+        savePDF.tap()
+        XCTAssertTrue(finishing.waitForExistence(timeout: patience), "\"Finishing 1 page…\" did not show again")
+        let pages = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page 1,'"))
+        for _ in 1...8 {
+            if hittableNow(pages) != nil { break }
+            app.swipeDown()
+            pause(1)
+        }
+        tapFirstHittable(pages, what: "the document's Page 1")
+        let pageTitle = app.staticTexts["Page 1 of 5"]
+        XCTAssertTrue(pageTitle.waitForExistence(timeout: patience), "Page 1 did not open. On screen: \(onScreen())")
+
+        // The system's save picker, or the sheet it comes in: its controls have not always
+        // shown themselves to a test on CI (see openSavePicker).
+        let window = app.windows.firstMatch.frame.width
+        func pickerIsUp() -> Bool {
+            if app.buttons.matching(labelled("Save")).firstMatch.exists { return true }
+            return documentBar.exists && documentBar.frame.width < window - 8
+        }
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFNotificationName("com.dapkus.flatscan.sim.ask.finish" as CFString), nil, nil, true)
+        // The PDF of five drawn pages takes a second or two.
+        pause(10)
+        shot("ready-under-a-page")
+        XCTAssertTrue(pageTitle.exists && pageTitle.isHittable, "The open page went away when the files were ready")
+        XCTAssertFalse(app.buttons.matching(labelled("Save")).firstMatch.exists, "The save picker came up over the open page")
+        tapFirstHittable(app.navigationBars.buttons.matching(labelled("Done")), what: "the page's Done")
+        waitUntil(60, pickerIsUp)
+        pause(1)
+        shot("offered")
+        XCTAssertTrue(pickerIsUp(), "The files were not offered once the page had closed. On screen: \(onScreen())")
+    }
+
+    private func waitUntil(_ seconds: TimeInterval, _ done: () -> Bool) {
+        let end = Date().addingTimeInterval(seconds)
+        while !done(), Date() < end { pause(0.5) }
+    }
+
     // MARK: The tour sideways
 
     /// The phone held sideways: the scan screen (the picture beside a column
