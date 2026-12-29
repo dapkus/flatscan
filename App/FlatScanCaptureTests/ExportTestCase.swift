@@ -141,6 +141,8 @@ class ExportTestCase: LibraryTestCase {
         var shown: UIImage
         /// The resolution in the file's own header, dots to the inch.
         var dpi: Double?
+        /// How the file begins, for a test that finds no resolution.
+        var start: String
     }
 
     func opened(_ url: URL, file: StaticString = #filePath, line: UInt = #line) throws -> Opened {
@@ -154,7 +156,8 @@ class ExportTestCase: LibraryTestCase {
         return Opened(type: CGImageSourceGetType(source) as String? ?? "", width: image.width, height: image.height,
                       orientation: (facts?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1,
                       isGrey: image.colorSpace?.model == .monochrome, shown: shown,
-                      dpi: Self.jpegDPI(data) ?? Self.pngDPI(data))
+                      dpi: Self.jpegDPI(data) ?? Self.pngDPI(data),
+                      start: data.prefix(200).map { String(format: "%02x", $0) }.joined())
     }
 
     private static let format: UIGraphicsImageRendererFormat = {
@@ -167,13 +170,55 @@ class ExportTestCase: LibraryTestCase {
 
     private static func number(_ bytes: Data) -> Double { Double(bytes.reduce(0) { $0 << 8 | UInt32($1) }) }
 
-    /// From the JFIF header: units (1: to the inch, 2: to the centimetre), across, down.
+    /// From either place a JPEG may say it: the JFIF header or the Exif block. Nil when
+    /// neither does, when across and down differ, or when the two places disagree.
     private static func jpegDPI(_ data: Data) -> Double? {
-        guard data.starts(with: [0xFF, 0xD8]), let mark = data.range(of: Data("JFIF\0".utf8)) else { return nil }
-        let at = mark.upperBound + 2
-        let across = number(data[at + 1..<at + 3]), down = number(data[at + 3..<at + 5])
-        guard across == down else { return nil }
-        return data[at] == 1 ? across : data[at] == 2 ? across * 2.54 : nil
+        guard data.starts(with: [0xFF, 0xD8]) else { return nil }
+        var found: [Double] = []
+        var at = 2
+        // The segments before the picture itself: FF, kind, length, contents.
+        while at + 4 < data.count, data[at] == 0xFF, data[at + 1] != 0xDA {
+            let end = at + 2 + Int(number(data[at + 2..<at + 4]))
+            guard end <= data.count else { return nil }
+            let part = Data(data[at + 4..<end])
+            if part.starts(with: Data("JFIF\0".utf8)), part.count >= 12, part[7] != 0 {
+                // Units (1: to the inch, 2: to the centimetre), across, down.
+                let across = number(part[8..<10]), down = number(part[10..<12])
+                guard across == down else { return nil }
+                found.append(part[7] == 1 ? across : across * 2.54)
+            } else if part.starts(with: Data("Exif\0\0".utf8)) {
+                if let dpi = exifDPI(Data(part.dropFirst(6))) { found.append(dpi) }
+            }
+            at = end
+        }
+        guard let first = found.first, found.allSatisfy({ abs($0 - first) < 0.05 }) else { return nil }
+        return first
+    }
+
+    /// The Exif block's first table: XResolution (282) and YResolution (283), each a
+    /// fraction kept elsewhere, and ResolutionUnit (296; 2: to the inch, 3: to the centimetre).
+    private static func exifDPI(_ block: Data) -> Double? {
+        guard block.count > 14 else { return nil }
+        let little = block[0] == 0x49
+        func read(_ at: Int, _ count: Int) -> Double {
+            guard at + count <= block.count else { return 0 }
+            let bytes = Data(block[at..<at + count])
+            return number(little ? Data(bytes.reversed()) : bytes)
+        }
+        let table = Int(read(4, 4))
+        var values: [Int: Double] = [:]
+        for index in 0..<Int(read(table, 2)) {
+            let entry = table + 2 + 12 * index
+            let tag = Int(read(entry, 2))
+            if tag == 282 || tag == 283 {
+                let place = Int(read(entry + 8, 4))
+                values[tag] = read(place, 4) / max(1, read(place + 4, 4))
+            } else if tag == 296 {
+                values[tag] = read(entry + 8, 2)
+            }
+        }
+        guard let across = values[282], across > 0, across == values[283] else { return nil }
+        return values[296] == 3 ? across * 2.54 : across
     }
 
     /// From the pHYs chunk: dots to the metre, across and down, then the unit (1: metre).

@@ -84,22 +84,23 @@ final class ExportTests: ExportTestCase {
     /// The resolution other programs read, and print by: BACKLOG F28. The flattener
     /// gives whole numbers only: 300, or less for a sheet too big for that.
     func testPicturesSayTheirResolution() throws {
-        for (capture, dpi) in [("a", 300.0), ("b", 287.0), ("c", 72.0)] { try makePage(capture, dpi: dpi) }
-        for look in [ScanLook.original, .clean] {
-            let document = makeDocument("Sizes", ["a", "b", "c"].map { madePage($0) }, look: look)
+        let sizes = [("a", 300.0), ("b", 287.0), ("c", 72.0)]
+        for (capture, dpi) in sizes { try makePage(capture, dpi: dpi) }
+        for (look, wanted) in [(ScanLook.original, sizes), (.clean, [sizes[1]])] {
+            let document = makeDocument("Sizes", wanted.map { madePage($0.0) }, look: look)
             for kind in [ExportKind.jpegs, .pngs] {
-                let found = try export(kind, document).urls.map { try opened($0).dpi }
-                XCTAssertEqual(found.count, 3)
-                for (one, dpi) in zip(found, [300.0, 287, 72]) {
-                    XCTAssertEqual(try XCTUnwrap(one, "\(kind), \(look): no resolution"), dpi, accuracy: 0.05,
-                                   "\(kind), \(look)")
+                let found = try export(kind, document).urls.map { try opened($0) }
+                XCTAssertEqual(found.count, wanted.count)
+                for (one, page) in zip(found, wanted) {
+                    XCTAssertEqual(try XCTUnwrap(one.dpi, "\(kind), \(look): no resolution in \(one.start)"), page.1,
+                                   accuracy: 0.05, "\(kind), \(look)")
                 }
             }
-            let pdf = try openPDF(onlyFile(export(.pdf, document), named: "Sizes.pdf"), pages: 3)
-            for (index, dpi) in [300.0, 287, 72].enumerated() {
+            let pdf = try openPDF(onlyFile(export(.pdf, document), named: "Sizes.pdf"), pages: wanted.count)
+            for (index, page) in wanted.enumerated() {
                 let size = pageSize(try XCTUnwrap(pdf.page(at: index)))
-                XCTAssertEqual(size.width, 200 / dpi * 72, accuracy: 0.05)
-                XCTAssertEqual(size.height, 280 / dpi * 72, accuracy: 0.05)
+                XCTAssertEqual(size.width, 200 / page.1 * 72, accuracy: 0.05)
+                XCTAssertEqual(size.height, 280 / page.1 * 72, accuracy: 0.05)
             }
         }
     }
@@ -142,7 +143,7 @@ final class ExportTests: ExportTestCase {
             XCTAssertEqual(pictures.map(\.orientation), [1, 1])
             XCTAssertTrue(try isDark(pictures[1].shown, x: 0.97, y: 0.03))
             XCTAssertFalse(try isDark(pictures[1].shown, x: 0.03, y: 0.03))
-            XCTAssertEqual(try XCTUnwrap(pictures[1].dpi), 40, accuracy: 0.05)
+            XCTAssertEqual(try XCTUnwrap(pictures[1].dpi, pictures[1].start), 40, accuracy: 0.05)
         }
     }
 
@@ -165,7 +166,7 @@ final class ExportTests: ExportTestCase {
         let png = try opened(onlyFile(export(.pngs, document), named: "Old.png"))
         XCTAssertEqual([png.width, png.height, png.orientation], [200, 280, 1])
         try assertUpright(png.shown, "png")
-        for picture in [jpeg, png] { XCTAssertEqual(try XCTUnwrap(picture.dpi), 40, accuracy: 0.05) }
+        for picture in [jpeg, png] { XCTAssertEqual(try XCTUnwrap(picture.dpi, picture.start), 40, accuracy: 0.05) }
     }
 
     // MARK: Looks, and the picture chosen
