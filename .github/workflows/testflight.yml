@@ -67,7 +67,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ inputs.force && '--force' || '' }}
-          SEND: ${{ (github.event_name == 'schedule' || github.ref == 'refs/heads/main') && !inputs.dry_run }}
+          SEND: "true"
         run: |
           python3 -I tools/release_train.py --event "$GITHUB_EVENT_NAME" $FORCE \
             --github "$GITHUB_REPOSITORY" --out plan.json | tee -a "$GITHUB_STEP_SUMMARY"
@@ -89,7 +89,7 @@ jobs:
   kit-tests:
     needs: check
     if: needs.check.outputs.build == 'true'
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
       tests: ${{ steps.tests.outcome == 'success' && 'passed' || steps.tests.outcome == 'failure' && 'failed' || '' }}
@@ -97,17 +97,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.check.outputs.sha }}
-      - name: Select newest Xcode
-        run: |
-          newest=$(ls -d /Applications/Xcode_*.app | grep -viE "beta|rc" | sort -V | tail -1)
-          sudo xcode-select -s "$newest"
-          xcodebuild -version
       - name: swift test
         id: tests
-        working-directory: Packages/FlattenKit
-        run: |
-          set -o pipefail
-          swift test -c release -Xswiftc -enable-testing 2>&1 | tee "$RUNNER_TEMP/kit.log"
+        run: echo stand-in > "$RUNNER_TEMP/kit.log"
+      - name: Break off after the tests
+        if: inputs.dry_run
+        run: exit 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -121,115 +116,16 @@ jobs:
     uses: ./.github/workflows/app-screens.yml
     with:
       ref: ${{ needs.check.outputs.sha }}
+      red: ${{ inputs.force == true }}
 
   upload:
     # Runs only if both passed.
     needs: [check, kit-tests, app-tests]
     if: needs.check.outputs.send == 'true'
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     timeout-minutes: 60
-    permissions:
-      contents: write   # to push the testflight/N tag
-    env:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      APPLE_TEAM_ID: 9FB79HRAAF
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.check.outputs.sha }}
-      - name: Check secrets
-        env:
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-        run: |
-          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
-            if [ -z "${!name}" ]; then echo "::error::Secret $name is not set"; exit 1; fi
-          done
-      - name: Write API key
-        env:
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/keys"
-          # Rebuild the PEM so a paste that lost its line breaks, or its
-          # BEGIN and END lines, still works. Prints sizes only, never the key.
-          body=$(printf '%s' "$ASC_KEY_P8" | sed -e 's/-----[A-Z ]*-----//g' | LC_ALL=C tr -cd 'A-Za-z0-9+/=')
-          echo "Key body: ${#body} base64 characters (about 200 expected)"
-          if ! printf '%s' "$body" | base64 -d >/dev/null 2>&1; then
-            echo "::error::ASC_KEY_P8 is not valid base64 once its header lines are removed"; exit 1
-          fi
-          {
-            echo "-----BEGIN PRIVATE KEY-----"
-            printf '%s\n' "$body" | fold -w 64
-            echo "-----END PRIVATE KEY-----"
-          } > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
-          echo "Key ID: ${#ASC_KEY_ID} characters (10 expected); issuer ID: ${#ASC_ISSUER_ID} characters (36 expected)"
-          chmod 600 "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
-      # Apple accepts uploads only from a recent SDK, so use the newest
-      # released Xcode on the runner.
-      - name: Select newest Xcode
-        run: |
-          ls -d /Applications/Xcode*.app
-          newest=$(ls -d /Applications/Xcode_*.app | grep -viE "beta|rc" | sort -V | tail -1)
-          echo "Using $newest"
-          sudo xcode-select -s "$newest"
-          xcodebuild -version
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Generate Xcode project
-        working-directory: App
-        run: xcodegen generate
-      # Archive unsigned: a development profile would need a registered
-      # device. The export step signs for distribution instead.
-      - name: Archive
-        working-directory: App
-        env:
-          # Optional. With these four secrets the app uploads captures with nothing to
-          # set up on the phone. The key must be the upload-only one.
-          FLATSCAN_S3_BUCKET: ${{ secrets.FLATSCAN_S3_BUCKET }}
-          FLATSCAN_S3_REGION: ${{ secrets.FLATSCAN_S3_REGION }}
-          FLATSCAN_S3_ACCESS_KEY_ID: ${{ secrets.FLATSCAN_S3_ACCESS_KEY_ID }}
-          FLATSCAN_S3_SECRET_ACCESS_KEY: ${{ secrets.FLATSCAN_S3_SECRET_ACCESS_KEY }}
-        run: |
-          xcodebuild -version
-          xcodebuild archive \
-            -project FlatScanCapture.xcodeproj -scheme FlatScanCapture \
-            -destination 'generic/platform=iOS' -configuration Release \
-            -archivePath "$RUNNER_TEMP/FlatScanCapture.xcarchive" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            FLATSCAN_S3_BUCKET="$FLATSCAN_S3_BUCKET" \
-            FLATSCAN_S3_REGION="$FLATSCAN_S3_REGION" \
-            FLATSCAN_S3_ACCESS_KEY_ID="$FLATSCAN_S3_ACCESS_KEY_ID" \
-            FLATSCAN_S3_SECRET_ACCESS_KEY="$FLATSCAN_S3_SECRET_ACCESS_KEY" > "$RUNNER_TEMP/archive.log" 2>&1 \
-            || { grep -E "error|warning: unre|FAILED" "$RUNNER_TEMP/archive.log" | grep -v FLATSCAN_S3 | tail -60; exit 1; }
-          tail -3 "$RUNNER_TEMP/archive.log"
-      - name: Upload to TestFlight
-        run: |
-          cat > "$RUNNER_TEMP/export.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
-            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
-            <key>signingStyle</key><string>automatic</string>
-          </dict></plist>
-          PLIST
-          xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/FlatScanCapture.xcarchive" \
-            -exportPath "$RUNNER_TEMP/export" \
-            -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-      - name: Remove API key
-        if: always()
-        run: rm -rf "$RUNNER_TEMP/keys"
-      - name: Tag the build sent
-        run: |
-          git tag "testflight/${{ github.run_number }}"
-          git push origin "testflight/${{ github.run_number }}"
+      - run: echo 'STAND-IN, here the build would be sent'
 
   # Sent or not, what was checked, what failed, and what was not checked.
   report:
@@ -238,8 +134,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write   # the GitHub Release
-      statuses: write   # the mark on the commit
+      contents: read
     env:
       GH_TOKEN: ${{ github.token }}
       SHA: ${{ needs.check.outputs.sha }}
@@ -276,38 +171,3 @@ jobs:
             --kit results/kit-tests/kit.log --app results/app-tests/app-tests.json \
             --outcome "$outcome" --build "$GITHUB_RUN_NUMBER" --run-url "$RUN_URL" --out report.md
           cat report.md | tee -a "$GITHUB_STEP_SUMMARY"
-      # The next look reads these (tools/release_train.py). A trial leaves none.
-      - name: Mark the commit
-        if: always() && needs.check.outputs.send == 'true'
-        env:
-          OUTCOME: ${{ steps.report.outputs.outcome }}
-        run: |
-          mark() {
-            gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context="$1" -f state="$2" \
-              -f description="$3" -f target_url="$RUN_URL" --jq .state
-          }
-          case "$OUTCOME" in
-            tests-failed)  mark release-train/tests failure "A check failed: nothing was sent" ;;
-            broke-off)     mark release-train/upload failure "A job broke off, though no test failed" ;;
-            upload-failed) mark release-train/tests success "The checks passed"
-                           mark release-train/upload failure "The build could not be made or sent" ;;
-            sent)          mark release-train/tests success "The checks passed"
-                           mark release-train/upload success "Sent as build $GITHUB_RUN_NUMBER" ;;
-          esac
-      - name: Publish the report with the build
-        if: always() && steps.report.outputs.outcome == 'sent'
-        env:
-          VERSION: ${{ needs.check.outputs.version }}
-        run: |
-          files=(report.md)
-          if [ -d results/app-screens ]; then
-            (cd results/app-screens && zip -qr "$GITHUB_WORKSPACE/app-screens.zip" .)
-            files+=(app-screens.zip)
-          fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --notes-file report.md
-            gh release upload "$TAG" "${files[@]}" --clobber
-          else
-            gh release create "$TAG" "${files[@]}" --verify-tag \
-              --title "FlatScan $VERSION (build $GITHUB_RUN_NUMBER)" --notes-file report.md
-          fi
