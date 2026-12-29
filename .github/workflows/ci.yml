@@ -16,6 +16,38 @@ permissions:
   contents: read
 
 jobs:
+  # The tools' own tests, on made-up pages: a yardstick that stops measuring what
+  # it claims turns the pull request red. Each file is found, not listed, so a new
+  # tools/test_*.py runs without an edit here. None reads the private captures.
+  tools-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install the fonts the made-up pages are drawn with
+        run: sudo apt-get update -q && sudo apt-get install -yq fonts-liberation fonts-dejavu-core
+      - name: Install Python packages
+        run: pip install numpy==2.5.3 opencv-python-headless==5.1.0.95 pillow==13.0.0
+      - name: Run every tools test
+        run: |
+          tests=$(find tools -name 'test_*.py' -o -name selftest.py | sort)
+          [ -n "$tests" ] || { echo "::error::no tests found under tools/"; exit 1; }
+          failed=0
+          for t in $tests; do
+            echo "::group::$t"
+            # A file without a __main__ block would pass by running nothing.
+            if ! grep -q __main__ "$t"; then
+              echo "::error::$t has no __main__ block, so running it tests nothing"; failed=1
+            elif ! python3 "$t"; then
+              echo "::error::$t failed"; failed=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $failed
+
   flattenkit-linux:
     runs-on: ubuntu-latest
     container: swift:6.0-noble

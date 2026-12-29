@@ -19,12 +19,12 @@ and says why no test could do it.
 | Check | When | What it proves | What it does not |
 |---|---|---|---|
 | `flattenkit-linux`, `flattenkit-macos` | Each pull request, each push to main | 627 kit tests pass, on drawn pages and made-up depth. The Mac job also builds the evaluation's copy of the app's reader. | Anything in the app. Quality on real paper. |
+| `tools-tests` | The same | The tests under `tools/` pass on made-up pages: the yardsticks measure what they claim, and the train's rules and report hold. | Any score on real scans. |
 | `capture-app` | The same | The app compiles for a phone, and its UI tests for the simulator. | That it runs. |
 | `app-screens` | Before each build is sent, on the commit to be sent. By hand on a branch. | Eight UI tests in the simulator: five tours of the screens, three simulated scans. | Anything on a pull request, unless someone starts it there. The Release build itself. |
 | TestFlight | Twice an hour, if the app or the kit changed on `main` | The kit tests and the app's UI tests passed on the one commit that is sent. A report goes with each build. | It does not wait for any score. |
 | `tools/eval_loop.py` | By hand | Outline, gutter, mark and reading on 156 real scans, against an earlier build. | CI cannot run it: the scans are private. |
 | `tools/same_bytes.py` | By hand | Which dev pictures a change moved. | Whether they moved for the better. |
-| Tests of the tools | By hand | The yardsticks measure what they claim. | CI does not run them. |
 | The phone | When the owner scans | Everything real. | There is no fixed list, and no record. |
 
 Three weak points:
@@ -42,7 +42,7 @@ a pull request.
 
 | | Runs on | Checks | Time |
 |---|---|---|---|
-| **Fast** | Every pull request. The only thing a merge waits for. | Kit tests on Linux and macOS; the app and its UI tests compile; the tools' tests once step 4 is in. | Under 10 minutes |
+| **Fast** | Every pull request. The only thing a merge waits for. | Kit tests on Linux and macOS; the app and its UI tests compile; the tools' tests. | Under 10 minutes |
 | **Slow** | The commit the train is about to send, with every merge since the last build in it. | The kit tests again, and the UI tests in the simulator. | @@SLOW@@ |
 
 - To run the UI tests on a branch before merging, start them by hand: Actions, App screens,
@@ -291,7 +291,7 @@ or a measurement.
 Each step is one pull request, complete when merged. The most useful come first.
 Times added are estimates. They cost waiting, not money: GitHub's standard runners
 are free for public repositories, five Macs at a time. Today a build takes about 14 minutes from
-start to upload, and the app's tests about 25 to 40.
+start to upload, and the app's tests about 25 to 40 (before step 1).
 
 **1. The train waits for the app's tests, and each build has a report.** *Hard design.*
 - Adds: the gate and report of section 5. `app-screens.yml` becomes callable, and loses
@@ -301,7 +301,9 @@ start to upload, and the app's tests about 25 to 40.
 - Files: `testflight.yml`, `app-screens.yml`, new `tools/release_report.py` and its test, DEVELOPING.
 - Works when: a branch with a UI test made to fail sends nothing and says why; a good build has a
   release with its report.
-- Time: a build goes from about 14 to about 45 minutes. Splitting the UI tests over two Macs would
+- Built: `tools/release_train.py` decides, and lists the merges; `tools/release_report.py` writes the
+  report. The scheduled train follows these rules only once the default branch holds them (BACKLOG H8).
+- Time: @@BUILD@@ Splitting the UI tests over two Macs would
   make that about 35.
 
 **2. Find why two UI tests fail on the first try.** *Hard design (diagnosis).*
@@ -309,6 +311,7 @@ start to upload, and the app's tests about 25 to 40.
   mend, in the app or in the test.
 - Files: `SimCaptureUITests.swift`; perhaps `ShapeView.swift`, `FlattenResultView.swift`.
 - Works when: each passes 20 times running on CI with no second try.
+- Found: @@FOUND@@
 - Time: none.
 
 **3. The Mac's scores are recorded and shown.** *Hard design.*
@@ -323,6 +326,7 @@ start to upload, and the app's tests about 25 to 40.
 - Adds: a Linux job for `test_page_scores`, `test_straight_rule`, `test_power_report`,
   `judge/selftest` and step 1's and 3's tests.
 - Files: `ci.yml`, EVAL_LOOP.
+- Built: the job `tools-tests` finds every `tools/**/test_*.py` and `selftest.py`, so later tests need no edit.
 - Works when: a yardstick broken on purpose turns the pull request red.
 - Time: about 2 minutes on Linux; the four take 22 seconds here.
 
@@ -410,6 +414,6 @@ After step 13 the app's tests take about 16 minutes more than now. Split them ov
 - **Make `main` the default branch.** GitHub runs scheduled workflows from the default branch, which is still
   a session branch. Today it stands at the same commit as `main`. If it falls behind, the train runs the
   old rules, without the gate.
-- **Protect `main`,** requiring the three CI jobs, so red work cannot be merged. The app's tests can be added after
+- **Protect `main`,** requiring the four CI jobs, so red work cannot be merged. The app's tests can be added after
   step 2, once they also run on pull requests that do not touch `App/`.
 - **Run the phone checklist** on the builds that matter.

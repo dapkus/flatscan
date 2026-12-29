@@ -189,7 +189,7 @@ loose sheets. The held-out set has not been run on recent versions.
 
 ## 9. What comes next
 
-In order of weight:
+The items are in [BACKLOG.md](BACKLOG.md). In order of weight:
 
 1. **Books.** The gutter cut on curled pages, the page's true outer edge
    against the block of leaves, missed corners.
