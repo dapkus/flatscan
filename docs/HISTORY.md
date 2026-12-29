@@ -4222,7 +4222,7 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
 - **Seen to fail.** A trial commit took the wait out and let a cancelled export go on: all 9 new tests (`ExportRunTests`) failed.
 - **Not seen yet:** the line and its Cancel button on a phone. The tests cover the wait, not the screens.
 
-## 2026-12-29: uploads and storage are tested, with a pretend server
+## 2026-12-29: uploads and storage are tested, with a pretend server; five upload and storage faults mended (0.60)
 
 - **Asked.** Proof on every change that a scan is sent once, kept until it has arrived, and said to have failed when it has (VERIFICATION, step 8; issue 102).
 - **Built.** `UploadTests` and `StorageTests`, 28 tests. A pretend server takes the uploads and answers as told: yes, a refusal, a dropped line, or nothing yet. Signatures are held against Amazon's published examples. The zip is opened and compared with the scan's files, and holds no key and no bucket name. The tests can reach neither the network nor a real key.
