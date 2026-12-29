@@ -86,6 +86,7 @@ final class DocumentEditingTests: LibraryTestCase {
     // MARK: Order
 
     func testReordering() throws {
+        XCTFail("TRIAL")
         let session = openedAgain()
         let id = try scannedDocument(session, ["a", "b", "c", "d"])
         let ids = Dictionary(uniqueKeysWithValues: try XCTUnwrap(session.document(id)).pages.map { ($0.capture, $0.id) })

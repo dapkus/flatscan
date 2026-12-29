@@ -338,6 +338,7 @@ final class ButtonsUITests: AppUITestCase {
     /// closes it and leaves the next scan's note. Print and Share are there; what they
     /// open is the system's.
     func testTestSheets() {
+        XCTFail("TRIAL")
         launch(["-uiScreens", "YES"], shots: "sheets")
         openSettings()
         scroll(to: buttons("Print and scan…"), "Print and scan…")
