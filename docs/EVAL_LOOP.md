@@ -525,3 +525,9 @@ Mac results are cached apart from Linux ones (the build key ends in `-mac`), and
 The last Mac baselines kept are `mac-main-c0057a9` (dev, 71 cases) and
 `mac-main-7bf0a13-heldout` (held-out, 33 cases). Both are old: the sets now hold
 158 and 114, and a run against them lists the rest as new.
+
+**The subject mask beside a capture.** `python3 tools/subject_mask_sidecar.py --captures DIR --work DIR` writes
+`cases/<case>/subject_mask.json` for every case that has none: Apple's subject mask of the photo the eval uses,
+as geometry only (hull, 4-corner cut, smallest rectangle, areas; photo pixels as stored). Run it after new
+scans are added. It prints counts only, so held-out scans can be done unseen. The file is an input like depth,
+not a mark of the truth. Nothing reads it yet: the trial of 2026-12-30 (HISTORY) found no safe gain.

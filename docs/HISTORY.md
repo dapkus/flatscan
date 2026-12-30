@@ -4309,3 +4309,27 @@ Fresh marks by eye left the seven lost warnings standing as real misses, and sho
   - *A hold too short.* With the first two mended, 1 run of 6 still failed: the page opened instead of its menu. A log inside the app of touches, stalls and redraws showed it in a trial: the app stood still for 1.07 s of a 1.2 s hold, then saw the finger lift at once, and took a tap. Nothing was redrawn meanwhile, so it is not the fault of 0.57. The machine's load was over 200. The menu took 0.9 to 2.2 s to come. Of 12 holds of 1.2 s, 1 was lost; of 11 of 3 s, none.
 - **Mended.** The tests scroll to the very thing they press or read, and only what is below the header counts (`inTheClear`). `hold` holds for 5 s; `testRenameAndAddAfter` uses it too.
 - **On a phone** the same would need the app to stand still for most of a hold. Not seen there, and not tried.
+
+## 2026-12-30: Apple's subject mask as a second outline for the judge. No safe gain; not built
+
+- **Asked.** The Mac trial (PR 218) found the subject mask's hull, cut to 4 corners, right alone on 108 of 160 dev scans and on 15 of our 36 misses. Make it a proposer whose outline the judge weighs, and ship it only if the eval gains with no right outline spoiled.
+- **Built for the trial, not merged.** The mask's hull came in as an optional input (the capture's `subject_mask.json`), was carried from the photo into the search picture over the lifted surface, and gave two outlines to the pool: the hull cut to 4 corners and the smallest rectangle round it. No rule was added; the judge's terms scored them like any other.
+- **Result,** outline right at 95 % overlap, dev, 160 scans, analyser only:
+
+  | | before | mask as proposer |
+  |---|---|---|
+  | outline right | 124 | 124 |
+  | no page found | 3 | 3 |
+  | mended | | 100824, 122121 |
+  | broken | | 191026 (more background), 162312 (print cut 1.9 to 4.7 %) |
+  | outline moved, same verdict | | 18 |
+
+  Also 211149 went from a wrong page to none, and 171243 from none to a wrong page. One right outline made wrong with print lost fails the test by itself. The full eval was not run after this.
+- **Why it does not gain.** In the search picture the 4-corner cut is right on 101, the rectangle on 89, either on 120, and one of them on 13 of the 36 misses. But the judge's terms rank a right mask outline under a line outline (less support along the sides, a rim of more than one colour, steps inside), and on most misses the rules are sure, so the judge is not asked.
+- **Tried on the pools** (an estimate: outlines before the last refinement):
+  - *The judge asked everywhere:* 117, 4 mended, 11 broken.
+  - *The judge asked also where our outline and the mask's overlap under 93 %:* about 126, but 100942 broken to 33 % overlap (the mask lies on a dark thing beside the note) and 114248 too. At 85 and 90 %: 125.
+  - *New terms for all candidates, with either gate:* overlap with the mask's hull, the share of the hull left out, the share taken in beyond it, the sides running along the hull's rim, the hull going on past a side with no step down in depth, the surface rising inside a side (a page block under a page). With the wider gate none gave more than one above today, and each broke 2 to 10 that are right. With today's gate one weight of one term (the hull going on past a side with no step) mended 190823 and broke none; at half the weight nothing moved, at half as much again 130903 broke. One scan at one weight is no proof. The best mended 9 (144857, 083624, 083754, 083800, 083806, 122326, 190823, 160221, 155828) and broke 9 (142125, 100942, 185528, 114130, 114248, 154432, 162135, 162334, 130810).
+  - *All terms weighed together by a fit, each document held out in turn:* at best 13 mended for 8 broken.
+- **What the numbers say.** Our outline and the mask's overlap 97 % or more on 69 scans (61 right today); 93 to 97 on 43 (40); 85 to 93 on 33 (16); under 85 on 15 (7). Where they differ, the mask is right on curled mail and crumpled sheets and wrong on most books (it takes in the cover or the fanned page block, overlap 85 to 88 %). The share of our outline outside the hull is the same for right and wrong (median 0.5 and 0.2 %). The share of the hull we leave out is larger when we are wrong (median 10 % against 3 %), but books that are right leave out as much.
+- **Left.** BACKLOG H1 says what a second try needs. The sidecars stay with the captures; `tools/subject_mask_sidecar.py` writes them (EVAL_LOOP, "On a Mac"). Nothing in the kit, the app or the eval reads them. No version change.
