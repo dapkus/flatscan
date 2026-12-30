@@ -343,3 +343,7 @@ Recorded. Do not build until the owner says.
   From: VERIFICATION step 14.
 - **C17. Build the app once for both halves** (S). Each half of `app-screens` builds the app for itself, 11 to 18
   minutes. Building once and sharing the build might bring each half under 25 minutes. Untried.
+- **C18. A held press taken for a tap** (S). In the simulator a 1.2 s hold on a page's row once opened the
+  page, not its menu: the app stood still for 1.07 s of the hold. The tests now hold for 5 s; three clean
+  runs are thin proof against a fault seen once in six. What stalled the app was not traced (the runner's
+  load was over 200). Not tried on a phone.

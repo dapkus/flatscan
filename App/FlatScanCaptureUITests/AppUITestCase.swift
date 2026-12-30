@@ -122,15 +122,44 @@ class AppUITestCase: XCTestCase {
                    withVelocity: .default, thenHoldForDuration: 0.2)
     }
 
-    /// Scrolls on (or `back`) until something of the query can be pressed.
+    /// The first match that can be pressed and whose middle is below the navigation bar.
+    /// A row that has slid behind the bar still counts as one to press, but a hold there
+    /// opened no menu.
+    func inTheClear(_ query: XCUIElementQuery) -> XCUIElement? {
+        guard let found = pressable(query) else { return nil }
+        let half = app.windows.firstMatch.frame.midY
+        let bars = app.navigationBars.allElementsBoundByIndex.filter(\.exists).map(\.frame.maxY).filter { $0 < half }
+        return found.frame.midY > (bars.max() ?? 0) ? found : nil
+    }
+
+    /// Holds a finger on something that has a menu. Five seconds: on CI's machine the menu
+    /// took 0.9 to 2.2 s to come, and when the app stood still for most of a hold of 1.2 s
+    /// it took the hold for a tap and opened the page. Holding on past the menu does nothing.
+    func hold(_ query: XCUIElementQuery, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        var found: XCUIElement?
+        comes(within: patience) {
+            found = inTheClear(query)
+            return found != nil
+        }
+        guard let found else {
+            XCTFail("\(what) cannot be held. On screen: \(onScreen())", file: file, line: line)
+            return
+        }
+        settle(found)
+        found.press(forDuration: 5)
+    }
+
+    /// Scrolls on (or `back`) until something of the query is in the clear. How far one
+    /// drag carries the list differs from machine to machine, by 95 points seen: scroll
+    /// to the very thing that is to be pressed or read, not to its neighbour.
     func scroll(to query: XCUIElementQuery, _ what: String, back: Bool = false,
                 file: StaticString = #filePath, line: UInt = #line) {
         for _ in 1...15 {
-            if comes(within: 1, { pressable(query) != nil }) { return }
+            if comes(within: 1, { inTheClear(query) != nil }) { return }
             // From above where the keyboard may be.
             drag(from: back ? 0.3 : 0.6, to: back ? 0.6 : 0.25)
         }
-        if comes(within: 5, { pressable(query) != nil }) { return }
+        if comes(within: 5, { inTheClear(query) != nil }) { return }
         XCTFail("Could not scroll to \(what). On screen: \(onScreen())", file: file, line: line)
     }
 
