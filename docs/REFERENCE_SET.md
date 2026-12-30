@@ -16,6 +16,13 @@ Times are guesses: the **minimum** about 40 minutes, the **full set** a little o
 
 ## 2. Flatbed, before any bending (1 min a sheet)
 
+**No flatbed? Skip this section for the printed pages.** They are drawn by us, so the scorer measures each scan
+against the page as drawn. What is lost: the check on what the printer did to the page. Make up for it with the
+ruler: measure the 150 mm bar on page 7, and the width and height of the dot grid's outer frame, to half a
+millimetre, in `notes.txt`. Book pages have no drawing, so without a flatbed a book is scored on its words
+only, and the Mac session types those from the page. A library or copy shop scanner will do as a flatbed if
+it saves colour at 300 dpi with its enhancements off; many do not let you turn them off, and then it is not worth the trip.
+
 - [ ] Clean glass. Sheet face down, roughly straight, lid shut.
 - [ ] **300 dpi, colour, PNG or TIFF** (JPEG at top quality will do). The whole glass, not a cropped page.
 - [ ] Turn **off**: auto-enhance, sharpen, descreen, text mode, background removal, auto-crop, straighten.
@@ -66,7 +73,7 @@ From the two curl measures, with height *h* and width *w*: radius = (*w*²/4 + *
 
 - [ ] Print pages 6 and 7 once more. Receipt `R06c`: tear the bottom third off by hand, ragged, and keep the top.
       Grid `R07c`: draw round a saucer or small plate in the middle and cut the disc out.
-- [ ] Flatbed each **after** cutting and before anything else: `R06c_flatbed.png`, `R07c_flatbed.png`.
+- [ ] Flatbed each **after** cutting and before anything else, if you have one: `R06c_flatbed.png`, `R07c_flatbed.png`.
 - [ ] R06c: `flat`, lying a little askew to the table's edge. R07c: `flat`.
 
 ## 5. Scanning each shape (about 75 seconds for three apps)

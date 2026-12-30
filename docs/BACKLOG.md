@@ -375,3 +375,6 @@ Recorded. Do not build until the owner says.
   page, not its menu: the app stood still for 1.07 s of the hold. The tests now hold for 5 s; three clean
   runs are thin proof against a fault seen once in six. What stalled the app was not traced (the runner's
   load was over 200). Not tried on a phone.
+- **C19. The reference scorer without a flatbed** (S). With no twin, `score.py --set` takes the print scale as
+  1.000 and refuses a book. Wanted: a print scale read from `notes.txt` (the ruler's measure), and a book page
+  scored on words alone from `B02L.txt`. From: REFERENCE_SET.md section 2; the owner has no flatbed.
