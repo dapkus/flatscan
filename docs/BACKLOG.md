@@ -122,7 +122,7 @@ Known faults, seen and left.
   keep table and wave, also with an outline drawn by hand. From: HISTORY.md
   2026-12-26; PLAN_DIARY.md.
 - **F7. Things that are not flat rectangles** (L). Round things, paper on a 3D
-  object, tented notes, a page that is not a rectangle. From: PLAN_DIARY.md;
+  object, tented notes, a page that is not a rectangle. Flat ones: F35. From: PLAN_DIARY.md;
   STOCKTAKE.md.
 
 - **F35. One outline does two jobs, and both assume a rectangle** (M). The four corners say where the paper is
