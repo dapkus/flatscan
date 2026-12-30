@@ -1,0 +1,158 @@
+R04  form with small print
+
+STATEMENT OF SUPPLIES
+
+Account
+
+4141-5087-97
+
+Statement date
+
+2026-11-30
+
+Depot
+
+Harrow Mill, Bay 14
+
+Order number
+
+HM-272474
+
+Terms
+
+Net 45 days
+
+Reference
+
+896/68/B
+
+| Item
+Date
+Description
+Qty
+Unit price
+Amount
+
+| 81271
+2026-09-08
+Copper wire, 2 mm
+72
+32.17
+2,316.24
+
+| 56134
+2026-11-21
+Oak board, planed
+44
+75.28
+3,312.32
+
+| 66375
+2026-11-10
+Lamp glass, clear
+35
+54.18
+1,896.30
+
+| 66113
+2026-10-12
+Brass hinge, pair
+87
+77.04
+6,702.48
+
+| 15046
+2026-09-12
+Linseed oil, 1 L
+29
+4.82
+139.78
+
+| 60549
+2026-09-17
+Canvas, unbleached
+54
+49.32
+2,663.28
+
+| 56975
+2026-11-03
+Steel nails, 40 mm
+38
+17.23
+654.74
+
+| 16441
+2026-09-08
+Chalk line, blue
+70
+34.19
+2,393.30
+
+| 38317
+2026-10-17
+Slate tile, grey
+81
+72.52
+5,874.12
+
+| 27621
+2026-09-13
+Hemp rope, 10 m
+34
+2.20
+74.80
+
+| 94771
+2026-10-23
+Wax, yellow, 500 g
+77
+29.00
+2,233.00
+
+| 27192
+2026-11-06
+Felt pad, square
+39
+72.29
+2,819.31
+
+| 10911
+2026-11-10
+Iron bracket, L
+11
+69.61
+765.71
+
+| 97436
+2026-10-14
+Glue, bone, 1 kg
+79
+2.86
+225.94
+
+| 72543
+2026-11-11
+Sand paper, 120
+81
+80.12
+6,489.72
+
+| 63484
+2026-11-26
+Cork sheet, 3 mm
+49
+50.49
+2,474.01
+
+| Total due
+41,035.05
+
+Amounts are stated in the currency of the order. Goods remain the property of the depot until paid for in full. Claims for short or damaged goods must reach the depot
+within 14 days of delivery and must quote the item number. A charge of 1.25 per cent a month is made on sums outstanding after 45 days. Returned goods are credited
+at 85 per cent of the price charged, less carriage, and only where the seal is unbroken. No agent of the depot has power to vary these terms.
+
+Weights and measures are nominal. The depot may supply a like article of equal quality where the article ordered is not in stock. Notices under these terms are to be
+sent in writing to Bay 14 and take effect on the third working day after posting. If any term is held to be void the others stand.
+
+150 mm between the end ticks

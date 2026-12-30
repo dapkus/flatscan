@@ -1,0 +1,79 @@
+R08  faint ink and fine lines
+
+Left: black. Right: the same size, printed ever fainter.
+
+60 % ink
+
+The plain letter holds the broken market 878. The
+narrow mirror keeps the narrow letter 792. The early
+garden keeps the plain window 581. The early mirror
+holds the bright market 370.
+
+The plain candle keeps the distant mirror 602. The
+northern letter meets the bright engine 461. The
+northern harbor keeps the narrow window 823. The
+distant window follows the quiet window 775.
+
+45 % ink
+
+The heavy engine carries the distant market 198. The
+bright letter meets the distant orchard 203. The early
+garden meets the heavy window 534. The plain
+bridge shows the heavy bridge 934.
+
+The northern bridge turns the bright harbor 807. The
+distant window shows the quiet letter 648. The level
+harbor holds the broken harbor 231. The narrow
+engine holds the distant market 488.
+
+35 % ink
+
+The distant engine holds the early garden 157. The
+quiet market holds the northern market 581. The level
+candle turns the heavy orchard 963. The heavy mirror
+marks the heavy kettle 678.
+
+The narrow bridge shows the broken candle 398. The
+early ledger carries the narrow kettle 620. The level
+engine carries the northern bridge 412. The level
+candle turns the early orchard 759.
+
+25 % ink
+
+The northern mirror carries the heavy kettle 540. The
+narrow garden keeps the distant kettle 761. The
+northern bridge marks the level bridge 423. The level
+engine shows the plain ledger 581.
+
+The early window meets the quiet bridge 897. The
+heavy engine turns the heavy letter 104. The level
+kettle carries the early window 354. The narrow kettle
+turns the early mirror 257.
+
+18 % ink
+
+The early letter holds the early engine 976. The
+northern letter shows the heavy mirror 704. The
+broken orchard meets the northern letter 948. The
+broken orchard shows the heavy engine 210.
+
+The broken kettle follows the narrow kettle 804. The
+broken engine keeps the broken orchard 837. The
+broken orchard holds the narrow garden 970. The
+narrow garden holds the broken window 442.
+
+12 % ink
+
+The distant letter holds the early candle 302. The
+quiet bridge meets the narrow ledger 972. The
+northern garden marks the level market 313. The
+distant kettle shows the quiet engine 974.
+
+The bright candle carries the early letter 994. The
+level kettle carries the plain ledger 758. The early
+bridge shows the distant engine 848. The bright
+harbor follows the plain kettle 135.
+
+Fine lines, 0.10 to 0.50 mm, at 100, 50 and 25 % ink
+
+150 mm between the end ticks

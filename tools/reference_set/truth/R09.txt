@@ -1,0 +1,30 @@
+R09  book pages
+
+Book pages: how to pick them
+
+Take a printed book you own: a novel or essays, plain text, no pictures. It must have been
+first published before 1930, in English, so that its words are free to use and can be found on
+Project Gutenberg.
+
+Use pages of the author's own text. Leave out a modern introduction, notes or a new
+translation: those are someone's property.
+
+Pick three openings (left and right page together): one about 20 pages in, one in the
+middle, one about 20 pages from the end. The stack of leaves on each side is what curls
+the paper.
+
+Prefer openings that are all text, with no chapter start.
+
+In notes.txt write the title, the author and the publisher's year, and for each page: the page
+number, its first five words and its last five words. The rest is cut from the free text.
+
+Flatbed: press each page flat on the glass, one page at a time. The strip near the spine may
+still lift. It is no truth there; the words are.
+
+With the app and the others: the book lies open by itself. Do not hold it down with fingers or
+a weight.
+
+The free text can differ from your printing in spelling and commas. The Mac session reads
+the flatbed picture beside it and mends the text to match the page.
+
+150 mm between the end ticks
