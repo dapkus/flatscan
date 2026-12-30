@@ -166,8 +166,8 @@ held-out cases. Its Mac baselines are old (71 dev cases, 33 held-out). HISTORY
 records no held-out or phone run for the latest changes (0.23 to 0.29).
 
 **Release.** `main` goes to TestFlight by a half-hourly train. The default
-branch is still a session branch, "Allow auto-merge" is off and `main` is not
-protected, so the Auto-merge workflow does nothing. Merge by hand.
+branch is still a session branch and `main` is not protected. Pull requests
+are merged by hand.
 
 ## Backlog
 
