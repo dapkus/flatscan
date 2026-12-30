@@ -151,6 +151,11 @@ Known faults, seen and left.
   of 63 dev scans, a turn rounded over 32 mm or more fits best on 63, among them 28 of the 50 steeper than 15°.
   *Wanted:* a sign from the photo that tells a crease (the light steps within a millimetre or two) from a roll (it
   changes over centimetres), weighed with the depth's turn. Same fault, from books: a curved page fitted as folds.
+  *Tried, 2026-12-30:* the bend of print lines. It fails: on 14 of 15 loose dev pages the print runs along the
+  fold or roll, so no line crosses it. The same kink-or-bend test on the paper's two sides, which do cross, told
+  18 folds from 5 non-folds on 20 scans, but by a margin of 0.06 on labels made by one eye, and it is noise under
+  about 4° of turn, where this receipt sits. Not built. Before any limit means anything, the dev set's creases
+  (109 on 63 scans) need marks of fold or no fold. The light-step sign is untried.
   From: HISTORY.md 2026-12-29.
 - **F32. A side a few degrees off still squares the page** (S). A side that leans 3 to 5.5° from the others is still
   taken for a side of the rectangle: 154432, 100824, 161909, 144909, 100957, 122121. So is any lean on a sheet the
