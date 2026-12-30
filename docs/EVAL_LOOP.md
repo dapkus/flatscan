@@ -383,6 +383,11 @@ runs it in `flattenkit-macos`, with the table in the summary. On a Mac, READER i
 `bin/` under `--out`; it needs `pip install pypdfium2==5.16.1` beside the usual packages. Clean print only: how well real pages read is `vcer`
 of the dev set.
 
+## Truth from outside
+
+`tools/reference_set` scores a picture against a flatbed scan of the same printed sheet, for FlatScan and other apps alike.
+What to print and scan is in [REFERENCE_SET.md](REFERENCE_SET.md). It is apart from this loop's sets and never tuned on.
+
 ## Recording a run
 
 A run of the whole dev set, as the app flattens, can be kept as numbers in `tools/verified`. Each build's report

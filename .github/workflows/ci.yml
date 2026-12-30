@@ -30,7 +30,7 @@ jobs:
       - name: Install the fonts the made-up pages are drawn with
         run: sudo apt-get update -q && sudo apt-get install -yq fonts-liberation fonts-dejavu-core
       - name: Install Python packages
-        run: pip install numpy==2.5.3 opencv-python-headless==5.1.0.95 pillow==13.0.0
+        run: pip install numpy==2.5.3 opencv-python-headless==5.1.0.95 pillow==13.0.0 pypdfium2==5.14.0 reportlab==5.0.1
       - name: Run every tools test
         run: |
           tests=$(find tools -name 'test_*.py' -o -name selftest.py | sort)

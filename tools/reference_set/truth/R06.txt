@@ -1,0 +1,90 @@
+R06  receipt
+
+CORNER GOODS
+
+14 Example Row, Testford
+
+Till 3   Sale 64202
+
+2026-12-05   16:42
+
+| Rye bread 800 g
+11.14
+
+| Oat milk 1 L
+7.39
+
+| Plum jam
+13.69
+
+| Eggs, 12
+13.30
+
+| Butter, salted
+4.32
+
+| Leeks, bunch
+10.63
+
+| Green tea, 40
+4.52
+
+| Dish soap
+5.68
+
+| Rice, long 1 kg
+13.03
+
+| Olives, jar
+10.70
+
+| Apples, loose
+5.72
+
+| Pepper, whole
+2.05
+
+| Matches, 3 pk
+5.34
+
+| Candles, 6
+12.15
+
+| Soda water
+13.00
+
+| Yeast, dried
+0.79
+
+| Lentils, red
+4.97
+
+| Cocoa 250 g
+12.18
+
+| Paper towels
+2.76
+
+| Honey, clear
+3.46
+
+| Mustard
+11.78
+
+| Walnuts 200 g
+14.60
+
+| Subtotal
+183.20
+
+| Tax 6.25%
+11.45
+
+| TOTAL
+194.65
+
+Card ending 8416   Auth 616044
+
+Returns within 30 days with this slip.
+
+50 mm between the end ticks

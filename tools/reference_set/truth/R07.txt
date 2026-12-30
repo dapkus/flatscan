@@ -1,0 +1,3 @@
+R07  dot grid
+
+150 mm between the end ticks
