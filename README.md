@@ -203,6 +203,8 @@ App usage is in [App/README.md](App/README.md).
   open.
 - [docs/HISTORY.md](docs/HISTORY.md): what was tried and dropped, with the
   measurements.
+- [docs/SENSOR.md](docs/SENSOR.md): what the depth sensor can and cannot see on
+  paper, measured from the raw maps.
 - [docs/EVAL_LOOP.md](docs/EVAL_LOOP.md): scoring a build on a fixed set of
   captures.
 - [docs/VERIFICATION.md](docs/VERIFICATION.md): what is tested, what has regressed,
