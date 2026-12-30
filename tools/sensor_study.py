@@ -5,13 +5,12 @@
 
 Works on the raw depth and confidence maps, never on FlattenKit's surfaces. Dev cases only: names
 come from the rows of cases/INDEX.md, the cases folder is never listed, and a held-out case is
-refused. Prints numbers and case numbers only. Needs numpy, scipy and OpenCV.
+refused. Prints numbers and case numbers only. Needs numpy and OpenCV.
 """
 import argparse, contextlib, io, json, os, re, sys, types
 
 import cv2
 import numpy as np
-from scipy.ndimage import map_coordinates
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import eval_loop
@@ -108,6 +107,14 @@ def heights(Z, K, mask):
     X = lift(Z, K)
     n, c = plane(X[mask])
     return -(X - c) @ n
+
+
+def sample(a, y, x):
+    """The raster between its pixels, bilinear; the border's value beyond it."""
+    y, x = np.clip(y, 0, a.shape[0] - 1), np.clip(x, 0, a.shape[1] - 1)
+    v, u = np.minimum(y.astype(int), a.shape[0] - 2), np.minimum(x.astype(int), a.shape[1] - 2)
+    y, x = y - v, x - u
+    return (a[v, u] * (1 - x) + a[v, u + 1] * x) * (1 - y) + (a[v + 1, u] * (1 - x) + a[v + 1, u + 1] * x) * y
 
 
 def rms_p95(a):
@@ -212,10 +219,10 @@ def edge_profile(height, a, b, inward, mm, photo=None, scale=1.0, least=5.0):
         q = a + (b - a) * t + inward * (x[:, None] / mm)
         if q.min() < 4 or q[:, 0].max() > W - 5 or q[:, 1].max() > H - 5:
             continue
-        h = map_coordinates(height, [q[:, 1], q[:, 0]], order=1)
+        h = sample(height, q[:, 1], q[:, 0])
         at = 0.0
         if photo is not None:
-            I = map_coordinates(photo, [(q[:, 1] + .5) * scale - .5, (q[:, 0] + .5) * scale - .5], order=1)
+            I = sample(photo, (q[:, 1] + .5) * scale - .5, (q[:, 0] + .5) * scale - .5)
             g, near = np.gradient(np.convolve(I, np.ones(3) / 3, "same")), np.abs(x) < 9
             if g[near].max() < 6:
                 continue
