@@ -122,8 +122,21 @@ Known faults, seen and left.
   keep table and wave, also with an outline drawn by hand. From: HISTORY.md
   2026-12-26; PLAN_DIARY.md.
 - **F7. Things that are not flat rectangles** (L). Round things, paper on a 3D
-  object, tented notes, a page that is not a rectangle. From: PLAN_DIARY.md;
+  object, tented notes, a page that is not a rectangle. Flat ones: F35. From: PLAN_DIARY.md;
   STOCKTAKE.md.
+
+- **F35. One outline does two jobs, and both assume a rectangle** (M). The four corners say where the paper is
+  and also what frame to unroll it into. On a rectangle these are one thing. On a round item (100957) or a torn
+  receipt (20261229-000011, 000052) they are not: the paper's rim is any shape, and the frame is a choice. Seen:
+  a ragged or leaning side taken for a side of the rectangle (F32, and the squaring mended in 0.62), and the
+  round item needing `any_turn` in its mark. *Wanted:* the two kept apart. The rim: the paper's own outline, any
+  shape, from the photo (`subject_mask.json` is there; its outline, not its hull, is untried, see H1). The frame:
+  a rectangle round the rim, turned by the print's lines or, without print, the rim's longest straight side;
+  never squared to a side that is torn or curved. What lies in the frame and off the paper is left white or as
+  photographed, not stretched to fill. A rectangle must come out as it does today: the rim enters as evidence
+  and as a proposer, not as a rule before the others. *Evidence so far:* three scans of two things, so no limit
+  can be set from the dev set. The reference set's two odd shapes (REFERENCE_SET.md section 4) give a first
+  outside measure. Small and non-paper objects stay held as I2. From: owner, 2026-12-30.
 
 ### Books
 
@@ -362,3 +375,6 @@ Recorded. Do not build until the owner says.
   page, not its menu: the app stood still for 1.07 s of the hold. The tests now hold for 5 s; three clean
   runs are thin proof against a fault seen once in six. What stalled the app was not traced (the runner's
   load was over 200). Not tried on a phone.
+- **C19. The reference scorer without a flatbed** (S). With no twin, `score.py --set` takes the print scale as
+  1.000 and refuses a book. Wanted: a print scale read from `notes.txt` (the ruler's measure), and a book page
+  scored on words alone from `B02L.txt`. From: REFERENCE_SET.md section 2; the owner has no flatbed.
