@@ -22,6 +22,20 @@ Started and not finished. Each says what finishes it.
   *Finish:* the judge chooses everywhere and the rules it replaces are deleted
   (STAGES steps 4 to 6, with the Vision masks as proposers), or write that the
   rules stay and stop. Close draft PR 154 either way.
+  *Tried, 2026-12-30:* Apple's subject mask as a proposer (HISTORY, same day). No gain: 124 of 160 before
+  and after, 2 mended (100824, 122121), 2 broken (191026, 162312; the second loses print). The mask is right
+  where we are wrong on 13 of 36, but nothing the judge measures tells those from the books where the mask
+  takes in the cover or the page block, and where rules are sure the judge is not asked at all. Not built.
+  *Wanted before a second try:* (1) a term that tells a sheet's own edge from the edge of what lies under it,
+  on all candidates. Tried and too weak: the step in depth at the side, the rise of the surface inside it, the
+  share of the mask left out or taken in, the side running along the mask's rim. Untried: the depth fitted
+  inside each candidate (how far the part one has and the other lacks stands off the other's surface), and the
+  mask's own outline rather than its hull (a fanned page block is ragged, a sheet's side is not).
+  (2) The judge asked everywhere: with the mask in the pool it gets about 117 (4 mended, 11 broken), so the
+  mask does not mend the judge's faults. (3) A guard for a mask on the wrong thing: on 100942 it lies on a dark
+  thing beside the note and the judge prefers it once asked; on 142125 it holds 62 % of the page.
+  (4) A round item (100957) wants the smallest rectangle, which is right on 89 of 160 against 101 for the
+  4-corner cut; both were proposed. The capture sidecars `subject_mask.json` stay as an input for this.
   From: STAGES.md section 6; STOCKTAKE.md section 4; PR 154; issue 105.
 - **H2. One answer to "is this paper"** (M). The variants were gathered in
   `PaperModel.swift` but never made to agree, because that changes pictures.
