@@ -406,7 +406,8 @@ def run_case(job):
         return {"case": job["case"], **job["info"], "flags": ["tool-error"], "error": f"{type(e).__name__}: {e}"}
 
 
-def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stamp, reader=None, turn_hint=None, stood=0):
+def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stamp, reader=None, turn_hint=None, stood=0, app_flags=None):
+    app_flags = APP_FLAGS if app_flags is None else app_flags
     os.makedirs(rundir, exist_ok=True)
     saved = os.path.join(rundir, "result.json")
     if not fresh and os.path.exists(saved):
@@ -421,7 +422,7 @@ def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stam
             os.remove(os.path.join(rundir, f))
     t = time.time()
     try:
-        r = sh([binary, folder, *APP_FLAGS, "--still-index", str(still), "--turns", str(stood), *variant, "--out", rundir], timeout=900)
+        r = sh([binary, folder, *app_flags, "--still-index", str(still), "--turns", str(stood), *variant, "--out", rundir], timeout=900)
         log, code = r.stdout + r.stderr, r.returncode
     except subprocess.TimeoutExpired:
         log, code = "timed out after 900 s", -1
@@ -456,7 +457,7 @@ def _run_case(case, info, folder, binary, rundir, variant, captures, fresh, stam
         row["size_off_pct"] = round(100 * off, 1)
         if off > 0.05:
             row["flags"].append(f"size-off-{100 * off:.0f}%")
-    if "--mesh" in APP_FLAGS and not row["net"]:
+    if "--mesh" in app_flags and not row["net"]:
         row["flags"].append("no-net")
     # A spread the kit cut in two at its gutter: the pages are what the person gets, so they are what is read.
     pages = [next((p for p in (os.path.join(rundir, f"flattened-page{i}.{ext}") for ext in ("ppm", "png")) if os.path.exists(p)), None)
@@ -1029,6 +1030,9 @@ def main():
     ap.add_argument("--given-outline", action="store_true",
                     help="hand each case its marked outline (cases/<case>/outline_truth.json) as the person's own; "
                          "cases without one are left out")
+    ap.add_argument("--no-net", action="store_true",
+                    help="an ablation, never what the app does: flatten without the fine net (the app's flags less --mesh), "
+                         "to measure what the net is worth (docs/ERROR_BUDGET.md)")
     ap.add_argument("--save-baseline", metavar="NAME")
     ap.add_argument("--against", metavar="NAME")
     ap.add_argument("--jobs", type=int, default=4)
@@ -1076,6 +1080,10 @@ def main():
     variant = shlex.split(a.variant)
     if a.given_outline:
         a.variant = (a.variant + " --given-outline").strip()     # names the run; each case gets its own corners below
+    app_flags = APP_FLAGS
+    if a.no_net:
+        app_flags = [f for f in APP_FLAGS if f != "--mesh"]
+        a.variant = (a.variant + " --no-net").strip()            # names the run, as --given-outline does
     slug = re.sub(r"[^A-Za-z0-9]+", "_", a.variant).strip("_")
     run = key + ("-mac" if MAC else "") + ("-" + slug[:60] + "-" + hashlib.sha1(a.variant.encode()).hexdigest()[:6] if a.variant else "")
     stamp = f"{SCORER}:{key}:{a.variant}:{reader_key}:{'mac' if MAC else 'linux'}-stb-jpeg:" + sha(os.path.join(captures, "tools", "eval_v2.py"),
@@ -1092,7 +1100,7 @@ def main():
     stood = {c: phone_turns(captures, c) for c in cases}
     jobs = [dict(case=c, info=cases[c], folder=folders[c], binary=binary, stood=stood[c],
                  rundir=os.path.join(out, "runs", run, c), variant=variant + given.get(c, []), captures=captures,
-                 fresh=a.fresh, stamp=stamp, reader=reader,
+                 fresh=a.fresh, stamp=stamp, reader=reader, app_flags=app_flags,
                  turn_hint=turn_hint(base, c, cases[c], stood[c])) for c in cases]
     if a.selfcheck:
         sys.exit(selfcheck(jobs, a.jobs))
