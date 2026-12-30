@@ -125,6 +125,19 @@ Known faults, seen and left.
   object, tented notes, a page that is not a rectangle. From: PLAN_DIARY.md;
   STOCKTAKE.md.
 
+- **F35. One outline does two jobs, and both assume a rectangle** (M). The four corners say where the paper is
+  and also what frame to unroll it into. On a rectangle these are one thing. On a round item (100957) or a torn
+  receipt (20261229-000011, 000052) they are not: the paper's rim is any shape, and the frame is a choice. Seen:
+  a ragged or leaning side taken for a side of the rectangle (F32, and the squaring mended in 0.62), and the
+  round item needing `any_turn` in its mark. *Wanted:* the two kept apart. The rim: the paper's own outline, any
+  shape, from the photo (`subject_mask.json` is there; its outline, not its hull, is untried, see H1). The frame:
+  a rectangle round the rim, turned by the print's lines or, without print, the rim's longest straight side;
+  never squared to a side that is torn or curved. What lies in the frame and off the paper is left white or as
+  photographed, not stretched to fill. A rectangle must come out as it does today: the rim enters as evidence
+  and as a proposer, not as a rule before the others. *Evidence so far:* three scans of two things, so no limit
+  can be set from the dev set. The reference set's two odd shapes (REFERENCE_SET.md section 4) give a first
+  outside measure. Small and non-paper objects stay held as I2. From: owner, 2026-12-30.
+
 ### Books
 
 - **F8. Two gutters outside tolerance** (S). 170948 (2.95 mm) and 170924 (3.1;

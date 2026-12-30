@@ -62,6 +62,13 @@ From the two curl measures, with height *h* and width *w*: radius = (*w*²/4 + *
 - [ ] B01, B03: `open` (near the front, near the back)
 - [ ] R07a `tri`, scanned a second time with FlatScan straight after the first (take `2`): how much one app differs from itself.
 
+**Two odd shapes more, 6 scans (10 min).** Not rectangles. The scorer has not been tried on these.
+
+- [ ] Print pages 6 and 7 once more. Receipt `R06c`: tear the bottom third off by hand, ragged, and keep the top.
+      Grid `R07c`: draw round a saucer or small plate in the middle and cut the disc out.
+- [ ] Flatbed each **after** cutting and before anything else: `R06c_flatbed.png`, `R07c_flatbed.png`.
+- [ ] R06c: `flat`, lying a little askew to the table's edge. R07c: `flat`.
+
 ## 5. Scanning each shape (about 75 seconds for three apps)
 
 - [ ] Same table, same light, a table darker than the paper. No flash. Write the light in `notes.txt` once.
