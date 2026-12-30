@@ -60,21 +60,17 @@ Started and not finished. Each says what finishes it.
   outline marks name another photo than the one flattened, unchecked.
   *Finish:* all five.
   From: PLAN.md (b) before this file.
-- **H8. Release train** (S). The Auto-merge workflow does nothing: the default
-  branch is a session branch, auto-merge is off and `main` is unprotected.
-  GitHub also runs the scheduled train from the default branch's copy of the
-  workflows, so until the default branch is `main`, or is brought up to it, the
-  train runs by the old rules and does not wait for the app's tests.
-  *Finish:* change the three settings (the owner's), or delete `automerge.yml`
-  and merge by hand.
-  From: `.github/workflows/automerge.yml`; DEVELOPING.md "The release train".
+- **H8. Release train settings** (S, the owner's). The default branch is a
+  session branch and `main` is unprotected. The scheduled train reads its
+  workflows from the default branch, so that branch must be brought up to
+  `main` after every merge, and no rule stops a merge on red. The Auto-merge
+  workflow, which did nothing, is deleted; merges are by hand.
+  *Finish:* make `main` the default branch and require the five fast checks.
+  From: DEVELOPING.md "The release train".
 - **H9. Apple's document reader trial** (S). Built, off, never tuned; it failed
   "no page worse". Held for the layout stage (I4).
   *Finish:* close PR 86 and delete the branch; keep a note with I4.
   From: PR 86; PLAN_DIARY.md.
-- **H10. First book-split draft** (S). Superseded: the split was built again in
-  0.35. *Remove:* close PR 89.
-  From: PR 89.
 - **H11. Fold length from the paper's sides** (S). `--fold-length` was built and
   never scored; it is not on `main`.
   *Finish:* score it once, or delete its branch.

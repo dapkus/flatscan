@@ -17,7 +17,7 @@ lands and short; finished stories go in HISTORY.md.
 | `docs/` | Spec, plan, history, and the [capture format](CAPTURE_FORMAT.md). |
 | `infra/` | CloudFormation template for the bucket that test captures are uploaded to. |
 | `tools/` | The evaluation loop, scorers and judge (see [EVAL_LOOP.md](EVAL_LOOP.md)). Evaluation only. |
-| `.github/` | The workflows: CI, App screens, TestFlight, Bisect, Late record and Auto-merge. |
+| `.github/` | The workflows: CI, App screens, TestFlight, Bisect and Late record. |
 
 ## What you need
 
@@ -223,9 +223,8 @@ phone, and TestFlight, have no way to fake a scan.
 
 Work lands on `main` by pull request and goes out by itself:
 
-1. Open a pull request against `main`. The Auto-merge workflow asks GitHub to
-   squash it in once the CI jobs pass. They take under 10 minutes, and are
-   all a merge waits for. Label it `hold` to keep it out.
+1. Open a pull request against `main`. It is merged by hand once the CI jobs
+   pass. They take under 10 minutes, and are all a merge waits for.
 2. Twice an hour the TestFlight workflow looks at `main`. If the app or the kit
    has changed since the last build sent, it takes the newest commit, with every
    merge since then, and runs the slow checks on it: the kit's tests and the
@@ -270,12 +269,12 @@ step turned on. Fixes that only restore intended behaviour, speed-ups with
 identical output, tools and docs do not bump it. The build number still counts
 by itself. Settings shows both, version and build, at its foot.
 
-One-time settings on GitHub: Settings, General, "Allow auto-merge" is on; a
-rule on `main` requires a pull request and the checks `flattenkit-linux`,
-`flattenkit-macos`, `capture-app` and `app-unit-tests`. As of 2026-12-22 neither is set, and the
-default branch is still a session branch, so the Auto-merge workflow does
-nothing (it checks first); merge by hand. The train itself runs: a scheduled
-run checks out `main` whatever the default branch is.
+Settings on GitHub still owed (the owner's): `main` as the default branch,
+and a rule on `main` that requires a pull request and the checks
+`flattenkit-linux`, `flattenkit-macos`, `capture-app`, `app-unit-tests` and
+`tools-tests`. Until then nothing but habit stops a merge on red. The
+scheduled train reads its workflows from the default branch, a session
+branch, so that branch is brought up to `main` after every merge.
 
 ## Send a build to TestFlight
 
