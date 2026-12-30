@@ -51,6 +51,20 @@ tools/eval_loop.py --captures DIR --given-outline        # each case gets its ma
 ```
 
 ```bash
+tools/eval_loop.py --captures DIR --given-outline --against mybase     # a stage given its true answer: what the finder costs
+tools/eval_loop.py --captures DIR --no-net --against mybase            # a stage switched off (never what the app does)
+tools/error_budget.py figures OUT/results/latest.json                  # every headline figure with a 90 % interval, by document
+tools/error_budget.py compare PLAIN.json outline=GIVEN.json --kinds    # what a substitution moves, with the interval of the change
+tools/error_budget.py same A.json B.json                               # two runs of one build: every case that differs
+tools/error_budget.py thresholds OUT/results/latest.json               # "outline right" at 90, 93, 95 and 97 %
+tools/depth_ladder.py --captures DIR --out OUT --like GIVEN.json --result NODEPTH.json   # a page flattened with no depth at all
+tools/error_budget.py ladder NODEPTH.json PLANE.json GIVEN.json        # what depth buys, rung by rung
+```
+
+These are how `docs/ERROR_BUDGET.md` was made: where the loss is, stage by stage, and how small a change the
+set can show.
+
+```bash
 tools/eval_loop.py --captures DIR --cases 142125,083612       # named cases (endings will do)
 ```
 
